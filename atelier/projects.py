@@ -1,0 +1,224 @@
+"""The shop's projects in one place, by customer: what is being made, what waits for the customer, and what was
+delivered (with its price, what is still owed and its picture). Also the one-time entry of the jobs that existed
+before رقمي.
+
+Jobs delivered before رقمي are «Past Work» records: they are shown with the projects, and what was still owed
+becomes an opening debt (the same entry as «دين سابق»), so they never count as this month's sales or TVA.
+Jobs still in progress become normal orders; what the customer paid on them before رقمي is a pre-program credit
+linked to the order (it does not enter today's cash box, which already holds its counted opening balance)."""
+
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import flt, getdate, nowdate
+
+STATES = ("active", "waiting", "done")
+
+
+def _staff():
+	from atelier import api
+
+	api._no_worker()  # designers and production see the board, not prices and debts
+
+
+def _manager():
+	from atelier.simple import _manager_only
+
+	_manager_only()
+
+
+def _cfg():
+	from atelier.simple import get_config
+
+	return get_config()
+
+
+def _past_owed(rows):
+	"""What is still owed on each past job. The customer's payments since go to the oldest debts first, so what
+	remains of the opening debt belongs to the most recent jobs."""
+	from erpnext.accounts.utils import get_balance_on
+
+	from atelier import api
+
+	company = api._company()
+	by_cust = {}
+	for r in rows:
+		by_cust.setdefault(r.customer, []).append(r)
+	for cust, jobs in by_cust.items():
+		balance = flt(get_balance_on(party_type="Customer", party=cust, company=company))
+		invoices = flt(frappe.db.sql("""select sum(outstanding_amount) from `tabSales Invoice` where docstatus=1 and customer=%s
+			and company=%s and outstanding_amount > 0""", (cust, company))[0][0])
+		# advances held on open orders belong to those orders, not to the old debt
+		held = flt(frappe.db.sql("""select sum(advance_paid) from `tabSales Order` where docstatus=1 and customer=%s and company=%s
+			and per_billed < 100""", (cust, company))[0][0])
+		left = max(0.0, balance - invoices + held)
+		for j in sorted(jobs, key=lambda x: (getdate(x.work_date or "1900-01-01")), reverse=True):
+			want = max(0.0, flt(j.amount) - flt(j.paid))
+			j.owed = round(min(want, left), 2)
+			left -= j.owed
+
+
+@frappe.whitelist()
+def projects():
+	_staff()
+	from atelier import api
+	from atelier.simple import _deliver_col, _status_of
+
+	cfg = _cfg()
+	statuses = {s["id"]: s for s in cfg.get("statuses") or []}
+	columns = {c["id"]: c for c in cfg["columns"]}
+	deliver = _deliver_col(cfg)
+	rows = api._order_rows({"docstatus": ["<", 2], "status": ["!=", "Closed"]}, limit=0)
+	extra = {r.name: r for r in frappe.get_all("Sales Order", filters={"name": ["in", [r.name for r in rows] or [""]]},
+		fields=["name", "atelier_cover", "atelier_cover_color", "atelier_column", "atelier_status", "atelier_labels"])}
+	out = []
+	for r in rows:
+		x = extra.get(r.name) or frappe._dict()
+		done = flt(r.per_delivered) >= 100 or x.atelier_column == deliver
+		st = _status_of(frappe._dict(atelier_status=x.atelier_status), json.loads(x.atelier_labels or "[]"), cfg)
+		first = statuses.get(st[0]) if st else None
+		state = "done" if done else "waiting" if first and first.get("aside") else "active"
+		total, paid = flt(r.grand_total), flt(r.paid)
+		out.append({"kind": "order", "id": r.name, "title": r.atelier_subject or r.name, "customer": r.customer,
+			"customer_name": r.customer_name, "state": state, "date": str(r.transaction_date), "due": str(r.delivery_date or ""),
+			"status": first["name"] if first else "", "status_color": first["color"] if first else "",
+			"column": (columns.get(x.atelier_column) or {}).get("name", ""), "amount": total, "paid": paid,
+			"owed": round(max(0.0, total - paid), 2) if done else 0, "price_pending": bool(r.price_pending),
+			"image": x.atelier_cover or "", "color": x.atelier_cover_color or "", "legacy": 0})
+	past = frappe.get_all("Past Work", fields=["name", "customer", "customer_name", "title", "work_date", "amount", "paid", "image"],
+		order_by="work_date desc", limit=2000)
+	_past_owed(past)
+	for p in past:
+		out.append({"kind": "past", "id": p.name, "title": p.title, "customer": p.customer, "customer_name": p.customer_name,
+			"state": "done", "date": str(p.work_date or ""), "due": "", "status": "", "status_color": "", "column": "",
+			"amount": flt(p.amount), "paid": round(flt(p.amount) - flt(p.owed), 2), "owed": flt(p.owed), "price_pending": False,
+			"image": p.image or "", "color": "", "legacy": 1})
+	out.sort(key=lambda p: (p["date"] or ""), reverse=True)
+	custs = {}
+	for p in out:
+		c = custs.setdefault(p["customer"], {"customer": p["customer"], "name": p["customer_name"], "active": 0, "waiting": 0, "done": 0, "owed": 0.0, "last": ""})
+		c[p["state"]] += 1
+		c["owed"] = round(c["owed"] + flt(p["owed"]), 2)
+		c["last"] = max(c["last"], p["date"] or "")
+	return {"projects": out, "customers": sorted(custs.values(), key=lambda c: c["last"], reverse=True)}
+
+
+# ---------------------------------------------------------------- the jobs that existed before رقمي
+
+
+def _customer(name):
+	from atelier import api
+
+	name = (name or "").strip()
+	if not name:
+		frappe.throw(_("اكتب اسم العميل"))
+	found = frappe.db.get_value("Customer", {"customer_name": name}) or (frappe.db.exists("Customer", name) and name)
+	return found or api.save_customer({"customer_name": name, "customer_type": "Individual"})
+
+
+def _stage_column(cfg, want):
+	"""The column a job in progress starts in: the design column, or the approval column, else the first one."""
+	work = [c for c in cfg["columns"] if not c.get("deliver") and not c.get("hidden")]
+	if not work:
+		frappe.throw(_("لا يوجد عمود عمل في اللوحة"))
+	keys = ("موافق", "approve") if want == "waiting" else ("تصميم", "design")
+	return next((c["id"] for c in work if any(k in (c.get("name") or "") or k in c["id"] for k in keys)), None) or \
+		(next((c["id"] for c in work if any(k in (c.get("name") or "") or k in c["id"] for k in ("تصميم", "design"))), None)) or work[0]["id"]
+
+
+def _prepaid(so, customer, amount, date):
+	"""What the customer paid on this job before رقمي: an advance on the order that never touched today's cash."""
+	from atelier import api, opening
+
+	company = api._company()
+	from erpnext.accounts.party import get_party_account
+
+	je = frappe.get_doc({"doctype": "Journal Entry", "voucher_type": "Journal Entry", "company": company, "posting_date": date,
+		"user_remark": _("دُفع قبل رقمي على «{0}»").format(frappe.db.get_value("Sales Order", so, "atelier_subject") or so)[:140],
+		"accounts": [
+			{"account": opening._opening_account(company), "debit_in_account_currency": amount},
+			{"account": get_party_account("Customer", customer, company), "party_type": "Customer", "party": customer,
+				"credit_in_account_currency": amount, "reference_type": "Sales Order", "reference_name": so, "is_advance": "Yes"}]})
+	je.flags.ignore_permissions = True
+	je.insert()
+	je.submit()
+	return je.name
+
+
+def _save_one(r, cfg):
+	from atelier import opening, simple
+
+	state = r.get("state")
+	if state not in ("active", "waiting", "done"):
+		frappe.throw(_("اختر حالة العمل"))
+	title = (r.get("title") or "").strip()[:140]
+	if not title:
+		frappe.throw(_("اكتب عنوان العمل"))
+	amount, paid = flt(r.get("amount")), flt(r.get("paid"))
+	if amount < 0 or paid < 0:
+		frappe.throw(_("المبالغ لا تكون سالبة"))
+	if amount and paid > amount + 0.005:
+		frappe.throw(_("المدفوع أكبر من السعر في «{0}»").format(title))
+	date = getdate(r.get("date") or nowdate())
+	if date > getdate(nowdate()) and state == "done":
+		frappe.throw(_("تاريخ التسليم في المستقبل في «{0}»").format(title))
+	customer = _customer(r.get("customer"))
+	image = (r.get("image") or "").strip()[:500] or None
+	if state == "done":
+		pw = frappe.get_doc({"doctype": "Past Work", "customer": customer, "title": title, "work_date": date, "amount": amount,
+			"paid": paid, "image": image, "note": (r.get("note") or "").strip()[:500] or None})
+		pw.flags.ignore_permissions = True
+		pw.insert()
+		owed = round(amount - paid, 2)
+		if owed > 0.005:
+			res = opening.add_opening("Customer", customer, owed, str(date), _("عمل سابق: {0}").format(title))
+			pw.db_set("opening_journal", res["journal"])
+		return {"kind": "past", "id": pw.name}
+	steps = [x for x in cfg.get("statuses") or [] if not x.get("aside")]
+	aside = next((x for x in cfg.get("statuses") or [] if x.get("aside")), None)
+	status = [aside["id"]] if state == "waiting" and aside else [steps[1]["id"]] if len(steps) > 1 else []
+	res = simple.quick_order(json.dumps({"customer": customer, "subject": title, "delivery_date": r.get("due") or None,
+		"lines": [{"text": title, "qty": 1, "rate": amount if amount else ""}], "advance": 0,
+		"column": _stage_column(cfg, state), "status": status}, ensure_ascii=False))
+	so = res["sales_order"]
+	if image:
+		frappe.db.set_value("Sales Order", so, "atelier_cover", image)
+	if paid > 0.005:
+		_prepaid(so, customer, paid, str(min(date, getdate(nowdate()))))
+	return {"kind": "order", "id": so}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_past_works(rows):
+	"""All the rows or none: one failing row undoes the others."""
+	_manager()
+	rows = [r for r in (frappe.parse_json(rows) or []) if (r.get("title") or r.get("customer"))]
+	if not rows:
+		frappe.throw(_("لا أعمال للحفظ"))
+	cfg = _cfg()
+	frappe.db.savepoint("past_works")
+	done = []
+	for i, r in enumerate(rows, 1):
+		try:
+			done.append(_save_one(r, cfg))
+		except Exception as e:
+			frappe.db.rollback(save_point="past_works")
+			frappe.clear_last_message()
+			msg = getattr(e, "message", None) or str(e) or type(e).__name__
+			frappe.throw(_("السطر {0}: {1}. لم يُحفظ أي سطر.").format(i, msg))
+	return {"saved": len(done), "rows": done}
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_past_work(name):
+	"""Removes a past job; its opening debt is reversed (a new entry, nothing deleted from the books)."""
+	_manager()
+	from atelier import opening
+
+	pw = frappe.get_doc("Past Work", name)
+	if pw.opening_journal and frappe.db.get_value("Journal Entry", pw.opening_journal, "docstatus") == 1 and \
+			not frappe.db.exists("Journal Entry", {"reversal_of": pw.opening_journal, "docstatus": 1}):
+		opening.reverse_opening(pw.opening_journal, _("حُذف العمل السابق «{0}»").format(pw.title))
+	frappe.delete_doc("Past Work", name, ignore_permissions=True)
+	return {"deleted": name}

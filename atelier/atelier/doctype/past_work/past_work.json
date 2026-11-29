@@ -1,0 +1,35 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-11-29 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": ["customer", "customer_name", "title", "work_date", "amount", "paid", "image", "opening_journal", "note"],
+ "fields": [
+  {"fieldname": "customer", "fieldtype": "Link", "in_list_view": 1, "label": "العميل", "options": "Customer", "reqd": 1, "search_index": 1},
+  {"fieldname": "customer_name", "fieldtype": "Data", "label": "اسم العميل", "fetch_from": "customer.customer_name"},
+  {"fieldname": "title", "fieldtype": "Data", "in_list_view": 1, "label": "العمل", "reqd": 1},
+  {"fieldname": "work_date", "fieldtype": "Date", "in_list_view": 1, "label": "تاريخ التسليم"},
+  {"fieldname": "amount", "fieldtype": "Currency", "in_list_view": 1, "label": "السعر"},
+  {"fieldname": "paid", "fieldtype": "Currency", "label": "دُفع قبل رقمي"},
+  {"fieldname": "image", "fieldtype": "Data", "label": "الصورة"},
+  {"fieldname": "opening_journal", "fieldtype": "Link", "label": "قيد الدين السابق", "options": "Journal Entry", "read_only": 1},
+  {"fieldname": "note", "fieldtype": "Small Text", "label": "ملاحظة"}
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-29 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Atelier",
+ "name": "Past Work",
+ "owner": "Administrator",
+ "permissions": [
+  {"create": 1, "delete": 1, "read": 1, "report": 1, "role": "System Manager", "write": 1},
+  {"create": 1, "delete": 1, "read": 1, "report": 1, "role": "Accounts Manager", "write": 1},
+  {"read": 1, "report": 1, "role": "Sales User"}
+ ],
+ "sort_field": "work_date",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}
