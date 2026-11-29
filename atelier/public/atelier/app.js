@@ -1670,8 +1670,9 @@ const Board = {
     const fCust = ref(""), fMember = ref(""), when = ref("");
     const custOpts = computed(() => [...new Map((s.data?.cards || []).map((c) => [c.customer, c.customer_name])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), "ar")));
     const memberOpts = computed(() => [...new Set((s.data?.cards || []).flatMap((c) => c.members))].sort());
-    const inWhen = (c) => { if (!when.value) return true; if (!c.due || c.per_delivered >= 100) return false; const d = daysFromToday(c.due);
-      return when.value === "late" ? d < 0 : when.value === "today" ? d === 0 : d >= 0 && d <= 6; };
+    const isWhen = (c, w) => { if (!c.due || c.per_delivered >= 100) return false; const d = daysFromToday(c.due);
+      return w === "late" ? d < 0 : w === "today" ? d === 0 : d >= 0 && d <= 6; };
+    const inWhen = (c) => !when.value || isWhen(c, when.value);
     const filtersOn = computed(() => !!(label.value || mine.value || fCust.value || fMember.value || when.value || q.value));
     const clearFilters = () => { label.value = ""; mine.value = false; fCust.value = ""; fMember.value = ""; when.value = ""; q.value = ""; };
     const colTip = (c) => [c.deliver ? (c.owed > 0.005 ? "لم يُحصَّل " + money(c.owed) : "محصّل بالكامل") : "قيمة الأعمال " + money(c.sum),
@@ -1685,6 +1686,12 @@ const Board = {
       if (mine.value) out.push({ k: "me", t: "بطاقاتي", off: () => (mine.value = false) });
       return out; });
     const nFilters = computed(() => activeFilters.value.length);
+    // the quick chips (late, today, this week, mine) sit in the bar; the other filters live in «تصفية أخرى»
+    const otherFilters = computed(() => activeFilters.value.filter((x) => x.k !== "w" && x.k !== "me"));
+    const whenN = computed(() => Object.fromEntries(WHEN.map((w) => [w[0], (s.data?.cards || []).filter((c) => isWhen(c, w[0])).length])));
+    // an empty column shrinks to a narrow strip (a click opens it; it opens by itself while a card is dragged)
+    const openEmpty = reactive({});
+    const isThin = (c) => !c.items.length && !filtersOn.value && !dragging.value && !openEmpty[c.id] && adding.value !== c.id;
     const rows = computed(() => (s.data?.cards || []).filter((c) => (!mine.value || c.members.includes(me.value)) && (!label.value || c.labels.includes(label.value) || (c.status || []).includes(label.value))
       && (!fCust.value || c.customer === fCust.value) && (!fMember.value || c.members.includes(fMember.value)) && inWhen(c)
       && (!needle.value || [c.title, c.customer_name, c.name].some((v) => String(v || "").toLowerCase().includes(needle.value)))));
@@ -1991,28 +1998,17 @@ const Board = {
     };
     const saved = async () => { await load(); panel.value = null; };
     const closePanel = () => { panel.value = null; if (route.value.name === "order-new") go("/"); };
-    return { colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
+    return { otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
       tplAsk, tplName, tplBusy, saveTpl, BOARD_COLORS, money, me, delAsk, delBusy, doDelete, stMenu, openStatus, pickStatus, fopen, more, openCount, s, load, cfg, labels, mine, label, q, view, cols, panel, open, busy, dragging, over, before, moveTo, drop, dropOn, adding, newTitle, addCard, startAdd,
       newCol, addingCol, addColumn, startCol, archivePaid, paidCount, menu, openMenu, act, photoInput, onPhoto, archive, archTab, showArchive, restore,
       notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
   },
   template: `
   <div class="page tb cb">
-    <div class="tb-head">
-      <h1>الطلبات</h1>
-      <span class="cl-count">{{ openCount }} {{ openCount === 1 ? 'طلب جارٍ' : 'طلبات جارية' }}</span>
-      <div class="mn-month cb-views" role="group" aria-label="طريقة العرض"><button type="button" :aria-pressed="view === 'board'" @click="view = 'board'"><Icon name="grid" :size="15"/>لوحة</button><button type="button" :aria-pressed="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div>
+    <div class="tb-head ph">
+      <div class="ph-title"><h1>الطلبات</h1>
+        <span class="ph-meta">{{ openCount }} {{ openCount === 1 ? 'طلب جارٍ' : 'طلبات جارية' }}<template v-if="whenN.late"> · <b class="ph-late">{{ whenN.late }} {{ whenN.late === 1 ? 'متأخر' : 'متأخرة' }}</b></template></span></div>
       <span class="spacer"></span>
-      <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="ابحث: عميل، عنوان، رقم"></label>
-      <div v-if="s.data" class="cl-pop-host"><button type="button" class="cl-btn" :class="{on: nFilters}" :aria-expanded="fopen" @click.stop="fopen = !fopen; more = false; bell = false">تصفية<b v-if="nFilters" class="tb-fn">{{ nFilters }}</b> ▾</button>
-        <div v-if="fopen" class="cl-pop tb-fpop" role="group" aria-label="تصفية البطاقات" @click.stop>
-          <label class="cl-fgroup"><span>العميل</span><select class="input" v-model="fCust"><option value="">كل العملاء</option><option v-for="o in custOpts" :key="o[0]" :value="o[0]">{{ o[1] }}</option></select></label>
-          <label v-if="memberOpts.length" class="cl-fgroup"><span>من يعمل عليه</span><select class="input" v-model="fMember"><option value="">الجميع</option><option v-for="m in memberOpts" :key="m" :value="m">{{ m }}</option></select></label>
-          <label class="cl-fgroup"><span>الحالة أو الوسم</span><select class="input" v-model="label"><option value="">الكل</option><optgroup label="الحالة"><option v-for="l in cfg.statuses" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup><optgroup v-if="cfg.labels.length" label="الوسوم"><option v-for="l in cfg.labels" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup></select></label>
-          <div v-if="view !== 'calendar'" class="cl-fgroup"><span>الموعد</span><div class="tb-fwhen"><button v-for="w in WHEN" :key="w[0]" type="button" class="tb-fchip" :class="w[0]" :aria-pressed="when === w[0]" @click="when = when === w[0] ? '' : w[0]">{{ w[1] }}</button></div></div>
-          <label v-if="memberOpts.includes(me)" class="st2-check"><input type="checkbox" v-model="mine"><span>بطاقاتي فقط</span></label>
-          <div class="btn-row"><button type="button" class="cl-btn primary sm" @click="fopen = false">تم</button><button v-if="filtersOn" type="button" class="cl-btn sm" @click="clearFilters">مسح الكل</button></div>
-        </div></div>
       <div class="tb-bell-host"><button type="button" class="cl-btn icon cb-bell" :aria-label="'التنبيهات' + (notes.unread ? ' — ' + notes.unread + ' جديدة' : '')" :aria-expanded="bell" @click.stop="fopen = false; more = false; toggleBell()"><Icon name="bell" :size="18"/><span v-if="notes.unread" class="cb-dot"></span></button>
         <div v-if="bell" class="tm-pop tb-bell-pop" @click.stop>
           <b>التنبيهات</b>
@@ -2030,11 +2026,27 @@ const Board = {
           <div class="tb-more-size"><span>حجم الخط</span><div class="who-seg"><button v-for="x in SCALES" :key="x[0]" type="button" dir="ltr" :aria-pressed="sizeState.zoom === x[0]" @click="setScale(x[0])">{{ x[1] }}</button></div></div></div></div>
       <button v-if="state.boot.can.order" type="button" class="cl-btn primary" data-tour="new-order" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
     </div>
+    <div class="ph-bar">
+      <div class="mn-month cb-views" role="group" aria-label="طريقة العرض"><button type="button" :aria-pressed="view === 'board'" @click="view = 'board'"><Icon name="grid" :size="15"/>لوحة</button><button type="button" :aria-pressed="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div>
+      <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="ابحث: عميل، عنوان، رقم"></label>
+      <div v-if="s.data && view !== 'calendar'" class="ph-chips" role="group" aria-label="تصفية سريعة">
+        <button type="button" class="fchip" :aria-pressed="!when && !mine" @click="when = ''; mine = false">الكل</button>
+        <button v-for="w in WHEN" :key="w[0]" type="button" class="fchip" :class="w[0]" :aria-pressed="when === w[0]" @click="when = when === w[0] ? '' : w[0]">{{ w[1] }}<b v-if="whenN[w[0]]" class="num">{{ whenN[w[0]] }}</b><span v-if="when === w[0]" class="fchip-x" aria-hidden="true">×</span></button>
+        <button v-if="memberOpts.includes(me)" type="button" class="fchip" :aria-pressed="mine" @click="mine = !mine">بطاقاتي<span v-if="mine" class="fchip-x" aria-hidden="true">×</span></button>
+      </div>
+      <div v-if="s.data" class="cl-pop-host"><button type="button" class="cl-btn ghost" :class="{on: otherFilters.length}" :aria-expanded="fopen" @click.stop="fopen = !fopen; more = false; bell = false">تصفية أخرى<b v-if="otherFilters.length" class="tb-fn">{{ otherFilters.length }}</b> ▾</button>
+        <div v-if="fopen" class="cl-pop tb-fpop" role="group" aria-label="تصفية البطاقات" @click.stop>
+          <label class="cl-fgroup"><span>العميل</span><select class="input" v-model="fCust"><option value="">كل العملاء</option><option v-for="o in custOpts" :key="o[0]" :value="o[0]">{{ o[1] }}</option></select></label>
+          <label v-if="memberOpts.length" class="cl-fgroup"><span>من يعمل عليه</span><select class="input" v-model="fMember"><option value="">الجميع</option><option v-for="m in memberOpts" :key="m" :value="m">{{ m }}</option></select></label>
+          <label class="cl-fgroup"><span>الحالة أو الوسم</span><select class="input" v-model="label"><option value="">الكل</option><optgroup label="الحالة"><option v-for="l in cfg.statuses" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup><optgroup v-if="cfg.labels.length" label="الوسوم"><option v-for="l in cfg.labels" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup></select></label>
+          <div class="btn-row"><button type="button" class="cl-btn primary sm" @click="fopen = false">تم</button><button v-if="filtersOn" type="button" class="cl-btn sm" @click="clearFilters">مسح الكل</button></div>
+        </div></div>
+    </div>
     <MorningPanel v-if="state.boot.role === 'manager'" :when="when" @open="(n) => (open = n)" @when="(w) => (when = when === w ? '' : w)"/>
-    <div v-if="s.data && (activeFilters.length || view === 'calendar')" class="tb-filters" role="group" aria-label="التصفية المفعّلة">
-      <span v-for="x in activeFilters" :key="x.k" class="tb-af">{{ x.t }}<button type="button" :aria-label="'إزالة ' + x.t" @click="x.off()">×</button></span>
-      <span v-if="activeFilters.length && view !== 'calendar'" class="m tb-fres">{{ shownCols.reduce((a, c) => a + c.items.length, 0) }} بطاقة</span>
-      <button v-if="activeFilters.length > 1" type="button" class="cl-link" @click="clearFilters">مسح الكل</button>
+    <div v-if="s.data && (otherFilters.length || view === 'calendar')" class="tb-filters" role="group" aria-label="التصفية المفعّلة">
+      <span v-for="x in otherFilters" :key="x.k" class="tb-af">{{ x.t }}<button type="button" :aria-label="'إزالة ' + x.t" @click="x.off()">×</button></span>
+      <span v-if="otherFilters.length && view !== 'calendar'" class="m tb-fres">{{ shownCols.reduce((a, c) => a + c.items.length, 0) }} بطاقة</span>
+      <button v-if="otherFilters.length > 1" type="button" class="cl-link" @click="clearFilters">مسح الكل</button>
       <template v-if="view === 'calendar'"><span class="spacer"></span>
         <b class="cal2-range">{{ calMode === 'week' ? date(days[0].iso) + ' — ' + date(days[6].iso, true) : monthTitle }}</b>
         <div class="cal2-seg" role="group" aria-label="العرض"><button type="button" :aria-pressed="calMode === 'week'" @click="calMode = 'week'">أسبوع</button><button type="button" :aria-pressed="calMode === 'month'" @click="calMode = 'month'">شهر</button></div>
@@ -2075,8 +2087,10 @@ const Board = {
 
     <div v-else ref="colsEl" class="tb-cols fit" :style="colsH ? {height: colsH + 'px'} : null">
       <p v-if="filtersOn && !shownCols.length" class="tb-none">لا بطاقات تطابق التصفية. <button type="button" class="cl-link" @click="clearFilters">إلغاء التصفية</button></p>
-      <section v-for="c in shownCols" :key="c.id" class="tb-col" :data-col="c.id" :class="{over: over === c.id, 'col-moving': colDrag === c.id, deliver: c.deliver, full: c.limit && c.items.length > c.limit}" :aria-label="c.name" :style="{'--cc': c.color}"
+      <section v-for="c in shownCols" :key="c.id" class="tb-col" :data-col="c.id" :class="{thin: isThin(c), over: over === c.id, 'col-moving': colDrag === c.id, deliver: c.deliver, full: c.limit && c.items.length > c.limit}" :aria-label="c.name" :style="{'--cc': c.color}"
         @dragover.prevent="dragging && (over = c.id, before = null)" @dragleave="over === c.id && !before && (over = null)" @drop.prevent="drop(c.id)">
+        <button v-if="isThin(c)" type="button" class="tb-thin" :title="c.name + ' — فارغ، اضغط لفتحه'" @click="openEmpty[c.id] = true"><i :style="{background: c.color}"></i><span>{{ c.name }} · 0</span></button>
+        <template v-else>
         <h2 class="tb-ch" :class="{'col-grab': s.data.manager}" :title="s.data.manager ? 'اسحب العنوان لتغيير ترتيب العمود' : null" @pointerdown="colPointer(c, $event)"><i :style="{background: c.color}"></i>{{ c.name }}<span v-if="c.deliver" title="عمود التسليم" class="cb-truck"><Icon name="truck" :size="15"/></span>
           <span class="bd-n" :class="{over: c.limit && c.items.length > c.limit}">{{ c.items.length }}<template v-if="c.limit"> / {{ c.limit }}<template v-if="c.items.length > c.limit"> !</template></template></span>
           <button type="button" class="tb-cdots" :aria-label="'خيارات العمود ' + c.name" :aria-expanded="colMenu && colMenu.col.id === c.id" @click.stop="openColMenu(c, $event)"><Icon name="more" :size="16"/></button></h2>
@@ -2095,6 +2109,7 @@ const Board = {
             <textarea :id="'add-' + c.id" class="input tb-addin" v-model="newTitle" rows="1" placeholder="عنوان البطاقة…" aria-label="عنوان البطاقة" @keydown.enter.prevent="addCard(c.id)" @keydown.esc="adding = null"></textarea>
             <div class="row" style="gap:6px"><button type="submit" class="btn primary sm">إضافة</button><button type="button" class="btn ghost sm" @click="adding = null">إلغاء</button></div></form>
           <button v-else-if="state.boot.can.order" type="button" class="tb-addbtn" @click="startAdd(c.id)">+ إضافة بطاقة</button>
+        </template>
         </template>
       </section>
       <div v-if="s.data && s.data.manager" class="tb-newcol">
@@ -5702,6 +5717,7 @@ const App = {
         <svg class="brand-mark" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><rect x="8" y="6" width="28" height="9" rx="1" fill="#D4F06A"/><rect x="8" y="6" width="9" height="32" rx="1" fill="#9B87F5"/><rect x="17" y="20" width="16" height="7" rx="1" fill="#D4F06A"/><rect x="24" y="30" width="12" height="8" rx="1" fill="#9B87F5"/></svg>
         <span class="name"><span class="brand-word">{{ t('app_name') }}</span><small>{{ t('app_tagline') }}</small></span>
       </div>
+      <div class="cmyk" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <button type="button" class="ws-org"><Icon name="printer" :size="18"/><span class="lbl">{{ state.boot.company_label }}</span><Icon name="down" :size="16"/></button>
       <a v-for="n in NAV.filter(n => !n.need || state.boot.can[n.need])" :key="n.key" :data-tour="'nav-' + n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+(n.path==='/'?'':n.path)" @click.prevent="go(n.path)"
         :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ t(n.label) }}</span><span v-if="n.key==='orders' && state.openOrders" class="nav-n">{{ state.openOrders }}</span></a>
