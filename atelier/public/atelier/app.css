@@ -4152,3 +4152,28 @@ body { font-size: var(--fs-body); }
 .tb-cname{font-weight:700;font-size:13px;color:var(--ink,#111827)}
 .lv-gn{font-size:13px}
 .cb .ph-bar .mp-pop-host>button,.cb .ph-bar .mp-pill{border:0!important;background:none!important;box-shadow:none!important;height:32px}
+
+/* ===== order side: people / statuses / labels as quiet list rows ===== */
+.od .f2-side .od-ch,.od aside .od-ch{border:0;padding:0;margin:0 0 6px;color:var(--ink-3,#6B7280);font-size:12px;font-weight:700}
+.od aside .od-ch b{color:inherit;font-size:12px}
+.od aside .od-ch svg{display:none}
+.od aside .od-card+.od-card{border-top:1px solid var(--line,#E1E4EA);padding-top:14px;margin-top:14px}
+.od aside .od-sub.od-tagh{color:var(--ink-3,#6B7280);font-size:12px;font-weight:700;margin:14px 0 6px}
+.od aside .od-pad{display:flex;flex-direction:column;gap:2px}
+.od aside .od-person,.od aside .od-opts2 .od-o2{display:flex;align-items:center;width:100%;min-height:34px;margin:0;border:0;border-radius:6px;background:none;box-shadow:none;padding:0 8px;gap:8px;font-size:13px;color:var(--ink,#111827)}
+.od aside .od-person:hover,.od aside .od-o2:hover{background:#F1F2F5}
+.od aside .od-person[aria-pressed="true"]{background:#EEEBFB;font-weight:600}
+.od aside .od-opts2{display:flex;flex-direction:column;gap:2px}
+.od aside .od-o2b{flex:1;display:flex;align-items:center;gap:8px;border:0!important;background:none!important;border-radius:0;padding:0;height:34px;font-size:13px;color:inherit;box-shadow:none;text-align:start}
+.od aside .od-o2b i{width:8px;height:8px;border-radius:50%;flex:none}
+.od aside .od-o2:has(.od-o2b[aria-pressed="true"]){background:#EEEBFB}
+.od aside .od-o2b[aria-pressed="true"]{font-weight:600}
+.od aside .od-o2b[aria-pressed="true"]::after{content:"✓";margin-inline-start:auto;color:var(--brand,#3F2FB3);font-weight:700}
+.od aside .od-o2 .lp-ed{opacity:0;width:26px;height:26px}
+.od aside .od-o2:hover .lp-ed,.od aside .od-o2 .lp-ed:focus-visible{opacity:1}
+.od aside .od-tagbar{margin-top:4px;padding:0 8px}
+.od aside .od-pad{display:flex!important;flex-direction:column!important;grid-template-columns:none!important}
+.od aside .od-ch{border-bottom:0!important;padding-bottom:0!important}
+.od aside .od-ch::after{display:none!important}
+.od aside .od-person{flex:none}
+.od aside .od-card:has(.od-person) .od-pad{flex-direction:column!important;flex-wrap:nowrap!important;align-items:stretch!important}
