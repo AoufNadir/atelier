@@ -3707,3 +3707,15 @@ main#main>*{animation:r2fade 140ms ease both}
 /* sidebar: CMYK signature moves to the bottom */
 @media (min-width:1024px){.sidebar.sb2{display:flex;flex-direction:column}.sidebar.sb2>.cmyk{order:99;margin:10px -10px 0!important;height:4px}}
 @media (min-width:1024px){.sidebar.sb2 .sb2-search{display:none!important}.sidebar.sb2 .sb2-ws{margin-bottom:8px}}
+
+/* archive card viewer (Past Work imported from an archive: no money, images only) */
+.aw-sheet{width:min(1000px,96vw)!important}
+.aw-body{padding:20px 24px;overflow:auto;max-height:calc(100vh - 220px)}
+.aw-desc{margin:0 0 12px;color:var(--ink-2);font-size:15px;line-height:1.8}
+.aw-facts{display:flex;flex-wrap:wrap;gap:16px;color:var(--ink-3);font-size:13px;padding-bottom:14px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.aw-f{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface);color:var(--ink-2);text-decoration:none;transition:border-color var(--t-fast),box-shadow var(--t-fast)}
+.aw-f:hover{border-color:var(--primary-line);box-shadow:0 2px 8px rgba(14,23,48,.08)}
+.aw-f img{width:100%;height:120px;object-fit:cover;background:var(--sunken)}
+.aw-ext{height:120px;display:grid;place-items:center;background:var(--sunken);font-weight:800;color:var(--ink-3)}
+.aw-f small{padding:6px 8px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

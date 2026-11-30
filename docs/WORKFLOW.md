@@ -113,3 +113,18 @@ git pull
 wsl -d Ubuntu-24.04 -- bash tools/dev/dc.sh "bench --site test-tour.localhost migrate"
 wsl -d Ubuntu-24.04 -- bash tools/dev/start_test_site.sh test-tour.localhost 8002
 ```
+
+## استيراد أرشيف أعمال إلى «المشاريع» (بلا مال)
+
+- الأداة: `atelier/archive_import.py`. كل عمل في `projects.json` يصير بطاقة «Past Work» مؤرشفة (`is_archive=1`)، فيها العنوان والوصف وتاريخ الأرشيف وصورة الغلاف وبقية الصور كمرفقات خاصة. لا تُنشأ طلبات ولا فواتير ولا تسليمات ولا دفعات ولا قيود، والتقرير يقارن أعدادها وأرصدة العملاء قبل التشغيل وبعده.
+- منع التكرار: `external_id` فريد في البطاقة، وبصمة SHA-256 لكل صورة محفوظة في البطاقة (`archive_files`)؛ الإعادة تُكمل الناقص فقط.
+- العميل: من `decisions.json` (`customer_id`) أو تطابق اسم واحد تام في الموقع؛ وإلا يبقى العمل في «يحتاج قرارًا». الأعمال المعلّمة `existing_project_review` تحتاج `action`: `new` أو `attach` مع `target_doctype` و`target`.
+- التشغيل من WSL (يُنسخ المجلدان إلى الحاوية مرة واحدة، ويعود التقرير إلى مجلد الحزمة):
+
+```
+bash tools/dev/archive_import.sh <site> inventory <مجلد الحزمة>
+bash tools/dev/archive_import.sh <site> dry-run <مجلد الحزمة> <مجلد الصور> [decisions.json]
+bash tools/dev/archive_import.sh <site> pilot   <مجلد الحزمة> <مجلد الصور> decisions.json
+bash tools/dev/archive_import.sh <site> full    <مجلد الحزمة> <مجلد الصور> decisions.json
+```
+- يحتاج `bench migrate` مرة واحدة على كل موقع (حقول الأرشيف في Past Work). الموقع الحقيقي لا يُشغَّل عليه إلا بموافقة صريحة بعد مراجعة تقرير نسخة الاختبار.

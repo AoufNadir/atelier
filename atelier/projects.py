@@ -11,7 +11,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate, nowdate
+from frappe.utils import cint, flt, getdate, nowdate
 
 STATES = ("active", "waiting", "done")
 OLD_MODE = "__old"  # «سابقًا»: money taken before the program, already inside the counted opening balances
@@ -130,18 +130,18 @@ def projects():
 			"column": (columns.get(x.atelier_column) or {}).get("name", ""), "amount": total, "paid": paid,
 			"owed": round(max(0.0, total - paid), 2) if done else 0, "price_pending": bool(r.price_pending),
 			"image": x.atelier_cover or "", "color": x.atelier_cover_color or "", "legacy": 0})
-	past = frappe.get_all("Past Work", fields=["name", "customer", "customer_name", "title", "work_date", "amount", "paid", "image"],
-		order_by="work_date desc", limit=2000)
+	past = frappe.get_all("Past Work", fields=["name", "customer", "customer_name", "title", "work_date", "amount", "paid", "image",
+		"is_archive", "last_work_date"], order_by="work_date desc", limit=2000)
 	_past_owed(past)
 	for p in past:
 		out.append({"kind": "past", "id": p.name, "title": p.title, "customer": p.customer, "customer_name": p.customer_name,
-			"state": "done", "date": str(p.work_date or ""), "due": "", "status": "", "status_color": "", "column": "",
+			"state": "archive" if p.is_archive else "done", "archive": cint(p.is_archive), "last_date": str(p.last_work_date or ""), "date": str(p.work_date or ""), "due": "", "status": "", "status_color": "", "column": "",
 			"amount": flt(p.amount), "paid": round(flt(p.amount) - flt(p.owed), 2), "owed": flt(p.owed), "price_pending": False,
 			"image": p.image or "", "color": "", "legacy": 1})
 	out.sort(key=lambda p: (p["date"] or ""), reverse=True)
 	custs = {}
 	for p in out:
-		c = custs.setdefault(p["customer"], {"customer": p["customer"], "name": p["customer_name"], "active": 0, "waiting": 0, "done": 0, "owed": 0.0, "last": ""})
+		c = custs.setdefault(p["customer"], {"customer": p["customer"], "name": p["customer_name"], "active": 0, "waiting": 0, "done": 0, "archive": 0, "owed": 0.0, "last": ""})
 		c[p["state"]] += 1
 		c["owed"] = round(c["owed"] + flt(p["owed"]), 2)
 		c["last"] = max(c["last"], p["date"] or "")
@@ -304,3 +304,16 @@ def delete_past_work(name):
 		opening.reverse_opening(pw.opening_journal, _("حُذف العمل السابق «{0}»").format(pw.title))
 	frappe.delete_doc("Past Work", name, ignore_permissions=True)
 	return {"deleted": name}
+
+
+@frappe.whitelist()
+def archive_work(name):
+	"""One archive card: its description, dates and images (read only, no money)."""
+	_staff()
+	pw = frappe.get_doc("Past Work", name)
+	pw.check_permission("read")
+	files = frappe.get_all("File", filters={"attached_to_doctype": "Past Work", "attached_to_name": name},
+		fields=["name", "file_name", "file_url", "file_size"], order_by="creation asc", limit=0)
+	return {"id": pw.name, "title": pw.title, "customer": pw.customer, "customer_name": pw.customer_name,
+		"description": pw.description or "", "date": str(pw.work_date or ""), "last_date": str(pw.last_work_date or ""),
+		"source_group": pw.source_group or "", "cover": pw.image or "", "archive": cint(pw.is_archive), "files": files}
