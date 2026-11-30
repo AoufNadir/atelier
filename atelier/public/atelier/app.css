@@ -3790,3 +3790,16 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 .od-o2b[aria-pressed="true"] { background: var(--primary-weak); border-color: var(--primary-line); color: var(--primary); }
 .od-o2 .lp-ed { width: 24px; height: 24px; }
 .od-tagbar { margin-top: 6px; }
+
+/* ==== phone fixes from the full review ==== */
+@media (max-width: 1100px) { .cp-2col { grid-template-columns: minmax(0, 1fr); } .cp-side { position: static; } }
+@media (max-width: 1023px) {
+  .st2-nav button { flex: none; white-space: nowrap; }
+  .st2-nav .st2-grp, .st2-nav > b, .st2-nav > small { display: none; }
+  .st2-line { flex-wrap: wrap; row-gap: 6px; }
+  .st2-line > .input:first-child, .st2-line > input:first-of-type { flex: 1 1 100%; min-width: 0; }
+  .sheet table { display: block; overflow-x: auto; max-width: 100%; }
+  .sheet table th:first-child, .sheet table td:first-child { min-width: 150px; }
+  .sheet table td, .sheet table th { white-space: nowrap; }
+  .sheet table td:first-child { white-space: normal; }
+}

@@ -544,7 +544,7 @@ const PaymentSheet = {
           <span v-if="attempted && errs.customer" class="error-text">{{ errs.customer }}</span>
           <div v-if="owesNow > 0.005" class="sh-note bad">عليه {{ money(owesNow) }} على {{ orders.length }} {{ orders.length === 1 ? 'طلب' : 'طلبات' }}</div></div>
         <div class="field"><label for="p-a" class="req">{{ t('p_amount') }} ({{ t('currency') }})</label>
-          <input id="p-a" class="input num" :class="{invalid: attempted && errs.amount}" type="text" inputmode="decimal" autocomplete="off" v-model="f.amount" placeholder="0.00" enterkeyhint="done">
+          <input id="p-a" class="input num" :class="{invalid: attempted && errs.amount}" type="text" inputmode="decimal" autocomplete="off" v-model="f.amount" placeholder="0" enterkeyhint="done">
           <span v-if="attempted && errs.amount" class="error-text">{{ errs.amount }}</span></div>
         <div class="field"><span class="label">{{ t('p_mode') }}</span>
           <div class="seg" role="group" :aria-label="t('p_mode')"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="f.mode===m.value" @click="f.mode=m.value">{{ m.label }}</button></div></div>
@@ -4864,7 +4864,7 @@ const ExpenseSheet = {
       <template v-else>
         <div v-if="error" class="alert error" role="alert"><Icon name="alert" :size="16"/><span>{{ error }}</span></div>
         <div class="field"><label for="e-a" class="req">{{ t('p_amount') }} ({{ t('currency') }})</label>
-          <input id="e-a" class="input num" :class="{invalid: attempted && errs.amount}" type="text" inputmode="decimal" autocomplete="off" v-model="f.amount" placeholder="0.00" enterkeyhint="next">
+          <input id="e-a" class="input num" :class="{invalid: attempted && errs.amount}" type="text" inputmode="decimal" autocomplete="off" v-model="f.amount" placeholder="0" enterkeyhint="next">
           <span v-if="attempted && errs.amount" class="error-text">{{ errs.amount }}</span></div>
         <div class="field"><label for="e-d" class="req">{{ t('e_desc') }}</label>
           <input id="e-d" class="input" :class="{invalid: attempted && errs.description}" type="text" v-model="f.description" :placeholder="t('e_desc_ph')" enterkeyhint="next">
@@ -4937,7 +4937,7 @@ function offerPayment(c) {
 const CollectSheet = {
   props: ["opts"],
   setup(props) {
-    const o = props.opts, left = +(o.total - o.paid).toFixed(2), amount = ref(left), mode = ref((state.boot.modes || [])[0]?.value || "Cash"), busy = ref(false), err = ref(null);
+    const o = props.opts, left = +(o.total - o.paid).toFixed(2), amount = ref(Number.isFinite(left) ? left : ""), mode = ref((state.boot.modes || [])[0]?.value || "Cash"), busy = ref(false), err = ref(null);
     const got = computed(() => Math.min(left, parseAmount(amount.value) || 0));
     const close = () => (state.sheet = null);
     const save = async () => { if (!(got.value > 0)) return close(); busy.value = true; err.value = null;
@@ -4976,7 +4976,7 @@ const OpeningSheet = {
     return { cust, d, err, busy, amount, date, remark, undo, why, close, save, reverse, money, maxDate: todayISO(), parseAmount };
   },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet stk-collect" @submit.prevent="save"><div class="sh-head"><div><h2>دين سابق</h2><span class="muted">{{ opts.title }} · {{ cust ? 'ما كان عليه' : 'ما كان علينا له' }} قبل بدء العمل على رقمي</span></div></div>
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet stk-collect" @submit.prevent="save"><div class="sh-head"><div><h2>دين سابق</h2><span class="muted">{{ opts.title }} · {{ cust ? 'ما كان عليه' : 'ما كان علينا له' }} قبل بدء العمل بالبرنامج</span></div></div>
     <div v-if="err" class="alert error">{{ err }}</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label for="op-a">المبلغ (دج)</label><input id="op-a" class="input" inputmode="decimal" v-model="amount" required></div>
       <div class="field"><label for="op-d">بتاريخ</label><input id="op-d" class="input" type="date" v-model="date" :max="maxDate"></div></div>
@@ -5092,7 +5092,7 @@ const ReturnSheet = {
 const SupplierPaySheet = {
   props: ["opts"],
   setup(props) {
-    const o = props.opts, left = +(+o.outstanding).toFixed(2), amount = ref(left), mode = ref((state.boot.modes || [])[0]?.value || "Cash"), busy = ref(false), err = ref(null);
+    const o = props.opts, left = +(+o.outstanding).toFixed(2), amount = ref(Number.isFinite(left) ? left : ""), mode = ref((state.boot.modes || [])[0]?.value || "Cash"), busy = ref(false), err = ref(null);
     // never change the typed amount silently: zero, negative or more than owed is refused with a reason
     const typed = computed(() => parseAmount(amount.value));
     const problem = computed(() => (String(amount.value).trim() === "" ? "اكتب المبلغ" : !(typed.value > 0) ? "المبلغ يجب أن يكون أكبر من صفر"
