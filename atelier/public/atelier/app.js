@@ -4345,6 +4345,8 @@ const SettingsPage = {
       <div class="st2-search"><Icon name="search" :size="15"/><input v-model="sq" placeholder="ابحث في الإعدادات" aria-label="ابحث في الإعدادات" @keydown.enter.prevent="sres[0] && goSearch(sres[0])"></div>
       <div v-if="sq.trim()" class="st2-res"><button v-for="x in sres" :key="x.tab + x.sec" type="button" @click="goSearch(x)">{{ x.sec }}<small>{{ x.page }}</small></button>
         <span v-if="!sres.length" class="muted">لا نتيجة.</span></div>
+      <select class="input st2-msel" :value="tab" aria-label="قسم الإعدادات" @change="switchTab($event.target.value)">
+        <optgroup v-for="g in SETTINGS_GROUPS" :key="g[0]" :label="g[0]"><option v-for="x in g[1]" :key="x[0]" :value="x[0]">{{ x[2] }}</option></optgroup></select>
       <template v-for="g in SETTINGS_GROUPS" :key="g[0]">
         <span class="st2-group">{{ g[0] }}</span>
         <button v-for="x in g[1]" :key="x[0]" type="button" :aria-current="tab === x[0] ? 'page' : null" @click="switchTab(x[0])"><Icon :name="x[1]" :size="17"/>{{ x[2] }}

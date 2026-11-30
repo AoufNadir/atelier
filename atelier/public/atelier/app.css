@@ -3521,3 +3521,32 @@ body { font-size: var(--fs-body); }
 .cb .tc4 .tc4-row{margin-top:8px!important;min-height:20px!important}
 .cb .tc4 .tc4-row.tc4-sub{margin-top:6px!important}
 .cb .tc4 .tc-cover {height:64px;border-radius:8px 8px 0 0}
+
+/* ===================================================================
+   AUDIT batch 1 — usability
+   =================================================================== */
+/* 1 · windows on touch screens: 44px actions, 40px fields */
+@media (max-width:1023px){
+  :is(.sheet,.od,.overlay) :is(.sh-foot,.od-ft,.cs2-foot,.f2-foot) :is(.cl-btn,.btn){min-height:var(--control-h-touch)!important;height:var(--control-h-touch)!important;padding-inline:16px}
+  :is(.sheet,.od,.overlay) :is(.sh-foot,.od-ft,.cs2-foot,.f2-foot) .cl-btn.primary{flex:1 1 auto;justify-content:center}
+  :is(.sheet,.od,.overlay) :is(input.input,select.input,select,.unit-wrap input,.lp-btn){min-height:40px!important;height:40px!important}
+}
+/* 2 · settings sections: one dropdown on the phone */
+.st2-msel{display:none}
+@media (max-width:760px){
+  .st2-nav>button,.st2-nav>.st2-group,.st2-nav>.st2-search,.st2-nav>.st2-res{display:none!important}
+  .st2-msel{display:block;width:100%;height:40px;font-weight:600}
+  .st2-nav{overflow:visible!important;padding:8px 16px!important}
+}
+/* 3 · popovers never leave the phone screen: open from the bottom */
+@media (max-width:760px){
+  .cl-pop,.pj-cpop,.mp-pop,.tm-pop{position:fixed!important;inset-inline:8px!important;left:8px!important;right:8px!important;top:auto!important;bottom:calc(8px + env(safe-area-inset-bottom))!important;
+    width:auto!important;max-width:none!important;max-height:70vh;overflow:auto;z-index:200!important;border-radius:12px!important;box-shadow:0 -8px 32px rgba(14,23,48,.22)!important}
+}
+/* 4 · calendar: readable stage, quiet today, counts as text */
+.cal2-st{color:var(--ink-2)!important;display:inline-flex;align-items:center;gap:5px;font-weight:600}
+.cal2-st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
+.cal2-day.today{border-color:var(--primary-line)!important;box-shadow:inset 0 3px 0 var(--accent)!important}
+.cal2-day.today .cal2-num{background:none!important;color:var(--ink)!important;font-weight:800;padding:0!important;border-bottom:2px solid var(--accent);border-radius:0!important}
+.cal2-cnt{background:none!important;color:var(--ink-3)!important;padding:0!important;font-weight:600}
+.cal2-cnt.full{color:var(--warning)!important;font-weight:700}
