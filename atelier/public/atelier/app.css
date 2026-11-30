@@ -3803,3 +3803,53 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
   .sheet table td, .sheet table th { white-space: nowrap; }
   .sheet table td:first-child { white-space: normal; }
 }
+
+/* ==== one window, Odoo-like (approved: A + C) ==== wide, label beside the field, a side summary with the numbers that matter,
+   x in the head, two buttons at the foot (main action, then cancel), no explanation boxes */
+.overlay .sheet.form2 { width: min(860px, calc(100vw - 32px)); max-width: none; padding: 0; gap: 0; }
+.overlay .sheet.form2 > * { margin-inline: 0; }
+.form2 .sh-head { display: flex; align-items: center; gap: 12px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
+.form2 .sh-head h2 { font-size: var(--fs-figure); font-weight: 700; margin: 0; }
+.form2 .sh-head .muted { font-size: var(--fs-meta); }
+.form2 .sh-head > .cl-btn.icon, .form2 .sh-head > .f2-x { margin-inline-start: auto; }
+.f2-body { display: grid; grid-template-columns: minmax(0, 1fr) 250px; min-height: 0; }
+.f2-body.solo { grid-template-columns: minmax(0, 1fr); }
+.f2-main { padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.f2-side { background: var(--bg); border-inline-start: 1px solid var(--line); padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.f2-side .k { display: block; font-size: var(--fs-cap); color: var(--ink-3); margin-bottom: 2px; }
+.f2-side .v { font-size: var(--fs-figure); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.f2-side .v.bad { color: var(--danger); } .f2-side .v.ok { color: var(--success); } .f2-side .v.sm { font-size: var(--fs-table); font-weight: 600; }
+.form2 .field, .form2 .cl-fgroup { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; column-gap: 16px; row-gap: 4px; margin: 0; }
+.form2 .field > label, .form2 .field > .label, .form2 .cl-fgroup > span:first-child { font-size: var(--fs-table); font-weight: 600; color: var(--ink-2); margin: 0; }
+.form2 .field > :not(label):not(.label), .form2 .cl-fgroup > :not(span:first-child) { grid-column: 2; }
+.form2 .field > label.req::after { content: none; }
+.form2 .error-text { grid-column: 2; }
+.form2 .f2-amt .input { font-size: var(--fs-section); font-weight: 700; height: 44px; }
+.form2 .f2-sec { font-size: var(--fs-meta); font-weight: 700; color: var(--primary); border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-top: 6px; }
+/* method and other short choices: radio row */
+.form2 .seg, .form2 .stk-modes, .form2 .pw-modes { display: flex; flex-wrap: wrap; gap: 6px 20px; background: none; border: 0; padding: 0; height: auto; overflow: visible; }
+.form2 .seg button, .form2 .stk-modes button, .form2 .pw-modes button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-table); color: var(--ink); min-height: 32px; }
+.form2 .seg button::before, .form2 .stk-modes button::before, .form2 .pw-modes button::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-strong); box-sizing: border-box; flex: none; }
+.form2 .seg button[aria-pressed="true"]::before, .form2 .stk-modes button[aria-pressed="true"]::before, .form2 .pw-modes button[aria-pressed="true"]::before { border: 5px solid var(--primary); }
+.form2 .seg button[aria-pressed="true"], .form2 .stk-modes button[aria-pressed="true"], .form2 .pw-modes button[aria-pressed="true"] { background: none; color: var(--ink); font-weight: 600; }
+.form2 .seg button:focus-visible, .form2 .stk-modes button:focus-visible { box-shadow: var(--focus); border-radius: var(--r-sm); }
+.form2 .sh-foot { display: flex; gap: 8px; justify-content: flex-start; padding: 12px 22px; border-top: 1px solid var(--line); background: var(--surface); margin: 0; }
+.form2 .sh-note, .form2 .mv-note, .form2 .sh-explain, .form2 .stk-hint, .form2 .info-box { display: none; }
+.form2 .alert { margin: 0; }
+@media (max-width: 760px) {
+  .f2-body { grid-template-columns: minmax(0, 1fr); }
+  .f2-side { order: -1; border-inline-start: 0; border-bottom: 1px solid var(--line); flex-direction: row; flex-wrap: wrap; gap: 12px 24px; padding: 14px 16px; }
+  .f2-side .v { font-size: var(--fs-section); }
+  .form2 .field, .form2 .cl-fgroup { grid-template-columns: minmax(0, 1fr); }
+  .form2 .field > :not(label):not(.label), .form2 .cl-fgroup > :not(span:first-child), .form2 .error-text { grid-column: 1; }
+  .f2-main { padding: 16px; }
+}
+.overlay .sheet.form2 .seg, .overlay .sheet.form2 .stk-modes, .overlay .sheet.form2 .pw-modes { border: 0 !important; background: none !important; box-shadow: none !important; height: auto !important; border-radius: 0 !important; }
+.overlay .sheet.form2 .seg button, .overlay .sheet.form2 .stk-modes button, .overlay .sheet.form2 .pw-modes button { border: 0 !important; background: none !important; height: auto !important; padding: 0 !important; box-shadow: none !important; }
+.form2 .hint, .form2 .cap { display: none; }
+.form2 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.f2-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-meta); }
+.f2-tbl th { text-align: start; color: var(--ink-3); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.f2-tbl td { padding: 8px; border-bottom: 1px solid var(--sunken); vertical-align: middle; }
+.f2-tbl .n { text-align: end; }
+@media (max-width: 760px) { .f2-tbl { display: block; overflow-x: auto; } }
