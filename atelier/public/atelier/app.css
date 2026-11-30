@@ -3952,3 +3952,32 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 .od-addb, .od-sec, .od-sec.has { background: none !important; border: 0 !important; padding: 0 4px !important; height: 30px; color: var(--primary); font-size: var(--fs-table); font-weight: 600; gap: 6px; box-shadow: none; }
 .od-addb:hover, .od-sec:hover { background: none !important; text-decoration: underline; text-underline-offset: 4px; }
 .od-sec.on { background: none !important; color: var(--ink-2); }
+
+/* ==== order window in the shared identity: sections instead of boxed cards, quiet customer line, no key hints ==== */
+.od .od-card { background: none !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
+.od .od-ch { padding: 0 0 6px !important; border-bottom: 1px solid var(--line) !important; background: none !important; }
+.od .od-ch > b { font-size: var(--fs-meta); font-weight: 700; color: var(--primary); }
+.od .od-ch > svg { display: none; }
+.od .od-pad { padding: 10px 0 0 !important; }
+.od .od-main, .od .od-side { gap: 18px; }
+.od .od-bd { background: var(--surface); }
+.od .od-side { background: var(--bg); border-inline-start: 1px solid var(--line); padding: 18px !important; }
+.od-cmeta { display: block; font-size: var(--fs-meta); color: var(--ink-3); margin-top: 2px; }
+.od-cmeta .bad { color: var(--danger); font-weight: 700; }
+.od-lock2 { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-meta); color: var(--warning); font-weight: 600; }
+.od .od-kbd { display: none; }
+.od .od-ft { gap: 8px; }
+/* who works on it: compact toggles like the statuses */
+.od .od-person { height: 32px; min-height: 32px; padding: 0 10px 0 6px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); font-size: var(--fs-meta); }
+.od .od-person[aria-pressed="true"] { background: var(--primary-weak); border-color: var(--primary-line); color: var(--primary); }
+.od .od-people, .od .od-persons { display: flex; flex-wrap: wrap; gap: 6px; }
+/* most ordered: text links */
+.od .od-sug { background: none !important; border: 0 !important; height: auto !important; padding: 2px 4px !important; color: var(--primary) !important; font-weight: 600; }
+.od .od-sug:hover { text-decoration: underline; text-underline-offset: 4px; }
+.od .od-card:has(.od-person) .od-pad { display: flex; flex-wrap: wrap; gap: 6px; }
+.od .od-person .avatar, .od .od-person img { width: 22px; height: 22px; }
+.od .bd-chips:not(.od-due-chips) { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.od .bd-chips:not(.od-due-chips) .bd-chip { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-table); min-height: 30px; }
+.od .bd-chips:not(.od-due-chips) .bd-chip::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-strong); box-sizing: border-box; }
+.od .bd-chips:not(.od-due-chips) .bd-chip[aria-pressed="true"]::before { border: 5px solid var(--primary); }
+.od .od-person { width: auto !important; flex: none !important; display: inline-flex !important; align-items: center; gap: 6px; }

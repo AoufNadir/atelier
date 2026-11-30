@@ -1190,7 +1190,7 @@ const BoardPanel = {
     <form class="od" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : save(false)">
       <header class="od-hd"><a v-if="ed && ed.cover" class="od-ic od-cov" :href="ed.cover" target="_blank" rel="noopener" title="عرض صورة الغلاف"><img :src="ed.cover" alt=""></a>
         <span v-else-if="ed && ed.cover_color" class="od-ic od-cov" :style="{background: ed.cover_color}"><b>{{ (f.subject || ed.title || '?').trim().charAt(0).toUpperCase() }}</b></span>
-        <span v-else class="od-ic"><Icon name="file" :size="22"/></span>
+
         <div v-if="editing"><h2 id="od-h">{{ ed && ed.title ? ed.title : 'الطلب' }}</h2><span class="m">{{ ed ? ed.name : 'جارٍ التحميل…' }}</span></div>
         <template v-if="editing && ed">
           <span class="spacer"></span>
@@ -1213,8 +1213,8 @@ const BoardPanel = {
             <div v-if="f.customer && !pickCust" class="od-cust">
               <span class="od-av">{{ initialOf(f.customer.customer_name) }}</span>
               <div style="flex:1;min-width:0">
-                <div class="od-cn"><b>{{ f.customer.customer_name }}</b><span class="od-tag">{{ customerType === 'Company' ? 'مؤسسة' : 'فرد' }}</span><span v-if="!worker" class="od-tag pri">{{ customerType === 'Company' ? 'أسعار المؤسسات' : 'أسعار الأفراد' }}</span>
-                  <span v-if="credit && credit.owes > 0.005" class="od-tag bad">عليه {{ fig(credit.owes) }} دج</span></div>
+                <div class="od-cn"><b>{{ f.customer.customer_name }}</b></div>
+                <span class="od-cmeta">{{ customerType === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="!worker"> · {{ customerType === 'Company' ? 'أسعار المؤسسات' : 'أسعار الأفراد' }}</template><template v-if="credit && credit.owes > 0.005"> · <b class="bad">عليه {{ fig(credit.owes) }} دج</b></template></span>
                 <span v-if="f.customer.mobile_no" class="m" dir="ltr">{{ f.customer.mobile_no }}</span></div>
               <button v-if="!editing" type="button" class="cl-link" @click="pickCust = true">تغيير العميل</button></div>
             <div v-else class="f"><label for="qo-customer">العميل</label><CustomerField v-model="f.customer" @input="onCustomerInput"/>
@@ -1229,7 +1229,7 @@ const BoardPanel = {
 
           <section class="od-card">
             <div class="od-ch"><Icon name="orders" :size="18"/><b>البنود</b><span class="m od-r hint">اكتب الوصف بحرية — تظهر اقتراحات من قائمة الأسعار</span></div>
-            <div v-if="locked" class="alert warn od-lock">البنود مقفلة: صدر لهذا الطلب {{ ed.lines_locked.join('، ') }}. يمكنك تعديل الباقي.</div>
+            <div v-if="locked" class="od-lock2" :title="'صدر لهذا الطلب ' + ed.lines_locked.join('، ')"><Icon name="alert" :size="14"/>البنود مقفلة ({{ ed.lines_locked.join('، ') }})</div>
             <div v-if="tpls.length && !editing" class="od-tpls" role="group" aria-label="ابدأ من قالب"><span class="m">من قالب:</span>
               <span v-for="tp in tpls" :key="tp.id" class="od-tpl" :class="{on: tplOn === tp.id}"><button type="button" :aria-pressed="tplOn === tp.id" @click="useTpl(tp)">{{ tp.title }}<span class="m">{{ (tp.lines || []).length }} بند<template v-if="(tp.checklist || []).length"> · {{ tp.checklist.length }} مهام</template></span></button>
                 <button type="button" class="od-tpl-x" :aria-label="'حذف القالب ' + tp.title" @click="dropTpl(tp)">×</button></span>
@@ -1381,15 +1381,14 @@ const BoardPanel = {
         </aside>
       </div>
       <footer class="od-ft">
-        <template v-if="!worker"><div class="od-big"><span>{{ taxRate ? 'المجموع مع الرسم' : 'المجموع' }}</span><b>{{ money(gross) }}</b></div>
-        <div class="od-big"><span>الباقي</span><b :class="{bad: remain > 0.005}">{{ money(Math.max(0, remain)) }}</b></div></template>
+        <button v-if="editing" type="button" class="cl-btn primary od-btn" @click="closeEdit">إغلاق</button>
+        <template v-else><button type="submit" class="cl-btn primary od-btn" :disabled="saving" title="Ctrl + Enter">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الطلب' }}</button>
+          <button type="button" class="cl-btn od-btn" :disabled="saving" @click="save(true)">حفظ وفتح البطاقة</button>
+          <button type="button" class="cl-btn od-btn" title="Esc" @click="cancelNew">إلغاء</button></template>
         <div v-if="error" class="alert error od-err" role="alert">{{ error }}</div>
         <span class="spacer"></span>
-        <span v-if="!editing" class="od-kbd"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> حفظ · <kbd>Esc</kbd> إغلاق</span><span v-else class="od-kbd hint">كل تعديل يُحفظ مباشرة</span>
-        <button v-if="editing" type="button" class="cl-btn primary od-btn" @click="closeEdit">إغلاق</button>
-        <button v-else type="button" class="cl-btn od-btn" @click="cancelNew">إلغاء</button>
-        <button v-if="!editing" type="button" class="cl-btn od-btn" :disabled="saving" @click="save(true)">حفظ وفتح البطاقة</button>
-        <button v-if="!editing" type="submit" class="cl-btn primary od-btn" :disabled="saving">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الطلب' }}</button>
+        <template v-if="!worker"><div class="od-big"><span>{{ taxRate ? 'المجموع مع الرسم' : 'المجموع' }}</span><b>{{ money(gross) }}</b></div>
+        <div class="od-big"><span>الباقي</span><b :class="{bad: remain > 0.005}">{{ money(Math.max(0, remain)) }}</b></div></template>
       </footer>
     </form>
     </div>
