@@ -3753,3 +3753,5 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
   .pj-sheet .pj-t td:nth-child(5) { order: 6; } .pj-sheet .pj-t td:nth-child(7) { order: 7; } .pj-sheet .pj-t td:nth-child(8) { order: 8; grid-column: 1 / -1; }
   .pj-sheet .pj-t td:nth-child(8) > .m { display: none; }
 }
+/* the sidebar always fills the visible height, at any text size */
+@media (min-width: 1024px) { .sidebar { height: 100vh; height: calc(100dvh / var(--zoom, 1)); max-height: calc(100dvh / var(--zoom, 1)); overflow-y: auto; } }

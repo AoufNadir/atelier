@@ -1714,8 +1714,11 @@ const Board = {
     // the board fills exactly what is left of the screen: the sideways scrollbar stays at the screen's bottom edge
     // (any zoom, any number of cards) and each column scrolls up and down on its own
     const colsEl = ref(null), colsH = ref(0);
+    // screen pixels per CSS pixel measured on the board itself: right with any zoom, whatever the browser reports
     const fitCols = () => { const el = colsEl.value; if (!el || window.innerWidth < 1024) { colsH.value = 0; return; }
-      const z = zoomOf(), top = el.getBoundingClientRect().top; colsH.value = Math.max(260, Math.floor(window.innerHeight / z - top - 4)); };
+      const r = el.getBoundingClientRect(), css = parseFloat(getComputedStyle(el).height) || 0, k = css > 0 && r.height > 0 ? r.height / css : zoomOf();
+      const h = Math.max(260, Math.floor((window.innerHeight - r.top) / k - 6));
+      if (Math.abs(h - colsH.value) > 1) colsH.value = h; };
     let fitTimer = null; const fitSoon = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitCols, 60); };
     // the top edge also moves without a resize (summary opened, filters shown, zoom changed): a light re-check
     let fitTick = null;
