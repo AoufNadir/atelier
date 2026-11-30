@@ -185,6 +185,9 @@ doc_events = {
 	"Sales Order": {"on_update": "atelier.folders.on_card", "on_update_after_submit": "atelier.folders.on_card"},
 	"File": {"after_insert": "atelier.folders.on_file"},
 }
+# a finished job recorded later keeps its real date (only while atelier.projects sets the flag)
+for _dt in ("Sales Order", "Delivery Note", "Sales Invoice", "Payment Entry"):
+	doc_events.setdefault(_dt, {})["before_validate"] = "atelier.projects.backdate"
 
 # doc_events = {
 # 	"*": {

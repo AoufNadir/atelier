@@ -25,10 +25,12 @@ class TestProjects(unittest.TestCase):
 
 	def test_past_works(self):
 		old = str(add_days(nowdate(), -60))
+		frappe.db.set_default("atelier_start_date", str(nowdate()))  # everything before today is from before the program
+		self.addCleanup(frappe.db.set_default, "atelier_start_date", None)
 		res = projects.save_past_works(json.dumps([
 			{"customer": "عميل سابق اختبار", "title": "هوية بصرية", "amount": 45000, "paid": 0, "state": "done", "date": old, "image": "/files/x.png"},
 			{"customer": "عميل سابق اختبار", "title": "شعار", "amount": 18000, "paid": 18000, "state": "done", "date": old},
-			{"customer": "عميل سابق اختبار", "title": "مطوية", "amount": 7000, "paid": 3000, "state": "active"},
+			{"customer": "عميل سابق اختبار", "title": "مطوية", "amount": 7000, "paid": 3000, "mode": projects.OLD_MODE, "state": "active"},
 			{"customer": "عميل سابق اختبار", "title": "لافتة", "amount": 12000, "paid": 0, "state": "waiting"},
 		], ensure_ascii=False))
 		self.assertEqual(res["saved"], 4)
@@ -80,3 +82,37 @@ class TestProjects(unittest.TestCase):
 		self.assertEqual(frappe.db.get_value("Sales Order", so2, "customer"), cid)
 		self.assertIn(frappe.db.get_value("Sales Order", so2, "atelier_column"), [c["id"] for c in cols])
 		self.assertEqual(frappe.db.count("Customer", {"customer_name": "عميل موجود للأعمال السابقة"}), 1)
+
+	def test_done_project_by_date(self):
+		frappe.db.set_default("atelier_start_date", str(add_days(nowdate(), -20)))
+		try:
+			mode = api.all_modes()[0][0]
+			day = str(add_days(nowdate(), -3))
+			res = projects.save_past_works(json.dumps([
+				{"customer": "عميل مشروع منجز", "title": "مطوية بعد البداية", "amount": 6500, "paid": 3000, "mode": mode, "state": "done", "date": day},
+				{"customer": "عميل مشروع منجز", "title": "شعار قبل البداية", "amount": 9000, "paid": 4000, "state": "done", "date": str(add_days(nowdate(), -60))},
+				{"customer": "عميل مشروع منجز", "title": "جارٍ مدفوع الآن", "amount": 5000, "paid": 1000, "mode": mode, "state": "active"},
+				{"customer": "عميل مشروع منجز", "title": "جارٍ مدفوع سابقًا", "amount": 4000, "paid": 500, "mode": projects.OLD_MODE, "state": "active"},
+			], ensure_ascii=False))
+			kinds = [r["kind"] for r in res["rows"]]
+			self.assertEqual(kinds, ["sale", "past", "order", "order"])
+			so = res["rows"][0]["id"]
+			self.assertEqual(str(frappe.db.get_value("Sales Order", so, "transaction_date")), day)
+			inv = frappe.get_doc("Sales Invoice", frappe.db.get_value("Sales Invoice Item", {"sales_order": so, "docstatus": 1}, "parent"))
+			self.assertEqual(str(inv.posting_date), day)
+			self.assertAlmostEqual(flt(inv.outstanding_amount), 3500, places=2)
+			pe = frappe.db.get_value("Payment Entry", {"atelier_order": so, "docstatus": 1}, "name")
+			self.assertEqual(str(frappe.db.get_value("Payment Entry", pe, "posting_date")), day)
+			# the advance taken now is a payment; the one taken before the program is not
+			live = res["rows"][2]["id"]
+			self.assertTrue(frappe.db.exists("Payment Entry", {"atelier_order": live, "docstatus": 1}))
+			was = res["rows"][3]["id"]
+			self.assertFalse(frappe.db.exists("Payment Entry", {"atelier_order": was, "docstatus": 1}))
+			cust = frappe.db.get_value("Customer", {"customer_name": "عميل مشروع منجز"})
+			# debts: 3,500 left on the sale + 5,000 old debt; credits: 1,000 + 500 advances
+			self.assertAlmostEqual(_bal(cust), 3500 + 5000 - 1000 - 500, places=2)
+			self.assertFalse(frappe.flags.get("atelier_backdate"))
+			with self.assertRaises(frappe.ValidationError):
+				projects.save_past_works(json.dumps([{"customer": "عميل مشروع منجز", "title": "بلا طريقة", "amount": 100, "paid": 50, "state": "done", "date": day}], ensure_ascii=False))
+		finally:
+			frappe.db.set_default("atelier_start_date", None)

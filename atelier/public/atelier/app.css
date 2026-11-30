@@ -3723,3 +3723,15 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 /* the past-works window grows with its rows and the page scrolls, so a list opened in the last row is never cut */
 .pj-sheet { overflow: visible; max-height: none; }
 .overlay:has(> .pj-sheet) { overflow-y: auto; align-items: flex-start; padding: 24px 16px; }
+/* done-project window: payment method chips, sale / old tag, start date */
+.pw-modes { display: flex; gap: 4px; flex-wrap: wrap; }
+.pw-modes button { height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink-2); font: inherit; font-size: var(--fs-cap); font-weight: 600; cursor: pointer; }
+.pw-modes button[aria-pressed="true"] { background: var(--primary-weak); border-color: var(--primary-line); color: var(--primary); }
+.pw-dash { display: block; text-align: center; padding-top: 8px; }
+.pw-tag { display: inline-flex; margin-top: 4px; font-size: var(--fs-cap); font-weight: 600; padding: 0 6px; border-radius: var(--r-sm); line-height: 20px; }
+.pw-tag.old { background: var(--sunken); color: var(--ink-2); }
+.pw-tag.new { background: var(--info-weak); color: var(--info); }
+.pw-sum { font-size: var(--fs-meta); color: var(--ink-2); } .pw-sum b { color: var(--ink); }
+.pw-start { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-meta); color: var(--ink-3); } .pw-start b { color: var(--ink); }
+.pw-start .input { height: 32px; min-height: 32px; width: 150px; }
+.pj-sheet { width: min(1280px, calc(100vw - 32px)); }

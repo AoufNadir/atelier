@@ -1552,3 +1552,4 @@ from atelier.setup_wizard import setup_hide, setup_skip, setup_status  # noqa: E
 from atelier.simple import password_by_link, set_user_password, tour_mark  # noqa: E402, F401
 from atelier.projects import delete_past_work, projects, save_past_works  # noqa: E402, F401
 from atelier.simple import delete_board_column, save_board_column  # noqa: E402, F401
+from atelier.projects import set_program_start  # noqa: E402, F401

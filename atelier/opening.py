@@ -83,7 +83,7 @@ def add_opening(party_type, party, amount, date=None, remark=""):
 	date = date or nowdate()
 	if getdate(date) > getdate(nowdate()):
 		frappe.throw(_("تاريخ الدين السابق لا يكون في المستقبل"))
-	note = (remark or "").strip() or _("دين سابق (قبل رقمي)")
+	note = (remark or "").strip() or _("دين سابق")
 	name = _journal(party_type, party, amount, date, _("دين سابق: {0}").format(note) if not note.startswith(_("دين سابق")) else note)
 	frappe.get_doc(party_type, party).add_comment("Comment", _("سجّل دينًا سابقًا {0} — {1}").format(
 		frappe.format_value(amount, {"fieldtype": "Currency"}), name))

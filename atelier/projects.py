@@ -14,6 +14,49 @@ from frappe import _
 from frappe.utils import flt, getdate, nowdate
 
 STATES = ("active", "waiting", "done")
+OLD_MODE = "__old"  # «سابقًا»: money taken before the program, already inside the counted opening balances
+
+
+def program_start():
+	"""The day the shop started using the program: set by the manager, else the day the first record was created."""
+	d = frappe.db.get_default("atelier_start_date")
+	if d:
+		return getdate(d)
+	first = [frappe.db.sql(f"select min(creation) from `tab{dt}` where docstatus < 2")[0][0] for dt in ("Sales Order", "Payment Entry", "Journal Entry")]
+	first = [getdate(x) for x in first if x]
+	return min(first) if first else getdate(nowdate())
+
+
+@frappe.whitelist(methods=["POST"])
+def set_program_start(date):
+	_manager()
+	d = getdate(date)
+	if d > getdate(nowdate()):
+		frappe.throw(_("تاريخ البداية في المستقبل"))
+	frappe.db.set_default("atelier_start_date", str(d))
+	return str(d)
+
+
+def backdate(doc, method=None):
+	"""A sale recorded after the fact keeps its real date (order, delivery, invoice and payment)."""
+	d = frappe.flags.get("atelier_backdate")
+	if not d:
+		return
+	if doc.doctype == "Sales Order":
+		doc.transaction_date = d
+		for row in doc.get("items") or []:
+			if row.delivery_date and getdate(row.delivery_date) < getdate(d):
+				row.delivery_date = d
+		if doc.delivery_date and getdate(doc.delivery_date) < getdate(d):
+			doc.delivery_date = d
+	elif doc.doctype in ("Delivery Note", "Sales Invoice", "Payment Entry"):
+		doc.posting_date = d
+		if doc.doctype != "Payment Entry":
+			doc.set_posting_time = 1
+		if doc.doctype == "Sales Invoice" and doc.due_date and getdate(doc.due_date) < getdate(d):
+			doc.due_date = d
+		if doc.doctype == "Payment Entry" and doc.get("reference_date"):
+			doc.reference_date = d
 
 
 def _staff():
@@ -106,7 +149,8 @@ def projects():
 	aside = next((x for x in cfg.get("statuses") or [] if x.get("aside")), None)
 	stages = {"columns": [{"id": c["id"], "name": c.get("name") or c["id"], "color": c.get("color") or ""} for c in cfg["columns"]
 		if not c.get("deliver") and not c.get("hidden")], "waiting": aside["name"] if aside else "", "deliver": (columns.get(deliver) or {}).get("name", "")}
-	return {"projects": out, "customers": sorted(custs.values(), key=lambda c: c["last"], reverse=True), "stages": stages}
+	return {"projects": out, "customers": sorted(custs.values(), key=lambda c: c["last"], reverse=True), "stages": stages,
+		"start": str(program_start())}
 
 
 # ---------------------------------------------------------------- the jobs that existed before رقمي
@@ -140,7 +184,7 @@ def _prepaid(so, customer, amount, date):
 	from erpnext.accounts.party import get_party_account
 
 	je = frappe.get_doc({"doctype": "Journal Entry", "voucher_type": "Journal Entry", "company": company, "posting_date": date,
-		"user_remark": _("دُفع قبل رقمي على «{0}»").format(frappe.db.get_value("Sales Order", so, "atelier_subject") or so)[:140],
+		"user_remark": _("دُفع سابقًا على «{0}»").format(frappe.db.get_value("Sales Order", so, "atelier_subject") or so)[:140],
 		"accounts": [
 			{"account": opening._opening_account(company), "debit_in_account_currency": amount},
 			{"account": get_party_account("Customer", customer, company), "party_type": "Customer", "party": customer,
@@ -168,9 +212,17 @@ def _save_one(r, cfg):
 	date = getdate(r.get("date") or nowdate())
 	if date > getdate(nowdate()) and state == "done":
 		frappe.throw(_("تاريخ التسليم في المستقبل في «{0}»").format(title))
+	from atelier import api
+
+	mode = r.get("mode") or ""
+	old = (state == "done" and date < program_start()) or (state != "done" and mode == OLD_MODE)
+	if paid > 0.005 and not old and mode not in [m[0] for m in api.all_modes()]:
+		frappe.throw(_("اختر طريقة الدفع في «{0}»").format(title))
 	cid = r.get("customer_id")
 	customer = cid if cid and frappe.db.exists("Customer", cid) else _customer(r.get("customer"))
 	image = (r.get("image") or "").strip()[:500] or None
+	if state == "done" and not old:
+		return _sale(customer, title, amount, paid, mode, date, image, r, cfg)
 	if state == "done":
 		pw = frappe.get_doc({"doctype": "Past Work", "customer": customer, "title": title, "work_date": date, "amount": amount,
 			"paid": paid, "image": image, "note": (r.get("note") or "").strip()[:500] or None})
@@ -186,15 +238,37 @@ def _save_one(r, cfg):
 	status = [aside["id"]] if state == "waiting" and aside else [steps[1]["id"]] if len(steps) > 1 else []
 	work = [c["id"] for c in cfg["columns"] if not c.get("deliver") and not c.get("hidden")]
 	column = r.get("column") if state == "active" and r.get("column") in work else _stage_column(cfg, state)
+	live = paid > 0.005 and not old  # an advance taken now goes into its cash box like any advance
 	res = simple.quick_order(json.dumps({"customer": customer, "subject": title, "delivery_date": r.get("due") or None,
-		"lines": [{"text": title, "qty": 1, "rate": amount if amount else ""}], "advance": 0,
+		"lines": [{"text": title, "qty": 1, "rate": amount if amount else ""}], "advance": paid if live else 0, "mode": mode if live else None,
 		"column": column, "status": status}, ensure_ascii=False))
 	so = res["sales_order"]
 	if image:
 		frappe.db.set_value("Sales Order", so, "atelier_cover", image)
-	if paid > 0.005:
+	if paid > 0.005 and old:
 		_prepaid(so, customer, paid, str(min(date, getdate(nowdate()))))
 	return {"kind": "order", "id": so}
+
+
+def _sale(customer, title, amount, paid, mode, date, image, r, cfg):
+	"""A job finished outside the board after the program started: a real sale on its own date (order, delivery,
+	invoice, and what was taken as a payment into its cash box); what is left is an ordinary debt."""
+	from atelier import simple
+
+	if amount <= 0:
+		frappe.throw(_("اكتب سعر «{0}»").format(title))
+	first = next(c["id"] for c in cfg["columns"] if not c.get("deliver") and not c.get("hidden"))
+	frappe.flags.atelier_backdate = str(date)
+	try:
+		res = simple.quick_order(json.dumps({"customer": customer, "subject": title, "delivery_date": None,
+			"lines": [{"text": title, "qty": 1, "rate": amount}], "advance": paid, "mode": mode or None, "column": first, "status": []}, ensure_ascii=False))
+		so = res["sales_order"]
+		if image:
+			frappe.db.set_value("Sales Order", so, "atelier_cover", image)
+		simple.move_card(so, simple._deliver_col(cfg))
+	finally:
+		frappe.flags.atelier_backdate = None
+	return {"kind": "sale", "id": so}
 
 
 @frappe.whitelist(methods=["POST"])
