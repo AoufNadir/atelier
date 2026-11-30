@@ -3986,7 +3986,7 @@ const PastWorksSheet = {
           <td><input class="input num" v-model="r.amount" inputmode="decimal" placeholder="المبلغ"></td>
           <td><ListPicker v-model="r.pick" :list="cols" value-key="id" noun="عمود" placeholder="اختر" :fixed="FIXED" :fixed-end="fixedEnd" list-title="قيد الإنجاز، في عمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
             <div v-if="what(r)" class="pj-what" :class="{bad: what(r) !== 'مدفوع'}">{{ what(r) }}</div></td>
-          <td><input class="input num" :class="{invalid: over(r)}" v-model="r.paid" inputmode="decimal" placeholder="0"><div v-if="over(r)" class="pj-what bad">أكبر من السعر</div></td>
+          <td><input class="input num" :class="{invalid: over(r)}" v-model="r.paid" inputmode="decimal" placeholder="قبضت"><div v-if="over(r)" class="pj-what bad">أكبر من السعر</div></td>
           <td><div v-if="needMode(r)" class="pw-modes" role="group" aria-label="طريقة الدفع"><button v-for="m in modesOf(r)" :key="m[0]" type="button" :aria-pressed="r.mode === m[0]" @click="r.mode = m[0]">{{ m[1] }}</button></div><span v-else class="m pw-dash">—</span></td>
           <td><template v-if="st(r) === 'done'"><input class="input" type="date" v-model="r.date" aria-label="تاريخ التسليم" title="تاريخ التسليم">
               <span class="pw-tag" :class="old(r) ? 'old' : 'new'">{{ old(r) ? 'رصيد سابق' : 'بيع' }}</span></template>
