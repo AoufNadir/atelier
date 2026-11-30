@@ -4061,3 +4061,31 @@ body { font-size: var(--fs-body); }
 .lv-np { color: var(--warning); font-weight: 600; }
 .lv-add td { border-bottom: 1px solid var(--line); }
 @media (max-width: 760px) { .lv-t th:nth-child(3), .lv-t td:nth-child(3), .lv-t th:nth-child(5), .lv-t td:nth-child(5) { display: none; } }
+
+/* board, Trello/ClickUp: columns without background on the light board, stage as a coloured pill, cards with an icon row */
+.tb.cb { background: var(--bg); }
+.cb .tb-col { background: transparent !important; border-radius: 0 !important; padding: 0 2px !important; }
+.cb .tb-col::before { display: none !important; }
+.cb .tb-col.deliver { background: transparent !important; }
+.cb .tb-col.thin { background: var(--sunken) !important; border-radius: var(--r) !important; }
+.cb .tb-ch { display: flex; align-items: center; gap: 8px; padding: 4px 2px 8px !important; font-size: 13px; }
+.cb .tb-ch > i { display: none; }
+.tb-pill { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 4px; white-space: nowrap; }
+.cb .tb-ch .bd-n { background: none !important; color: var(--ink-3) !important; font-weight: 600; padding: 0 !important; }
+.cb .tb-cstat { padding: 0 2px 6px; font-size: 12px; }
+.cb .tc2, .cb .tc4 { border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); background: var(--surface); }
+.cb .tc4:hover { border-color: var(--primary-line); }
+.cb .tc4.is-urgent::after { display: none; }
+.cb .tc2-band { height: 56px !important; }
+.cb .tc4 .tc-title { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.cb .tc4 .tc-cust { font-size: 12px; }
+.tc4-row { margin-top: 8px; gap: 8px; font-size: 12px; }
+.tc4-due { display: inline-flex; align-items: center; gap: 4px; }
+.tc4-flag { display: inline-grid; color: var(--danger); }
+.tc4-mi { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-3); font-size: 12px; }
+.tc4-st { font-size: 12px; color: var(--ink-3); }
+.cb .tb-addbtn { color: var(--ink-3); font-weight: 500; background: none; border: 0; text-align: start; padding: 6px 4px; }
+.cb .tb-addbtn:hover { color: var(--primary); background: none; }
+/* morning summary: a slim line under the toolbar (ClickUp-like), full summary only when asked */
+.cb .mp { margin: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 6px 20px; background: var(--surface); box-shadow: none; }
+.cb .mp-pill { height: 26px; font-size: 12px; }

@@ -1477,18 +1477,20 @@ const BoardCard = {
         <button type="button" class="tc2-more" aria-label="خيارات البطاقة" @click.stop="$emit('menu', c, $event)"><Icon name="more" :size="14"/></button></div>
       <div class="tc-cust">{{ c.customer_name }}<template v-for="id in otherLabels" :key="id"> · {{ labels[id].name }}</template></div>
       <div class="tc4-row">
-        <button v-if="cur" type="button" class="tc4-st" :title="'الحالة — اضغط للتالية، والزر الأيمن لكل الحالات'" @click.stop="$emit('cycle', c)" @contextmenu.prevent.stop="$emit('status', c, $event)"><i :style="{background: cur.color}"></i>{{ stText }}</button>
-        <span v-if="urgent" class="tc4-urg">عاجل</span>
+        <span v-if="c.due && c.per_delivered < 100" class="tc4-due" :class="{late: late, today: !late && today}"><Icon name="calendar" :size="13"/>{{ late ? 'متأخر ' + lateDays : dueWord(c.due) }}<template v-if="c.due_time && !late"> {{ c.due_time }}</template></span>
+        <span v-if="urgent" class="tc4-flag" title="عاجل" aria-label="عاجل"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h11l-2 4 2 4H5"/></svg></span>
         <span class="spacer"></span>
         <template v-if="c.grand_total !== null && c.grand_total !== undefined">
           <span v-if="c.price_pending" class="tc4-np">بلا سعر</span>
           <span v-else-if="ready && left > 0.005" class="tc4-owe num">الباقي {{ money(left) }}</span>
           <span v-else-if="c.grand_total > 0" class="tc4-amt num">{{ money(c.grand_total) }}</span></template>
       </div>
-      <div v-if="(c.due && c.per_delivered < 100) || c.members.length" class="tc4-row tc4-sub">
-        <span v-if="c.due && c.per_delivered < 100" class="tc4-due" :class="{late: late, today: !late && today}">{{ late ? 'متأخر ' + lateDays : dueWord(c.due) }}<template v-if="c.due_time && !late"> {{ c.due_time }}</template></span>
+      <div class="tc4-row tc4-sub">
+        <button v-if="cur" type="button" class="tc4-st" :title="'الحالة — اضغط للتالية، والزر الأيمن لكل الحالات'" @click.stop="$emit('cycle', c)" @contextmenu.prevent.stop="$emit('status', c, $event)"><i :style="{background: cur.color}"></i>{{ stText }}</button>
         <span class="spacer"></span>
-        <span class="tc-members"><Avatar v-for="m in c.members.slice(0, 2)" :key="m" :name="m"/></span>
+        <span v-if="c.comments" class="tc4-mi" :title="c.comments + ' تعليق'"><Icon name="msg" :size="13"/>{{ c.comments }}</span>
+        <span v-if="c.files" class="tc4-mi" :title="c.files + ' مرفق'"><Icon name="image" :size="13"/>{{ c.files }}</span>
+        <span v-if="c.members.length" class="tc-members"><Avatar v-for="m in c.members.slice(0, 3)" :key="m" :name="m"/></span>
       </div>
     </div>
   </article>`,
@@ -1607,8 +1609,9 @@ const MorningPanel = {
     const d = ref(null), err = ref(null);
     const key = () => "raqmi.morning.closed." + todayISO();
     const closed = ref(false);
-    // full the first time each day, then one line (the board is the day's work); the choice is remembered for the day
-    try { const v = localStorage.getItem(key()); closed.value = v === null ? false : v === "1"; if (v === null) localStorage.setItem(key(), "1"); } catch { /* storage off: always shown */ }
+    // one line by default (the board is the day's work); the full summary opens on demand and stays open for the day if chosen
+    closed.value = true;
+    try { closed.value = localStorage.getItem(key()) !== "0"; } catch { /* storage off: one line */ }
     const load = async () => { try { d.value = await call("morning"); } catch (e) { err.value = e.message; } };
     onMounted(load);
     watch(() => state.rev, load);
@@ -2014,7 +2017,7 @@ const Board = {
     };
     const saved = async () => { await load(); panel.value = null; };
     const closePanel = () => { panel.value = null; if (route.value.name === "order-new") go("/"); };
-    return { urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
+    return { inkOn, urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
       tplAsk, tplName, tplBusy, saveTpl, BOARD_COLORS, money, me, delAsk, delBusy, doDelete, stMenu, openStatus, pickStatus, fopen, more, openCount, s, load, cfg, labels, mine, label, q, view, cols, panel, open, busy, dragging, over, before, moveTo, drop, dropOn, adding, newTitle, addCard, startAdd,
       newCol, addingCol, addColumn, startCol, archivePaid, paidCount, menu, openMenu, act, photoInput, onPhoto, archive, archTab, showArchive, restore,
       notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
@@ -2128,7 +2131,7 @@ const Board = {
         @dragover.prevent="dragging && (over = c.id, before = null)" @dragleave="over === c.id && !before && (over = null)" @drop.prevent="drop(c.id)">
         <button v-if="isThin(c)" type="button" class="tb-thin" :title="c.name + ' — فارغ، اضغط لفتحه'" @click="openEmpty[c.id] = true"><i :style="{background: c.color}"></i><span>{{ c.name }} · 0</span></button>
         <template v-else>
-        <h2 class="tb-ch" :class="{'col-grab': s.data.manager}" :title="s.data.manager ? 'اسحب العنوان لتغيير ترتيب العمود' : null" @pointerdown="colPointer(c, $event)"><i :style="{background: c.color}"></i>{{ c.name }}<span v-if="c.deliver" title="عمود التسليم" class="cb-truck"><Icon name="truck" :size="15"/></span>
+        <h2 class="tb-ch" :class="{'col-grab': s.data.manager}" :title="s.data.manager ? 'اسحب العنوان لتغيير ترتيب العمود' : null" @pointerdown="colPointer(c, $event)"><span class="tb-pill" :style="{background: c.color, color: inkOn(c.color)}">{{ c.name }}</span><span v-if="c.deliver" title="عمود التسليم" class="cb-truck"><Icon name="truck" :size="15"/></span>
           <span class="bd-n" :class="{over: c.limit && c.items.length > c.limit}">{{ c.items.length }}<template v-if="c.limit"> / {{ c.limit }}<template v-if="c.items.length > c.limit"> !</template></template></span>
           <button type="button" class="tb-cdots" :aria-label="'خيارات العمود ' + c.name" :aria-expanded="colMenu && colMenu.col.id === c.id" @click.stop="openColMenu(c, $event)"><Icon name="more" :size="16"/></button></h2>
         <div v-if="(c.sum && !s.data.worker) || colSort[c.id]" class="tb-cstat" :title="colTip(c)">
