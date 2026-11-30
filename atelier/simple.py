@@ -584,6 +584,45 @@ def save_board_tag(kind, id=None, name="", color=""):
 
 
 @frappe.whitelist(methods=["POST"])
+def save_board_column(id=None, name=""):
+	"""Add or rename one work column from a picker (new order, past works), without opening the board settings."""
+	if not _is_manager():
+		frappe.throw(_("التخصيص للمدير فقط"), frappe.PermissionError)
+	name = (name or "").strip()[:60]
+	if not name:
+		frappe.throw(_("اكتب اسم العمود"))
+	cfg = get_config()
+	cols = [dict(c) for c in cfg["columns"]]
+	if any(c["name"] == name and c["id"] != id for c in cols):
+		frappe.throw(_("يوجد عمود بهذا الاسم"))
+	hit = next((c for c in cols if id and c["id"] == id), None)
+	if hit:
+		hit["name"] = name
+	else:
+		new = {"id": frappe.generate_hash(length=8), "name": name, "color": COLORS[len(cols) % len(COLORS)]}
+		at = next((i for i, c in enumerate(cols) if c.get("deliver")), len(cols))  # new work columns go before delivery
+		cols.insert(at, new)
+	return save_board(json.dumps({**cfg, "columns": cols}, ensure_ascii=False))
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_board_column(id, move_to=""):
+	"""Removes a work column; its orders move to the chosen column (else the first work column)."""
+	if not _is_manager():
+		frappe.throw(_("التخصيص للمدير فقط"), frappe.PermissionError)
+	cfg = get_config()
+	col = next((c for c in cfg["columns"] if c["id"] == id), None)
+	if not col:
+		frappe.throw(_("العمود غير موجود"))
+	if col.get("deliver"):
+		frappe.throw(_("عمود التسليم لا يُحذف"))
+	rest = [c for c in cfg["columns"] if c["id"] != id]
+	if not any(not c.get("deliver") for c in rest):
+		frappe.throw(_("أبقِ عمود عمل واحدًا على الأقل"))
+	return save_board(json.dumps({**cfg, "columns": rest}, ensure_ascii=False), json.dumps({id: move_to} if move_to else {}))
+
+
+@frappe.whitelist(methods=["POST"])
 def delete_board_tag(kind, id):
 	if not _is_manager():
 		frappe.throw(_("التخصيص للمدير فقط"), frappe.PermissionError)

@@ -865,7 +865,7 @@ const BoardPanel = {
     // opened from any page: the board settings come with it, or are fetched once
     const cfg = ref(null);
     onMounted(async () => { if (props.mode === "new" && !props.columns) { try { cfg.value = (await call("board2")).config; } catch { /* columns stay empty */ } } });
-    const boardCols = computed(() => props.columns || cfg.value?.columns || []);
+    const boardCols = computed(() => tagCfg.value?.columns || props.columns || cfg.value?.columns || []);
     // statuses and labels can be added / renamed / recoloured here by the manager; the board reloads after
     const tagCfg = ref(null), tagEdit = ref(null), tagMode = reactive({ statuses: false, labels: false }), tagBusy = ref(false);
     const canTag = computed(() => state.boot.role === "manager");
@@ -879,6 +879,8 @@ const BoardPanel = {
       try { tagCfg.value = await call("delete_board_tag", { kind: e.kind, id: e.id }, true); const l = e.kind === "labels" ? f.labels : f.status; const i = l.indexOf(e.id); if (i >= 0) l.splice(i, 1);
         tagEdit.value = null; state.rev++; } catch (err) { toast(err.message, "error"); } finally { tagBusy.value = false; } };
     const boardLabels = computed(() => tagCfg.value?.labels || props.labels || cfg.value?.labels || []);
+    const colAd = columnAdapter((c) => (tagCfg.value = c));
+    const colOff = (x) => x.deliver && ed.value && x.id !== ed.value.column && (!state.boot.can.deliver || ed.value.price_pending);
     const startColumns = computed(() => boardCols.value.filter((c) => !c.deliver));
     // a new order never lands in a column by default: the person chooses (only one column → that one)
     watch(startColumns, (v) => { if (!f.column && v.length === 1) f.column = v[0].id; }, { immediate: true });
@@ -1168,7 +1170,7 @@ const BoardPanel = {
     const initialOf = (t) => (String(t || "?").trim()[0] || "?").toUpperCase();
     const folderHint = () => setTimeout(() => toast("إن لم يُفتح المجلد فأداة «فتح المجلد» غير مثبتة على هذا الحاسوب — استعمل «نسخ المسار»"), 1500);
     return { folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
-      sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
+      sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
@@ -1314,9 +1316,9 @@ const BoardPanel = {
             <div class="bd-chips"><button v-for="c in dueChips" :key="c[1]" type="button" class="bd-chip" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1])">{{ c[0] }}</button><button type="button" class="bd-chip" :aria-pressed="!f.due" @click="f.due = ''; f.due_time = ''">بلا موعد</button></div>
             <div class="od-due"><input type="date" class="input" v-model="f.due" :min="editing ? null : isoIn(0)" aria-label="تاريخ التسليم"><input v-if="editing" type="time" class="input od-time" v-model="f.due_time" aria-label="الساعة"></div>
             <span v-if="editing && f.due && daysFromToday(f.due) < 0 && !(ed && ed.per_delivered >= 100)" class="od-late">متأخر {{ -daysFromToday(f.due) }} {{ -daysFromToday(f.due) <= 10 ? 'أيام' : 'يومًا' }}</span>
-            <label v-if="editing && ed" class="cl-fgroup"><span>العمود</span><select class="input" v-model="f.column" aria-label="العمود"><option v-for="c in boardCols" :key="c.id" :value="c.id" :disabled="c.deliver && c.id !== ed.column && (!state.boot.can.deliver || ed.price_pending)">{{ c.name }}</option></select></label>
-            <label v-if="startColumns.length > 1 && !editing" class="cl-fgroup" :class="{'od-miss': miss.column && !f.column}"><span>يبدأ في عمود <b class="od-req">*</b></span><select id="qo-column" class="input" v-model="f.column"><option :value="null" disabled>اختر العمود</option><option v-for="c in startColumns" :key="c.id" :value="c.id">{{ c.name }}</option></select>
-              <em v-if="miss.column && !f.column" class="od-misstxt">اختر العمود الذي يبدأ فيه الطلب</em></label></div></section>
+            <div v-if="editing && ed" class="cl-fgroup"><span>العمود</span><ListPicker v-model="f.column" :list="boardCols" value-key="id" noun="عمود" :adapter="colAd" :is-disabled="colOff" move-note="طلباته تنتقل إلى"/></div>
+            <div v-if="startColumns.length > 1 && !editing" class="cl-fgroup" :class="{'od-miss': miss.column && !f.column}"><span>يبدأ في عمود <b class="od-req">*</b></span><ListPicker id="qo-column" v-model="f.column" :list="startColumns" value-key="id" noun="عمود" placeholder="اختر العمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
+              <em v-if="miss.column && !f.column" class="od-misstxt">اختر العمود الذي يبدأ فيه الطلب</em></div></div></section>
           <section v-if="editing && ed && !worker" class="od-card"><div class="od-ch"><Icon name="wallet" :size="18"/><b>المال</b><span class="m od-r">{{ ed.price_pending ? 'السعر غير محدد' : 'المجموع ' + money(ed.grand_total) }}</span></div><div class="od-pad">
             <div v-if="ed.price_pending" class="od-money"><span class="m">يُحدد المستحق بعد تسعير كل البنود</span><b>بلا سعر</b></div>
             <div v-else class="od-money"><span class="m">{{ ed.grand_total - ed.paid > 0.005 ? 'الباقي' : 'دُفع بالكامل' }}</span><b :class="{bad: ed.grand_total - ed.paid > 0.005}">{{ money(Math.max(0, ed.grand_total - ed.paid)) }}</b></div>
@@ -3733,7 +3735,7 @@ const ImportPanel = {
   </div>`,
 };
 const SetupPanel = {
-  emits: ["open"],
+  emits: ["open"], components: { Icon, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const d = ref(null), cur = ref(null), busy = ref(false), svc = reactive({ item_name: "", uom: "قطعة", price_individual: "", price_company: "" }), added = ref(0);
     const load = async () => { d.value = await call("setup_status"); if (!cur.value) cur.value = (d.value.steps.find((x) => !x.done && !x.skipped) || d.value.steps[0]).key; };
@@ -3769,7 +3771,7 @@ const SetupPanel = {
         <template v-if="step.key === 'services'">
           <p class="m">ما تبيعه المطبعة وسعره للأفراد والمؤسسات. يكفي ما تبيعه كثيرًا؛ الباقي يُضاف لاحقًا من قائمة الأسعار.</p>
           <div class="sw-f"><label>اسم الخدمة<input class="input" v-model="svc.item_name" placeholder="بطاقات زيارة"></label>
-            <label>الوحدة<select class="input" v-model="svc.uom"><option v-for="u in units" :key="u.name" :value="u.name">{{ u.name }}</option></select></label>
+            <label>الوحدة<ListPicker v-model="svc.uom" :list="units" list-key="units" noun="وحدة" with-calc/></label>
             <label>سعر الأفراد<input class="input" dir="ltr" inputmode="decimal" v-model="svc.price_individual"></label>
             <label>سعر المؤسسات<input class="input" dir="ltr" inputmode="decimal" v-model="svc.price_company"></label></div>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="cl-btn" :disabled="busy || !svc.item_name.trim()" @click="addService">إضافة الخدمة</button><span class="m">أضيف الآن: {{ added }}</span></div>
@@ -3920,20 +3922,21 @@ const PastCustomer = {
 };
 
 const PastWorksSheet = {
-  props: ["stages"], emits: ["close", "saved"], components: { Icon, PastCustomer },
+  props: ["stages"], emits: ["close", "saved"], components: { Icon, PastCustomer, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const blank = () => ({ customer: "", cid: "", title: "", amount: "", paid: "", pick: "", date: "", due: "", image: "", uploading: false });
-    const st = (r) => (r.pick === "done" ? "done" : r.pick === "waiting" ? "waiting" : r.pick ? "active" : "");
+    const st = (r) => (r.pick === "__done" ? "done" : r.pick === "__waiting" ? "waiting" : r.pick ? "active" : "");
     const cols = computed(() => props.stages?.columns || []);
-    const colName = (r) => (cols.value.find((c) => "col:" + c.id === r.pick) || {}).name || "";
+    const colName = (r) => (cols.value.find((c) => c.id === r.pick) || {}).name || "";
+    const colAd = columnAdapter();
+    const FIXED = [{ _v: "__done", name: "سُلّم للعميل" }];
+    const fixedEnd = computed(() => (props.stages?.waiting ? [{ _v: "__waiting", name: props.stages.waiting }] : []));
     const rows = ref([blank(), blank(), blank()]), busy = ref(false);
     const over = (r) => (parseAmount(r.paid) || 0) > (parseAmount(r.amount) || 0) + 0.005 && (parseAmount(r.amount) || 0) > 0;
-    const what = (r) => { const a = parseAmount(r.amount) || 0, p = parseAmount(r.paid) || 0, s = st(r);
-      if (over(r)) return "";
-      if (s === "done") return !a ? "← في «مسلّمة» كأرشيف" : a - p > 0.005 ? `← الباقي عليه ${money(a - p)} (دين سابق) · في «مسلّمة»` : "← مدفوع كاملًا · في «مسلّمة» كأرشيف";
-      if (s === "active") return `← طلب في «${colName(r)}»` + (p ? ` · تسبيق قبل رقمي ${money(p)}` : "");
-      if (s === "waiting") return `← طلب بحالة «${props.stages?.waiting || ""}»` + (p ? ` · تسبيق قبل رقمي ${money(p)}` : "");
-      return ""; };
+    // one short result line: what the customer still owes on this job
+    const what = (r) => { const a = parseAmount(r.amount) || 0, p = parseAmount(r.paid) || 0;
+      if (over(r) || !st(r) || !a) return "";
+      return a - p > 0.005 ? `الباقي ${money(a - p)}` : "مدفوع"; };
     const upload = async (r, e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; r.uploading = true;
       try { const fd = new FormData(); fd.append("file", f, f.name); fd.append("is_private", "0"); fd.append("folder", "Home");
         const res = await fetch("/api/method/upload_file", { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.csrf_token } });
@@ -3949,11 +3952,11 @@ const PastWorksSheet = {
       if (big >= 0) return toast(`السطر ${big + 1}: المدفوع أكبر من السعر`, "error");
       busy.value = true;
       try { const res = await call("save_past_works", { rows: JSON.stringify(filled.value.map((r) => ({ customer: r.customer.trim(), customer_id: r.cid || null, title: r.title.trim(),
-          amount: parseAmount(r.amount) || 0, paid: parseAmount(r.paid) || 0, state: st(r), column: r.pick.startsWith("col:") ? r.pick.slice(4) : null,
+          amount: parseAmount(r.amount) || 0, paid: parseAmount(r.paid) || 0, state: st(r), column: st(r) === "active" ? r.pick : null,
           date: st(r) === "done" ? r.date || null : null, due: st(r) !== "done" ? r.due || null : null, image: r.image }))) }, true);
         toast(`حُفظ ${res.saved} عمل`); emit("saved"); emit("close"); }
       catch (x) { toast(x.message, "error"); } finally { busy.value = false; } };
-    return { rows, busy, cols, st, over, what, upload, sum, save, blank, emit, money, go };
+    return { rows, busy, cols, st, over, what, upload, sum, save, blank, emit, money, go, colAd, FIXED, fixedEnd };
   },
   template: `
   <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="pw2-h" @keydown.esc="emit('close')">
@@ -3967,17 +3970,14 @@ const PastWorksSheet = {
           <td><PastCustomer :row="r"/></td>
           <td><input class="input" v-model="r.title" placeholder="مثلًا: شعار، مطوية…"></td>
           <td><input class="input num" v-model="r.amount" inputmode="decimal" placeholder="المبلغ"></td>
-          <td><select class="input" v-model="r.pick" :class="{ph: !r.pick}"><option value="" disabled>اختر</option><option value="done">سُلّم للعميل</option>
-              <optgroup v-if="cols.length" label="قيد الإنجاز، في عمود"><option v-for="c in cols" :key="c.id" :value="'col:' + c.id">{{ c.name }}</option></optgroup>
-              <option v-if="stages && stages.waiting" value="waiting">{{ stages.waiting }}</option></select>
-            <div v-if="what(r)" class="pj-what">{{ what(r) }}</div></td>
+          <td><ListPicker v-model="r.pick" :list="cols" value-key="id" noun="عمود" placeholder="اختر" :fixed="FIXED" :fixed-end="fixedEnd" list-title="قيد الإنجاز، في عمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
+            <div v-if="what(r)" class="pj-what" :class="{bad: what(r) !== 'مدفوع'}">{{ what(r) }}</div></td>
           <td><input class="input num" :class="{invalid: over(r)}" v-model="r.paid" inputmode="decimal" placeholder="0"><div v-if="over(r)" class="pj-what bad">أكبر من السعر</div></td>
-          <td><template v-if="st(r) === 'done'"><input class="input" type="date" v-model="r.date" aria-label="تاريخ التسليم"><div class="pj-what">تاريخ التسليم (فارغ = اليوم)</div></template>
-            <template v-else-if="st(r)"><input class="input" type="date" v-model="r.due" aria-label="موعد التسليم"><div class="pj-what">موعد التسليم (اختياري)</div></template>
+          <td><input v-if="st(r) === 'done'" class="input" type="date" v-model="r.date" aria-label="تاريخ التسليم" title="تاريخ التسليم">
+            <input v-else-if="st(r)" class="input" type="date" v-model="r.due" aria-label="موعد التسليم" title="موعد التسليم">
             <span v-else class="m">—</span></td>
           <td><button type="button" class="cl-btn icon ghost sm" aria-label="حذف السطر" @click="rows.splice(i, 1)"><Icon name="x" :size="15"/></button></td></tr></tbody></table></div>
-      <div class="pj-add-row"><button type="button" class="cl-link" @click="rows.push(blank())">+ سطر آخر</button>
-        <span class="m">خيارات «أين هو الآن» هي أعمدة اللوحة وحالة الانتظار: تُضاف وتُعدَّل وتُحذف من <button type="button" class="cl-link" @click="emit('close'); go('/settings?tab=board')">الإعدادات ← أعمدة اللوحة</button>.</span></div>
+      <div class="pj-add-row"><button type="button" class="cl-link" @click="rows.push(blank())">+ سطر آخر</button></div>
       <div class="pj-sheet-f"><span class="m">{{ sum.n }} أعمال<template v-if="sum.debts"> · ديون سابقة {{ money(sum.debts) }}</template><template v-if="sum.live"> · {{ sum.live }} طلبات جارية</template></span>
         <div class="btn-row"><button type="button" class="cl-btn" @click="emit('close')">إلغاء</button><button type="button" class="cl-btn primary" :disabled="busy || !sum.n" @click="save">{{ busy ? 'جارٍ الحفظ…' : 'حفظ الكل' }}</button></div></div>
     </div></div>`,
@@ -5357,9 +5357,17 @@ const secColor = (list, name) => { const i = list.findIndex((x) => x.name === na
 const STOCK_WAY_LABEL = { count: "بالعدد (ورق، قطع)", roll: "لفّة (م²)", bottle: "قارورة" };
 // dropdown of a settings list with search, and (for the manager) add / rename / colour / delete in place.
 // listKey names the list in settings; noun is the word for one entry; way/colour only where the list has them
+// board columns edited from any picker (manager): add, rename, delete (its orders move to the chosen column)
+const columnAdapter = (onCfg) => ({
+  save: async (e, row) => { const cfg = await call("save_board_column", { id: e.oldV || "", name: row.name }, true); onCfg && onCfg(cfg); state.rev++; return cfg.columns; },
+  del: async (e) => { const cfg = await call("delete_board_column", { id: e.oldV, move_to: e.move || "" }, true); onCfg && onCfg(cfg); state.rev++; return cfg.columns; } });
+
 const ListPicker = {
+  components: { Icon },
   props: { modelValue: String, list: Array, listKey: String, emptyLabel: String, noun: { default: "عنصر" }, title: String, withWay: Boolean, withColor: Boolean, withCalc: Boolean,
-    placeholder: String, valueKey: { default: "name" }, labelKey: { default: "name" }, disabled: Boolean },
+    placeholder: String, valueKey: { default: "name" }, labelKey: { default: "name" }, disabled: Boolean,
+    // adapter: {save(e, row), del(e)} for lists kept elsewhere (board columns…); fixed / fixedEnd: choices with a system meaning, never edited
+    adapter: Object, fixed: Array, listTitle: String, fixedEnd: Array, moveNote: String, isDisabled: Function },
   emits: ["update:modelValue"],
   setup(props, { emit }) {
     const open = ref(false), q = ref(""), ed = ref(null), busy = ref(false), root = ref(null), up = ref(false);
@@ -5370,27 +5378,33 @@ const ListPicker = {
     const rows = computed(() => (props.list || []).map((x) => ({ ...x, name: x[props.labelKey], _v: x[props.valueKey] })));
     const shown = computed(() => rows.value.filter((x) => String(x.name).toLowerCase().includes(q.value.trim().toLowerCase())));
     const exact = computed(() => rows.value.some((x) => x.name === q.value.trim()));
-    const label = computed(() => (rows.value.find((x) => x._v === props.modelValue) || {}).name || props.modelValue);
+    const extra = computed(() => [...(props.fixed || []), ...(props.fixedEnd || [])]);
+    const label = computed(() => ([...rows.value, ...extra.value].find((x) => x._v === props.modelValue) || {}).name || props.modelValue);
+    const off = (x) => !!(props.isDisabled && props.isDisabled(x));
     const color = (n) => (props.withColor ? secColor(props.list, n) : "#475467");
     const pick = (v) => { emit("update:modelValue", v); open.value = false; q.value = ""; };
-    const edit = (x) => (ed.value = x ? { old: x.name, oldV: x._v, name: x.name, way: x.way || "count", calc: x.calc || "count", scale: x.scale || "m", whole: x.whole || 0, color: color(x.name), move: "" }
-      : { old: "", name: q.value.trim(), way: "count", calc: "count", scale: "m", whole: 0, color: LIST_COLORS[rows.value.length % LIST_COLORS.length], move: "" });
+    const edit = (x, mode) => (ed.value = x ? { mode: mode || "edit", old: x.name, oldV: x._v, name: x.name, way: x.way || "count", calc: x.calc || "count", scale: x.scale || "m", whole: x.whole || 0, color: color(x.name), move: "" }
+      : { mode: "new", old: "", name: q.value.trim(), way: "count", calc: "count", scale: "m", whole: 0, color: LIST_COLORS[rows.value.length % LIST_COLORS.length], move: "" });
     const store = (out) => { if (props.listKey === "units") state.boot.units = out; else state.boot.lists[props.listKey] = out; };
     const save = async () => { const e = ed.value; busy.value = true;
       try { const row = { [props.labelKey]: e.name.trim() }; if (props.withWay) row.way = e.way; if (props.withColor) row.color = e.color;
         if (props.withCalc) Object.assign(row, { calc: e.calc, scale: e.scale, whole: e.whole ? 1 : 0 });
-        const out = await call("save_list_item", { key: props.listKey, old: e.old, row: JSON.stringify(row) }, true); store(out);
+        const out = props.adapter ? await props.adapter.save(e, row) : await call("save_list_item", { key: props.listKey, old: e.old, row: JSON.stringify(row) }, true);
+        if (!props.adapter) store(out);
         const v = (out.find((x) => x[props.labelKey] === row[props.labelKey]) || {})[props.valueKey] ?? row[props.labelKey];
         if (!e.old || props.modelValue === e.oldV) emit("update:modelValue", v); ed.value = null; q.value = ""; toast("حُفظ"); if (e.old && e.old !== row[props.labelKey]) state.rev = (state.rev || 0) + 1; }
       catch (err) { toast(err.message, "error"); } finally { busy.value = false; } };
-    const del = async () => { const e = ed.value; if (!confirm(`حذف ${props.noun} «${e.old}»؟`)) return; busy.value = true;
-      try { store(await call("delete_list_item", { key: props.listKey, name: e.old, move_to: e.move }, true));
+    const del = async () => { const e = ed.value; busy.value = true;
+      try { if (props.adapter) await props.adapter.del(e); else store(await call("delete_list_item", { key: props.listKey, name: e.old, move_to: e.move }, true));
         if (props.modelValue === e.oldV) emit("update:modelValue", e.move); ed.value = null; toast("حُذف"); state.rev = (state.rev || 0) + 1; }
       catch (err) { toast(err.message, "error"); } finally { busy.value = false; } };
     const CALCS = [["count", "بالعدد"], ["length", "بالطول"], ["area", "بالمساحة"]];
     const away = (ev) => { if (root.value && !root.value.contains(ev.target)) { open.value = false; ed.value = null; } };
     onMounted(() => document.addEventListener("mousedown", away)); onBeforeUnmount(() => document.removeEventListener("mousedown", away));
-    return { up, open, q, ed, busy, root, canEdit, rows, shown, exact, label, color, pick, edit, save, del, CALCS, LIST_COLORS, STOCK_WAY_LABEL };
+    // where the records of a deleted entry go: a column's orders, a section's materials, a category's services
+    const canMove = computed(() => !!props.moveNote || (!props.withCalc && props.listKey && props.listKey !== "cost_types" && props.listKey !== "roles"));
+    const moveTxt = computed(() => props.moveNote || (props.listKey === "categories" ? "خدماته تصير إلى" : "موادّه تصير إلى"));
+    return { up, open, q, ed, busy, root, canEdit, rows, shown, exact, label, color, pick, edit, save, del, CALCS, LIST_COLORS, STOCK_WAY_LABEL, off, canMove, moveTxt };
   },
   template: `
   <div ref="root" class="lp" :class="{'lp-up': up}">
@@ -5398,13 +5412,24 @@ const ListPicker = {
     <div v-if="open && !ed" class="lp-pop">
       <div class="lp-s"><input class="input" v-model="q" placeholder="ابحث أو اكتب اسمًا جديدًا" aria-label="بحث" @keydown.enter.prevent="shown.length === 1 ? pick(shown[0]._v) : (canEdit && q.trim() && !exact ? edit(null) : null)"></div>
       <div v-if="emptyLabel && !q" class="lp-row" :class="{on: !modelValue}"><span class="lp-ck">{{ !modelValue ? '✓' : '' }}</span><button type="button" class="lp-pill lp-none" @click="pick('')">{{ emptyLabel }}</button></div>
+      <div v-for="x in (q ? [] : fixed || [])" :key="'f' + x._v" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>
+        <button type="button" class="lp-pill" @click="pick(x._v)">{{ x.name }}</button></div>
+      <div v-if="!q && fixed && fixed.length && shown.length && listTitle" class="lp-grp">{{ listTitle }}</div>
       <div v-for="x in shown" :key="x.name" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>
-        <button type="button" class="lp-pill" @click="pick(x._v)"><i v-if="withColor" class="lp-dot" :style="{background: color(x.name)}"></i>{{ x.name }}</button>
-        <button v-if="canEdit" type="button" class="lp-ed" :aria-label="'تعديل ' + x.name" @click="edit(x)">✎</button></div>
+        <button type="button" class="lp-pill" :disabled="off(x)" @click="pick(x._v)"><i v-if="withColor" class="lp-dot" :style="{background: color(x.name)}"></i>{{ x.name }}</button>
+        <template v-if="canEdit"><button type="button" class="lp-ed" :aria-label="'تعديل ' + x.name" title="تعديل" @click="edit(x)"><Icon name="edit" :size="14"/></button>
+          <button type="button" class="lp-ed lp-rm" :aria-label="'حذف ' + x.name" title="حذف" @click="edit(x, 'del')"><Icon name="trash" :size="14"/></button></template></div>
+      <div v-for="x in (q ? [] : fixedEnd || [])" :key="'e' + x._v" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>
+        <button type="button" class="lp-pill" @click="pick(x._v)">{{ x.name }}</button></div>
       <p v-if="!shown.length" class="lp-h">لا {{ noun }} بهذا الاسم</p>
       <button v-if="canEdit" type="button" class="lp-new" :class="{hot: q.trim() && !exact}" @click="edit(null)">{{ q.trim() && !exact ? '+ إنشاء «' + q.trim() + '»' : '+ ' + noun + ' جديد' }}</button>
-      <p v-if="title" class="lp-ft">نفس القائمة في الإعدادات ← القوائم ← {{ title }}</p></div>
-    <form v-if="open && ed" class="lp-pop lp-edit" @submit.prevent="save">
+</div>
+    <form v-if="open && ed && ed.mode === 'del'" class="lp-pop lp-edit" @submit.prevent="del">
+      <b class="lp-t">حذف {{ noun }} «{{ ed.old }}»؟</b>
+      <div v-if="canMove" class="lp-warn">{{ moveTxt }} <select v-model="ed.move" aria-label="تُنقل إلى"><option v-if="!adapter" value="">{{ withWay ? 'القسم التلقائي حسب النوع' : 'بلا ' + noun }}</option><option v-else value="">{{ rows.filter((y) => y._v !== ed.oldV)[0] ? rows.filter((y) => y._v !== ed.oldV)[0].name : '' }} (تلقائيًا)</option><option v-for="x in rows.filter((y) => y._v !== ed.oldV)" :key="x.name" :value="adapter ? x._v : x.name">{{ x.name }}</option></select></div>
+      <p v-else class="lp-h" style="margin:0">يُحذف من القائمة فقط؛ ما سُجّل سابقًا يبقى كما هو.</p>
+      <div class="btn-row lp-btns"><span class="spacer"></span><button type="button" class="cl-btn sm" @click="ed = null">تراجع</button><button type="submit" class="cl-btn sm danger" :disabled="busy">حذف</button></div></form>
+    <form v-if="open && ed && ed.mode !== 'del'" class="lp-pop lp-edit" @submit.prevent="save">
       <b class="lp-t">{{ ed.old ? 'تعديل «' + ed.old + '»' : noun + ' جديد' }}</b>
       <input class="input" v-model="ed.name" aria-label="الاسم" placeholder="الاسم">
       <div v-if="withColor" class="lp-sw" role="group" aria-label="اللون"><button v-for="c in LIST_COLORS" :key="c" type="button" :aria-pressed="ed.color === c" :aria-label="c" :style="{background: c}" @click="ed.color = c"></button></div>
@@ -5413,8 +5438,7 @@ const ListPicker = {
         <label class="lp-f row" style="gap:6px"><input type="checkbox" v-model="ed.whole">عدد صحيح فقط</label>
         <p v-if="ed.old" class="lp-h" style="margin:0">لا يمكن تغيير اسم وحدة مستعملة في طلبات سابقة.</p></template>
       <label v-if="withWay" class="lp-f"><span>طريقة العدّ للمادة الجديدة فيه</span><select class="input" v-model="ed.way"><option v-for="(l, k) in STOCK_WAY_LABEL" :key="k" :value="k">{{ l }}</option></select></label>
-      <div v-if="ed.old && !withCalc && listKey !== 'cost_types'" class="lp-warn">عند الحذف تصير {{ listKey === 'categories' ? 'خدماته' : 'موادّه' }} إلى <select v-model="ed.move" aria-label="تُنقل إلى"><option value="">{{ withWay ? 'القسم التلقائي حسب النوع' : 'بلا ' + noun }}</option><option v-for="x in rows.filter((y) => y.name !== ed.old)" :key="x.name" :value="x.name">{{ x.name }}</option></select></div>
-      <div class="btn-row lp-btns"><button v-if="ed.old" type="button" class="cl-btn sm lp-del" :disabled="busy" @click="del">حذف</button><span class="spacer"></span><button type="button" class="cl-btn sm" @click="ed = null">رجوع</button><button type="submit" class="cl-btn sm primary" :disabled="busy || !ed.name.trim()">حفظ</button></div></form>
+      <div class="btn-row lp-btns"><span class="spacer"></span><button type="button" class="cl-btn sm" @click="ed = null">رجوع</button><button type="submit" class="cl-btn sm primary" :disabled="busy || !ed.name.trim()">حفظ</button></div></form>
   </div>`,
 };
 const STOCK_WAYS = { roll: { label: "لفّة", hint: "باش، فينيل، One Way" }, bottle: { label: "قارورة / علبة", hint: "حبر، غراء" }, count: { label: "بالعدد", hint: "ورق، هياكل، عيون" } };
@@ -5823,8 +5847,9 @@ const App = {
       <div class="spacer"></div>
       <a class="nav" data-tour="nav-help" :class="{active: route.name==='help'}" href="/atelier/help" @click.prevent="go('/help?from=' + route.name)"><Icon name="help"/><span class="lbl">الدليل</span></a>
       <a v-if="state.boot.can.prices" class="nav" data-tour="nav-settings" :class="{active: route.name==='settings'}" href="/atelier/settings" @click.prevent="go('/settings')"><Icon name="gear"/><span class="lbl">{{ t('nav_settings') }}</span></a>
+      <div class="side-size desktop-only"><span>حجم العرض</span><SizeControl cls="who-out"/></div>
       <div class="who-row"><span class="who-av">{{ initials(state.boot.full_name) }}</span><span class="who-txt"><span class="who-name">{{ state.boot.full_name }}</span><span class="who-role">{{ state.boot.can.prices ? t('role_manager') : 'موظف' }}</span></span>
-        <SizeControl cls="who-out" class="desktop-only"/><button type="button" class="who-out" aria-label="تسجيل الخروج" title="تسجيل الخروج" @click="logout"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg></button></div>
+        <button type="button" class="who-out" aria-label="تسجيل الخروج" title="تسجيل الخروج" @click="logout"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg></button></div>
     </nav>
 
     <div class="main">

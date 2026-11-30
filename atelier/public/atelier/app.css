@@ -3702,3 +3702,24 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
   .sv-body .cl-table-wrap, .sv-body .sv-tw { overflow-x: auto; }
 }
 @media (max-width: 1023px) { .sv-card { overflow-x: auto; } .sv-table { min-width: 640px; } .sv-table td:first-child, .sv-table th:first-child { min-width: 170px; } }
+/* list pickers: a small pencil and bin in front of every entry (manager only) */
+.lp-ed { width: 28px; height: 28px; display: inline-grid; place-items: center; opacity: .6; flex: none; }
+.lp-row:hover .lp-ed, .lp-ed:focus-visible { opacity: 1; }
+.lp-ed.lp-rm:hover { background: var(--danger-weak); color: var(--danger); }
+.lp-pill:disabled { opacity: .45; cursor: not-allowed; }
+.lp-grp { font-size: var(--fs-cap); font-weight: 700; color: var(--ink-3); padding: 8px 12px 2px; }
+@media (hover: none) { .lp-ed { opacity: 1; } }
+.pj-t .lp { min-width: 180px; }
+.pj-sheet .pj-tw { overflow: visible; }
+.pj-sheet { overflow-y: auto; }
+.pj-sheet .pj-t th { position: static; }
+.who-row .sz-btn { width: 30px; height: 30px; min-height: 30px; padding: 0; font-size: 12px; flex: none; }
+.who-row .who-txt { min-width: 0; }
+.who-row .who-role, .who-row .who-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.side-size { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; margin-top: 6px; color: var(--nav-muted); font-size: var(--fs-cap); }
+.side-size .sz-host { position: relative; }
+.side-size .sz-pop { top: auto; bottom: calc(100% + 8px); inset-inline-end: auto; inset-inline-start: 0; }
+.sidebar.collapsed .side-size > span { display: none; }
+/* the past-works window grows with its rows and the page scrolls, so a list opened in the last row is never cut */
+.pj-sheet { overflow: visible; max-height: none; }
+.overlay:has(> .pj-sheet) { overflow-y: auto; align-items: flex-start; padding: 24px 16px; }
