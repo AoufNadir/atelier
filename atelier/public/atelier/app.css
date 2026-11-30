@@ -3663,3 +3663,12 @@ select.input,select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http:
   .cl-search:not(#_){height:40px!important}.cl-search input{height:38px!important}
   .cl-btn:not(.sm):not(.icon):not(.f2-x){min-height:40px!important;height:40px!important}
 }
+
+/* wide screens: prices and «صندوقي» use the full width like every other page */
+.page.sv,.page.bx2{max-width:none!important;padding-inline:24px!important}
+/* display-size popover opens beside the sidebar, never clipped by it */
+@media (min-width:1024px){
+  .side-size .sz-pop{position:fixed!important;bottom:72px!important;top:auto!important;right:calc(var(--sidebar-w) + 8px)!important;left:auto!important;inset-inline:auto!important;z-index:300}
+  .sidebar.collapsed .side-size .sz-pop{right:calc(var(--sidebar-w-collapsed) + 8px)!important}
+  .sidebar.sb2{overflow-x:hidden}
+}
