@@ -8,19 +8,23 @@
   .atl table { width: 100%; border-collapse: collapse; }
   .atl .num { direction: ltr; unicode-bidi: isolate; display: inline-block; white-space: nowrap; }
   .atl .head td { vertical-align: top; }
-  .atl .brand { font-size: 18px; font-weight: 600; color: #0F4C81; }
+  .atl .brand { font-size: 18px; font-weight: 700; color: #3F2FB3; }
   .atl .muted { color: #5F6872; font-size: 12px; }
   .atl .title { font-size: 20px; font-weight: 600; text-align: left; }
   .atl .box { border: 1px solid #D5D9DE; border-radius: 6px; padding: 8px 10px; }
-  .atl .lines th { background: #F1F3F5; font-weight: 600; font-size: 12px; color: #48525C; padding: 6px 8px; border-bottom: 1px solid #D5D9DE; text-align: right; }
+  .atl .lines th { background: #F5F6F8; font-weight: 600; font-size: 12px; color: #48525C; padding: 6px 8px; border-bottom: 1px solid #D5D9DE; text-align: right; }
   .atl .lines td { padding: 7px 8px; border-bottom: 1px solid #E6E9EC; vertical-align: top; }
   .atl .lines .n { text-align: left; white-space: nowrap; }
   .atl .totals td { padding: 4px 8px; }
-  .atl .totals .grand td { font-size: 14px; font-weight: 600; border-top: 2px solid #17202A; }
+  .atl .totals .grand td { font-size: 14px; font-weight: 700; border-top: 2px solid #3F2FB3; }
+  .atl .totals .grand td.e { color: #3F2FB3; }
   .atl .pending { color: #8A5100; font-weight: 600; }
-  .atl .band { margin: 10px 0 0; padding: 8px 12px; border-radius: 6px; color: #fff; font-weight: 700; font-size: 14px; background: #0F4C81; }
-  .atl .band.proforma { background: #8A4B08; }
-  .atl .band small { display: block; font-weight: 400; font-size: 12px; }
+  .atl .band { margin: 12px 0 0; padding: 8px 0; border-top: 2px solid #3F2FB3; border-bottom: 1px solid #E3E6EB; color: #3F2FB3; font-weight: 700; font-size: 14px; }
+  .atl .band.proforma { border-top-color: #9A4A06; color: #9A4A06; }
+  .atl .band small { display: block; font-weight: 400; font-size: 12px; color: #5B6678; }
+  /* print identity: a thin CMYK strip on top of every document */
+  .atl .cmyk { display: table; width: 100%; height: 4px; margin-bottom: 14px; table-layout: fixed; }
+  .atl .cmyk i { display: table-cell; height: 4px; }
   .atl .valid { font-weight: 600; color: #17202A; }
   .atl .e { text-align: left; }
   /* French: the same page mirrored (left to right), amounts on the right */
@@ -32,6 +36,7 @@
   .atl .sign td { height: 70px; vertical-align: top; border: 1px dashed #C4C9CF; padding: 6px 8px; width: 50%; }
 </style>
 <div class="atl{{ ' fr' if c.lang == 'fr' else '' }}" {{ 'dir="ltr"' if c.lang == 'fr' else '' }}>
+  <div class="cmyk"><i style="background:#00A3E0"></i><i style="background:#E5007E"></i><i style="background:#FFE500"></i><i style="background:#1A1A1A"></i></div>
   {%- if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
   <table class="head"><tr>
     <td style="width:60%">
