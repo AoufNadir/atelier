@@ -4239,3 +4239,56 @@ body { font-size: var(--fs-body); }
 }
 .stk-table tr.stk-gap td{height:8px;padding:0!important;background:transparent;border:0}
 .stk-table tr.stk-none td{color:var(--ink-3,#6B7280);font-size:12px;padding:8px 14px!important}
+
+/* ===================================================================
+   ONE PAGE HEADER — every page, same geometry
+   Row A (title)   : 56px, padding 0 24px, white, 1px line below
+   Row B (toolbar) : 52px, padding 0 24px, white, 1px line below
+   Tabs row        : 44px, same gutters
+   Controls        : 32px
+   =================================================================== */
+:root{--hdA:56px;--hdB:52px;--hdT:44px;--hdX:24px}
+/* containers that hold rows lose their own padding */
+.cl-head,.cl-head.ph2,.cl-head.st2-head{padding:0!important;margin:0!important;gap:0!important;display:block!important;background:#fff!important;border-bottom:1px solid var(--line)!important;min-height:0!important}
+/* Row A */
+.tb-head.ph,.cb .tb-head.ph,.stk-head.ph2,.calc-head,.cl-head>.cl-head-row:first-child{
+  height:var(--hdA)!important;min-height:var(--hdA)!important;padding:0 var(--hdX)!important;margin:0!important;
+  display:flex!important;flex-wrap:nowrap!important;align-items:center!important;gap:8px!important;
+  background:#fff!important;box-sizing:border-box!important;border-top:0!important}
+.tb-head.ph,.cb .tb-head.ph,.stk-head.ph2,.calc-head{border-bottom:1px solid var(--line)!important}
+.cl-head>.cl-head-row:first-child{border-bottom:0!important}
+/* title block: title + meta on ONE line */
+.tb-head.ph .ph-title,.stk-head.ph2 .ph-title,.cl-head>.cl-head-row:first-child>div:first-child,.calc-head>div:first-child,.cl-head .ph-title{
+  display:flex!important;flex-direction:row!important;align-items:baseline!important;gap:10px!important;min-width:0;white-space:nowrap}
+.tb-head.ph h1,.stk-head h1,.calc-head h1,.cl-head h1{margin:0!important;line-height:1.2}
+.cl-head-row>div:first-child>.muted,.calc-head .muted,.ph-meta{font-size:12px!important;color:var(--ink-3)!important;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+/* orders: view tabs sit in row A, underline at the row's bottom edge */
+.cb .tb-head.ph .vt-in{align-self:stretch;display:flex;align-items:stretch}
+.cb .tb-head.ph .vt-in .vt{height:auto!important;border-bottom-width:2px}
+/* Row B */
+.ph-bar,.cb .ph-bar,.ph-bar2,.stk-bar,.sv-bar.ph-bar2,.cl-head>.ph-bar2{
+  height:var(--hdB)!important;min-height:var(--hdB)!important;padding:0 var(--hdX)!important;margin:0!important;
+  display:flex!important;flex-wrap:nowrap!important;align-items:center!important;gap:12px!important;
+  background:#fff!important;box-sizing:border-box!important;border-bottom:1px solid var(--line)!important;border-top:0!important;border-radius:0!important}
+.cl-head>.ph-bar2{border-bottom:0!important;border-top:1px solid var(--line)!important}
+/* tab rows */
+.pj-tabs,.mr-tabs,.stk-tabs{height:var(--hdT)!important;min-height:var(--hdT)!important;padding:0 var(--hdX)!important;margin:0!important;display:flex!important;align-items:stretch!important;background:#fff!important;box-sizing:border-box;border-bottom:1px solid var(--line)!important}
+.cl-head>.mr-tabs{border-bottom:0!important;border-top:1px solid var(--line)!important}
+.pj-tabs>*,.mr-tabs>button,.stk-tabs>button{height:auto!important;display:inline-flex;align-items:center}
+/* controls inside header rows: one height */
+:is(.tb-head.ph,.stk-head.ph2,.calc-head,.cl-head,.ph-bar,.ph-bar2) :is(.cl-btn,.btn,select,.input,.pj-cpick,.cl-search,.mn-month,.cb-views,.seg,button.fchip){height:32px!important;min-height:32px!important;box-sizing:border-box}
+:is(.tb-head.ph,.stk-head.ph2,.calc-head,.cl-head,.ph-bar,.ph-bar2) :is(.mn-month,.cb-views,.seg)>button{height:30px!important;min-height:0!important}
+:is(.ph-bar,.ph-bar2) .cl-search{width:280px!important;flex:none!important;max-width:40vw}
+:is(.ph-bar,.ph-bar2) .cl-search input{height:30px!important;border:0}
+.pj-ph~.ph-bar select,.pj-cpick{width:180px!important;flex:none}
+@media (max-width:760px){
+  .tb-head.ph,.cb .tb-head.ph,.stk-head.ph2,.calc-head,.cl-head>.cl-head-row:first-child,.ph-bar,.cb .ph-bar,.ph-bar2,.stk-bar{height:auto!important;min-height:var(--hdA)!important;flex-wrap:wrap!important;padding:8px 16px!important}
+  :is(.ph-bar,.ph-bar2) .cl-search{width:100%!important;max-width:none}
+  .pj-tabs,.mr-tabs,.stk-tabs{padding:0 16px!important;overflow-x:auto}
+}
+.page:has(> .stk-head.ph2:first-child),.page:has(> .cl-head:first-child),.page:has(> .calc-head:first-child),.page:has(> .tb-head.ph:first-child){padding-top:0!important}
+/* full-bleed header rows on padded pages */
+.page.sv>.stk-head.ph2,.page.bx2>.stk-head.ph2{margin-inline:-24px!important}
+.sv-body>.sv-bar.ph-bar2{margin-inline:-52px!important;margin-bottom:16px!important}
+.stock-body>.stk-tabs{margin-inline:-20px!important;margin-bottom:12px!important}
+@media (max-width:760px){.page.sv>.stk-head.ph2,.page.bx2>.stk-head.ph2{margin-inline:-16px!important}.sv-body>.sv-bar.ph-bar2{margin-inline:-32px!important}.stock-body>.stk-tabs{margin-inline:-16px!important}}
