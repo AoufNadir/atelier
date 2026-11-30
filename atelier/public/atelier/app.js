@@ -1630,16 +1630,11 @@ const MorningPanel = {
   <section class="mp" aria-label="ملخص الصباح">
     <div class="mp-head" :class="{line: closed}"><h2 v-if="!closed">صباح الخير — {{ dayName }}</h2>
       <div v-if="closed && d" class="mp-strip" role="group" aria-label="ما يحتاج انتباهك">
-        <span v-if="calm" class="mp-pill ok">كل شيء في وقته</span>
-        <button v-if="d.late_count" type="button" class="mp-pill bad" :aria-pressed="when === 'late'" @click="emit('when', 'late')">{{ plural(d.late_count, 'طلب متأخر', 'طلبان متأخران', 'طلبات متأخرة') }}</button>
-        <button v-if="d.due_today.length" type="button" class="mp-pill info" :aria-pressed="when === 'today'" @click="emit('when', 'today')">{{ plural(d.due_today.length, 'طلب للتسليم اليوم', 'طلبان للتسليم اليوم', 'للتسليم اليوم') }}</button>
         <span v-if="waiting" class="mp-pop-host"><button type="button" class="mp-pill warn" :aria-expanded="pop" @click.stop="pop = !pop">{{ plural(waiting, 'أمر ينتظر قرارك', 'أمران ينتظران قرارك', 'أمور تنتظر قرارك') }} ▾</button>
           <div v-if="pop" class="mp-pop" @click.stop><div class="mp-pop-h">ينتظر قرارك</div>
             <div v-for="(x, i) in d.decisions" :key="i" class="mp-dec" :class="x.tone"><i aria-hidden="true"></i><span class="mp-dec-t"><b>{{ x.title || x.text }}</b><small v-if="x.detail">{{ x.detail }}</small></span>
               <button type="button" class="cl-btn sm" @click="pop = false; go(x.go)">{{ x.action || 'فتح' }}</button></div>
             <div v-if="d.books.differences" class="mp-dec bad"><i aria-hidden="true"></i><span class="mp-dec-t"><b>أرقام لا تتطابق في الحسابات</b><small>{{ d.books.differences }} فروق — يلزم مراجعتها</small></span></div></div></span>
-        <span class="mp-strip-sp"></span>
-        <a v-if="d.owed > 0.005" href="/atelier/customers?f=debt" class="mp-owed" @click.prevent="go('/customers?f=debt')">ديون العملاء <b>{{ money(d.owed) }}</b></a>
       </div>
       <button type="button" class="cl-link" @click="toggle">{{ closed ? 'عرض الملخص' : 'طيّ الملخص' }}</button></div>
     <template v-if="!closed">
@@ -2026,7 +2021,11 @@ const Board = {
   <div class="page tb cb">
     <div class="tb-head ph">
       <div class="ph-title"><h1>الطلبات</h1>
-        <span class="ph-meta">{{ openCount }} {{ openCount === 1 ? 'طلب جارٍ' : 'طلبات جارية' }}<template v-if="whenN.late"> · <b class="ph-late">{{ whenN.late }} {{ whenN.late === 1 ? 'متأخر' : 'متأخرة' }}</b></template></span></div>
+</div>
+    <div class="vtabs vt-in" role="tablist" aria-label="طريقة العرض">
+      <button type="button" role="tab" class="vt" :aria-selected="view === 'board'" @click="view = 'board'"><Icon name="grid" :size="15"/>لوحة</button>
+      <button type="button" role="tab" class="vt" :aria-selected="view === 'list'" @click="view = 'list'"><Icon name="file" :size="15"/>قائمة</button>
+      <button type="button" role="tab" class="vt" :aria-selected="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div>
       <span class="spacer"></span>
       <div class="tb-bell-host"><button type="button" class="cl-btn icon cb-bell" :aria-label="'التنبيهات' + (notes.unread ? ' — ' + notes.unread + ' جديدة' : '')" :aria-expanded="bell" @click.stop="fopen = false; more = false; toggleBell()"><Icon name="bell" :size="18"/><span v-if="notes.unread" class="cb-dot"></span></button>
         <div v-if="bell" class="tm-pop tb-bell-pop" @click.stop>
@@ -2045,14 +2044,11 @@ const Board = {
           <div class="tb-more-size"><span>حجم الخط</span><div class="who-seg"><button v-for="x in SCALES" :key="x[0]" type="button" dir="ltr" :aria-pressed="sizeState.zoom === x[0]" @click="setScale(x[0])">{{ x[1] }}</button></div></div></div></div>
       <button v-if="state.boot.can.order" type="button" class="cl-btn primary" data-tour="new-order" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
     </div>
-    <div class="vtabs" role="tablist" aria-label="طريقة العرض">
-      <button type="button" role="tab" class="vt" :aria-selected="view === 'board'" @click="view = 'board'"><Icon name="grid" :size="15"/>لوحة</button>
-      <button type="button" role="tab" class="vt" :aria-selected="view === 'list'" @click="view = 'list'"><Icon name="file" :size="15"/>قائمة</button>
-      <button type="button" role="tab" class="vt" :aria-selected="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div>
+
     <div class="ph-bar">
       <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="ابحث: عميل، عنوان، رقم"></label>
       <div v-if="s.data && view !== 'calendar'" class="ph-chips" role="group" aria-label="تصفية سريعة">
-        <button type="button" class="fchip" :aria-pressed="!when && !mine" @click="when = ''; mine = false">الكل</button>
+        <button type="button" class="fchip" :aria-pressed="!when && !mine" @click="when = ''; mine = false">الكل<b class="num">{{ openCount }}</b></button>
         <button v-for="w in WHEN" :key="w[0]" type="button" class="fchip" :class="w[0]" :aria-pressed="when === w[0]" @click="when = when === w[0] ? '' : w[0]">{{ w[1] }}<b v-if="whenN[w[0]]" class="num">{{ whenN[w[0]] }}</b><span v-if="when === w[0]" class="fchip-x" aria-hidden="true">×</span></button>
         <button v-if="memberOpts.includes(me)" type="button" class="fchip" :aria-pressed="mine" @click="mine = !mine">بطاقاتي<span v-if="mine" class="fchip-x" aria-hidden="true">×</span></button>
       </div>
@@ -2063,8 +2059,9 @@ const Board = {
           <label class="cl-fgroup"><span>الحالة أو الوسم</span><select class="input" v-model="label"><option value="">الكل</option><optgroup label="الحالة"><option v-for="l in cfg.statuses" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup><optgroup v-if="cfg.labels.length" label="الوسوم"><option v-for="l in cfg.labels" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup></select></label>
           <div class="btn-row"><button type="button" class="cl-btn primary sm" @click="fopen = false">تم</button><button v-if="filtersOn" type="button" class="cl-btn sm" @click="clearFilters">مسح الكل</button></div>
         </div></div>
+      <span class="spacer"></span>
+      <MorningPanel v-if="state.boot.role === 'manager'" :when="when" @open="(n) => (open = n)" @when="(w) => (when = when === w ? '' : w)"/>
     </div>
-    <MorningPanel v-if="state.boot.role === 'manager'" :when="when" @open="(n) => (open = n)" @when="(w) => (when = when === w ? '' : w)"/>
     <div v-if="s.data && (otherFilters.length || view === 'calendar')" class="tb-filters" role="group" aria-label="التصفية المفعّلة">
       <span v-for="x in otherFilters" :key="x.k" class="tb-af">{{ x.t }}<button type="button" :aria-label="'إزالة ' + x.t" @click="x.off()">×</button></span>
       <span v-if="otherFilters.length && view !== 'calendar'" class="m tb-fres">{{ shownCols.reduce((a, c) => a + c.items.length, 0) }} بطاقة</span>
@@ -2111,7 +2108,7 @@ const Board = {
       <p v-if="filtersOn && !shownCols.some((c) => c.items.length)" class="tb-none">لا بطاقات تطابق التصفية. <button type="button" class="cl-link" @click="clearFilters">إلغاء التصفية</button></p>
       <table class="lv-t"><thead><tr><th>الطلب</th><th>العميل</th><th>المسؤول</th><th>الموعد</th><th>الأولوية</th><th v-if="!s.data.worker" class="n">المبلغ</th><th class="n" aria-label="تعليقات"><Icon name="msg" :size="14"/></th></tr></thead>
         <tbody v-for="c in shownCols.filter((x) => x.items.length || !filtersOn)" :key="c.id">
-          <tr class="lv-g"><td :colspan="s.data.worker ? 6 : 7"><span class="lv-st" :style="{background: c.color}">{{ c.name }}</span><span class="lv-n">{{ c.items.length }}</span>
+          <tr class="lv-g"><td :colspan="s.data.worker ? 6 : 7"><span class="tb-cdot" :style="{background: c.color}"></span><b class="lv-gn">{{ c.name }}</b><span class="lv-n">{{ c.items.length }}</span>
             <span v-if="!s.data.worker && c.sum" class="lv-sum num">{{ money(c.sum) }}</span></td></tr>
           <tr v-for="card in c.items" :key="card.name" class="lv-r" tabindex="0" @click="open = card.name" @keydown.enter="open = card.name">
             <td><span class="lv-sq" :style="{borderColor: c.color}"></span><b>{{ card.title }}</b></td>
@@ -2131,7 +2128,7 @@ const Board = {
         @dragover.prevent="dragging && (over = c.id, before = null)" @dragleave="over === c.id && !before && (over = null)" @drop.prevent="drop(c.id)">
         <button v-if="isThin(c)" type="button" class="tb-thin" :title="c.name + ' — فارغ، اضغط لفتحه'" @click="openEmpty[c.id] = true"><i :style="{background: c.color}"></i><span>{{ c.name }} · 0</span></button>
         <template v-else>
-        <h2 class="tb-ch" :class="{'col-grab': s.data.manager}" :title="s.data.manager ? 'اسحب العنوان لتغيير ترتيب العمود' : null" @pointerdown="colPointer(c, $event)"><span class="tb-pill" :style="{background: c.color, color: inkOn(c.color)}">{{ c.name }}</span><span v-if="c.deliver" title="عمود التسليم" class="cb-truck"><Icon name="truck" :size="15"/></span>
+        <h2 class="tb-ch" :class="{'col-grab': s.data.manager}" :title="s.data.manager ? 'اسحب العنوان لتغيير ترتيب العمود' : null" @pointerdown="colPointer(c, $event)"><span class="tb-cdot" :style="{background: c.color}"></span><span class="tb-cname">{{ c.name }}</span><span v-if="c.deliver" title="عمود التسليم" class="cb-truck"><Icon name="truck" :size="15"/></span>
           <span class="bd-n" :class="{over: c.limit && c.items.length > c.limit}">{{ c.items.length }}<template v-if="c.limit"> / {{ c.limit }}<template v-if="c.items.length > c.limit"> !</template></template></span>
           <button type="button" class="tb-cdots" :aria-label="'خيارات العمود ' + c.name" :aria-expanded="colMenu && colMenu.col.id === c.id" @click.stop="openColMenu(c, $event)"><Icon name="more" :size="16"/></button></h2>
         <div v-if="(c.sum && !s.data.worker) || colSort[c.id]" class="tb-cstat" :title="colTip(c)">

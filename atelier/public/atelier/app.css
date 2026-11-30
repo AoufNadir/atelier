@@ -4134,3 +4134,21 @@ body { font-size: var(--fs-body); }
 .f2-side .v { font-size: 18px; }
 .overlay { background: rgba(16, 24, 40, .40); }
 .overlay .sheet, .tm, .od, .pj-sheet { border-radius: 10px !important; }
+
+/* ===== header reduced: two rows, no coloured capsules ===== */
+.cb .tb-head.ph{align-items:center;gap:14px;margin-bottom:6px}
+.cb .tb-head .vt-in{border:0;margin:0 8px 0 0;padding:0}
+.cb .tb-head .vt-in .vt{height:32px}
+.cb .ph-bar{align-items:center}
+.cb .ph-bar .mp{border:0;background:none;padding:0;margin:0;box-shadow:none}
+.cb .ph-bar .mp-strip{border:0;background:none;padding:0}
+.cb .ph-bar .cl-link{display:none}
+.mp-pill,.mp-pill.warn,.mp-pill.bad,.mp-pill.info,.mp-pill.ok{background:none!important;border:0!important;color:var(--ink-2,#4B5563)!important;font-weight:600;padding:0 4px;height:auto}
+.mp-pill.warn{color:var(--brand,#3F2FB3)!important}
+.fchip{background:none!important;border:0!important;border-radius:0!important;color:var(--ink-3,#6B7280);font-weight:500;padding:0 2px;margin-inline-end:12px;height:32px;border-bottom:2px solid transparent!important}
+.fchip[aria-pressed="true"]{color:var(--ink,#111827)!important;font-weight:700;border-bottom-color:var(--brand,#3F2FB3)!important}
+.fchip .num{margin-inline-start:6px;font-weight:500;color:var(--ink-3,#6B7280);background:none}
+.tb-cdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:8px;flex:none}
+.tb-cname{font-weight:700;font-size:13px;color:var(--ink,#111827)}
+.lv-gn{font-size:13px}
+.cb .ph-bar .mp-pop-host>button,.cb .ph-bar .mp-pill{border:0!important;background:none!important;box-shadow:none!important;height:32px}
