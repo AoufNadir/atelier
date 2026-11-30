@@ -2014,7 +2014,7 @@ const Board = {
     };
     const saved = async () => { await load(); panel.value = null; };
     const closePanel = () => { panel.value = null; if (route.value.name === "order-new") go("/"); };
-    return { otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
+    return { urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
       tplAsk, tplName, tplBusy, saveTpl, BOARD_COLORS, money, me, delAsk, delBusy, doDelete, stMenu, openStatus, pickStatus, fopen, more, openCount, s, load, cfg, labels, mine, label, q, view, cols, panel, open, busy, dragging, over, before, moveTo, drop, dropOn, adding, newTitle, addCard, startAdd,
       newCol, addingCol, addColumn, startCol, archivePaid, paidCount, menu, openMenu, act, photoInput, onPhoto, archive, archTab, showArchive, restore,
       notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
@@ -2042,8 +2042,11 @@ const Board = {
           <div class="tb-more-size"><span>حجم الخط</span><div class="who-seg"><button v-for="x in SCALES" :key="x[0]" type="button" dir="ltr" :aria-pressed="sizeState.zoom === x[0]" @click="setScale(x[0])">{{ x[1] }}</button></div></div></div></div>
       <button v-if="state.boot.can.order" type="button" class="cl-btn primary" data-tour="new-order" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
     </div>
+    <div class="vtabs" role="tablist" aria-label="طريقة العرض">
+      <button type="button" role="tab" class="vt" :aria-selected="view === 'board'" @click="view = 'board'"><Icon name="grid" :size="15"/>لوحة</button>
+      <button type="button" role="tab" class="vt" :aria-selected="view === 'list'" @click="view = 'list'"><Icon name="file" :size="15"/>قائمة</button>
+      <button type="button" role="tab" class="vt" :aria-selected="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div>
     <div class="ph-bar">
-      <div class="mn-month cb-views" role="group" aria-label="طريقة العرض"><button type="button" :aria-pressed="view === 'board'" @click="view = 'board'"><Icon name="grid" :size="15"/>لوحة</button><button type="button" :aria-pressed="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div>
       <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="ابحث: عميل، عنوان، رقم"></label>
       <div v-if="s.data && view !== 'calendar'" class="ph-chips" role="group" aria-label="تصفية سريعة">
         <button type="button" class="fchip" :aria-pressed="!when && !mine" @click="when = ''; mine = false">الكل</button>
@@ -2099,6 +2102,24 @@ const Board = {
           <span v-if="!undated.length" class="m">كل الطلبات لها موعد.</span></div>
         <span v-if="undated.length" class="m">اسحب إلى يوم لتعطيه موعدًا.</span>
         <div class="cal2-legend"><span v-for="c in (cfg.columns || []).filter((x) => !x.deliver && !x.hidden)" :key="c.id"><i :style="{background: c.color}"></i>{{ c.name }}</span></div></aside></div>
+    </div>
+
+    <div v-else-if="view === 'list'" class="tb-lv">
+      <p v-if="filtersOn && !shownCols.some((c) => c.items.length)" class="tb-none">لا بطاقات تطابق التصفية. <button type="button" class="cl-link" @click="clearFilters">إلغاء التصفية</button></p>
+      <table class="lv-t"><thead><tr><th>الطلب</th><th>العميل</th><th>المسؤول</th><th>الموعد</th><th>الأولوية</th><th v-if="!s.data.worker" class="n">المبلغ</th><th class="n" aria-label="تعليقات"><Icon name="msg" :size="14"/></th></tr></thead>
+        <tbody v-for="c in shownCols.filter((x) => x.items.length || !filtersOn)" :key="c.id">
+          <tr class="lv-g"><td :colspan="s.data.worker ? 6 : 7"><span class="lv-st" :style="{background: c.color}">{{ c.name }}</span><span class="lv-n">{{ c.items.length }}</span>
+            <span v-if="!s.data.worker && c.sum" class="lv-sum num">{{ money(c.sum) }}</span></td></tr>
+          <tr v-for="card in c.items" :key="card.name" class="lv-r" tabindex="0" @click="open = card.name" @keydown.enter="open = card.name">
+            <td><span class="lv-sq" :style="{borderColor: c.color}"></span><b>{{ card.title }}</b></td>
+            <td class="m">{{ card.customer_name }}</td>
+            <td><span class="tc-members"><Avatar v-for="m in card.members.slice(0, 3)" :key="m" :name="m"/></span></td>
+            <td><span class="lv-due" :class="{late: isLate(card), today: card.due && daysFromToday(card.due) === 0}">{{ card.due && card.per_delivered < 100 ? dueWord(card.due) : '—' }}</span></td>
+            <td><span v-if="urgent(card) === 0" class="lv-pri"><Icon name="alert" :size="14"/>عاجل</span><span v-else class="m">—</span></td>
+            <td v-if="!s.data.worker" class="n num"><span v-if="card.price_pending" class="lv-np">بلا سعر</span><template v-else-if="card.grand_total > 0">{{ money(card.grand_total) }}</template></td>
+            <td class="n m">{{ card.comments || '' }}</td></tr>
+          <tr v-if="!c.deliver && state.boot.can.order" class="lv-add"><td :colspan="s.data.worker ? 6 : 7"><button type="button" class="cl-link" @click="startAdd(c.id); view = 'board'">+ إضافة طلب</button></td></tr>
+        </tbody></table>
     </div>
 
     <div v-else ref="colsEl" class="tb-cols fit" :style="colsH ? {height: colsH + 'px'} : null">
@@ -5853,6 +5874,8 @@ const App = {
     const loadBoot = async () => {
       bootErr.value = null;
       try { state.boot = await call("boot"); applyScale(state.boot.ui_scale); sizeState.zoom = zoomOf();
+        // the page titles read as a breadcrumb: «the shop › page»
+        document.documentElement.style.setProperty("--crumb", JSON.stringify((state.boot.company_label || "رقمي") + "  ›  "));
         // a new shop: the manager lands on the setup wizard until the essential steps are done (once per session)
         let toSetup = false;
         try { if (state.boot.setup_pending && route.value.name === "home" && !sessionStorage.getItem("raqmi_setup_seen")) { sessionStorage.setItem("raqmi_setup_seen", "1"); toSetup = true; go("/settings?tab=setup"); } } catch (_e) { /* storage off */ }
@@ -5884,13 +5907,9 @@ const App = {
   <div v-else-if="!state.boot" class="boot">{{ t('loading') }}</div>
   <div v-else class="shell" :class="{editing: state.editing}">
     <a href="#main" class="skip">{{ t('skip') }}</a>
-    <nav class="sidebar" :aria-label="t('app_name')">
-      <div class="brand">
-        <svg class="brand-mark" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><rect x="8" y="6" width="28" height="9" rx="1" fill="#D4F06A"/><rect x="8" y="6" width="9" height="32" rx="1" fill="#9B87F5"/><rect x="17" y="20" width="16" height="7" rx="1" fill="#D4F06A"/><rect x="24" y="30" width="12" height="8" rx="1" fill="#9B87F5"/></svg>
-        <span class="name"><span class="brand-word">{{ t('app_name') }}</span><small>{{ t('app_tagline') }}</small></span>
-      </div>
-      <div class="cmyk" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <button type="button" class="ws-org"><Icon name="printer" :size="18"/><span class="lbl">{{ state.boot.company_label }}</span><Icon name="down" :size="16"/></button>
+    <nav class="sidebar sb2" :aria-label="t('app_name')">
+      <div class="sb2-ws"><svg class="brand-mark" width="30" height="30" viewBox="0 0 44 44" aria-hidden="true"><rect x="8" y="6" width="28" height="9" rx="1" fill="#D4F06A"/><rect x="8" y="6" width="9" height="32" rx="1" fill="#9B87F5"/><rect x="17" y="20" width="16" height="7" rx="1" fill="#D4F06A"/><rect x="24" y="30" width="12" height="8" rx="1" fill="#9B87F5"/></svg><span class="name"><b>{{ state.boot.company_label || t('app_name') }}</b><small>{{ t('app_name') }}</small></span></div>
+      <button type="button" class="sb2-search" @click="state.palette = true"><Icon name="search" :size="15"/><span class="lbl">بحث</span><kbd class="lbl">Ctrl K</kbd></button>
       <a v-for="n in NAV.filter(n => !n.need || state.boot.can[n.need])" :key="n.key" :data-tour="'nav-' + n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+(n.path==='/'?'':n.path)" @click.prevent="go(n.path)"
         :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ t(n.label) }}</span><span v-if="n.key==='orders' && state.openOrders" class="nav-n">{{ state.openOrders }}</span></a>
       <div v-if="state.boot.can.finance" class="group">{{ t('nav_group_admin') }}</div>
