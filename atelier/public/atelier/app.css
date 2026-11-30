@@ -3654,3 +3654,19 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 .ph-bar .cl-search input { border: 0; outline: 0; background: transparent; flex: 1; min-width: 0; font: inherit; color: var(--ink); }
 @media (max-width: 1023px) { .pj-ph > .cl-btn.primary { display: none; } }
 @media (min-width: 801px) { .hc { min-height: calc(100vh / var(--zoom, 1) - 27px); } .hc-side { align-self: stretch; max-height: calc(100vh / var(--zoom, 1)); } }
+
+/* past works window: customer search per row */
+.pw-cust { position: relative; }
+.pw-cl { position: fixed; z-index: 200; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow-pop); padding: 4px; max-height: 280px; overflow: auto; }
+.pw-cl button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 8px 10px; border-radius: var(--r-sm); font-size: var(--fs-table); }
+.pw-cl button.hi { background: var(--sunken); }
+.pw-cl button .m { font-size: var(--fs-cap); }
+.pw-none { padding: 8px 10px; font-size: var(--fs-meta); color: var(--ink-2); }
+.pw-tag { display: inline-flex; margin-top: 4px; font-size: var(--fs-cap); font-weight: 600; padding: 0 6px; border-radius: var(--r-sm); line-height: 20px; }
+.pw-tag.ok { background: var(--success-weak); color: var(--success); }
+.pw-tag.new { background: var(--info-weak); color: var(--info); }
+.pj-t select.input.ph { color: var(--ink-3); }
+.pj-what.bad { color: var(--danger); font-weight: 600; }
+.pj-add-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 10px 20px 0; }
+.pj-add-row .m { font-size: var(--fs-meta); }
+.pj-t th[title] { text-decoration: underline dotted var(--ink-3); text-underline-offset: 4px; cursor: help; }

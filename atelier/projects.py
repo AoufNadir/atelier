@@ -102,7 +102,11 @@ def projects():
 		c[p["state"]] += 1
 		c["owed"] = round(c["owed"] + flt(p["owed"]), 2)
 		c["last"] = max(c["last"], p["date"] or "")
-	return {"projects": out, "customers": sorted(custs.values(), key=lambda c: c["last"], reverse=True)}
+	# the choices of the past-works window come from the board settings (columns and the waiting status), never a fixed list
+	aside = next((x for x in cfg.get("statuses") or [] if x.get("aside")), None)
+	stages = {"columns": [{"id": c["id"], "name": c.get("name") or c["id"], "color": c.get("color") or ""} for c in cfg["columns"]
+		if not c.get("deliver") and not c.get("hidden")], "waiting": aside["name"] if aside else "", "deliver": (columns.get(deliver) or {}).get("name", "")}
+	return {"projects": out, "customers": sorted(custs.values(), key=lambda c: c["last"], reverse=True), "stages": stages}
 
 
 # ---------------------------------------------------------------- the jobs that existed before رقمي
@@ -164,7 +168,8 @@ def _save_one(r, cfg):
 	date = getdate(r.get("date") or nowdate())
 	if date > getdate(nowdate()) and state == "done":
 		frappe.throw(_("تاريخ التسليم في المستقبل في «{0}»").format(title))
-	customer = _customer(r.get("customer"))
+	cid = r.get("customer_id")
+	customer = cid if cid and frappe.db.exists("Customer", cid) else _customer(r.get("customer"))
 	image = (r.get("image") or "").strip()[:500] or None
 	if state == "done":
 		pw = frappe.get_doc({"doctype": "Past Work", "customer": customer, "title": title, "work_date": date, "amount": amount,
@@ -179,9 +184,11 @@ def _save_one(r, cfg):
 	steps = [x for x in cfg.get("statuses") or [] if not x.get("aside")]
 	aside = next((x for x in cfg.get("statuses") or [] if x.get("aside")), None)
 	status = [aside["id"]] if state == "waiting" and aside else [steps[1]["id"]] if len(steps) > 1 else []
+	work = [c["id"] for c in cfg["columns"] if not c.get("deliver") and not c.get("hidden")]
+	column = r.get("column") if state == "active" and r.get("column") in work else _stage_column(cfg, state)
 	res = simple.quick_order(json.dumps({"customer": customer, "subject": title, "delivery_date": r.get("due") or None,
 		"lines": [{"text": title, "qty": 1, "rate": amount if amount else ""}], "advance": 0,
-		"column": _stage_column(cfg, state), "status": status}, ensure_ascii=False))
+		"column": column, "status": status}, ensure_ascii=False))
 	so = res["sales_order"]
 	if image:
 		frappe.db.set_value("Sales Order", so, "atelier_cover", image)

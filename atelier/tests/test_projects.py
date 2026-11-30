@@ -62,3 +62,21 @@ class TestProjects(unittest.TestCase):
 				{"customer": "عميل سابق ب", "title": "أ", "amount": 100, "state": "done"},
 				{"customer": "عميل سابق ب", "title": "ب", "amount": 100, "paid": 500, "state": "done"}], ensure_ascii=False))
 		self.assertEqual(frappe.db.count("Past Work"), before)
+
+	def test_options_from_board_and_existing_customer(self):
+		data = projects.projects()
+		cols = data["stages"]["columns"]
+		self.assertTrue(cols)
+		self.assertTrue(data["stages"]["waiting"])
+		target = cols[-1]["id"]
+		cid = api.save_customer({"customer_name": "عميل موجود للأعمال السابقة", "customer_type": "Individual"})
+		res = projects.save_past_works(json.dumps([
+			{"customer": "اسم مختلف", "customer_id": cid, "title": "كتيّب", "amount": 5000, "state": "active", "column": target},
+			{"customer": "عميل موجود للأعمال السابقة", "title": "ختم", "amount": 1000, "state": "active", "column": "عمود-غير-موجود"}], ensure_ascii=False))
+		so1, so2 = res["rows"][0]["id"], res["rows"][1]["id"]
+		self.assertEqual(frappe.db.get_value("Sales Order", so1, "customer"), cid)
+		self.assertEqual(frappe.db.get_value("Sales Order", so1, "atelier_column"), target)
+		# an unknown column falls back to the work column, and the same name reuses the existing customer
+		self.assertEqual(frappe.db.get_value("Sales Order", so2, "customer"), cid)
+		self.assertIn(frappe.db.get_value("Sales Order", so2, "atelier_column"), [c["id"] for c in cols])
+		self.assertEqual(frappe.db.count("Customer", {"customer_name": "عميل موجود للأعمال السابقة"}), 1)

@@ -3877,17 +3877,59 @@ let SHOTS = null;
 const loadShots = async () => (SHOTS ||= await fetch(guideAsset("shots.json")).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
 // ------------------------------------------------------------------ projects: every job by customer, with its picture, price and state
 const PROJ_TABS = [["active", "قيد الإنجاز"], ["waiting", "ننتظر العميل"], ["done", "مسلّمة"], ["all", "الكل"]];
+// one row's customer: search the existing customers by name or phone, or keep a new name (created on save)
+const PastCustomer = {
+  props: ["row"],
+  setup(props) {
+    const r = props.row, list = ref([]), open = ref(false), hi = ref(-1), searched = ref(false), inp = ref(null), pos = ref({});
+    let timer;
+    // the list floats above the window's scrolling table (zoom-aware) so the last rows are never cut
+    const place = () => { const el = inp.value; if (!el) return; const z = zoomOf(), b = el.getBoundingClientRect();
+      pos.value = { top: b.bottom / z + 4 + "px", left: b.left / z + "px", width: Math.max(280, b.width / z) + "px" }; };
+    watch(open, (v) => v && place());
+    const same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+    const onInput = () => { r.cid = ""; clearTimeout(timer); searched.value = false; const v = r.customer.trim();
+      if (!v) { list.value = []; open.value = false; return; }
+      timer = setTimeout(async () => { try { list.value = (await call("customers", { q: v })).slice(0, 8); } catch { list.value = []; }
+        searched.value = true; open.value = true; hi.value = list.value.length ? 0 : -1; }, 180); };
+    const pick = (c) => { r.customer = c.customer_name; r.cid = c.name; open.value = false; };
+    const key = (e) => { if (!open.value || !list.value.length) return;
+      if (e.key === "ArrowDown") { hi.value = (hi.value + 1) % list.value.length; e.preventDefault(); }
+      else if (e.key === "ArrowUp") { hi.value = (hi.value - 1 + list.value.length) % list.value.length; e.preventDefault(); }
+      else if (e.key === "Enter" && hi.value >= 0) { pick(list.value[hi.value]); e.preventDefault(); }
+      else if (e.key === "Escape") { open.value = false; e.stopPropagation(); } };
+    // typed the exact name of an existing customer without picking it: link it anyway
+    const blur = () => setTimeout(() => { open.value = false; if (!r.cid) { const m = list.value.find((c) => same(c.customer_name, r.customer)); if (m) pick(m); } }, 150);
+    return { r, list, open, hi, searched, onInput, pick, key, blur, inp, pos };
+  },
+  template: `
+  <div class="pw-cust">
+    <input ref="inp" class="input" v-model="r.customer" autocomplete="off" placeholder="ابحث بالاسم أو الهاتف" role="combobox" :aria-expanded="open"
+      @input="onInput" @focus="list.length && !r.cid && (open = true)" @blur="blur" @keydown="key">
+    <div v-if="open && (list.length || searched)" class="pw-cl" role="listbox" :style="pos">
+      <button v-for="(c, i) in list" :key="c.name" type="button" role="option" :class="{hi: i === hi}" @mousedown.prevent="pick(c)" @mouseenter="hi = i">
+        <b>{{ c.customer_name }}</b><span class="m" dir="ltr">{{ c.mobile_no || '' }}</span></button>
+      <div v-if="!list.length" class="pw-none">لا يوجد عميل بهذا الاسم: سيُنشأ عميل جديد «{{ r.customer.trim() }}» عند الحفظ.</div>
+    </div>
+    <div v-if="r.cid" class="pw-tag ok">عميل موجود</div>
+    <div v-else-if="r.customer.trim() && searched && !open" class="pw-tag new">عميل جديد</div>
+  </div>`,
+};
+
 const PastWorksSheet = {
-  props: ["names"], emits: ["close", "saved"], components: { Icon },
+  props: ["stages"], emits: ["close", "saved"], components: { Icon, PastCustomer },
   setup(props, { emit }) {
-    const blank = () => ({ customer: "", title: "", amount: "", paid: "", state: "", date: "", due: "", image: "", uploading: false });
+    const blank = () => ({ customer: "", cid: "", title: "", amount: "", paid: "", pick: "", date: "", due: "", image: "", uploading: false });
+    const st = (r) => (r.pick === "done" ? "done" : r.pick === "waiting" ? "waiting" : r.pick ? "active" : "");
+    const cols = computed(() => props.stages?.columns || []);
+    const colName = (r) => (cols.value.find((c) => "col:" + c.id === r.pick) || {}).name || "";
     const rows = ref([blank(), blank(), blank()]), busy = ref(false);
-    const custs = computed(() => props.names || []);
-    const STATES = [["done", "سُلّم (دُفع أو لا)"], ["active", "قيد التصميم"], ["waiting", "ننتظر موافقة العميل"]];
-    const what = (r) => { const a = parseAmount(r.amount) || 0, p = parseAmount(r.paid) || 0;
-      if (r.state === "done") return a - p > 0.005 ? `← دين سابق ${money(a - p)} + المشروع في «مسلّمة»` : "← في «مسلّمة» كأرشيف (مدفوع)";
-      if (r.state === "active") return "← طلب في عمود التصميم · قيد العمل" + (p ? ` · دُفع قبل رقمي ${money(p)}` : "");
-      if (r.state === "waiting") return "← طلب في «موافقة العميل» · ننتظر العميل" + (p ? ` · دُفع قبل رقمي ${money(p)}` : "");
+    const over = (r) => (parseAmount(r.paid) || 0) > (parseAmount(r.amount) || 0) + 0.005 && (parseAmount(r.amount) || 0) > 0;
+    const what = (r) => { const a = parseAmount(r.amount) || 0, p = parseAmount(r.paid) || 0, s = st(r);
+      if (over(r)) return "";
+      if (s === "done") return !a ? "← في «مسلّمة» كأرشيف" : a - p > 0.005 ? `← الباقي عليه ${money(a - p)} (دين سابق) · في «مسلّمة»` : "← مدفوع كاملًا · في «مسلّمة» كأرشيف";
+      if (s === "active") return `← طلب في «${colName(r)}»` + (p ? ` · تسبيق قبل رقمي ${money(p)}` : "");
+      if (s === "waiting") return `← طلب بحالة «${props.stages?.waiting || ""}»` + (p ? ` · تسبيق قبل رقمي ${money(p)}` : "");
       return ""; };
     const upload = async (r, e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; r.uploading = true;
       try { const fd = new FormData(); fd.append("file", f, f.name); fd.append("is_private", "0"); fd.append("folder", "Home");
@@ -3895,35 +3937,44 @@ const PastWorksSheet = {
         if (!res.ok) throw new Error(serverMessage(await res.json().catch(() => ({})))); r.image = (await res.json()).message.file_url; }
       catch (x) { toast(x.message || "تعذّر رفع الصورة", "error"); } finally { r.uploading = false; } };
     const filled = computed(() => rows.value.filter((r) => r.customer.trim() || r.title.trim()));
-    const sum = computed(() => { const f = filled.value; const debts = f.filter((r) => r.state === "done").reduce((a, r) => a + Math.max(0, (parseAmount(r.amount) || 0) - (parseAmount(r.paid) || 0)), 0);
-      return { n: f.length, debts, live: f.filter((r) => r.state === "active" || r.state === "waiting").length }; });
+    const sum = computed(() => { const f = filled.value; const debts = f.filter((r) => st(r) === "done").reduce((a, r) => a + Math.max(0, (parseAmount(r.amount) || 0) - (parseAmount(r.paid) || 0)), 0);
+      return { n: f.length, debts, live: f.filter((r) => st(r) === "active" || st(r) === "waiting").length }; });
     const save = async () => {
-      const bad = filled.value.findIndex((r) => !r.customer.trim() || !r.title.trim() || !r.state);
-      if (bad >= 0) return toast(`السطر ${bad + 1}: اكتب العميل والعنوان واختر الحالة`, "error");
+      const bad = filled.value.findIndex((r) => !r.customer.trim() || !r.title.trim() || !r.pick);
+      if (bad >= 0) return toast(`السطر ${bad + 1}: اكتب العميل والعمل واختر أين هو`, "error");
+      const big = filled.value.findIndex(over);
+      if (big >= 0) return toast(`السطر ${big + 1}: المدفوع أكبر من السعر`, "error");
       busy.value = true;
-      try { const res = await call("save_past_works", { rows: JSON.stringify(filled.value.map((r) => ({ customer: r.customer.trim(), title: r.title.trim(),
-          amount: parseAmount(r.amount) || 0, paid: parseAmount(r.paid) || 0, state: r.state, date: r.date || null, due: r.due || null, image: r.image }))) }, true);
+      try { const res = await call("save_past_works", { rows: JSON.stringify(filled.value.map((r) => ({ customer: r.customer.trim(), customer_id: r.cid || null, title: r.title.trim(),
+          amount: parseAmount(r.amount) || 0, paid: parseAmount(r.paid) || 0, state: st(r), column: r.pick.startsWith("col:") ? r.pick.slice(4) : null,
+          date: st(r) === "done" ? r.date || null : null, due: st(r) !== "done" ? r.due || null : null, image: r.image }))) }, true);
         toast(`حُفظ ${res.saved} عمل`); emit("saved"); emit("close"); }
       catch (x) { toast(x.message, "error"); } finally { busy.value = false; } };
-    return { rows, busy, custs, STATES, what, upload, sum, save, blank, emit, money };
+    return { rows, busy, cols, st, over, what, upload, sum, save, blank, emit, money, go };
   },
   template: `
   <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="pw2-h" @keydown.esc="emit('close')">
     <div class="pj-sheet">
       <div class="pj-sheet-h"><div><h2 id="pw2-h">إدخال أعمال سابقة</h2><span class="m">الأعمال التي كانت قبل «رقمي»: سطر لكل عمل. لا يُحفظ شيء قبل «حفظ الكل».</span></div>
         <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="emit('close')"><Icon name="x" :size="18"/></button></div>
-      <datalist id="pj-custs"><option v-for="c in custs" :key="c" :value="c"></option></datalist>
-      <div class="pj-tw"><table class="pj-t"><thead><tr><th style="width:62px">الصورة</th><th>العميل</th><th>العمل</th><th style="width:110px">السعر</th><th style="width:200px">الحالة</th><th style="width:110px">دُفع منه</th><th style="width:150px">التاريخ</th><th style="width:36px"></th></tr></thead>
+      <div class="pj-tw"><table class="pj-t"><thead><tr><th style="width:62px">الصورة</th><th>العميل</th><th>العمل</th><th style="width:120px">السعر</th><th style="width:210px">أين هو الآن</th>
+        <th style="width:130px" title="ما أخذته من العميل قبل استعمال رقمي. لا يدخل الصندوق اليوم (المال موجود في رصيد البداية)، ويُستعمل فقط لحساب الباقي عليه.">دُفع قبل رقمي</th><th style="width:160px">التاريخ</th><th style="width:36px"></th></tr></thead>
         <tbody><tr v-for="(r, i) in rows" :key="i">
           <td><label class="pj-up" :style="r.image ? {backgroundImage: 'url(' + r.image + ')'} : null" :title="r.image ? 'تغيير الصورة' : 'إضافة صورة'"><input type="file" accept="image/*" hidden @change="upload(r, $event)"><span v-if="!r.image">{{ r.uploading ? '…' : '+' }}</span></label></td>
-          <td><input class="input" v-model="r.customer" list="pj-custs" placeholder="اسم العميل"></td>
+          <td><PastCustomer :row="r"/></td>
           <td><input class="input" v-model="r.title" placeholder="مثلًا: شعار، مطوية…"></td>
-          <td><input class="input num" v-model="r.amount" inputmode="decimal" placeholder="0"></td>
-          <td><select class="input" v-model="r.state"><option value="" disabled>اختر</option><option v-for="x in STATES" :key="x[0]" :value="x[0]">{{ x[1] }}</option></select><div v-if="what(r)" class="pj-what">{{ what(r) }}</div></td>
-          <td><input class="input num" v-model="r.paid" inputmode="decimal" placeholder="0"></td>
-          <td><input v-if="r.state === 'done'" class="input" type="date" v-model="r.date" title="تاريخ التسليم"><input v-else class="input" type="date" v-model="r.due" title="موعد التسليم"></td>
+          <td><input class="input num" v-model="r.amount" inputmode="decimal" placeholder="المبلغ"></td>
+          <td><select class="input" v-model="r.pick" :class="{ph: !r.pick}"><option value="" disabled>اختر</option><option value="done">سُلّم للعميل</option>
+              <optgroup v-if="cols.length" label="قيد الإنجاز، في عمود"><option v-for="c in cols" :key="c.id" :value="'col:' + c.id">{{ c.name }}</option></optgroup>
+              <option v-if="stages && stages.waiting" value="waiting">{{ stages.waiting }}</option></select>
+            <div v-if="what(r)" class="pj-what">{{ what(r) }}</div></td>
+          <td><input class="input num" :class="{invalid: over(r)}" v-model="r.paid" inputmode="decimal" placeholder="0"><div v-if="over(r)" class="pj-what bad">أكبر من السعر</div></td>
+          <td><template v-if="st(r) === 'done'"><input class="input" type="date" v-model="r.date" aria-label="تاريخ التسليم"><div class="pj-what">تاريخ التسليم (فارغ = اليوم)</div></template>
+            <template v-else-if="st(r)"><input class="input" type="date" v-model="r.due" aria-label="موعد التسليم"><div class="pj-what">موعد التسليم (اختياري)</div></template>
+            <span v-else class="m">—</span></td>
           <td><button type="button" class="cl-btn icon ghost sm" aria-label="حذف السطر" @click="rows.splice(i, 1)"><Icon name="x" :size="15"/></button></td></tr></tbody></table></div>
-      <button type="button" class="cl-link pj-add" @click="rows.push(blank())">+ سطر آخر</button>
+      <div class="pj-add-row"><button type="button" class="cl-link" @click="rows.push(blank())">+ سطر آخر</button>
+        <span class="m">خيارات «أين هو الآن» هي أعمدة اللوحة وحالة الانتظار: تُضاف وتُعدَّل وتُحذف من <button type="button" class="cl-link" @click="emit('close'); go('/settings?tab=board')">الإعدادات ← أعمدة اللوحة</button>.</span></div>
       <div class="pj-sheet-f"><span class="m">{{ sum.n }} أعمال<template v-if="sum.debts"> · ديون سابقة {{ money(sum.debts) }}</template><template v-if="sum.live"> · {{ sum.live }} طلبات جارية</template></span>
         <div class="btn-row"><button type="button" class="cl-btn" @click="emit('close')">إلغاء</button><button type="button" class="cl-btn primary" :disabled="busy || !sum.n" @click="save">{{ busy ? 'جارٍ الحفظ…' : 'حفظ الكل' }}</button></div></div>
     </div></div>`,
@@ -4041,7 +4092,7 @@ const ProjectsPage = {
                 <span v-if="late(p)" class="badge b-danger pj-due">{{ dueWord(p.due) }}</span><span v-else-if="today(p)" class="badge b-info pj-due">اليوم</span><span v-else-if="p.due" class="pj-due">{{ dueWord(p.due) }}</span></template></div></div>
         </article></div>
     </div>
-    <PastWorksSheet v-if="entry" :names="(s.data && s.data.customers || []).map(c => c.name)" @close="entry = false" @saved="load"/>
+    <PastWorksSheet v-if="entry" :stages="s.data && s.data.stages" @close="entry = false" @saved="load"/>
   </div>`,
 };
 const GuidePage = {
