@@ -3981,3 +3981,10 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 .od .bd-chips:not(.od-due-chips) .bd-chip::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-strong); box-sizing: border-box; }
 .od .bd-chips:not(.od-due-chips) .bd-chip[aria-pressed="true"]::before { border: 5px solid var(--primary); }
 .od .od-person { width: auto !important; flex: none !important; display: inline-flex !important; align-items: center; gap: 6px; }
+.od .od-card:has(.od-person) .od-pad { flex-direction: row !important; flex-wrap: wrap !important; align-items: center; }
+@media (max-width: 760px) {
+  .od .od-ft { flex-wrap: wrap; row-gap: 8px; }
+  .od .od-ft .od-btn { flex: 1 1 auto; }
+  .od .od-ft > .spacer { display: none; }
+  .od .od-ft .od-big { flex: 1 1 40%; }
+}
