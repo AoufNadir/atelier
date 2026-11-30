@@ -4107,3 +4107,30 @@ body { font-size: var(--fs-body); }
 .mn-card-h b, .cs-sh h3 { font-size: 13px !important; font-weight: 700; }
 /* page bodies on the light ground */
 .cl, .mn, .stk, .stock-body, .sv-body, .rp, .calc, .cp, .pj.pj2, .st2-body, .bx2-body, .hc-main { background: var(--bg); }
+
+/* ==== step 4: every control at the same density (32px, 13px text, 6px radius, one border) ==== */
+@media (min-width: 1024px) {
+  .btn, .cl-btn, .od-btn { min-height: var(--control-h) !important; height: var(--control-h); font-size: 13px !important; border-radius: 6px !important; padding: 0 12px; }
+  .btn.sm, .cl-btn.sm { min-height: 28px !important; height: 28px; font-size: 12px !important; padding: 0 10px; }
+  .btn.icon-btn, .cl-btn.icon { width: var(--control-h); padding: 0; }
+  .cl-btn.sm.icon, .btn.sm.icon-btn { width: 28px; }
+  .input, select.input, .cl-search, .pj-cpick, .lp-box { min-height: var(--control-h) !important; font-size: 13px !important; border-radius: 6px !important; }
+  textarea.input { min-height: 0 !important; }
+  .fchip, .bd-chip, .chip, .od-o2b, .tb-af { height: 28px !important; min-height: 28px !important; font-size: 12px !important; border-radius: 6px !important; padding: 0 10px; }
+  .seg, .mn-month, .cb-views { height: var(--control-h) !important; }
+  .seg button, .mn-month button { font-size: 12px !important; }
+}
+.btn.primary, .cl-btn.primary { box-shadow: none; }
+.btn:not(.primary):not(.ghost):not(.danger):not(.danger-solid), .cl-btn:not(.primary):not(.ghost):not(.danger) { border-color: var(--line-strong); }
+.badge, .tag-chip, .tc-pill, .mr-pill, .hv-pill, .cpf-badge, .stk-n, .cal2-n, .cal2-cnt { border-radius: 4px !important; font-size: 12px !important; }
+/* tabs inside pages, same as the view tabs */
+.tabs button, .pj-tab, .st2-tabs button, .rp-tabs button { font-size: 13px !important; }
+
+/* ==== step 5: windows at the same density ==== */
+.form2 .sh-head h2, .od .od-hd h2, .cs2 .cs2-head, .pj-sheet-h h2 { font-size: 16px !important; font-weight: 700; }
+.form2 .sh-head, .cs2 .cs2-head { padding: 12px 20px !important; }
+.form2 .sh-foot, .cs2-foot, .od .od-ft { padding: 10px 20px !important; }
+.form2 .field > label, .form2 .field > .label, .form2 .cl-fgroup > span:first-child, .cs2 .cs2-f > .m { font-size: 13px !important; }
+.f2-side .v { font-size: 18px; }
+.overlay { background: rgba(16, 24, 40, .40); }
+.overlay .sheet, .tm, .od, .pj-sheet { border-radius: 10px !important; }
