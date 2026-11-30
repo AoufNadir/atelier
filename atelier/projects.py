@@ -83,6 +83,7 @@ def projects():
 		out.append({"kind": "order", "id": r.name, "title": r.atelier_subject or r.name, "customer": r.customer,
 			"customer_name": r.customer_name, "state": state, "date": str(r.transaction_date), "due": str(r.delivery_date or ""),
 			"status": first["name"] if first else "", "status_color": first["color"] if first else "",
+				"status_id": first["id"] if first else "", "status_aside": bool(first and first.get("aside")),
 			"column": (columns.get(x.atelier_column) or {}).get("name", ""), "amount": total, "paid": paid,
 			"owed": round(max(0.0, total - paid), 2) if done else 0, "price_pending": bool(r.price_pending),
 			"image": x.atelier_cover or "", "color": x.atelier_cover_color or "", "legacy": 0})

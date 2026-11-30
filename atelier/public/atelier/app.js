@@ -3953,53 +3953,94 @@ const ProjectsPage = {
     const delPast = async (p) => { menu.value = null; if (!confirm(`حذف العمل السابق «${p.title}»؟` + (p.owed > 0.005 ? " يُلغى دينه السابق بقيد تصحيح." : ""))) return;
       try { await call("delete_past_work", { name: p.id }, true); toast("حُذف"); await load(); } catch (x) { toast(x.message, "error"); } };
     const dateTxt = (iso) => (iso ? new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { day: "numeric", month: "long", year: "numeric" }).format(new Date(iso + "T00:00:00")) : "");
-    const shut = () => { menu.value = null; };
+    const cpOpen = ref(false), more = ref(false), sort = ref("new");
+    const shut = () => { menu.value = null; cpOpen.value = false; more.value = false; };
     onMounted(() => document.addEventListener("click", shut)); onBeforeUnmount(() => document.removeEventListener("click", shut));
-    return { s, load, cust, tab, pay, q, cq, entry, menu, manager, customers, counts, list, owedDone, sel, pick, initials, openP, newOrder, statementUrl, payNow, delPast, dateTxt, money, dueWord, PROJ_TABS, pdfUrl, go, state };
+    const SORTS = { new: (a, b) => String(b.date || "").localeCompare(String(a.date || "")), amount: (a, b) => (+b.amount || 0) - (+a.amount || 0),
+      due: (a, b) => String(a.due || "9").localeCompare(String(b.due || "9")) };
+    const shown = computed(() => [...list.value].sort(SORTS[sort.value]));
+    const owedAll = computed(() => (s.data?.customers || []).reduce((a, c) => a + (+c.owed || 0), 0));
+    const paidDone = computed(() => mine.value.filter((p) => p.state === "done" && p.owed <= 0.005).length);
+    const doneN = computed(() => mine.value.filter((p) => p.state === "done").length);
+    // one meaning per colour: waiting = orange, in progress = blue, finished = green, not started = grey
+    const stBadge = (p) => (p.status_aside || p.state === "waiting" ? "b-warn" : p.status_id === "l-cours" ? "b-info" : p.status_id === "l-done" ? "b-ok" : "b-neutral");
+    const late = (p) => p.due && p.state !== "done" && daysFromToday(p.due) < 0;
+    const today = (p) => p.due && p.state !== "done" && daysFromToday(p.due) === 0;
+    const AV = ["#3F2FB3", "#0B3D91", "#1D7C3A", "#9A4A06", "#7A2E8E", "#155E75", "#4A3F8C"];
+    const avColor = (t) => AV[[...String(t || "")].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AV.length];
+    const pickC = (c) => { cust.value = c; cpOpen.value = false; cq.value = ""; tab.value = c ? "all" : "active"; };
+    return { s, load, cust, tab, pay, q, cq, entry, menu, manager, customers, counts, list, owedDone, sel, pick, initials, openP, newOrder, statementUrl, payNow, delPast, dateTxt, money, dueWord, PROJ_TABS, pdfUrl, go, state,
+      cpOpen, more, sort, shown, owedAll, paidDone, doneN, stBadge, late, today, avColor, pickC };
   },
   template: `
-  <div class="pj">
-    <aside class="pj-side">
-      <div class="pj-side-h"><b>العملاء</b><span class="m">{{ (s.data && s.data.customers.length) || 0 }}</span></div>
-      <input class="input pj-cq" v-model="cq" placeholder="ابحث عن عميل" aria-label="بحث عن عميل">
-      <button type="button" class="pj-c" :class="{on: !cust}" @click="pick('')"><span class="pj-av all"><Icon name="grid" :size="16"/></span><span class="pj-cn"><b>كل المشاريع</b><small>{{ (s.data && s.data.projects.length) || 0 }} مشروعًا</small></span></button>
-      <div class="pj-cl"><button v-for="c in customers" :key="c.customer" type="button" class="pj-c" :class="{on: cust === c.customer}" @click="pick(c.customer)">
-        <span class="pj-av">{{ initials(c.name) }}</span><span class="pj-cn"><b>{{ c.name }}</b><small><template v-if="c.active">{{ c.active }} جارٍ</template><template v-if="c.waiting"><template v-if="c.active"> · </template>{{ c.waiting }} ينتظر</template><template v-if="!c.active && !c.waiting">{{ c.done }} مسلّم</template></small></span>
-        <span v-if="c.owed > 0.005" class="pj-owed">{{ money(c.owed) }}</span></button>
-        <p v-if="s.data && !customers.length" class="m" style="padding:8px">لا عميل بهذا الاسم.</p></div>
-    </aside>
-    <main class="pj-main">
-      <div class="pj-head">
-        <div><h1>{{ sel ? sel.name : 'المشاريع' }}</h1><span class="m"><template v-if="sel">{{ counts.all }} مشروعًا<template v-if="sel.owed > 0.005"> · عليه <b class="bad">{{ money(sel.owed) }}</b></template></template><template v-else>كل مشاريع المطبعة بصورها وأسعارها</template></span></div>
-        <div class="btn-row">
-          <input class="input pj-q" v-model="q" placeholder="ابحث في المشاريع" aria-label="بحث في المشاريع">
-          <template v-if="sel"><a class="cl-btn" :href="statementUrl" target="_blank" rel="noopener">كشف حساب</a><button v-if="sel.owed > 0.005 && state.boot.can.payment" type="button" class="cl-btn" @click="payNow">استلمت دفعة</button>
-            <button type="button" class="cl-btn" @click="go('/customers?c=' + encodeURIComponent(sel.customer))">ملف العميل</button></template>
-          <button v-if="manager" type="button" class="cl-btn" @click="entry = true">إدخال أعمال سابقة</button>
-          <button v-if="state.boot.can.order" type="button" class="cl-btn primary" @click="newOrder"><Icon name="plus" :size="16"/>{{ sel ? 'طلب جديد لـ' + sel.name : 'طلب جديد' }}</button></div>
-      </div>
-      <div class="pj-tabs" role="tablist"><button v-for="t in PROJ_TABS" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]" class="pj-tab" :class="{on: tab === t[0]}" @click="tab = t[0]">{{ t[1] }}<b>{{ counts[t[0]] }}</b></button>
-        <span v-if="tab === 'done'" class="pj-pay"><button type="button" :class="{on: pay === 'all'}" @click="pay = 'all'">الكل</button><button type="button" :class="{on: pay === 'owed', bad: owedDone}" @click="pay = 'owed'">لم تُدفع · {{ owedDone }}</button><button type="button" :class="{on: pay === 'paid'}" @click="pay = 'paid'">مدفوعة</button></span></div>
+  <div class="pj pj2">
+    <header class="tb-head ph pj-ph">
+      <div class="ph-title"><h1>المشاريع</h1>
+        <span class="ph-meta" v-if="s.data"><template v-if="sel">العميل: {{ sel.name }} · {{ counts.all }} {{ counts.all === 1 ? 'مشروع' : 'مشاريع' }}</template>
+          <template v-else>{{ s.data.projects.length }} مشروعًا لـ {{ s.data.customers.length }} {{ s.data.customers.length === 1 ? 'عميل' : 'عملاء' }}<template v-if="owedAll > 0.005 && state.boot.can.finance"> · <b class="ph-late">عليهم {{ money(owedAll) }}</b></template></template></span></div>
+      <span class="spacer"></span>
+      <div v-if="manager" class="cl-pop-host"><button type="button" class="cl-btn" :aria-expanded="more" @click.stop="more = !more; cpOpen = false">المزيد ▾</button>
+        <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="more = false; entry = true"><Icon name="file" :size="16"/>إدخال أعمال سابقة</button></div></div>
+      <button v-if="state.boot.can.order" type="button" class="cl-btn primary" @click="newOrder"><Icon name="plus" :size="16"/>مشروع جديد</button>
+    </header>
+    <div class="ph-bar">
+      <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المشاريع</span><input type="search" v-model="q" placeholder="ابحث: عنوان، عميل"></label>
+      <div class="cl-pop-host pj-cp-host">
+        <button type="button" class="pj-cpick" :class="{on: cust || cpOpen}" :aria-expanded="cpOpen" @click.stop="cpOpen = !cpOpen; more = false"><span>{{ sel ? sel.name : 'كل العملاء' }}</span>
+          <b v-if="sel" class="pj-cx" role="button" aria-label="كل العملاء" @click.stop="pickC('')">×</b><template v-else>▾</template></button>
+        <div v-if="cpOpen" class="cl-pop pj-cpop" @click.stop>
+          <input class="input" v-model="cq" placeholder="ابحث عن عميل" aria-label="بحث عن عميل">
+          <button v-if="cust" type="button" class="pj-crow" @click="pickC('')"><span class="pj-av all"><Icon name="grid" :size="15"/></span><span class="pj-cn"><b>كل العملاء</b></span></button>
+          <div class="pj-clist"><button v-for="c in customers" :key="c.customer" type="button" class="pj-crow" :class="{on: cust === c.customer}" @click="pickC(c.customer)">
+            <span class="pj-av" :style="{background: avColor(c.name)}">{{ initials(c.name) }}</span>
+            <span class="pj-cn"><b>{{ c.name }}</b><small>{{ c.active + c.waiting + c.done }} {{ (c.active + c.waiting + c.done) === 1 ? 'مشروع' : 'مشاريع' }}<template v-if="c.active"> · {{ c.active }} جارٍ</template></small></span>
+            <span v-if="c.owed > 0.005 && state.boot.can.finance" class="badge b-danger">{{ money(c.owed) }}</span></button>
+            <p v-if="!customers.length" class="m" style="padding:8px">لا عميل بهذا الاسم.</p></div></div></div>
+      <select class="input pj-sort" v-model="sort" aria-label="الترتيب"><option value="new">بالأحدث</option><option value="due">بالموعد</option><option value="amount">بالمبلغ</option></select>
+    </div>
+    <div class="pj-tabs" role="tablist"><button v-for="t in PROJ_TABS" :key="t[0]" type="button" role="tab" :aria-selected="tab === t[0]" class="pj-tab" :class="{on: tab === t[0]}" @click="tab = t[0]">{{ t[1] }}<b>{{ counts[t[0]] }}</b></button></div>
+    <div class="pj-body">
+      <section v-if="sel" class="pj-cust">
+        <span class="pj-av lg" :style="{background: avColor(sel.name)}">{{ initials(sel.name) }}</span>
+        <div class="pj-cust-n"><h2>{{ sel.name }}</h2><span class="m" v-if="sel.last">آخر مشروع {{ dateTxt(sel.last) }}</span></div>
+        <div class="pj-k"><div>مشاريع<b class="num">{{ counts.all }}</b></div><div>جارية<b class="num">{{ counts.active + counts.waiting }}</b></div>
+          <div v-if="state.boot.can.finance" :class="{bad: sel.owed > 0.005}">عليه<b class="num">{{ sel.owed > 0.005 ? money(sel.owed) : '—' }}</b></div></div>
+        <span class="spacer"></span>
+        <div class="btn-row"><a v-if="state.boot.can.finance" class="cl-btn" :href="statementUrl" target="_blank" rel="noopener">كشف حساب</a>
+          <button type="button" class="cl-btn" @click="go('/customers?c=' + encodeURIComponent(sel.customer))">ملف العميل</button>
+          <button v-if="sel.owed > 0.005 && state.boot.can.payment" type="button" class="cl-btn primary" @click="payNow">استلمت دفعة</button>
+          <button v-else-if="state.boot.can.order" type="button" class="cl-btn" @click="newOrder"><Icon name="plus" :size="16"/>طلب جديد له</button></div>
+      </section>
+      <div v-if="tab === 'done' && doneN" class="ph-chips pj-sub" role="group" aria-label="الدفع">
+        <button type="button" class="fchip" :aria-pressed="pay === 'all'" @click="pay = 'all'">الكل<b class="num">{{ doneN }}</b></button>
+        <button type="button" class="fchip late" :aria-pressed="pay === 'owed'" @click="pay = pay === 'owed' ? 'all' : 'owed'">لم تُدفع<b class="num">{{ owedDone }}</b><span v-if="pay === 'owed'" class="fchip-x" aria-hidden="true">×</span></button>
+        <button type="button" class="fchip" :aria-pressed="pay === 'paid'" @click="pay = pay === 'paid' ? 'all' : 'paid'">مدفوعة<b class="num">{{ paidDone }}</b><span v-if="pay === 'paid'" class="fchip-x" aria-hidden="true">×</span></button></div>
       <p v-if="s.error" class="alert error">{{ s.error }}</p>
       <div v-else-if="!s.data" class="m">جارٍ التحميل…</div>
-      <div v-else-if="!list.length" class="pj-empty"><b>لا مشاريع هنا</b><span class="m">{{ q ? 'لا نتيجة للبحث.' : tab === 'done' ? 'لم يُسلَّم شيء بعد.' : 'لا أعمال في هذه المرحلة.' }}</span>
+      <div v-else-if="!shown.length" class="pj-empty"><b>لا مشاريع هنا</b><span class="m">{{ q ? 'لا نتيجة للبحث.' : tab === 'done' ? 'لم يُسلَّم شيء بعد.' : 'لا أعمال في هذه المرحلة.' }}</span>
         <button v-if="manager && !(s.data.projects || []).length" type="button" class="cl-btn primary" @click="entry = true">إدخال أعمالك السابقة</button></div>
       <div v-else class="pj-grid">
-        <article v-for="p in list" :key="p.kind + p.id" class="pj-card" :class="{click: p.kind === 'order'}" tabindex="0" @click="openP(p)" @keydown.enter="openP(p)">
-          <div class="pj-img" :style="p.image ? {backgroundImage: 'url(' + p.image + ')'} : {background: p.color || '#EEF0F3'}"><span v-if="!p.image" :class="{light: !!p.color}">{{ initials(p.title) }}</span>
-            <span v-if="p.legacy" class="pj-old">قبل رقمي</span>
+        <article v-for="p in shown" :key="p.kind + p.id" class="pj-card" :class="{click: p.kind === 'order'}" tabindex="0" @click="openP(p)" @keydown.enter="openP(p)">
+          <div class="pj-img" :class="{none: !p.image && !p.color}" :style="p.image ? {backgroundImage: 'url(' + p.image + ')'} : p.color ? {background: p.color} : null">
+            <Icon v-if="!p.image && !p.color" name="image" :size="28"/>
             <button type="button" class="pj-more" aria-label="خيارات المشروع" @click.stop="menu = menu === p.id ? null : p.id"><Icon name="more" :size="16"/></button>
             <div v-if="menu === p.id" class="pj-menu" @click.stop>
               <template v-if="p.kind === 'order'"><button type="button" @click="openP(p)">فتح البطاقة</button><a :href="pdfUrl('Sales Order', p.id, 'الورشة — عربي')" target="_blank" rel="noopener" @click="menu = null">بون الطلب PDF</a></template>
-              <button v-if="!sel" type="button" @click="cust = p.customer; menu = null">مشاريع {{ p.customer_name }}</button>
+              <button v-if="!sel" type="button" @click="pickC(p.customer); menu = null">مشاريع {{ p.customer_name }}</button>
               <button v-if="p.kind === 'past' && manager" type="button" class="bad" @click="delPast(p)">حذف العمل السابق</button></div></div>
-          <div class="pj-b"><b class="pj-t">{{ p.title }}</b><span v-if="!sel" class="pj-cu">{{ p.customer_name }}</span>
-            <div class="pj-r"><span v-if="p.price_pending" class="tc-amt warn">بلا سعر</span><span v-else-if="p.amount !== null" class="pj-price">{{ money(p.amount) }}</span>
-              <template v-if="p.state === 'done'"><span v-if="p.owed > 0.005" class="pj-badge owe">الباقي {{ money(p.owed) }}</span><span v-else-if="p.amount" class="pj-badge ok">مدفوع</span></template>
-              <span v-else-if="p.status" class="pj-badge" :style="{'--sc': p.status_color}">{{ p.status }}</span></div>
-            <span class="pj-d">{{ p.state === 'done' ? (p.legacy ? 'سُلّم ' : '') + dateTxt(p.date) : p.due ? 'التسليم ' + dueWord(p.due) : (p.column ? 'في ' + p.column : '') }}</span></div>
+          <div class="pj-b"><b class="pj-ti">{{ p.title }}</b>
+            <span class="pj-cu">{{ sel ? (p.state === 'done' ? 'سُلّم ' + dateTxt(p.date) : (p.column ? 'في «' + p.column + '»' : '')) : p.customer_name }}</span>
+            <div class="pj-r">
+              <template v-if="p.state === 'done'"><span v-if="p.owed > 0.005 && state.boot.can.finance" class="badge b-danger">الباقي {{ money(p.owed) }}</span><span v-else-if="p.amount && state.boot.can.finance" class="badge b-ok">مدفوع</span></template>
+              <span v-else-if="p.status" class="badge" :class="stBadge(p)"><i class="dot"></i>{{ p.status }}</span>
+              <span v-if="p.price_pending" class="badge b-warn">بلا سعر</span>
+              <span v-else-if="p.amount" class="pj-price num">{{ money(p.amount) }}</span></div>
+            <div class="pj-f">
+              <template v-if="p.state === 'done'"><span v-if="p.legacy" class="badge b-neutral">قبل رقمي</span><span v-if="!sel">سُلّم {{ dateTxt(p.date) }}</span><span v-else-if="!p.legacy">{{ p.id }}</span></template>
+              <template v-else><span v-if="!sel && p.column">في «{{ p.column }}»</span><span v-else-if="sel && p.due">التسليم</span>
+                <span v-if="late(p)" class="badge b-danger pj-due">{{ dueWord(p.due) }}</span><span v-else-if="today(p)" class="badge b-info pj-due">اليوم</span><span v-else-if="p.due" class="pj-due">{{ dueWord(p.due) }}</span></template></div></div>
         </article></div>
-    </main>
+    </div>
     <PastWorksSheet v-if="entry" :names="(s.data && s.data.customers || []).map(c => c.name)" @close="entry = false" @saved="load"/>
   </div>`,
 };
@@ -5734,7 +5775,7 @@ const App = {
     <div class="main">
       <div v-if="state.boot.is_demo && route.name!=='home'" class="demo-banner" role="note"><Icon name="alert" :size="15"/>{{ t('demo_banner') }}</div>
       <div v-if="!state.online" class="alert warn" role="status" style="border-radius:0"><Icon name="wifi" :size="16"/>{{ t('offline') }}</div>
-      <header class="topbar" :class="{'own-header': ['customers', 'customer', 'suppliers', 'supplier', 'settings', 'money', 'home', 'orders', 'order-new', 'order', 'reports', 'calc', 'stock', 'box', 'prices'].includes(route.name), 'no-bar': ['home', 'orders', 'order-new', 'order'].includes(route.name)}">
+      <header class="topbar" :class="{'own-header': true, 'no-bar': ['home', 'orders', 'order-new', 'order'].includes(route.name)}">
         <button type="button" v-if="route.name!=='home'" class="btn ghost icon-btn mobile-only" :aria-label="t('back')" @click="back"><Icon name="back"/></button>
         <span v-if="route.name!=='home'" class="title mobile-only ellipsis">{{ t(titles[route.name] || 'app_name') }}</span>
         <nav class="crumbs desktop-only" aria-label="المسار"><span class="crumb-root">{{ t('crumb_root') }}</span><Icon name="chev" :size="14"/><span>{{ route.name==='home' ? t('crumb_today') : t(titles[route.name] || 'app_name') }}</span></nav>
