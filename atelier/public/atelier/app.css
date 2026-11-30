@@ -4188,18 +4188,12 @@ body { font-size: var(--fs-body); }
 .od aside .od-person[aria-pressed="true"]{background:none;font-weight:700}
 .od aside .od-person[aria-pressed="true"] .tm-tick{color:var(--brand,#3F2FB3)}
 /* statuses: one framed list, like a radio group */
-.od aside .od-k-statuses{border:1px solid var(--line,#E1E4EA);border-radius:6px;background:#fff;padding:3px;gap:0}
-.od aside .od-k-statuses .od-o2{min-height:30px;border-radius:4px}
-.od aside .od-k-statuses .od-o2b{height:30px}
-/* labels: small inline tags that wrap */
-.od aside .od-k-labels{flex-direction:row!important;flex-wrap:wrap;gap:6px}
-.od aside .od-k-labels .od-o2{width:auto;min-height:26px;padding:0 8px;border:1px solid var(--line,#E1E4EA);border-radius:4px;background:#fff}
-.od aside .od-k-labels .od-o2b{height:26px;font-size:12px}
-.od aside .od-k-labels .od-o2b[aria-pressed="true"]::after{display:none}
-.od aside .od-k-labels .od-o2:has(.od-o2b[aria-pressed="true"]){background:#EEEBFB;border-color:var(--brand,#3F2FB3)}
-.od aside .od-k-labels .od-o2 .lp-ed{display:none}
-.od aside .od-k-labels .od-o2:hover .lp-ed{display:inline-flex;opacity:1;width:20px;height:20px}
+.od aside .od-k-statuses,.od aside .od-k-labels{border:1px solid var(--line,#E1E4EA);border-radius:6px;background:#fff;padding:3px;gap:0}
+.od aside .od-k-statuses .od-o2,.od aside .od-k-labels .od-o2{min-height:30px;border-radius:4px}
+.od aside .od-k-statuses .od-o2b,.od aside .od-k-labels .od-o2b{height:30px}
 .od aside .od-tagbar{padding:0;margin-top:8px}
 .od aside .od-card+.od-card{margin-top:16px;padding-top:14px}
 .od aside .od-person .bd-av{width:24px!important;height:24px!important;min-width:24px;font-size:12px!important}
 .od aside .od-card:has(.od-person) .od-pad{gap:0!important}
+.od aside .od-o2 .lp-ed{display:none}
+.od aside .od-o2:hover .lp-ed,.od aside .od-o2 .lp-ed:focus-visible{display:inline-flex;opacity:1}
