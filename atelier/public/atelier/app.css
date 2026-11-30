@@ -3948,3 +3948,7 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 .bs-cpop { grid-template-columns: repeat(7, 26px); }
 .bs-prev2 { display: inline-flex; align-items: center; gap: 6px; min-width: 110px; font-size: var(--fs-meta); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bs-prev2 i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+/* add actions in the order window: plain text links (Odoo «add a line»), no dashed boxes */
+.od-addb, .od-sec, .od-sec.has { background: none !important; border: 0 !important; padding: 0 4px !important; height: 30px; color: var(--primary); font-size: var(--fs-table); font-weight: 600; gap: 6px; box-shadow: none; }
+.od-addb:hover, .od-sec:hover { background: none !important; text-decoration: underline; text-underline-offset: 4px; }
+.od-sec.on { background: none !important; color: var(--ink-2); }
