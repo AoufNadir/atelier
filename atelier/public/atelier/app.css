@@ -3853,3 +3853,47 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 .f2-tbl td { padding: 8px; border-bottom: 1px solid var(--sunken); vertical-align: middle; }
 .f2-tbl .n { text-align: end; }
 @media (max-width: 760px) { .f2-tbl { display: block; overflow-x: auto; } }
+.form2 .stk-res { display: flex; flex-wrap: wrap; gap: 8px 28px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; margin: 0; }
+.form2 .stk-res > div { display: flex; flex-direction: column; gap: 2px; }
+.form2 .stk-res span { font-size: var(--fs-cap); color: var(--ink-3); }
+.form2 .stk-res b { font-size: var(--fs-section); }
+.form2 .rt-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); }
+.form2 .rt-opt.on { border-color: var(--primary-line); background: var(--primary-weak); }
+.form2 .rt-q { font-size: var(--fs-table); }
+.form2 .f2-tbl .input { height: 32px; min-height: 32px; width: 80px; }
+.form2 .grid-2, .form2 .stk-g3, .form2 .f2-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; }
+@media (max-width: 760px) { .form2 .grid-2, .form2 .stk-g3, .form2 .f2-2 { grid-template-columns: 1fr; } }
+/* customer window, Odoo-like: two columns, label beside the field, sections, fixed foot */
+.tm.cs2 { width: min(860px, calc(100vw - 32px)); display: flex; flex-direction: column; max-height: calc(100vh / var(--zoom, 1) - 48px); }
+.cs2 .cs2-head { padding: 16px 22px; border-bottom: 1px solid var(--line); font-size: var(--fs-figure); }
+.cs2 .cs2-body { padding: 18px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+.cs2 .cs2-sec { border: 0; padding: 0; background: none; display: flex; flex-direction: column; gap: 10px; }
+.cs2 .cs2-sec > b { font-size: var(--fs-meta); font-weight: 700; color: var(--primary); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.cs2 .cs2-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; }
+.cs2 .cs2-f { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; column-gap: 14px; }
+.cs2 .cs2-f > .m { font-size: var(--fs-table); font-weight: 600; color: var(--ink-2); }
+.cs2 .cs2-f > :not(.m) { grid-column: 2; }
+.cs2 .cs2-typef .cs2-type { display: flex; gap: 20px; border: 0; background: none; }
+.cs2 .cs2-typef .cs2-type button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-table); }
+.cs2 .cs2-typef .cs2-type button::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-strong); box-sizing: border-box; }
+.cs2 .cs2-typef .cs2-type button[aria-pressed="true"]::before { border: 5px solid var(--primary); }
+.cs2 .cs2-person { grid-template-columns: 1fr 1fr 1fr auto; }
+.cs2 .tl.tl-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface) !important; color: var(--ink-2) !important; font-weight: 600; font-size: var(--fs-meta); }
+.cs2 .tl.tl-btn i { width: 8px; height: 8px; border-radius: 50%; }
+.cs2 .tl.tl-btn.on { background: var(--primary-weak) !important; border-color: var(--primary-line); color: var(--primary) !important; }
+.cs2-foot { display: flex; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--line); background: var(--surface); }
+@media (max-width: 760px) { .cs2 .cs2-row, .cs2 .cs2-person { grid-template-columns: 1fr; } .cs2 .cs2-f { grid-template-columns: 1fr; } .cs2 .cs2-f > :not(.m) { grid-column: 1; } }
+/* windows built without the two-panel body keep the same frame and inner margin */
+.overlay .sheet.form2:not(:has(> .f2-body)) { gap: 12px; }
+.overlay .sheet.form2:not(:has(> .f2-body)) > *:not(.sh-head):not(.sh-foot) { margin-inline: 22px; }
+.overlay .sheet.form2:not(:has(> .f2-body)) > .sh-foot { margin-top: 6px; }
+.form2 .stk-g3 .field, .form2 .stk-row3 .field, .form2 .grid-2 .field { grid-template-columns: minmax(0, 1fr); }
+.form2 .stk-g3 .field > :not(label):not(.label), .form2 .stk-row3 .field > :not(label):not(.label), .form2 .grid-2 .field > :not(label):not(.label) { grid-column: 1; }
+.form2 .stk-g3 { grid-template-columns: repeat(3, 1fr); }
+.form2 .stk-g3 .stk-span2 { grid-column: span 2; }
+@media (max-width: 760px) { .form2 .stk-g3 { grid-template-columns: 1fr; } .form2 .stk-g3 .stk-span2 { grid-column: auto; } }
+.overlay .sheet.form2 .cal2-seg { display: flex; gap: 6px 20px; border: 0 !important; background: none !important; padding: 0; }
+.overlay .sheet.form2 .cal2-seg button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-table); min-height: 32px; }
+.overlay .sheet.form2 .cal2-seg button::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-strong); box-sizing: border-box; }
+.overlay .sheet.form2 .cal2-seg button[aria-pressed="true"]::before { border: 5px solid var(--primary); }
+.overlay .sheet.form2 .cal2-seg button[aria-pressed="true"] { font-weight: 600; }
