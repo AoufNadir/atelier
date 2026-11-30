@@ -3531,7 +3531,7 @@ const BoardSettings = {
     <div v-else-if="tab === 'statuses'" class="bs-list">
 
       <div v-for="(l, i) in statuses" :key="l.id || i" class="bs-row">
-        <span class="tl bs-prev" :style="labelStyle(l)">{{ l.name || 'حالة' }}</span>
+        <span class="bs-prev2"><i :style="{background: l.color}"></i>{{ l.name || 'حالة' }}</span>
         <input class="input" v-model="l.name" :aria-label="'اسم الحالة ' + (i + 1)" placeholder="اسم الحالة">
         <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: l.color}" :aria-label="'لون ' + l.name" :aria-expanded="cOpen === l" @click.stop="cOpen = cOpen === l ? null : l"></button>
           <span v-if="cOpen === l" class="bs-cpop" role="group" :aria-label="'لون ' + l.name" @click.stop><button v-for="col in COVER_COLORS.concat(BOARD_COLORS)" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="l.color === col" :aria-label="col" @click="l.color = col; cOpen = null"></button></span></span>
@@ -3543,7 +3543,7 @@ const BoardSettings = {
     <div v-else-if="tab === 'labels'" class="bs-list">
       <span class="m">الوسوم علامات صغيرة إضافية مثل «عاجل» و«مهم»، ويمكن وضع أكثر من وسم على البطاقة.</span>
       <div v-for="(l, i) in labels" :key="l.id || i" class="bs-row">
-        <span class="tl bs-prev" :style="labelStyle(l)">{{ l.name || 'وسم' }}</span>
+        <span class="bs-prev2"><i :style="{background: l.color}"></i>{{ l.name || 'وسم' }}</span>
         <input class="input" v-model="l.name" :aria-label="'اسم الوسم ' + (i + 1)" placeholder="اسم الوسم">
         <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: l.color}" :aria-label="'لون ' + l.name" :aria-expanded="cOpen === l" @click.stop="cOpen = cOpen === l ? null : l"></button>
           <span v-if="cOpen === l" class="bs-cpop" role="group" :aria-label="'لون ' + l.name" @click.stop><button v-for="col in BOARD_COLORS" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="l.color === col" :aria-label="col" @click="l.color = col; cOpen = null"></button></span></span>

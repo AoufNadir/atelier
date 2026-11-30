@@ -3946,3 +3946,5 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 .st2 .st2-fields .cl-fgroup > :not(span:first-child) { grid-column: 2; }
 @media (max-width: 760px) { .st2 .st2-fields .st2-row { grid-template-columns: 1fr; } .st2 .st2-fields .cl-fgroup { grid-template-columns: 1fr; } .st2 .st2-fields .cl-fgroup > :not(span:first-child) { grid-column: 1; } }
 .bs-cpop { grid-template-columns: repeat(7, 26px); }
+.bs-prev2 { display: inline-flex; align-items: center; gap: 6px; min-width: 110px; font-size: var(--fs-meta); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-prev2 i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
