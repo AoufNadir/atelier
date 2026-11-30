@@ -1718,7 +1718,10 @@ const Board = {
     const fitCols = () => { const el = colsEl.value; if (!el || window.innerWidth < 1024) { colsH.value = 0; return; }
       const r = el.getBoundingClientRect(), css = parseFloat(getComputedStyle(el).height) || 0, k = css > 0 && r.height > 0 ? r.height / css : zoomOf();
       const h = Math.max(260, Math.floor((window.innerHeight - r.top) / k - 6));
-      if (Math.abs(h - colsH.value) > 1) colsH.value = h; };
+      if (Math.abs(h - colsH.value) > 1) colsH.value = h;
+      // safety net for any browser: if the page still scrolls, the board gives back exactly the extra height
+      requestAnimationFrame(() => { const extra = document.documentElement.scrollHeight - window.innerHeight;
+        if (extra > 0 && colsH.value > 260) colsH.value = Math.max(260, colsH.value - Math.ceil(extra / k) - 2); }); };
     let fitTimer = null; const fitSoon = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitCols, 60); };
     // the top edge also moves without a resize (summary opened, filters shown, zoom changed): a light re-check
     let fitTick = null;
