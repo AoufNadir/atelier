@@ -2905,18 +2905,20 @@ const BoxPage = {
     return { s, ho, open, counted, diff, send, when, money, date };
   },
   template: `
-  <div class="page bx">
-    <div class="stk-head"><h1>صندوقي</h1><span class="spacer"></span></div>
-    <div v-if="s.error" class="alert error" style="margin:0 28px">{{ s.error }}</div>
-    <div v-else-if="s.data" class="bx-body">
-      <section class="mn-card bx-card">
-        <div class="mn-card-h"><b>صندوقي — {{ s.data.name }}</b><span class="spacer"></span><span class="m">{{ s.data.since ? 'منذ آخر تسليم ' + when(s.data.since) : 'لم تسلّم بعد' }}</span></div>
-        <div class="bx-big" data-g="box-now"><span>في يدي الآن</span><b class="money">{{ money(s.data.balance) }}</b><small>نقدًا فقط · CCP والبنك لا تمر بصندوقك</small></div>
-        <div v-if="s.data.pending" class="alert warn bx-wait">سلّمت {{ money(s.data.pending.counted) }} {{ when(s.data.pending.at) }} — بانتظار تأكيد المدير.</div>
-        <div v-for="c in s.data.collections" :key="c.name" class="bx-li"><span>{{ c.party_name }}<span class="m"> · {{ date(c.posting_date) }}</span></span><b class="money">+{{ money(c.paid_amount) }}</b></div>
-        <p v-if="!s.data.collections.length" class="muted bx-empty">لا تحصيلات نقدية منذ آخر تسليم.</p>
-        <div class="btn-row bx-acts"><button type="button" class="cl-btn primary" :disabled="!!s.data.pending || !(s.data.balance > 0)" @click="open">سلّمت الصندوق</button></div>
-      </section>
+  <div class="page bx bx2">
+    <div class="stk-head ph2"><div class="ph-title"><h1>صندوقي</h1><span v-if="s.data" class="ph-meta">{{ s.data.name }} · {{ s.data.since ? 'منذ آخر تسليم ' + when(s.data.since) : 'لم تسلّم بعد' }}</span></div><span class="spacer"></span>
+      <button v-if="s.data" type="button" class="cl-btn primary" :disabled="!!s.data.pending || !(s.data.balance > 0)" @click="open">سلّمت الصندوق</button></div>
+    <div v-if="s.error" class="alert error" style="margin:16px 24px">{{ s.error }}</div>
+    <div v-else-if="s.data" class="bx2-body">
+      <div v-if="s.data.pending" class="alert warn">سلّمت {{ money(s.data.pending.counted) }} {{ when(s.data.pending.at) }} — بانتظار تأكيد المدير.</div>
+      <div class="bx2-kpis">
+        <div class="bx2-k main" data-g="box-now"><span>في يدي الآن (نقدًا)</span><b class="money">{{ money(s.data.balance) }}</b></div>
+        <div class="bx2-k"><span>تحصيلات منذ آخر تسليم</span><b>{{ s.data.collections.length }}</b></div>
+        <div class="bx2-k"><span>آخر تسليم</span><b class="sm">{{ s.data.since ? when(s.data.since) : '—' }}</b></div></div>
+      <section class="bx2-list"><div class="bx2-h">التحصيلات النقدية</div>
+        <table v-if="s.data.collections.length" class="f2-tbl"><thead><tr><th>العميل</th><th>التاريخ</th><th class="n">المبلغ</th></tr></thead><tbody>
+          <tr v-for="c in s.data.collections" :key="c.name"><td>{{ c.party_name }}</td><td class="num">{{ date(c.posting_date) }}</td><td class="n money">{{ money(c.paid_amount) }}</td></tr></tbody></table>
+        <p v-else class="bx2-empty">لا تحصيلات نقدية منذ آخر تسليم. ما تقبضه نقدًا من العملاء يظهر هنا، ثم تسلّمه للمدير.</p></section>
     </div>
     <div v-if="ho" class="overlay" @click.self="ho = null" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="send">
       <div class="sh-head"><div><h2>تسليم الصندوق</h2><span class="muted">إلى المدير</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="ho = null"><Icon name="x" :size="18"/></button></div>
@@ -3499,7 +3501,9 @@ const BoardSettings = {
       ? useSettingsForm("calendar", () => cal, () => { const v = s.data?.calendar; if (v) Object.assign(cal, { day_limit: v.day_limit, off_days: [...v.off_days] }); }, async () => { await saveCal(); return !err.value; })
       : props.only ? useSettingsForm("board:" + props.only, () => ({ c: cols.value, l: labels.value, s: statuses.value }), () => s.data && fill(s.data), async () => { await save(); return !err.value; }) : null;
     watch(() => s.data?.calendar, () => nextTick(() => props.only === "calendar" && boardForm?.clean()));
-    return { inSettings, statuses, s, tab, cols, labels, moves, removed, saving, err, count, lcount, up, delCol, setDeliver, save, BOARD_COLORS, COVER_COLORS, labelStyle, go, cal, CAL_DAYS, flipOff, saveCal };
+    const cOpen = ref(null); const shutC = () => (cOpen.value = null);
+    onMounted(() => document.addEventListener("click", shutC)); onBeforeUnmount(() => document.removeEventListener("click", shutC));
+    return { cOpen, inSettings, statuses, s, tab, cols, labels, moves, removed, saving, err, count, lcount, up, delCol, setDeliver, save, BOARD_COLORS, COVER_COLORS, labelStyle, go, cal, CAL_DAYS, flipOff, saveCal };
   },
   template: `
   <div class="page">
@@ -3512,7 +3516,8 @@ const BoardSettings = {
       <div v-for="(c, i) in cols" :key="c.id || i" class="bs-row">
         <span class="bs-move"><button type="button" class="btn ghost icon-btn sm" :aria-label="'تقديم ' + c.name" @click="up(cols, i, -1)"><Icon name="up" :size="16"/></button><button type="button" class="btn ghost icon-btn sm" :aria-label="'تأخير ' + c.name" @click="up(cols, i, 1)"><Icon name="down" :size="16"/></button></span>
         <input class="input" v-model="c.name" :aria-label="'اسم العمود ' + (i + 1)" placeholder="اسم العمود">
-        <span class="bs-colors" role="group" :aria-label="'لون ' + c.name"><button v-for="col in BOARD_COLORS" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="c.color === col" :aria-label="col" @click="c.color = col"></button></span>
+        <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: c.color}" :aria-label="'لون ' + c.name" :aria-expanded="cOpen === c" @click.stop="cOpen = cOpen === c ? null : c"></button>
+          <span v-if="cOpen === c" class="bs-cpop" role="group" :aria-label="'لون ' + c.name" @click.stop><button v-for="col in BOARD_COLORS" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="c.color === col" :aria-label="col" @click="c.color = col; cOpen = null"></button></span></span>
         <label class="bs-deliver"><input type="checkbox" :checked="!!c.deliver" @change="setDeliver(c)">عمود التسليم</label>
         <label class="bs-limit">حدّ <input type="number" min="0" class="input" v-model.number="c.limit" :aria-label="'أقصى عدد بطاقات في ' + c.name" placeholder="∞"></label>
         <span class="m">{{ c.id ? count(c.id) + ' بطاقة' : 'جديد' }}</span>
@@ -3524,11 +3529,12 @@ const BoardSettings = {
       <span class="m">نقل بطاقة إلى «عمود التسليم» يصدر بون التسليم والفاتورة تلقائيًا. عمود واحد فقط يحمل هذه الصفة.</span>
     </div>
     <div v-else-if="tab === 'statuses'" class="bs-list">
-      <span class="m">الحالات أقراص ملوّنة أعلى كل بطاقة (مثل En cours و«في انتظار معلومات»). يمكن وضع أكثر من حالة على البطاقة، وتُغيَّر بنقرة من اللوحة.</span>
+
       <div v-for="(l, i) in statuses" :key="l.id || i" class="bs-row">
         <span class="tl bs-prev" :style="labelStyle(l)">{{ l.name || 'حالة' }}</span>
         <input class="input" v-model="l.name" :aria-label="'اسم الحالة ' + (i + 1)" placeholder="اسم الحالة">
-        <span class="bs-colors" role="group" :aria-label="'لون ' + l.name"><button v-for="col in COVER_COLORS.concat(BOARD_COLORS)" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="l.color === col" :aria-label="col" @click="l.color = col"></button></span>
+        <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: l.color}" :aria-label="'لون ' + l.name" :aria-expanded="cOpen === l" @click.stop="cOpen = cOpen === l ? null : l"></button>
+          <span v-if="cOpen === l" class="bs-cpop" role="group" :aria-label="'لون ' + l.name" @click.stop><button v-for="col in COVER_COLORS.concat(BOARD_COLORS)" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="l.color === col" :aria-label="col" @click="l.color = col; cOpen = null"></button></span></span>
         <span class="m">{{ l.id ? lcount(l.id) + ' بطاقة' : 'جديدة' }}</span>
         <button type="button" class="btn ghost icon-btn sm danger" :aria-label="'حذف ' + l.name" @click="statuses.splice(i, 1)"><Icon name="trash" :size="16"/></button>
       </div>
@@ -3539,7 +3545,8 @@ const BoardSettings = {
       <div v-for="(l, i) in labels" :key="l.id || i" class="bs-row">
         <span class="tl bs-prev" :style="labelStyle(l)">{{ l.name || 'وسم' }}</span>
         <input class="input" v-model="l.name" :aria-label="'اسم الوسم ' + (i + 1)" placeholder="اسم الوسم">
-        <span class="bs-colors" role="group" :aria-label="'لون ' + l.name"><button v-for="col in BOARD_COLORS" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="l.color === col" :aria-label="col" @click="l.color = col"></button></span>
+        <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: l.color}" :aria-label="'لون ' + l.name" :aria-expanded="cOpen === l" @click.stop="cOpen = cOpen === l ? null : l"></button>
+          <span v-if="cOpen === l" class="bs-cpop" role="group" :aria-label="'لون ' + l.name" @click.stop><button v-for="col in BOARD_COLORS" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="l.color === col" :aria-label="col" @click="l.color = col; cOpen = null"></button></span></span>
         <span class="m">{{ l.id ? lcount(l.id) + ' بطاقة' : 'جديدة' }}</span>
         <button type="button" class="btn ghost icon-btn sm danger" :aria-label="'حذف ' + l.name" @click="labels.splice(i, 1)"><Icon name="trash" :size="16"/></button>
       </div>
