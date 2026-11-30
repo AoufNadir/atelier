@@ -4231,3 +4231,11 @@ body { font-size: var(--fs-body); }
 .mp .mp-tag{background:none!important;border:0!important;padding:0!important;font-weight:600;color:var(--ink-3,#6B7280)}
 .mp .mp-tag.bad{color:#B42318!important}
 .mp .mp-tag.ok{color:var(--ink-2,#4B5563)!important}
+
+/* ===== items 7-8: phone tables, empty rows ===== */
+@media (max-width:700px){
+  .stk-card,.sv-card{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .stk-card .stk-table,.sv-card .sv-table{min-width:560px}
+}
+.stk-table tr.stk-gap td{height:8px;padding:0!important;background:transparent;border:0}
+.stk-table tr.stk-none td{color:var(--ink-3,#6B7280);font-size:12px;padding:8px 14px!important}
