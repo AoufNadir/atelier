@@ -715,7 +715,7 @@ def card(name):
 		row.grand_total = row.paid = None
 		client["owes"] = 0
 	return {
-		"name": name, "title": so.atelier_subject or name, "customer": so.customer, "customer_name": so.customer_name,
+		"name": name, "title": so.atelier_subject or name, "created": so.transaction_date, "customer": so.customer, "customer_name": so.customer_name,
 		"column": _column_for(so, cfg), "labels": labels,
 		"members": members,
 		"due": so.delivery_date, "due_time": str(so.atelier_due_time)[:5] if so.get("atelier_due_time") else None,
