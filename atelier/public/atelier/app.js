@@ -608,11 +608,12 @@ const ServicesPage = {
   },
   template: `
   <div class="page sv">
-    <div class="stk-head"><h1>الخدمات والأسعار</h1><span class="spacer"></span><input class="input stk-q" v-model="q" placeholder="ابحث عن خدمة" aria-label="بحث في الخدمات">
-      <button v-if="s.data && s.data.can_edit" type="button" class="cl-btn primary" @click="state.sheet = {type: 'item'}"><Icon name="plus" :size="16"/>خدمة</button></div>
+    <div class="stk-head ph2"><div class="ph-title"><h1>الخدمات والأسعار</h1><span v-if="s.data" class="ph-meta">{{ count('all') }} {{ count('all') === 1 ? 'خدمة' : 'خدمات' }}<template v-if="count('under')"> · <b class="ph-late">{{ count('under') }} تحت الهدف</b></template></span></div><span class="spacer"></span>
+      <button v-if="s.data && s.data.can_edit" type="button" class="cl-btn primary" @click="state.sheet = {type: 'item'}"><Icon name="plus" :size="16"/>خدمة جديدة</button></div>
     <div v-if="s.error" class="alert error" style="margin:0 28px">{{ s.error }}</div>
     <div v-if="s.data" class="sv-body">
-      <div class="sv-bar"><button v-for="c in CHIPS" :key="c[0]" type="button" class="bd-chip" :class="{debt: c[0] === 'under' && count('under')}" :aria-pressed="chip === c[0]" @click="chip = c[0]">{{ c[1] }} <span class="cl-quick-n">{{ count(c[0]) }}</span></button>
+      <div class="sv-bar ph-bar2"><label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الخدمات</span><input type="search" v-model="q" placeholder="ابحث عن خدمة"></label>
+        <div class="ph-chips" role="group" aria-label="تصفية سريعة"><button v-for="c in CHIPS" :key="c[0]" type="button" class="fchip" :class="{late: c[0] === 'under'}" :aria-pressed="chip === c[0]" @click="chip = c[0]">{{ c[1] }}<b class="num">{{ count(c[0]) }}</b></button></div>
         <label v-if="s.data.can_edit" class="sv-tgt">هامش الربح المستهدف<span class="stk-suf"><input class="input" inputmode="decimal" v-model="target" @change="saveTarget" aria-label="الهامش المستهدف"><em>%</em></span></label></div>
       <div class="sv-grid">
         <section class="mn-card sv-card"><table class="cl-table sv-table"><thead><tr><th>الخدمة</th><th class="n">سعر الأفراد</th><th class="n">سعر المؤسسات</th><th class="n">التكلفة</th><th class="n">الهامش</th><th class="n">مبيعات 3 أشهر</th></tr></thead>
@@ -2468,13 +2469,21 @@ const SimpleCustomers = {
   template: `
   <div class="cl">
     <div v-if="!sel" class="cl-main">
-      <header class="cl-head">
+      <header class="cl-head ph2">
         <div class="cl-head-row">
-          <h1>العملاء</h1><span class="cl-count" v-if="s.data">{{ rows.length }} {{ rows.length === 1 ? 'عميل' : 'عملاء' }}</span>
+          <div class="ph-title"><h1>العملاء</h1><span class="ph-meta" v-if="s.data">{{ rows.length }} {{ rows.length === 1 ? 'عميل' : 'عملاء' }}</span></div>
           <span class="spacer"></span>
-          <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث</span><input type="search" v-model="q" placeholder="ابحث بالاسم أو الهاتف"></label>
           <div class="cl-pop-host">
-            <button type="button" class="cl-btn" :aria-expanded="fopen" @click.stop="openFilters"><Icon name="filter" :size="16"/>تصفية<template v-if="active.length"> · {{ active.length }}</template></button>
+            <button type="button" class="cl-btn icon" aria-label="المزيد" :aria-expanded="more" @click.stop="more = !more; fopen = false"><Icon name="more" :size="18"/></button>
+            <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="exportList"><Icon name="file" :size="16"/>تصدير القائمة (Excel)</button></div>
+          </div>
+          <button v-if="state.boot.can.customer" type="button" class="cl-btn primary" @click="state.sheet = {type: 'customer'}"><Icon name="plus" :size="16"/>عميل جديد</button>
+        </div>
+        <div class="ph-bar2">
+          <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث</span><input type="search" v-model="q" placeholder="ابحث بالاسم أو الهاتف"></label>
+          <div v-if="s.data" class="ph-chips" role="group" aria-label="تصفية سريعة"><button v-for="c in chips" :key="c.k" type="button" class="fchip" :class="{late: c.k === 'debt'}" :aria-pressed="c.on" @click="c.run()">{{ c.t }}<b class="num">{{ c.n }}</b></button></div>
+          <div class="cl-pop-host">
+            <button type="button" class="cl-btn ghost" :class="{on: active.length}" :aria-expanded="fopen" @click.stop="openFilters"><Icon name="filter" :size="16"/>تصفية أخرى<b v-if="active.length" class="tb-fn">{{ active.length }}</b> ▾</button>
             <div v-if="fopen" class="cl-pop cl-filters" @click.stop>
               <div class="cl-fgroup"><span>النوع</span><div class="cl-seg"><button v-for="x in TYPES" :key="x[0]" type="button" :aria-pressed="draft.type === x[0]" @click="draft.type = x[0]">{{ x[1] }}</button></div></div>
               <div class="cl-fgroup"><span>الحالة</span><div class="cl-seg wrap"><button v-for="x in STATUSES" :key="x[0]" type="button" :aria-pressed="draft.status === x[0]" @click="draft.status = x[0]">{{ x[1] }}</button></div></div>
@@ -2483,14 +2492,6 @@ const SimpleCustomers = {
               <div class="cl-pop-foot"><button type="button" class="cl-link" @click="resetFilters">إعادة ضبط</button><button type="button" class="cl-btn primary" @click="applyFilters">تطبيق</button></div>
             </div>
           </div>
-          <div class="cl-pop-host">
-            <button type="button" class="cl-btn icon" aria-label="المزيد" :aria-expanded="more" @click.stop="more = !more; fopen = false"><Icon name="more" :size="18"/></button>
-            <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="exportList"><Icon name="file" :size="16"/>تصدير القائمة (Excel)</button></div>
-          </div>
-          <button v-if="state.boot.can.customer" type="button" class="cl-btn primary" @click="state.sheet = {type: 'customer'}"><Icon name="plus" :size="16"/>عميل جديد</button>
-        </div>
-        <div v-if="s.data" class="cl-quick" role="group" aria-label="تصفية سريعة">
-          <button v-for="c in chips" :key="c.k" type="button" class="bd-chip" :class="{debt: c.k === 'debt'}" :aria-pressed="c.on" @click="c.run()">{{ c.t }} <span class="cl-quick-n">{{ c.n }}</span></button>
         </div>
         <div v-if="active.some(a => a.k === 'tag')" class="cl-active">
           <button v-for="a in active.filter(a => a.k === 'tag')" :key="a.k" type="button" class="cl-chip" :aria-label="'إزالة ' + a.t" @click="clearOne(a.k)">{{ a.t }}<Icon name="x" :size="13"/></button>
@@ -3014,7 +3015,7 @@ const SimpleMoney = {
     <div class="cl-main">
       <header class="cl-head">
         <div class="cl-head-row">
-          <h1>المال</h1><span class="cl-count">للمدير فقط</span><span class="spacer"></span>
+          <div class="ph-title"><h1>المال</h1><span class="ph-meta">للمدير فقط</span></div><span class="spacer"></span>
           <div class="mn-month" role="group" aria-label="الشهر">
             <button type="button" aria-label="الشهر السابق" @click="offset++"><Icon name="back" :size="16"/></button>
             <button type="button" class="mn-month-l" :aria-pressed="offset === 0" @click="offset = 0">{{ month }}</button>
@@ -3221,16 +3222,18 @@ const SuppliersPage = {
   template: `
   <div class="cl">
     <div v-if="!sel" class="cl-main">
-      <header class="cl-head"><div class="cl-head-row">
-        <h1>الموردون</h1><span class="cl-count" v-if="s.data">{{ shown.length }} {{ shown.length === 1 ? 'مورد' : 'موردين' }}</span><span class="spacer"></span>
-        <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث</span><input type="search" v-model="q" placeholder="ابحث بالاسم أو ما نشتريه"></label>
+      <header class="cl-head ph2"><div class="cl-head-row">
+        <div class="ph-title"><h1>الموردون</h1><span class="ph-meta" v-if="s.data">{{ shown.length }} {{ shown.length === 1 ? 'مورد' : 'موردين' }}</span></div><span class="spacer"></span>
         <div class="cl-pop-host"><button type="button" class="cl-btn icon" aria-label="المزيد" :aria-expanded="more" @click.stop="more = !more"><Icon name="more" :size="18"/></button>
           <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="exportList"><Icon name="file" :size="16"/>تصدير القائمة (Excel)</button>
             <button type="button" @click="more = false; filter = 'off'; sup = ''">الموردون الموقوفون</button></div></div>
-        <button type="button" class="cl-btn primary" @click="newSupplier"><Icon name="plus" :size="16"/>مورد جديد</button></div>
-        <div v-if="s.data" class="cl-quick" role="group" aria-label="تصفية سريعة">
-          <button v-for="c in chips" :key="c.k" type="button" class="bd-chip" :class="{debt: c.debt}" :aria-pressed="c.on" @click="c.run()">{{ c.t }} <span class="cl-quick-n">{{ c.n }}</span></button>
-          <button v-if="filter === 'off'" type="button" class="bd-chip" aria-pressed="true" @click="filter = 'all'">الموقوفون ×</button></div>
+        <button type="button" class="cl-btn primary" @click="newSupplier"><Icon name="plus" :size="16"/>مورد جديد</button>
+        </div>
+        <div class="ph-bar2">
+        <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث</span><input type="search" v-model="q" placeholder="ابحث بالاسم أو ما نشتريه"></label>
+          <div v-if="s.data" class="ph-chips" role="group" aria-label="تصفية سريعة"><button v-for="c in chips" :key="c.k" type="button" class="fchip" :class="{late: c.debt}" :aria-pressed="c.on" @click="c.run()">{{ c.t }}<b class="num">{{ c.n }}</b></button>
+          <button v-if="filter === 'off'" type="button" class="fchip" aria-pressed="true" @click="filter = 'all'">الموقوفون<span class="fchip-x" aria-hidden="true">×</span></button></div>
+        </div>
       </header>
       <div v-if="s.loading && !s.data" class="ws-loading">جارٍ التحميل…</div>
       <div v-else-if="s.error" class="alert error" style="margin:20px 28px">{{ s.error }}</div>
@@ -5623,13 +5626,14 @@ const StockPage = {
   },
   template: `
   <div class="page tb cb">
-    <div class="stk-head"><h1>المخزون</h1><span class="spacer"></span>
-      <input class="input stk-q" v-model="q" aria-label="بحث في المواد" placeholder="ابحث عن مادة"><SizeControl/><button v-if="s.data && s.data.can_buy" type="button" class="cl-btn" @click="open('add')"><Icon name="plus" :size="16"/>مادة</button><button v-if="s.data && s.data.can_buy" type="button" class="cl-btn primary" @click="newBill()"><Icon name="plus" :size="16"/>شراء</button></div>
+    <div class="stk-head ph2"><div class="ph-title"><h1>المخزون</h1><span v-if="s.data" class="ph-meta">{{ s.data.items.length }} {{ s.data.items.length === 1 ? 'مادة' : 'مواد' }}<template v-if="low && low.length"> · <b class="ph-late">{{ low.length }} تنقص قريبًا</b></template></span></div><span class="spacer"></span>
+      <button v-if="s.data && s.data.can_buy" type="button" class="cl-btn" @click="open('add')"><Icon name="plus" :size="16"/>مادة</button><button v-if="s.data && s.data.can_buy" type="button" class="cl-btn primary" @click="newBill()"><Icon name="plus" :size="16"/>شراء</button></div>
+    <div class="ph-bar2 stk-bar"><label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المواد</span><input type="search" v-model="q" placeholder="ابحث عن مادة"></label></div>
     <div v-if="s.error" class="alert error" style="margin:0 28px 12px">{{ s.error }}</div>
     <div v-if="s.data" class="stock-body stk">
       <div class="stk-tabs" role="tablist" aria-label="أقسام المخزون"><button type="button" role="tab" :aria-selected="way === 'all'" @click="way = 'all'">الكل <small>{{ s.data.items.length }}<template v-if="s.data.can_value"> · {{ money(totalValue) }}</template></small></button>
         <button v-for="x in sections" :key="x.name" type="button" role="tab" :aria-selected="way === x.name" @click="way = x.name"><i class="stk-dot" :style="{background: sColor(x.name)}" aria-hidden="true"></i>{{ x.name }} <small>{{ wayCount(x.name) }}<template v-if="s.data.can_value && way === x.name"> · {{ money(secValue(x.name)) }}</template></small></button>
-        <span class="spacer"></span><button v-if="low.length" type="button" class="bd-chip debt" :aria-pressed="onlyLow" @click="onlyLow = !onlyLow">ينقص قريبًا <span class="cl-quick-n">{{ low.length }}</span></button></div>
+        <span class="spacer"></span><button v-if="low.length" type="button" class="fchip late" :aria-pressed="onlyLow" @click="onlyLow = !onlyLow">ينقص قريبًا<b class="num">{{ low.length }}</b><span v-if="onlyLow" class="fchip-x" aria-hidden="true">×</span></button></div>
       <div class="stk-grid" :class="{open: selItem}">
       <section class="mn-card stk-card"><table class="cl-table stk-table"><thead><tr><th>{{ tabWay === 'bottle' ? 'اللون' : tabWay === 'roll' ? 'اللفّة' : tabWay === 'count' && way === sections[0].name ? 'الورق' : 'المادة' }}</th><th>المتوفر</th><th class="n">الحد الأدنى</th><th v-if="s.data.can_value" class="n">القيمة</th><th class="n"><span class="sr-only">إجراء</span></th></tr></thead>
         <tbody><template v-for="(g, gi) in groups" :key="g.name"><tr v-if="g.head && gi > 0" class="stk-gap" aria-hidden="true"><td :colspan="s.data.can_value ? 5 : 4"></td></tr><tr v-if="g.head" class="stk-sec" tabindex="0" :aria-expanded="!folded[g.name]" @click="folded[g.name] = !folded[g.name]" @keydown.enter="folded[g.name] = !folded[g.name]">
@@ -5820,7 +5824,7 @@ const App = {
       <a class="nav" data-tour="nav-help" :class="{active: route.name==='help'}" href="/atelier/help" @click.prevent="go('/help?from=' + route.name)"><Icon name="help"/><span class="lbl">الدليل</span></a>
       <a v-if="state.boot.can.prices" class="nav" data-tour="nav-settings" :class="{active: route.name==='settings'}" href="/atelier/settings" @click.prevent="go('/settings')"><Icon name="gear"/><span class="lbl">{{ t('nav_settings') }}</span></a>
       <div class="who-row"><span class="who-av">{{ initials(state.boot.full_name) }}</span><span class="who-txt"><span class="who-name">{{ state.boot.full_name }}</span><span class="who-role">{{ state.boot.can.prices ? t('role_manager') : 'موظف' }}</span></span>
-        <button type="button" class="who-out" aria-label="تسجيل الخروج" title="تسجيل الخروج" @click="logout"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg></button></div>
+        <SizeControl cls="who-out" class="desktop-only"/><button type="button" class="who-out" aria-label="تسجيل الخروج" title="تسجيل الخروج" @click="logout"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg></button></div>
     </nav>
 
     <div class="main">

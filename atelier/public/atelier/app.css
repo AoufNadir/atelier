@@ -3670,3 +3670,35 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 .pj-add-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin: 10px 20px 0; }
 .pj-add-row .m { font-size: var(--fs-meta); }
 .pj-t th[title] { text-decoration: underline dotted var(--ink-3); text-underline-offset: 4px; cursor: help; }
+
+/* ---- one header on every page: title + status line + actions, then a bar (search · quick chips · other filters) ---- */
+.cl-head.ph2, .stk-head.ph2 { background: var(--surface); border-bottom: 1px solid var(--line); padding: 16px 24px 12px; gap: 10px; }
+.stk-head.ph2 { flex-wrap: wrap; }
+.cl-head, .stk-head, .page-head, .calc-head, .bd-head { background: var(--surface); }
+.ph2 .cl-head-row { align-items: center; }
+.ph-bar2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ph-bar2 .cl-search, .sv-bar .cl-search { width: 280px; height: var(--control-h); border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface); display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--ink-3); }
+.ph-bar2 .cl-search input { border: 0; outline: 0; background: transparent; flex: 1; min-width: 0; font: inherit; font-size: var(--fs-table); color: var(--ink); }
+.ph-bar2 .cl-search:focus-within { border-color: var(--primary); box-shadow: var(--focus); }
+.stk-bar { width: 100%; }
+.sv-bar.ph-bar2 { padding: 0 0 12px; }
+/* any remaining quick-choice chip looks like the orders chips */
+.bd-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; min-height: 32px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface);
+  color: var(--ink-2); font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; }
+.bd-chip .cl-quick-n { font-weight: 700; color: var(--ink-3); opacity: 1; }
+.bd-chip[aria-pressed="true"], .bd-chip.debt[aria-pressed="true"] { background: var(--primary-weak); border-color: var(--primary-line); color: var(--primary); }
+.bd-chip.debt:not([aria-pressed="true"]) .cl-quick-n { color: var(--danger); }
+.cl-seg { display: inline-flex; gap: 6px; flex-wrap: wrap; background: none; border: 0; padding: 0; }
+.mn .cl-seg button, .cl-seg button { height: 32px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; }
+.cl-seg button[aria-pressed="true"] { background: var(--primary-weak); border-color: var(--primary-line); color: var(--primary); font-weight: 700; }
+.cl-filters .cl-seg button { height: 32px; }
+@media (max-width: 1023px) {
+  .cl-head.ph2, .stk-head.ph2 { padding: 12px 16px 10px; }
+  .ph-bar2 .cl-search, .sv-bar .cl-search { width: 100%; order: 5; }
+  .ph-bar2 .ph-chips, .sv-bar .ph-chips { order: 6; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .ph-bar2 .ph-chips::-webkit-scrollbar { display: none; }
+  .ph-bar2 .fchip, .bd-chip, .cl-seg button { height: 36px; }
+  .mn .cl-seg { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .sv-body .cl-table-wrap, .sv-body .sv-tw { overflow-x: auto; }
+}
+@media (max-width: 1023px) { .sv-card { overflow-x: auto; } .sv-table { min-width: 640px; } .sv-table td:first-child, .sv-table th:first-child { min-width: 170px; } }
