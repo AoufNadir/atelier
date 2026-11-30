@@ -256,7 +256,7 @@ const LoadState = {
     </div>
     <div v-else-if="s.error" class="alert error" role="alert" style="margin:12px">
       <Icon name="alert"/><div class="stack" style="gap:8px"><span>{{ s.error }}</span>
-      <button class="btn sm" @click="$emit('retry')">{{ t('retry') }}</button></div>
+      <button class="cl-btn sm" @click="$emit('retry')">{{ t('retry') }}</button></div>
     </div>
     <slot v-else></slot>`,
 };
@@ -327,7 +327,7 @@ const CustomerPicker = {
     <div v-if="modelValue" class="row" style="border:1px solid var(--line-strong);border-radius:var(--r);padding:0 4px 0 0;padding-inline:12px 4px;min-height:var(--control-h);background:var(--surface)">
       <Icon name="users" :size="18" class="muted"/><span style="flex:1;min-width:0" class="ellipsis medium">{{ modelValue.customer_name }}</span>
       <span v-if="modelValue.mobile_no" class="meta num">{{ modelValue.mobile_no }}</span>
-      <button type="button" class="btn sm ghost" @click="$emit('update:modelValue', null)">{{ t('of_change') }}</button>
+      <button type="button" class="cl-btn sm ghost" @click="$emit('update:modelValue', null)">{{ t('of_change') }}</button>
     </div>
     <div v-else class="search" style="max-width:none" @focusin="open=true; fetchList()" @focusout="close()">
       <Icon name="search" class="s-icon" :size="18"/>
@@ -540,8 +540,8 @@ const PaymentSheet = {
       <div class="sh-head"><div><h2 id="pay-h">دفعة من عميل</h2></div><button type="button" class="cl-btn icon ghost" :aria-label="t('close')" @click="close"><Icon name="x" :size="18"/></button></div>
       <template v-if="done">
         <div class="alert success"><Icon name="check" :size="16"/><span>{{ t('p_done', done) }}</span></div>
-        <div class="row wrap"><a class="btn primary" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(done)">{{ t('p_receipt') }}</a>
-          <button type="button" class="btn" @click="close">{{ t('close') }}</button></div>
+        <div class="row wrap"><a class="cl-btn primary" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(done)">{{ t('p_receipt') }}</a>
+          <button type="button" class="cl-btn" @click="close">{{ t('close') }}</button></div>
       </template>
       <template v-else>
         <div class="f2-body"><div class="f2-main">
@@ -707,7 +707,7 @@ const PricesPage = {
   template: `
   <div class="page">
     <div v-if="!embedded" class="page-head"><div><h1>{{ t('nav_prices') }}</h1><div class="sub">{{ t('pr_sub') }}</div></div>
-      <button v-if="s.data && s.data.can_edit" type="button" class="btn primary" @click="state.sheet={type:'item'}"><Icon name="plus" :size="18"/>{{ t('pr_new_service') }}</button></div>
+      <button v-if="s.data && s.data.can_edit" type="button" class="cl-btn primary" @click="state.sheet={type:'item'}"><Icon name="plus" :size="18"/>{{ t('pr_new_service') }}</button></div>
     <LoadState :s="s" :rows="4" @retry="load">
       <p v-if="embedded" class="muted" style="margin:0 0 14px">{{ t('pr_explain') }}</p>
       <div v-if="margin !== null && s.data && s.data.can_edit" class="pr-margin"><label for="pr-mg"><b>هامش الربح المستهدف</b><span class="muted">يُنبّهك عند سعر أقل منه، ويُقارن به تقرير الربح</span></label>
@@ -1395,10 +1395,10 @@ const BoardPanel = {
 
     <div v-else class="bd-form">
       <div class="bd-ph"><div><h2>{{ o.atelier_subject || o.name }}</h2><a class="m" :href="'/atelier/customers?c=' + encodeURIComponent(o.customer)" @click.prevent="go('/customers?c=' + encodeURIComponent(o.customer))">{{ o.customer_name }}</a></div>
-        <button type="button" class="btn ghost icon-btn" aria-label="إغلاق" @click="$emit('close')"><Icon name="x"/></button></div>
+        <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="$emit('close')"><Icon name="x"/></button></div>
       <div class="bd-tags"><button v-for="q in QUICK_TAGS" :key="q[0]" type="button" class="qtag" :class="['tg-' + q[1], {on: (o.tags||[]).includes(q[0])}]" :aria-pressed="(o.tags||[]).includes(q[0])" :disabled="busy" @click="toggleTag(q[0])">{{ (o.tags||[]).includes(q[0]) ? '✓ ' : '' }}{{ q[0] }}</button></div>
       <div v-if="o.price_pending" class="bd-box warn"><label for="op-price" class="strong">لم يُحدَّد السعر بعد</label>
-        <div class="row" style="gap:8px"><div class="unit-wrap" style="flex:1"><input id="op-price" class="input num" inputmode="decimal" v-model="price" placeholder="0"><span class="u">دج</span></div><button type="button" class="btn primary" :disabled="busy" @click="setPrice">حفظ</button></div></div>
+        <div class="row" style="gap:8px"><div class="unit-wrap" style="flex:1"><input id="op-price" class="input num" inputmode="decimal" v-model="price" placeholder="0"><span class="u">دج</span></div><button type="button" class="cl-btn primary" :disabled="busy" @click="setPrice">حفظ</button></div></div>
       <div v-else class="bd-sums">
         <div><span class="m">السعر</span><span class="money strong">{{ money(o.grand_total) }}</span></div>
         <div><span class="m">دفع</span><span class="money">{{ money(o.paid) }}</span></div>
@@ -1409,11 +1409,11 @@ const BoardPanel = {
         <button v-for="p in state.boot.team" :key="p" type="button" class="bd-person" :aria-pressed="o.assignee === p" :disabled="busy" @click="setAssignee(p)"><Avatar :name="p"/>{{ p }}</button></div></div>
       <div v-if="error" class="alert error" role="alert">{{ error }}</div>
       <div class="spacer"></div>
-      <button v-if="next" type="button" class="btn primary bd-save" :disabled="busy || (next[0]==='done' && o.price_pending)" @click="$emit('move', o, next[0])">{{ next[0] === 'done' ? 'سلّمته للعميل ‹' : 'نقل إلى «' + next[1] + '» ‹' }}</button>
+      <button v-if="next" type="button" class="cl-btn primary bd-save" :disabled="busy || (next[0]==='done' && o.price_pending)" @click="$emit('move', o, next[0])">{{ next[0] === 'done' ? 'سلّمته للعميل ‹' : 'نقل إلى «' + next[1] + '» ‹' }}</button>
       <span v-if="next && next[0]==='done'" class="hint">يُصدر بون التسليم والفاتورة تلقائيًا، ويُخصم التسبيق.</span>
       <div class="row" style="gap:8px">
-        <button v-if="state.boot.can.payment && left > 0.005" type="button" class="btn" style="flex:1" @click="pay">استلمت دفعة</button>
-        <a class="btn" style="flex:1" target="_blank" rel="noopener" :href="pdfUrl('Sales Order', o.name, 'الورشة — عربي')">بون الطلب PDF</a></div>
+        <button v-if="state.boot.can.payment && left > 0.005" type="button" class="cl-btn" style="flex:1" @click="pay">استلمت دفعة</button>
+        <a class="cl-btn" style="flex:1" target="_blank" rel="noopener" :href="pdfUrl('Sales Order', o.name, 'الورشة — عربي')">بون الطلب PDF</a></div>
     </div>
   </aside>`,
 };
@@ -1543,12 +1543,12 @@ const CostSection = {
           <input class="input" v-model="l.description" aria-label="البند" placeholder="البند، مثل: ورق 350غ">
           <input class="input num" inputmode="decimal" v-model="l.qty" aria-label="الكمية" placeholder="الكمية">
           <input class="input num" inputmode="decimal" v-model="l.rate" aria-label="سعر الوحدة" placeholder="السعر">
-          <button type="button" class="btn ghost icon-btn" :aria-label="'حذف ' + (l.description || 'البند')" @click="d.lines.splice(i, 1)">×</button>
+          <button type="button" class="cl-btn icon ghost" :aria-label="'حذف ' + (l.description || 'البند')" @click="d.lines.splice(i, 1)">×</button>
         </div>
         <div class="cost-opts"><label><span class="m">الكمية المنتجة</span><input class="input num" inputmode="decimal" v-model="d.qty"></label>
           <label><span class="m">تلف المواد %</span><input class="input num" inputmode="decimal" v-model="d.waste_percent"></label></div>
       </template>
-      <button type="button" class="btn sm" @click="add">+ إضافة بند</button>
+      <button type="button" class="cl-btn sm" @click="add">+ إضافة بند</button>
       <template v-if="d.lines.length">
         <div v-if="missing" class="m bd-late">{{ missing }} بند بلا سعر: الحساب غير مكتمل</div>
         <div class="bd-line"><span class="m">التكلفة الكلية</span><b class="money">{{ money(total) }}</b></div>
@@ -1557,8 +1557,8 @@ const CostSection = {
           <div v-if="margin !== null" class="bd-line"><span class="m">الهامش</span><span class="money">{{ margin }}%</span></div></template>
         <div class="cost-opts"><label><span class="m">الهامش المستهدف %</span><input class="input num" inputmode="decimal" v-model="target"></label>
           <div><span class="m">السعر المقترح</span><b class="money" style="display:block">{{ suggested ? money(suggested) : '—' }}</b></div></div>
-        <button v-if="suggested && d.selling_price === null" type="button" class="btn sm" @click="emit('use-price', suggested)">ضع المقترح في خانة السعر</button>
-        <button type="button" class="btn primary" :disabled="busy" @click="save">حفظ التكلفة</button>
+        <button v-if="suggested && d.selling_price === null" type="button" class="cl-btn sm" @click="emit('use-price', suggested)">ضع المقترح في خانة السعر</button>
+        <button type="button" class="cl-btn primary" :disabled="busy" @click="save">حفظ التكلفة</button>
       </template>
     </template>
   </div>`,
@@ -2075,7 +2075,7 @@ const Board = {
         <div class="btn-row cal2-nav"><button type="button" class="cl-btn sm" aria-label="السابق" title="السابق" @click="calPrev">‹</button><button type="button" class="cl-btn sm" :class="{on: !weekStart && !monthOff}" @click="calToday">اليوم</button><button type="button" class="cl-btn sm" aria-label="التالي" title="التالي" @click="calNext">›</button></div></template>
     </div>
     <div v-if="s.loading && !s.data" class="ws-loading">{{ t('loading') }}</div>
-    <div v-else-if="s.error" class="alert error"><span style="flex:1">{{ s.error }}</span><button class="btn sm" @click="load">{{ t('retry') }}</button></div>
+    <div v-else-if="s.error" class="alert error"><span style="flex:1">{{ s.error }}</span><button class="cl-btn sm" @click="load">{{ t('retry') }}</button></div>
 
     <div v-else-if="view === 'calendar'" class="tb-cal cal2">
       <div class="cal2-body"><div class="cal2-main">
@@ -2147,14 +2147,14 @@ const Board = {
         <template v-if="!c.deliver">
           <form v-if="adding === c.id" class="tb-add" @submit.prevent="addCard(c.id)">
             <textarea :id="'add-' + c.id" class="input tb-addin" v-model="newTitle" rows="1" placeholder="عنوان البطاقة…" aria-label="عنوان البطاقة" @keydown.enter.prevent="addCard(c.id)" @keydown.esc="adding = null"></textarea>
-            <div class="row" style="gap:6px"><button type="submit" class="btn primary sm">إضافة</button><button type="button" class="btn ghost sm" @click="adding = null">إلغاء</button></div></form>
+            <div class="row" style="gap:6px"><button type="submit" class="cl-btn primary sm">إضافة</button><button type="button" class="cl-btn ghost sm" @click="adding = null">إلغاء</button></div></form>
           <button v-else-if="state.boot.can.order" type="button" class="tb-addbtn" @click="startAdd(c.id)">+ إضافة بطاقة</button>
         </template>
         </template>
       </section>
       <div v-if="s.data && s.data.manager" class="tb-newcol">
         <form v-if="addingCol" @submit.prevent="addColumn"><input id="new-col" class="input" v-model="newCol" placeholder="اسم العمود" aria-label="اسم العمود الجديد" @keydown.esc="addingCol = false">
-          <div class="row" style="gap:6px;margin-top:8px"><button type="submit" class="btn primary sm">إضافة</button><button type="button" class="btn ghost sm" @click="addingCol = false">إلغاء</button></div></form>
+          <div class="row" style="gap:6px;margin-top:8px"><button type="submit" class="cl-btn primary sm">إضافة</button><button type="button" class="cl-btn ghost sm" @click="addingCol = false">إلغاء</button></div></form>
         <button v-else type="button" class="tb-newcol-btn" @click="startCol">+ إضافة عمود</button>
       </div>
     </div>
@@ -2226,12 +2226,12 @@ const Board = {
 
     <div v-if="archive" class="overlay tm-overlay" @click.self="archive = null">
       <div class="tm tb-archive" role="dialog" aria-modal="true" aria-label="الأرشيف">
-        <div class="bd-ph" style="padding:20px 22px 0"><h2>الأرشيف</h2><button type="button" class="btn ghost icon-btn" aria-label="إغلاق" @click="archive = null"><Icon name="x"/></button></div>
+        <div class="bd-ph" style="padding:20px 22px 0"><h2>الأرشيف</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="archive = null"><Icon name="x"/></button></div>
         <div style="padding:16px 22px 22px;display:flex;flex-direction:column;gap:8px">
           <div class="seg" role="group" aria-label="نوع الأرشيف"><button type="button" :aria-pressed="archTab==='archived'" @click="showArchive('archived')">مؤرشفة</button><button type="button" :aria-pressed="archTab==='cancelled'" @click="showArchive('cancelled')">ملغاة</button></div>
           <div v-if="!archive.length" class="m">{{ archTab==='cancelled' ? 'لا طلبات ملغاة.' : 'لا بطاقات مؤرشفة.' }}</div>
           <div v-for="a in archive" :key="a.name" class="bs-row"><span style="flex:1;min-width:0"><b>{{ a.title || a.name }}</b><span class="m">{{ a.customer_name }} · {{ ago(a.modified) }}</span></span>
-            <button type="button" class="btn sm" @click="open = a.name">فتح</button><button v-if="archTab!=='cancelled'" type="button" class="btn sm" @click="restore(a.name)">استرجاع</button><span v-else class="m">ملغى</span></div>
+            <button type="button" class="cl-btn sm" @click="open = a.name">فتح</button><button v-if="archTab!=='cancelled'" type="button" class="cl-btn sm" @click="restore(a.name)">استرجاع</button><span v-else class="m">ملغى</span></div>
         </div>
       </div>
     </div>
@@ -2868,7 +2868,7 @@ const CustomerSheet2 = {
             <input class="input" v-model="p.name" placeholder="الاسم" :aria-label="'اسم الشخص ' + (i + 1)">
             <input class="input" v-model="p.role" placeholder="الدور (المحاسبة، الطلبات…)" :aria-label="'دور الشخص ' + (i + 1)">
             <input class="input" v-model="p.phone" placeholder="الهاتف" dir="ltr" inputmode="tel" :aria-label="'هاتف الشخص ' + (i + 1)">
-            <button type="button" class="btn ghost icon-btn sm danger" :aria-label="'حذف ' + (p.name || 'الشخص')" @click="f.contacts.splice(i, 1)"><Icon name="trash" :size="15"/></button></div>
+            <button type="button" class="cl-btn icon ghost sm danger" :aria-label="'حذف ' + (p.name || 'الشخص')" @click="f.contacts.splice(i, 1)"><Icon name="trash" :size="15"/></button></div>
           <button type="button" class="tm-pop-add" style="border:0;padding:2px 0" @click="f.contacts.push({name: '', role: '', phone: ''})">+ إضافة شخص</button>
         </section>
         <section class="cs2-sec"><b>للفريق</b>
@@ -3066,8 +3066,8 @@ const SimpleMoney = {
             <button type="button" aria-label="الشهر التالي" :disabled="offset === 0" @click="offset > 0 && offset--"><Icon name="chev" :size="16"/></button></div>
           <div v-if="d && state.boot.can.expense" class="cl-pop-host"><button type="button" class="cl-btn" data-g="money-move" :aria-expanded="mvMenu || !!tr" @click.stop="tr ? (tr = null) : (mvMenu = !mvMenu)">حركة ▾</button>
             <div v-if="mvMenu" class="tm-pop mv-menu" @click.stop>
-              <button type="button" class="tm-pop-row" @click="mvMenu = false; state.sheet = {type: 'expense'}"><b>مصروف</b><span>كراء، كهرباء، أجور، نقل…</span></button>
-              <button v-for="k in MOVE_KINDS" :key="k[0]" type="button" class="tm-pop-row" :disabled="k[0] === 'transfer' && d.funds.length < 2" @click="openTransfer(k[0])"><b>{{ k[1] }}</b><span>{{ k[2] }}</span></button></div>
+              <button type="button" class="tm-pop-row" @click="mvMenu = false; state.sheet = {type: 'expense'}" title="كراء، كهرباء، أجور، نقل…"><b>مصروف</b></button>
+              <button v-for="k in MOVE_KINDS" :key="k[0]" type="button" class="tm-pop-row" :disabled="k[0] === 'transfer' && d.funds.length < 2" :title="k[2]" @click="openTransfer(k[0])"><b>{{ k[1] }}</b></button></div>
             <div v-if="tr" class="overlay" @click.self="tr = null" role="dialog" aria-modal="true"><form class="sheet form2" @click.stop @submit.prevent="doTransfer">
             <div class="sh-head"><div><h2>{{ tr.kind === 'transfer' ? 'تحويل بين الصناديق' : tr.kind === 'withdraw' ? 'سحب شخصي' : 'إيداع' }}</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="tr = null"><Icon name="x" :size="18"/></button></div>
             <div class="f2-body solo"><div class="f2-main">
@@ -3479,12 +3479,12 @@ const TeamPage = {
         <select class="input" v-model="r.user" :aria-label="'حساب الدخول ' + (i+1)"><option value="">بلا حساب دخول</option>
           <option v-if="missing(r)" :value="r.user">{{ r.user }} (غير موجود)</option>
           <option v-for="a in accounts" :key="a.name" :value="a.name">{{ a.full_name }} — {{ a.name }}</option></select>
-        <button type="button" class="btn sm ghost icon-btn danger" :aria-label="'حذف ' + (r.name || 'السطر')" @click="rows.splice(i, 1)"><Icon name="trash" :size="16"/></button>
+        <button type="button" class="cl-btn icon sm ghost danger" :aria-label="'حذف ' + (r.name || 'السطر')" @click="rows.splice(i, 1)"><Icon name="trash" :size="16"/></button>
       </div>
       <RoleOptions/>
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-      <div class="row" style="gap:8px"><button type="button" class="btn chip dashed" @click="rows.push({name:'', role:'', user:''})">+ إضافة شخص</button><span class="spacer"></span>
-        <button v-if="!inSettings" type="button" class="btn primary" :disabled="saving" @click="save">{{ saving ? t('of_saving') : 'حفظ' }}</button></div>
+      <div class="row" style="gap:8px"><button type="button" class="cl-link" @click="rows.push({name:'', role:'', user:''})">+ إضافة شخص</button><span class="spacer"></span>
+        <button v-if="!inSettings" type="button" class="cl-btn primary" :disabled="saving" @click="save">{{ saving ? t('of_saving') : 'حفظ' }}</button></div>
     </div>
   </div>`,
 };
@@ -3531,20 +3531,20 @@ const BoardSettings = {
   template: `
   <div class="page">
     <div v-if="!embedded" class="bd-head"><div><h1>تخصيص اللوحة</h1><div class="sub">للمدير فقط. التغييرات تظهر للفريق مباشرة.</div></div>
-      <button type="button" class="btn" @click="go('/')">← العودة إلى الطلبات</button></div>
+      <button type="button" class="cl-btn" @click="go('/')">← العودة إلى الطلبات</button></div>
     <div v-if="!only || only === 'statuses'" class="cv-tabs" role="tablist" style="margin:12px 0 18px">
       <button v-for="tb in (only ? [['statuses','الحالات'],['labels','الوسوم']] : [['columns','الأعمدة'],['statuses','الحالات'],['labels','الوسوم'],['calendar','التقويم']])" :key="tb[0]" type="button" role="tab" class="bs-tab" :aria-selected="tab===tb[0]" @click="tab=tb[0]">{{ tb[1] }}</button></div>
     <div v-if="!s.data && tab !== 'team'" class="ws-loading">جارٍ التحميل…</div>
     <div v-else-if="tab === 'columns'" class="bs-list">
       <div v-for="(c, i) in cols" :key="c.id || i" class="bs-row">
-        <span class="bs-move"><button type="button" class="btn ghost icon-btn sm" :aria-label="'تقديم ' + c.name" @click="up(cols, i, -1)"><Icon name="up" :size="16"/></button><button type="button" class="btn ghost icon-btn sm" :aria-label="'تأخير ' + c.name" @click="up(cols, i, 1)"><Icon name="down" :size="16"/></button></span>
+        <span class="bs-move"><button type="button" class="cl-btn icon ghost sm" :aria-label="'تقديم ' + c.name" @click="up(cols, i, -1)"><Icon name="up" :size="16"/></button><button type="button" class="cl-btn icon ghost sm" :aria-label="'تأخير ' + c.name" @click="up(cols, i, 1)"><Icon name="down" :size="16"/></button></span>
         <input class="input" v-model="c.name" :aria-label="'اسم العمود ' + (i + 1)" placeholder="اسم العمود">
         <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: c.color}" :aria-label="'لون ' + c.name" :aria-expanded="cOpen === c" @click.stop="cOpen = cOpen === c ? null : c"></button>
           <span v-if="cOpen === c" class="bs-cpop" role="group" :aria-label="'لون ' + c.name" @click.stop><button v-for="col in BOARD_COLORS" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="c.color === col" :aria-label="col" @click="c.color = col; cOpen = null"></button></span></span>
         <label class="bs-deliver"><input type="checkbox" :checked="!!c.deliver" @change="setDeliver(c)">عمود التسليم</label>
         <label class="bs-limit">حدّ <input type="number" min="0" class="input" v-model.number="c.limit" :aria-label="'أقصى عدد بطاقات في ' + c.name" placeholder="∞"></label>
         <span class="m">{{ c.id ? count(c.id) + ' بطاقة' : 'جديد' }}</span>
-        <button type="button" class="btn ghost icon-btn sm danger" :aria-label="'حذف ' + c.name" @click="delCol(i)"><Icon name="trash" :size="16"/></button>
+        <button type="button" class="cl-btn icon ghost sm danger" :aria-label="'حذف ' + c.name" @click="delCol(i)"><Icon name="trash" :size="16"/></button>
       </div>
       <div v-for="r in removed" :key="r.id" class="bs-warn"><b>حذف «{{ r.name }}» وفيه {{ count(r.id) }} بطاقة</b> — تُنقل البطاقات إلى:
         <select class="input" v-model="moves[r.id]" style="width:auto"><option v-for="c in cols.filter(c => c.id && !c.deliver)" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
@@ -3559,7 +3559,7 @@ const BoardSettings = {
         <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: l.color}" :aria-label="'لون ' + l.name" :aria-expanded="cOpen === l" @click.stop="cOpen = cOpen === l ? null : l"></button>
           <span v-if="cOpen === l" class="bs-cpop" role="group" :aria-label="'لون ' + l.name" @click.stop><button v-for="col in COVER_COLORS.concat(BOARD_COLORS)" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="l.color === col" :aria-label="col" @click="l.color = col; cOpen = null"></button></span></span>
         <span class="m">{{ l.id ? lcount(l.id) + ' بطاقة' : 'جديدة' }}</span>
-        <button type="button" class="btn ghost icon-btn sm danger" :aria-label="'حذف ' + l.name" @click="statuses.splice(i, 1)"><Icon name="trash" :size="16"/></button>
+        <button type="button" class="cl-btn icon ghost sm danger" :aria-label="'حذف ' + l.name" @click="statuses.splice(i, 1)"><Icon name="trash" :size="16"/></button>
       </div>
       <button type="button" class="bs-addrow" @click="statuses.push({name: '', color: COVER_COLORS[statuses.length % COVER_COLORS.length]})">+ إضافة حالة</button>
     </div>
@@ -3571,7 +3571,7 @@ const BoardSettings = {
         <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: l.color}" :aria-label="'لون ' + l.name" :aria-expanded="cOpen === l" @click.stop="cOpen = cOpen === l ? null : l"></button>
           <span v-if="cOpen === l" class="bs-cpop" role="group" :aria-label="'لون ' + l.name" @click.stop><button v-for="col in BOARD_COLORS" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="l.color === col" :aria-label="col" @click="l.color = col; cOpen = null"></button></span></span>
         <span class="m">{{ l.id ? lcount(l.id) + ' بطاقة' : 'جديدة' }}</span>
-        <button type="button" class="btn ghost icon-btn sm danger" :aria-label="'حذف ' + l.name" @click="labels.splice(i, 1)"><Icon name="trash" :size="16"/></button>
+        <button type="button" class="cl-btn icon ghost sm danger" :aria-label="'حذف ' + l.name" @click="labels.splice(i, 1)"><Icon name="trash" :size="16"/></button>
       </div>
       <button type="button" class="bs-addrow" @click="labels.push({name: '', color: BOARD_COLORS[labels.length % BOARD_COLORS.length]})">+ إضافة وسم</button>
     </div>
@@ -3582,11 +3582,11 @@ const BoardSettings = {
       <div class="cl-fgroup"><span>أيام العطلة</span><div class="bs-days"><label v-for="d in CAL_DAYS" :key="d[0]" class="st2-check"><input type="checkbox" :checked="cal.off_days.includes(d[0])" @change="flipOff(d[0])"><span>{{ d[1] }}</span></label></div>
         <span class="m">تظهر رمادية في التقويم. الأسبوع يبدأ السبت.</span></div>
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-      <div v-if="!inSettings" class="row" style="justify-content:flex-end"><button type="button" class="btn primary" :disabled="saving" @click="saveCal">{{ saving ? 'جارٍ الحفظ…' : 'حفظ' }}</button></div>
+      <div v-if="!inSettings" class="row" style="justify-content:flex-end"><button type="button" class="cl-btn primary" :disabled="saving" @click="saveCal">{{ saving ? 'جارٍ الحفظ…' : 'حفظ' }}</button></div>
     </div>
     <template v-if="tab !== 'team' && tab !== 'calendar' && s.data">
       <div v-if="err" class="alert error" role="alert" style="margin-top:12px">{{ err }}</div>
-      <div v-if="!inSettings" class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn primary" :disabled="saving" @click="save">{{ saving ? 'جارٍ الحفظ…' : 'حفظ' }}</button></div>
+      <div v-if="!inSettings" class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="cl-btn primary" :disabled="saving" @click="save">{{ saving ? 'جارٍ الحفظ…' : 'حفظ' }}</button></div>
     </template>
   </div>`,
 };
@@ -3623,8 +3623,6 @@ const SETTINGS_INDEX = [
   ["استيراد Excel نقل العملاء الموردين المواد الأسعار ديون سابقة", "import", "استيراد من Excel"], ["التنبيهات الجرس إسناد ذكر المواعيد", "alerts", "التنبيهات"], ["البريد SMTP رسالة تجريبية", "mail", "البريد"],
   ["المجلدات مجلد العميل البطاقة D:", "folders", "المجلدات"], ["النسخ الاحتياطي نسخة تحميل", "backup", "النسخ الاحتياطي"],
 ];
-const SETTINGS_TABS = [["profile", "🏢", "المطبعة"], ["docs", "📄", "الوثائق والضريبة"], ["team", "👥", "الفريق والحسابات"], ["board", "▦", "تخصيص اللوحة"],
-  ["prices", "🏷", "الخدمات والأسعار"], ["funds", "💳", "الدفع والصناديق"], ["alerts", "🔔", "التنبيهات"], ["backup", "💾", "النسخ الاحتياطي"]];
 
 const OpeningGroup = {
   setup() {
@@ -3713,7 +3711,7 @@ const YearPanel = {
   template: `
   <div class="st2-card yp">
     <div class="yp-head"><div class="seg" role="group" aria-label="السنة"><button v-for="y in (d && d.years) || [year]" :key="y" type="button" :aria-pressed="y === year" @click="year = y">{{ y }}</button></div>
-      <span v-if="d && d.closed" class="mp-tag">مقفلة — {{ d.closed }}</span><span v-else-if="d && !d.ended" class="mp-tag bad" style="background:#FFFAEB;color:#B54708">جارية حتى {{ d.to }}</span></div>
+      <span v-if="d && d.closed" class="mp-tag">مقفلة — {{ d.closed }}</span><span v-else-if="d && !d.ended" class="mp-tag warn">جارية حتى {{ d.to }}</span></div>
     <p v-if="err" class="alert error">{{ err }}</p>
     <div v-else-if="!d" class="m">جارٍ التحميل…</div>
     <template v-else>
@@ -4105,7 +4103,7 @@ const ProjectsPage = {
       <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المشاريع</span><input type="search" v-model="q" placeholder="ابحث: عنوان، عميل"></label>
       <div class="cl-pop-host pj-cp-host">
         <button type="button" class="pj-cpick" :class="{on: cust || cpOpen}" :aria-expanded="cpOpen" @click.stop="cpOpen = !cpOpen; more = false"><span>{{ sel ? sel.name : 'كل العملاء' }}</span>
-          <b v-if="sel" class="pj-cx" role="button" aria-label="كل العملاء" @click.stop="pickC('')">×</b><template v-else>▾</template></button>
+          <b v-if="sel" class="pj-cx" role="button" aria-label="كل العملاء" @click.stop="pickC('')">×</b><span v-else class="lp-car" aria-hidden="true"></span></button>
         <div v-if="cpOpen" class="cl-pop pj-cpop" @click.stop>
           <input class="input" v-model="cq" placeholder="ابحث عن عميل" aria-label="بحث عن عميل">
           <button v-if="cust" type="button" class="pj-crow" @click="pickC('')"><span class="pj-av all"><Icon name="grid" :size="15"/></span><span class="pj-cn"><b>كل العملاء</b></span></button>
@@ -4337,7 +4335,7 @@ const SettingsPage = {
     const onUnload = (e) => { if (dirtyForms.value.length) { e.preventDefault(); e.returnValue = ""; } };
     onMounted(() => window.addEventListener("beforeunload", onUnload)); onBeforeUnmount(() => window.removeEventListener("beforeunload", onUnload));
     return { onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, switchTab, leave, sq, sres, goSearch, ready, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, preview, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
-      LIST_DEFS, addToTeam, renameFund, setMode, newFund, newMode, addFund, removeFund, addMode, removeMode, backup, size, sample, SETTINGS_TABS, fig, ago, state, go };
+      LIST_DEFS, addToTeam, renameFund, setMode, newFund, newMode, addFund, removeFund, addMode, removeMode, backup, size, sample, fig, ago, state, go };
   },
   template: `
   <div class="cl st2">
@@ -4406,7 +4404,7 @@ const SettingsPage = {
                         <button v-if="!u.member" type="button" class="cl-link" style="margin-inline-start:6px" :disabled="!!busy" @click="addToTeam(u)">إضافة إلى الفريق</button></span></td>
                     <td><select class="input" style="width:auto;min-height:34px" v-model="u.role" :aria-label="'صلاحية ' + u.full_name"><option value="manager">مدير</option><option value="sales">بائع</option><option value="designer">مصمم</option><option value="printer">طباعة</option></select></td>
                     <td><label class="st2-check"><input type="checkbox" :checked="!!u.enabled" @change="u.enabled = $event.target.checked ? 1 : 0"><span>مفعّل</span></label></td>
-                    <td class="n"><button type="button" class="cl-btn sm" :disabled="!!busy" @click="saveUser(u)">حفظ</button> <button type="button" class="cl-btn sm ghost" :disabled="!!busy" @click="resetLink(u)">كلمة السر</button></td></tr>
+                    <td class="n"><button type="button" class="cl-btn sm" :disabled="!!busy" @click="saveUser(u)">حفظ</button> <button type="button" class="cl-btn sm" :disabled="!!busy" @click="resetLink(u)">كلمة السر</button></td></tr>
                   <tr v-if="!s.data.users.length"><td colspan="4" class="cl-empty">لا حسابات بعد.</td></tr></tbody></table>
                 <form class="st2-row st2-newu" @submit.prevent="saveUser()"><label class="cl-fgroup"><span>الاسم</span><input class="input" v-model="nu.full_name"></label>
                   <label class="cl-fgroup grow2"><span>البريد</span><input class="input" v-model="nu.email" type="email" dir="ltr"></label>
@@ -4902,8 +4900,8 @@ const ExpenseSheet = {
       <template v-if="done">
         <div class="alert success"><Icon name="check" :size="16"/><span>{{ t('e_done', done.name) }}<template v-if="done.project"> · {{ t('e_on_order') }}</template><template v-if="done.receipt"> · {{ t('e_receipt_saved') }}</template></span></div>
         <div v-if="uploadWarn" class="alert warn" role="alert"><Icon name="alert" :size="16"/><span>{{ uploadWarn }}</span></div>
-        <div class="row wrap"><button type="button" class="btn primary" @click="again">{{ t('e_another') }}</button>
-          <button type="button" class="btn ghost" @click="close">{{ t('close') }}</button></div>
+        <div class="row wrap"><button type="button" class="cl-btn primary" @click="again">{{ t('e_another') }}</button>
+          <button type="button" class="cl-btn ghost" @click="close">{{ t('close') }}</button></div>
       </template>
       <div v-else-if="loadError" class="alert error" role="alert"><Icon name="alert" :size="16"/><span>{{ loadError }}</span></div>
       <div v-else-if="!opts" class="meta">{{ t('loading') }}</div>
@@ -4932,8 +4930,8 @@ const ExpenseSheet = {
             <img v-if="receipt.url" :src="receipt.url" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:8px;flex-shrink:0">
             <Icon v-else name="file" :size="28" class="muted"/>
             <span style="min-width:0;flex:1;display:flex;flex-direction:column"><span class="ellipsis" dir="auto">{{ receipt.name }}</span><span class="meta" v-html="fileSize(receipt.size)"></span></span>
-            <button type="button" class="btn sm ghost" @click="dropReceipt">{{ t('e_receipt_remove') }}</button></div>
-          <label v-else for="e-r" class="btn" style="align-self:flex-start;cursor:pointer"><Icon name="image" :size="18"/>{{ t('e_receipt_add') }}</label>
+            <button type="button" class="cl-btn sm ghost" @click="dropReceipt">{{ t('e_receipt_remove') }}</button></div>
+          <label v-else for="e-r" class="cl-btn" style="align-self:flex-start;cursor:pointer"><Icon name="image" :size="18"/>{{ t('e_receipt_add') }}</label>
           <input id="e-r" ref="fileInput" type="file" accept="image/*,application/pdf" class="sr-only" @change="onFile">
           <span v-if="receiptError" class="error-text">{{ receiptError }}</span>
           <span v-else class="hint">{{ t('e_receipt_hint') }}</span></div>
@@ -5218,7 +5216,7 @@ const OutsourceSheet = {
   </form></div>`,
 };
 const MaterialsSheet = {
-  props: ["opts"],
+  props: ["opts"], components: { Icon },
   setup(props) {
     const busy = ref(false), err = ref(null), rows = ref(props.opts.rows);
     const close = () => (state.sheet = null);
@@ -5240,9 +5238,8 @@ const MaterialsSheet = {
     return { rows, busy, err, close, short, submit, uom, choose, left, num, setPer, ready, skip, opts: props.opts };
   },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet" @submit.prevent="submit"><div class="sh-head"><div><h2>مواد هذا الطلب</h2><span class="muted">راجع الكميات الفعلية قبل الخصم</span></div></div>
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet form2 mt-sheet" @submit.prevent="submit"><div class="sh-head"><div><h2>مواد هذا الطلب</h2><span v-if="opts.title" class="muted">{{ opts.title }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
     <div v-if="err" class="alert error">{{ err }}</div>
-    <p v-if="opts.title" class="muted" style="margin:0 0 6px">«{{ opts.title }}» — راجع المواد المقترحة ثم اخصم. ما لم تختر له مادة لا يُخصم.</p>
     <div v-for="(r, k) in rows" :key="k" class="mt-line">
       <div class="mt-what"><b>{{ r.line || r.item_name }}</b><span class="muted">{{ r.area ? (r.size ? r.size + ' · ' : '') + num(r.area) + ' م²' + (r.waste ? ' + تالف ' + num(r.waste) + '%' : '') : r.ask ? num(r.base) + ' قطعة' + (+r.per > 1 ? ' ÷ ' + r.per + ' في الورقة' : '') : 'من وصفة الخدمة' }}</span>
         <label v-if="r.ask && r.item_code" class="mt-per">في كل ورقة <input class="input" inputmode="numeric" :value="r.per" aria-label="كم قطعة في الورقة" @input="setPer(r, $event.target.value)"></label></div>
@@ -5250,7 +5247,7 @@ const MaterialsSheet = {
       <span v-else class="mt-mat">{{ r.item_name }}</span>
       <label class="mt-q"><input class="input num" inputmode="decimal" v-model="r.qty" :aria-label="'كمية ' + r.item_name"><span>{{ uom(r.uom) }}</span></label>
       <span v-if="r.item_code" class="muted mt-left" :class="{'bd-late': short(r) || left(r) < 0}">{{ left(r) < 0 ? 'لا يكفي — المتوفر ' + num(r.on_hand) : 'يبقى ' + num(left(r)) }}</span></div>
-    <div class="sh-foot"><button type="button" class="cl-btn ghost" :disabled="busy" @click="skip">لم يُستهلك من المخزون</button><span class="spacer"></span><button type="button" class="cl-btn" @click="close">لاحقًا</button><button type="submit" class="cl-btn primary" :disabled="busy || !ready">خصم المواد</button></div>
+    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !ready">خصم المواد</button><button type="button" class="cl-btn" @click="close">لاحقًا</button><span class="spacer"></span><button type="button" class="cl-link" :disabled="busy" @click="skip">لم يُستهلك من المخزون</button></div>
   </form></div>`,
 };
 const RecipesCard = {
@@ -5486,7 +5483,7 @@ const ListPicker = {
   },
   template: `
   <div ref="root" class="lp" :class="{'lp-up': up}">
-    <button type="button" class="input lp-box" :disabled="disabled" :aria-expanded="open" @click="open = !open; ed = null"><i v-if="modelValue && withColor" class="lp-dot" :style="{background: color(modelValue)}"></i><span :class="{'lp-ph': !modelValue}">{{ modelValue ? label : emptyLabel || placeholder }}</span><span class="lp-car" aria-hidden="true">▾</span></button>
+    <button type="button" class="input lp-box" :disabled="disabled" :aria-expanded="open" @click="open = !open; ed = null"><i v-if="modelValue && withColor" class="lp-dot" :style="{background: color(modelValue)}"></i><span :class="{'lp-ph': !modelValue}">{{ modelValue ? label : emptyLabel || placeholder }}</span><span class="lp-car" aria-hidden="true"></span></button>
     <div v-if="open && !ed" class="lp-pop">
       <div class="lp-s"><input class="input" v-model="q" placeholder="ابحث أو اكتب اسمًا جديدًا" aria-label="بحث" @keydown.enter.prevent="shown.length === 1 ? pick(shown[0]._v) : (canEdit && q.trim() && !exact ? edit(null) : null)"></div>
       <div v-if="emptyLabel && !q" class="lp-row" :class="{on: !modelValue}"><span class="lp-ck">{{ !modelValue ? '✓' : '' }}</span><button type="button" class="lp-pill lp-none" @click="pick('')">{{ emptyLabel }}</button></div>
@@ -5909,7 +5906,7 @@ const App = {
     return { logout, state, route, NAV, SECTION_NAV, isActive, bootErr, loadBoot, t, go, titles, back, initials };
   },
   template: `
-  <div v-if="bootErr" class="page"><div class="alert error" role="alert"><span style="flex:1">{{ bootErr }}</span><button class="btn sm" @click="loadBoot">{{ t('retry') }}</button></div></div>
+  <div v-if="bootErr" class="page"><div class="alert error" role="alert"><span style="flex:1">{{ bootErr }}</span><button class="cl-btn sm" @click="loadBoot">{{ t('retry') }}</button></div></div>
   <div v-else-if="!state.boot" class="boot">{{ t('loading') }}</div>
   <div v-else class="shell" :class="{editing: state.editing}">
     <a href="#main" class="skip">{{ t('skip') }}</a>
@@ -5934,13 +5931,13 @@ const App = {
       <div v-if="state.boot.is_demo && route.name!=='home'" class="demo-banner" role="note"><Icon name="alert" :size="15"/>{{ t('demo_banner') }}</div>
       <div v-if="!state.online" class="alert warn" role="status" style="border-radius:0"><Icon name="wifi" :size="16"/>{{ t('offline') }}</div>
       <header class="topbar" :class="{'own-header': true, 'no-bar': ['home', 'orders', 'order-new', 'order'].includes(route.name)}">
-        <button type="button" v-if="route.name!=='home'" class="btn ghost icon-btn mobile-only" :aria-label="t('back')" @click="back"><Icon name="back"/></button>
+        <button type="button" v-if="route.name!=='home'" class="cl-btn icon ghost mobile-only" :aria-label="t('back')" @click="back"><Icon name="back"/></button>
         <span v-if="route.name!=='home'" class="title mobile-only ellipsis">{{ t(titles[route.name] || 'app_name') }}</span>
         <nav class="crumbs desktop-only" aria-label="المسار"><span class="crumb-root">{{ t('crumb_root') }}</span><Icon name="chev" :size="14"/><span>{{ route.name==='home' ? t('crumb_today') : t(titles[route.name] || 'app_name') }}</span></nav>
         <div class="spacer desktop-only"></div>
         <SearchBox :class="{'desktop-only': route.name!=='home'}"/>
         <SizeControl class="desktop-only" cls="btn ghost icon-btn"/>
-        <button type="button" class="btn ghost icon-btn desktop-only" :aria-label="t('notifications')"><Icon name="bell" :size="20"/></button>
+        <button type="button" class="cl-btn icon ghost desktop-only" :aria-label="t('notifications')"><Icon name="bell" :size="20"/></button>
       </header>
       <main id="main" tabindex="-1" style="outline:none">
         <Board v-if="['home', 'orders', 'order-new'].includes(route.name)" :key="route.name === 'order-new' ? state.path : 'board'" :start-new="route.name === 'order-new'"/>
