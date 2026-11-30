@@ -41,7 +41,7 @@ const store = {
 const SCALES = [[0.85, "85%"], [0.9, "90%"], [1, "100%"], [1.1, "110%"]];
 const zoomOf = () => +document.documentElement.style.zoom || 1;
 function applyScale(z) { if (!SCALES.some((x) => x[0] === +z)) return; document.documentElement.style.zoom = z; document.documentElement.style.setProperty("--zoom", z); store.set("atelier.zoom", +z); }
-applyScale(store.get("atelier.zoom") ?? 0.9);
+applyScale(store.get("atelier.zoom") ?? 1);
 
 // ------------------------------------------------------------------ API
 function serverMessage(data) {
@@ -2045,7 +2045,7 @@ const Board = {
           <template v-if="hiddenCols.length && s.data && s.data.manager"><span class="m tb-more-h">أعمدة مخفية</span>
             <button v-for="hc in hiddenCols" :key="hc.id" type="button" @click="hideCol(false, hc.id)"><i class="st-sw" :style="{background: hc.color}"></i>إظهار «{{ hc.name }}»</button></template>
           <div class="tb-more-size"><span>حجم الخط</span><div class="who-seg"><button v-for="x in SCALES" :key="x[0]" type="button" dir="ltr" :aria-pressed="sizeState.zoom === x[0]" @click="setScale(x[0])">{{ x[1] }}</button></div></div></div></div>
-      <button v-if="state.boot.can.order" type="button" class="cl-btn primary" data-tour="new-order" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
+      <button v-if="state.boot.can.order" type="button" class="cl-btn primary mobile-only" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
     </div>
 
     <div class="ph-bar">
@@ -5936,8 +5936,7 @@ const App = {
         <nav class="crumbs desktop-only" aria-label="المسار"><span class="crumb-root">{{ t('crumb_root') }}</span><Icon name="chev" :size="14"/><span>{{ route.name==='home' ? t('crumb_today') : t(titles[route.name] || 'app_name') }}</span></nav>
         <div class="spacer desktop-only"></div>
         <SearchBox :class="{'desktop-only': route.name!=='home'}"/>
-        <SizeControl class="desktop-only" cls="btn ghost icon-btn"/>
-        <button type="button" class="cl-btn icon ghost desktop-only" :aria-label="t('notifications')"><Icon name="bell" :size="20"/></button>
+        <button v-if="state.boot.can.order" type="button" class="cl-btn primary desktop-only tb-new-g" data-tour="new-order" title="N" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
       </header>
       <main id="main" tabindex="-1" style="outline:none">
         <Board v-if="['home', 'orders', 'order-new'].includes(route.name)" :key="route.name === 'order-new' ? state.path : 'board'" :start-new="route.name === 'order-new'"/>

@@ -2973,7 +2973,7 @@ def delete_card_template(id):
 
 # ---------------------------------------------------------------- display size (per user)
 UI_SCALES = ("0.85", "0.9", "1", "1.1")
-DEFAULT_UI_SCALE = "0.9"
+DEFAULT_UI_SCALE = "1"
 
 
 def ui_scale(user=None):

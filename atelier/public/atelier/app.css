@@ -3493,7 +3493,7 @@ body { font-size: var(--fs-body); }
 /* ===== items 3-6 ===== */
 .bx2-body{max-width:none!important}
 .calc-actions,.calc-actions.btn-row{flex-direction:row!important;flex-wrap:nowrap!important;align-items:center;gap:8px}
-.calc-actions>.cl-btn,.calc-actions .cl-btn{height:32px!important;flex:none}
+.calc-actions>.cl-btn,.calc-actions .cl-btn{height:var(--control-h)!important;flex:none}
 .calc-actions .cl-link{margin-inline-start:auto;white-space:nowrap}
 .pj-card .pj-img.none:not(:has(.pj-pic)){height:6px!important;min-height:0!important;background:var(--line,#E1E4EA)!important;overflow:visible;padding:0}
 .pj-card .pj-img.none:not(:has(.pj-pic)) svg{display:none}
@@ -3550,10 +3550,10 @@ body { font-size: var(--fs-body); }
 .cl-head>.mr-tabs{border-bottom:0!important;border-top:1px solid var(--line)!important}
 .pj-tabs>*,.mr-tabs>button,.stk-tabs>button{height:auto!important;display:inline-flex;align-items:center}
 /* controls inside header rows: one height */
-:is(.tb-head.ph,.stk-head.ph2,.calc-head,.cl-head,.ph-bar,.ph-bar2) :is(.cl-btn,.btn,select,.input,.pj-cpick,.cl-search,.mn-month,.cb-views,.seg,button.fchip){height:32px!important;min-height:32px!important;box-sizing:border-box}
-:is(.tb-head.ph,.stk-head.ph2,.calc-head,.cl-head,.ph-bar,.ph-bar2) :is(.mn-month,.cb-views,.seg)>button{height:30px!important;min-height:0!important}
+:is(.tb-head.ph,.stk-head.ph2,.calc-head,.cl-head,.ph-bar,.ph-bar2) :is(.cl-btn,.btn,select,.input,.pj-cpick,.cl-search,.mn-month,.cb-views,.seg,button.fchip){height:var(--control-h)!important;min-height:var(--control-h)!important;box-sizing:border-box}
+:is(.tb-head.ph,.stk-head.ph2,.calc-head,.cl-head,.ph-bar,.ph-bar2) :is(.mn-month,.cb-views,.seg)>button{height:calc(var(--control-h) - 4px)!important;min-height:0!important}
 :is(.ph-bar,.ph-bar2) .cl-search{width:280px!important;flex:none!important;max-width:40vw}
-:is(.ph-bar,.ph-bar2) .cl-search input{height:30px!important;border:0}
+:is(.ph-bar,.ph-bar2) .cl-search input{height:calc(var(--control-h) - 2px)!important;border:0}
 .pj-ph~.ph-bar select,.pj-cpick{width:180px!important;flex:none}
 @media (max-width:760px){
   .tb-head.ph,.cb .tb-head.ph,.stk-head.ph2,.calc-head,.cl-head>.cl-head-row:first-child,.ph-bar,.cb .ph-bar,.ph-bar2,.stk-bar{height:auto!important;min-height:var(--hdA)!important;flex-wrap:wrap!important;padding:8px 16px!important}
@@ -3646,8 +3646,8 @@ select.input,select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http:
 .tb-more-h,.mp-pop-h,.tm-pop .m{font-size:12px!important;color:var(--ink-3)!important;font-weight:600}
 /* 10 · one field height on desktop (the big amount field stays large on purpose) */
 @media (min-width:1024px){
-  input.input:not(.od-big-in):not([type=checkbox]):not([type=radio]),select.input,.lp-box,.cl-search,.pj-cpick{height:32px!important;min-height:32px!important}
-  .cl-search input{height:30px!important}
+  input.input:not(.od-big-in):not([type=checkbox]):not([type=radio]),select.input,.lp-box,.cl-search,.pj-cpick{height:var(--control-h)!important;min-height:var(--control-h)!important}
+  .cl-search input{height:calc(var(--control-h) - 2px)!important}
 }
 /* 11 · nothing below 12px */
 .sidebar.sb2 .nav-n,.sidebar.sb2 .group,.sb2-search kbd,.sidebar.sb2 .sb2-search kbd{font-size:12px!important}
@@ -3672,3 +3672,38 @@ select.input,select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http:
   .sidebar.collapsed .side-size .sz-pop{right:calc(var(--sidebar-w-collapsed) + 8px)!important}
   .sidebar.sb2{overflow-x:hidden}
 }
+
+/* ===================================================================
+   RAQMI 2 — phase 1: foundation (paper, 14px text, 38px controls, frame, calm motion)
+   =================================================================== */
+:root{--bg:#F5F4F0;--sunken:#F1F0EC;--surface-2:#F1F0EC;--line:#E6E4DE;--line-strong:#D9D6CE;
+  --fs-body:14px;--fs-table:14px;--fs-input:14px;--control-h:38px;
+  --hdA:72px;--hdB:60px;--hdX:32px;--topbar:60px;--t-fast:150ms;--t-med:220ms;--ease:cubic-bezier(.2,.8,.2,1)}
+@media (max-width:1023px){:root{--control-h:40px;--hdX:16px}}
+@media (min-width:1024px){
+  .btn,.cl-btn,.od-btn,.input,select.input,.cl-search,.pj-cpick,.lp-box{font-size:14px!important}
+  /* global top bar: crumb · search · new order */
+  .topbar.own-header,.topbar.no-bar{display:flex!important;height:var(--topbar);min-height:var(--topbar);padding:0 var(--hdX);gap:16px;align-items:center;position:sticky;top:0;z-index:30;background:var(--surface);border-bottom:1px solid var(--line)}
+  .topbar .crumbs{font-size:14px}
+  .topbar .search{flex:0 1 460px;margin:0 auto}
+  .topbar .spacer{display:none}
+  .tb-new-g{height:var(--control-h)}
+  .topbar.own-header ~ main .cl,.topbar.own-header ~ main .st2,.topbar.own-header ~ main .mn,.topbar.own-header ~ main .rp{min-height:calc(100vh / var(--zoom,1) - var(--topbar))!important}
+  /* the crumb now lives in the top bar */
+  .tb-head.ph h1::before,.cl-head h1::before,.stk-head h1::before,.page-head h1::before,.bd-head h1::before,.calc-head h1::before,.st2-head h1::before{content:none!important;display:none!important}
+}
+/* page titles are the hero of each page */
+.tb-head.ph h1,.cb .tb-head.ph h1,.stk-head h1,.calc-head h1,.cl-head h1{font-size:24px!important;font-weight:800!important;letter-spacing:-.2px}
+.ph-meta{font-size:13px!important}
+/* calm motion: a quick fade when a page opens, a gentle rise for windows, a lift for cards */
+@keyframes r2fade{from{opacity:0}to{opacity:1}}
+@keyframes r2pop{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+main#main>*{animation:r2fade 140ms ease both}
+.overlay .sheet,.overlay>form,.overlay .od{animation:r2pop var(--t-med) var(--ease) both}
+.cb .tb-col .tc.tc4{transition:transform var(--t-fast) var(--ease),box-shadow var(--t-fast),border-color var(--t-fast)}
+.cb .tb-col .tc.tc4:hover{transform:translateY(-1px)}
+.cl-btn,.btn{transition:background var(--t-fast),border-color var(--t-fast),box-shadow var(--t-fast)}
+@media (prefers-reduced-motion:reduce){main#main>*,.overlay .sheet,.overlay>form,.overlay .od{animation:none!important}.cb .tb-col .tc.tc4:hover{transform:none}}
+/* sidebar: CMYK signature moves to the bottom */
+@media (min-width:1024px){.sidebar.sb2{display:flex;flex-direction:column}.sidebar.sb2>.cmyk{order:99;margin:10px -10px 0!important;height:4px}}
+@media (min-width:1024px){.sidebar.sb2 .sb2-search{display:none!important}.sidebar.sb2 .sb2-ws{margin-bottom:8px}}
