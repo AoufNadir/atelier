@@ -3897,3 +3897,28 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 .overlay .sheet.form2 .cal2-seg button::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-strong); box-sizing: border-box; }
 .overlay .sheet.form2 .cal2-seg button[aria-pressed="true"]::before { border: 5px solid var(--primary); }
 .overlay .sheet.form2 .cal2-seg button[aria-pressed="true"] { font-weight: 600; }
+/* in-page forms (supplier): same Odoo-like rules as the windows */
+.form2i .sp-st { font-size: var(--fs-meta); font-weight: 700; color: var(--primary); border-bottom: 1px solid var(--line); padding-bottom: 6px; display: block; }
+.form2i .sp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; margin-top: 10px; }
+.form2i .sp-grid .sp-wide { grid-column: 1 / -1; }
+.form2i .cl-fgroup { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; column-gap: 14px; }
+.form2i .cl-fgroup > span:first-child { font-size: var(--fs-table); font-weight: 600; color: var(--ink-2); }
+.form2i .sp-ft { justify-content: flex-start; border-top: 1px solid var(--line); padding-top: 12px; }
+@media (max-width: 760px) { .form2i .sp-grid { grid-template-columns: 1fr; } .form2i .cl-fgroup { grid-template-columns: 1fr; } }
+
+/* ==== settings forms, Odoo-like: section title, label beside the field, no long hint paragraphs ==== */
+.st2 .st2-grp { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px 0; }
+.st2 .st2-lbl b { font-size: var(--fs-meta); font-weight: 700; color: var(--primary); border-bottom: 1px solid var(--line); padding-bottom: 6px; display: block; }
+.st2 .st2-lbl span { display: none; }
+.st2 .st2-fields .field { display: grid; grid-template-columns: 160px minmax(0, 520px); align-items: center; column-gap: 16px; row-gap: 4px; }
+.st2 .st2-fields .field > label, .st2 .st2-fields .field > .label { font-size: var(--fs-table); font-weight: 600; color: var(--ink-2); margin: 0; }
+.st2 .st2-fields .field > :not(label):not(.label) { grid-column: 2; }
+.st2 .st2-fields .grid-2, .st2 .st2-fields .st2-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; }
+.st2 .st2-fields .grid-2 .field, .st2 .st2-fields .st2-row2 .field { grid-template-columns: 120px minmax(0, 1fr); }
+.st2 .st2-fields .hint, .st2 .st2-fields .muted.small, .st2 .st2-hint { display: none; }
+@media (max-width: 760px) {
+  .st2 .st2-fields .field, .st2 .st2-fields .grid-2 .field, .st2 .st2-fields .st2-row2 .field { grid-template-columns: minmax(0, 1fr); }
+  .st2 .st2-fields .field > :not(label):not(.label) { grid-column: 1; }
+  .st2 .st2-fields .grid-2, .st2 .st2-fields .st2-row2 { grid-template-columns: 1fr; }
+}
+.form2i .cl-fgroup:has(> .sr-only) { grid-template-columns: minmax(0, 1fr); }
