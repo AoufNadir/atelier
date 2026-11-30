@@ -1313,7 +1313,8 @@ const BoardPanel = {
 
         <aside class="od-side">
           <section class="od-card"><div class="od-ch"><Icon name="calendar" :size="18"/><b>التسليم</b></div><div class="od-pad">
-            <div class="bd-chips"><button v-for="c in dueChips" :key="c[1]" type="button" class="bd-chip" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1])">{{ c[0] }}</button><button type="button" class="bd-chip" :aria-pressed="!f.due" @click="f.due = ''; f.due_time = ''">بلا موعد</button></div>
+            <div class="bd-chips od-due-chips"><button v-for="c in dueChips" :key="c[1]" type="button" class="bd-chip" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1])">{{ c[0] }}</button></div>
+            <button type="button" class="cl-link od-nodue" :class="{on: !f.due}" @click="f.due = ''; f.due_time = ''">{{ f.due ? 'بلا موعد' : 'بلا موعد ✓' }}</button>
             <div class="od-due"><input type="date" class="input" v-model="f.due" :min="editing ? null : isoIn(0)" aria-label="تاريخ التسليم"><input v-if="editing" type="time" class="input od-time" v-model="f.due_time" aria-label="الساعة"></div>
             <span v-if="editing && f.due && daysFromToday(f.due) < 0 && !(ed && ed.per_delivered >= 100)" class="od-late">متأخر {{ -daysFromToday(f.due) }} {{ -daysFromToday(f.due) <= 10 ? 'أيام' : 'يومًا' }}</span>
             <div v-if="editing && ed" class="cl-fgroup"><span>العمود</span><ListPicker v-model="f.column" :list="boardCols" value-key="id" noun="عمود" :adapter="colAd" :is-disabled="colOff" move-note="طلباته تنتقل إلى"/></div>
@@ -1349,17 +1350,14 @@ const BoardPanel = {
               <em v-if="miss.status && !f.status.length && !editing" class="od-misstxt od-r">اختر حالة واحدة على الأقل</em></div><div class="od-pad">
             <template v-for="grp in [['statuses', boardStatuses, f.status, 'حالة'], ['labels', boardLabels, f.labels, 'وسم']]" :key="grp[0]">
               <div v-if="grp[0] === 'labels' && (boardLabels.length || canTag)" class="od-sub od-tagh">الوسوم</div>
-              <div class="od-opts"><div v-for="x in grp[1]" :key="x.id" class="od-optw"><button type="button" class="od-opt" :aria-pressed="grp[2].includes(x.id)" @click="flip(grp[2], x.id)">
-                <span class="od-box" :style="grp[2].includes(x.id) ? {background: x.color, borderColor: x.color, color: inkOn(x.color)} : {}">{{ grp[2].includes(x.id) ? '✓' : '' }}</span>
-                <span class="od-pill" :style="{background: x.color, color: inkOn(x.color)}">{{ x.name }}</span></button>
-                <button v-if="tagMode[grp[0]]" type="button" class="lp-ed" :aria-label="'تعديل ' + x.name" @click="editTag(grp[0], x)">✎</button></div></div>
+              <div class="od-opts2"><span v-for="x in grp[1]" :key="x.id" class="od-o2"><button type="button" class="od-o2b" :aria-pressed="grp[2].includes(x.id)" @click="flip(grp[2], x.id)"><i :style="{background: x.color}"></i>{{ x.name }}</button>
+                <template v-if="canTag"><button type="button" class="lp-ed" :aria-label="'تعديل ' + x.name" title="تعديل" @click="editTag(grp[0], x)"><Icon name="edit" :size="13"/></button><button type="button" class="lp-ed lp-rm" :aria-label="'حذف ' + x.name" title="حذف" @click="editTag(grp[0], x); delTag()"><Icon name="trash" :size="13"/></button></template></span></div>
               <form v-if="tagEdit && tagEdit.kind === grp[0]" class="od-tagedit" @submit.prevent="saveTag">
                 <b>{{ tagEdit.id ? 'تعديل «' + grp[1].find((y) => y.id === tagEdit.id)?.name + '»' : grp[3] + ' جديد' + (grp[0] === 'statuses' ? 'ة' : '') }}</b>
                 <input class="input" v-model="tagEdit.name" aria-label="الاسم" placeholder="الاسم">
                 <div class="lp-sw" role="group" aria-label="اللون"><button v-for="c in BOARD_COLORS" :key="c" type="button" :aria-pressed="tagEdit.color === c" :aria-label="c" :style="{background: c}" @click="tagEdit.color = c"></button></div>
                 <div class="btn-row lp-btns"><button v-if="tagEdit.id" type="button" class="cl-btn sm lp-del" :disabled="tagBusy" @click="delTag">حذف</button><span class="spacer"></span><button type="button" class="cl-btn sm" @click="tagEdit = null">إلغاء</button><button type="submit" class="cl-btn sm primary" :disabled="tagBusy || !tagEdit.name.trim()">حفظ</button></div></form>
-              <div v-if="canTag" class="od-tagbar"><button v-if="tagMode[grp[0]]" type="button" class="lp-new od-tagnew" @click="editTag(grp[0], null)">+ {{ grp[3] }} {{ grp[0] === 'statuses' ? 'جديدة' : 'جديد' }}</button>
-                <button type="button" class="cl-link od-tagtog" @click="tagMode[grp[0]] = !tagMode[grp[0]]; tagEdit = null">{{ tagMode[grp[0]] ? 'تم' : 'تخصيص ' + (grp[0] === 'statuses' ? 'الحالات' : 'الوسوم') }}</button></div>
+              <div v-if="canTag" class="od-tagbar"><button type="button" class="cl-link" @click="editTag(grp[0], null)">+ {{ grp[3] }} {{ grp[0] === 'statuses' ? 'جديدة' : 'جديد' }}</button></div>
             </template></div></section>
           <section v-if="editing && ed" class="od-card"><div class="od-ch"><Icon name="msg" :size="18"/><b>التعليقات والنشاط</b></div><div class="od-pad">
             <form class="od-comment" @submit.prevent="addComment"><textarea class="input od-desc" v-model="comment" rows="2" placeholder="اكتب تعليقًا… (Ctrl + Enter للحفظ)" aria-label="تعليق" @keydown.ctrl.enter.prevent.stop="addComment"></textarea>
@@ -1459,28 +1457,27 @@ const BoardCard = {
     return { dragStart, sts, inkOn, labelStyle, dueWord, daysFromToday, money, late, lateDays, cur, stText, urgent, otherLabels, today, left };
   },
   template: `
-  <article class="tc tc2" :class="{busy, 'drop-before': dropBefore, 'is-late': late}" draggable="true" tabindex="0" @dragstart="dragStart($event)" @dragend="$el.classList.remove('is-dragging')" @click="$emit('open', c)" @keydown.enter="$emit('open', c)"
+  <article class="tc tc2 tc4" :class="{busy, 'drop-before': dropBefore, 'is-late': late, 'is-urgent': urgent}" draggable="true" tabindex="0" @dragstart="dragStart($event)" @dragend="$el.classList.remove('is-dragging')" @click="$emit('open', c)" @keydown.enter="$emit('open', c)"
      @contextmenu.prevent.stop="$emit('menu', c, $event)" @mouseenter="$emit('hover', c)" @mouseleave="$emit('hover', null)" @focus="$emit('hover', c)"
     @dragover.prevent.stop="$emit('dropon', c, false)" @drop.prevent.stop="$emit('dropon', c, true)" :aria-label="c.title + ' — ' + c.customer_name">
-    <img v-if="c.cover" class="tc-cover" :src="c.cover" alt="" loading="lazy">
+    <img v-if="c.cover" class="tc-cover" :src="c.cover" alt="" loading="lazy" @error="$event.target.style.display = 'none'">
     <div v-else-if="c.cover_color" class="tc2-band" :style="{background: c.cover_color}"></div>
     <div class="tc-body">
       <div class="tc3-top"><div class="tc-title">{{ c.title }}</div>
         <button type="button" class="tc2-more" aria-label="خيارات البطاقة" @click.stop="$emit('menu', c, $event)"><Icon name="more" :size="14"/></button></div>
-      <div class="tc-cust">{{ c.customer_name }}</div>
-      <div class="tc-tags">
-        <span v-if="urgent" class="tc-pill urg">عاجل</span>
-        <button v-if="cur" type="button" class="tc-st" :style="{'--sc': cur.color}" :title="'الحالة — اضغط للتالية، والزر الأيمن لكل الحالات'" @click.stop="$emit('cycle', c)" @contextmenu.prevent.stop="$emit('status', c, $event)"><i></i>{{ stText }}</button>
-        <span v-for="id in otherLabels.slice(0, 2)" :key="id" class="tc-pill" :style="{'--lc': labels[id].color}">{{ labels[id].name }}</span>
-        <span v-if="otherLabels.length > 2" class="tc-pill more" :title="otherLabels.slice(2).map(id => labels[id].name).join('، ')">+{{ otherLabels.length - 2 }}</span>
-      </div>
-      <div class="tc-foot">
-        <span v-if="c.due && c.per_delivered < 100" class="tc-due" :class="{late: late, today: !late && today}">{{ late ? 'متأخر ' + lateDays : dueWord(c.due) }}<template v-if="c.due_time && !late"> {{ c.due_time }}</template></span>
+      <div class="tc-cust">{{ c.customer_name }}<template v-for="id in otherLabels" :key="id"> · {{ labels[id].name }}</template></div>
+      <div class="tc4-row">
+        <button v-if="cur" type="button" class="tc4-st" :title="'الحالة — اضغط للتالية، والزر الأيمن لكل الحالات'" @click.stop="$emit('cycle', c)" @contextmenu.prevent.stop="$emit('status', c, $event)"><i :style="{background: cur.color}"></i>{{ stText }}</button>
+        <span v-if="urgent" class="tc4-urg">عاجل</span>
         <span class="spacer"></span>
         <template v-if="c.grand_total !== null && c.grand_total !== undefined">
-          <span v-if="c.price_pending" class="tc-amt warn">بلا سعر</span>
-          <span v-else-if="ready && left > 0.005" class="tc-amt owe">الباقي {{ money(left) }}</span>
-          <span v-else-if="c.grand_total > 0" class="tc-amt">{{ money(c.grand_total) }}</span></template>
+          <span v-if="c.price_pending" class="tc4-np">بلا سعر</span>
+          <span v-else-if="ready && left > 0.005" class="tc4-owe num">الباقي {{ money(left) }}</span>
+          <span v-else-if="c.grand_total > 0" class="tc4-amt num">{{ money(c.grand_total) }}</span></template>
+      </div>
+      <div v-if="(c.due && c.per_delivered < 100) || c.members.length" class="tc4-row tc4-sub">
+        <span v-if="c.due && c.per_delivered < 100" class="tc4-due" :class="{late: late, today: !late && today}">{{ late ? 'متأخر ' + lateDays : dueWord(c.due) }}<template v-if="c.due_time && !late"> {{ c.due_time }}</template></span>
+        <span class="spacer"></span>
         <span class="tc-members"><Avatar v-for="m in c.members.slice(0, 2)" :key="m" :name="m"/></span>
       </div>
     </div>
@@ -3034,8 +3031,8 @@ const SimpleMoney = {
               <button v-for="k in MOVE_KINDS" :key="k[0]" type="button" class="tm-pop-row" :disabled="k[0] === 'transfer' && d.funds.length < 2" @click="openTransfer(k[0])"><b>{{ k[1] }}</b><span>{{ k[2] }}</span></button></div>
             <form v-if="tr" class="cl-pop cl-filters" @click.stop @submit.prevent="doTransfer">
               <div class="cal2-seg mv-seg" role="group" aria-label="نوع الحركة"><button v-for="k in MOVE_KINDS" :key="k[0]" type="button" :aria-pressed="tr.kind === k[0]" @click="tr.kind = k[0]">{{ k[0] === 'transfer' ? 'تحويل' : k[0] === 'withdraw' ? 'سحب شخصي' : 'إيداع' }}</button></div>
-              <label v-if="tr.kind !== 'deposit'" class="cl-fgroup"><span>من</span><select class="input" v-model="tr.from"><option v-for="f in d.funds" :key="f.name" :value="f.name">{{ f.label }} — {{ fig(f.balance) }}</option></select></label>
-              <label v-if="tr.kind !== 'withdraw'" class="cl-fgroup"><span>إلى</span><select class="input" v-model="tr.to"><option v-for="f in d.funds" :key="f.name" :value="f.name">{{ f.label }}</option></select></label>
+              <div v-if="tr.kind !== 'deposit'" class="cl-fgroup"><span>من</span><div v-if="d.funds.length <= 4" class="pw-modes"><button v-for="f in d.funds" :key="f.name" type="button" :aria-pressed="tr.from === f.name" @click="tr.from = f.name">{{ f.label }}</button></div><select v-else class="input" v-model="tr.from"><option v-for="f in d.funds" :key="f.name" :value="f.name">{{ f.label }} — {{ fig(f.balance) }}</option></select></div>
+              <div v-if="tr.kind !== 'withdraw'" class="cl-fgroup"><span>إلى</span><div v-if="d.funds.length <= 4" class="pw-modes"><button v-for="f in d.funds" :key="f.name" type="button" :aria-pressed="tr.to === f.name" @click="tr.to = f.name">{{ f.label }}</button></div><select v-else class="input" v-model="tr.to"><option v-for="f in d.funds" :key="f.name" :value="f.name">{{ f.label }}</option></select></div>
               <label class="cl-fgroup"><span>المبلغ</span><div class="unit-wrap"><input class="input num" inputmode="decimal" v-model="tr.amount" placeholder="0"><span class="u">دج</span></div></label>
               <label class="cl-fgroup"><span>ملاحظة</span><input class="input" v-model="tr.note" :placeholder="tr.kind === 'withdraw' ? 'مثلًا: مصروف البيت' : 'اختياري'"></label>
               <p class="mv-note">{{ tr.kind === 'transfer' ? 'لا يغيّر الدخل ولا المصاريف — ينقل المال فقط.' : 'لا يدخل في المصاريف ولا الدخل، ولا يغيّر الربح. يُسجَّل على حساب المالك.' }}</p>
@@ -3063,7 +3060,7 @@ const SimpleMoney = {
         <form v-if="cl" class="mn-card mn-close" @submit.prevent="doClose">
           <div class="mn-card-h"><b>إغلاق الصندوق</b><button type="button" class="cl-btn icon ghost sm" aria-label="إلغاء" @click="cl = null"><Icon name="x" :size="16"/></button></div>
           <div class="mn-close-b">
-            <label v-if="cashFunds.length > 1" class="cl-fgroup"><span>الصندوق</span><select class="input" v-model="cl.account"><option v-for="f in cashFunds" :key="f.name" :value="f.name">{{ f.label }}</option></select></label>
+            <label v-if="cashFunds.length > 1" class="cl-fgroup"><span>الصندوق</span><div v-if="cashFunds.length <= 4" class="pw-modes"><button v-for="f in cashFunds" :key="f.name" type="button" :aria-pressed="cl.account === f.name" @click.prevent="cl.account = f.name">{{ f.label }}</button></div><select v-else class="input" v-model="cl.account"><option v-for="f in cashFunds" :key="f.name" :value="f.name">{{ f.label }}</option></select></label>
             <div class="mn-close-n"><span class="muted">يجب أن يكون فيه</span><b class="money">{{ money(clExpected) }}</b></div>
             <label class="cl-fgroup"><span>المبلغ المعدود فعلًا</span><div class="unit-wrap"><input id="cl-count" class="input num" inputmode="decimal" v-model="cl.counted" placeholder="0" autocomplete="off"><span class="u">دج</span></div></label>
             <div class="mn-close-n"><span class="muted">الفرق</span>
@@ -3922,8 +3919,7 @@ const PastCustomer = {
         <b>{{ c.customer_name }}</b><span class="m" dir="ltr">{{ c.mobile_no || '' }}</span></button>
       <div v-if="!list.length" class="pw-none">لا يوجد عميل بهذا الاسم: سيُنشأ عميل جديد «{{ r.customer.trim() }}» عند الحفظ.</div>
     </div>
-    <div v-if="r.cid" class="pw-tag ok">عميل موجود</div>
-    <div v-else-if="r.customer.trim() && searched && !open" class="pw-tag new">عميل جديد</div>
+    <span v-if="!r.cid && r.customer.trim() && searched && !open" class="pw-in-tag">جديد</span>
   </div>`,
 };
 
@@ -3991,7 +3987,7 @@ const PastWorksSheet = {
           <td><input class="input" v-model="r.title" placeholder="مثلًا: شعار، مطوية…"></td>
           <td><input class="input num" v-model="r.amount" inputmode="decimal" placeholder="المبلغ"></td>
           <td><ListPicker v-model="r.pick" :list="cols" value-key="id" noun="عمود" placeholder="اختر" :fixed="FIXED" :fixed-end="fixedEnd" list-title="قيد الإنجاز، في عمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
-            <div v-if="what(r)" class="pj-what" :class="{bad: what(r) !== 'مدفوع'}">{{ what(r) }}</div></td>
+</td>
           <td><input class="input num" :class="{invalid: over(r)}" v-model="r.paid" inputmode="decimal" placeholder="قبضت"><div v-if="over(r)" class="pj-what bad">أكبر من السعر</div></td>
           <td><div v-if="needMode(r)" class="pw-modes" role="group" aria-label="طريقة الدفع"><button v-for="m in modesOf(r)" :key="m[0]" type="button" :aria-pressed="r.mode === m[0]" @click="r.mode = m[0]">{{ m[1] }}</button></div><span v-else class="m pw-dash">—</span></td>
           <td><template v-if="st(r) === 'done'"><input class="input" type="date" v-model="r.date" aria-label="تاريخ التسليم" title="تاريخ التسليم">
@@ -4000,7 +3996,7 @@ const PastWorksSheet = {
             <span v-else class="m">—</span></td>
           <td><button type="button" class="cl-btn icon ghost sm" aria-label="حذف السطر" @click="rows.splice(i, 1)"><Icon name="x" :size="15"/></button></td></tr></tbody></table></div>
       <div class="pj-add-row"><button type="button" class="cl-link" @click="rows.push(blank())">+ سطر آخر</button></div>
-      <div class="pj-sheet-f"><span class="pw-sum"><b>{{ sum.n }}</b> {{ sum.n === 1 ? 'مشروع' : 'مشاريع' }}<template v-if="sum.sale"> · بيع <b>{{ money(sum.sale) }}</b><template v-if="sum.got"> (قبضت {{ money(sum.got) }})</template></template><template v-if="sum.debts"> · دين سابق <b>{{ money(sum.debts) }}</b></template><template v-if="sum.live"> · {{ sum.live }} جارية</template></span>
+      <div class="pj-sheet-f"><span class="pw-sum"><b>{{ sum.n }}</b> {{ sum.n === 1 ? 'مشروع' : 'مشاريع' }}<template v-if="sum.sale"> · بيع <b>{{ money(sum.sale) }}</b><template v-if="sum.got"> (قبضت {{ money(sum.got) }})</template><template v-if="sum.sale - sum.got > 0.005"> · الباقي <b class="pw-owe">{{ money(sum.sale - sum.got) }}</b></template></template><template v-if="sum.debts"> · دين سابق <b>{{ money(sum.debts) }}</b></template><template v-if="sum.live"> · {{ sum.live }} جارية</template></span>
         <span class="spacer"></span>
         <span class="pw-start">بداية العمل بالبرنامج: <template v-if="startEd === null"><b>{{ dateTxt(startDay) }}</b><button type="button" class="lp-ed" aria-label="تعديل تاريخ البداية" title="تعديل" @click="startEd = startDay"><Icon name="edit" :size="14"/></button></template>
           <template v-else><input class="input" type="date" v-model="startEd" aria-label="تاريخ البداية"><button type="button" class="cl-btn sm primary" @click="saveStart">حفظ</button><button type="button" class="cl-btn sm ghost" @click="startEd = null">إلغاء</button></template></span>
@@ -4099,24 +4095,25 @@ const ProjectsPage = {
         <button v-if="manager && !(s.data.projects || []).length" type="button" class="cl-btn primary" @click="entry = true">مشروع منجز</button></div>
       <div v-else class="pj-grid">
         <article v-for="p in shown" :key="p.kind + p.id" class="pj-card" :class="{click: p.kind === 'order'}" tabindex="0" @click="openP(p)" @keydown.enter="openP(p)">
-          <div class="pj-img" :class="{none: !p.image && !p.color}" :style="p.image ? {backgroundImage: 'url(' + p.image + ')'} : p.color ? {background: p.color} : null">
-            <Icon v-if="!p.image && !p.color" name="image" :size="28"/>
+          <div class="pj-img" :class="{none: !p.color}" :style="p.color && !p.image ? {background: p.color} : null">
+            <Icon v-if="!p.color" name="image" :size="28"/>
+            <img v-if="p.image" class="pj-pic" :src="p.image" alt="" loading="lazy" @error="$event.target.remove()">
             <button type="button" class="pj-more" aria-label="خيارات المشروع" @click.stop="menu = menu === p.id ? null : p.id"><Icon name="more" :size="16"/></button>
             <div v-if="menu === p.id" class="pj-menu" @click.stop>
               <template v-if="p.kind === 'order'"><button type="button" @click="openP(p)">فتح البطاقة</button><a :href="pdfUrl('Sales Order', p.id, 'الورشة — عربي')" target="_blank" rel="noopener" @click="menu = null">بون الطلب PDF</a></template>
               <button v-if="!sel" type="button" @click="pickC(p.customer); menu = null">مشاريع {{ p.customer_name }}</button>
               <button v-if="p.kind === 'past' && manager" type="button" class="bad" @click="delPast(p)">حذف العمل السابق</button></div></div>
           <div class="pj-b"><b class="pj-ti">{{ p.title }}</b>
-            <span class="pj-cu">{{ sel ? (p.state === 'done' ? 'سُلّم ' + dateTxt(p.date) : (p.column ? 'في «' + p.column + '»' : '')) : p.customer_name }}</span>
-            <div class="pj-r">
-              <template v-if="p.state === 'done'"><span v-if="p.owed > 0.005 && state.boot.can.finance" class="badge b-danger">الباقي {{ money(p.owed) }}</span><span v-else-if="p.amount && state.boot.can.finance" class="badge b-ok">مدفوع</span></template>
-              <span v-else-if="p.status" class="badge" :class="stBadge(p)"><i class="dot"></i>{{ p.status }}</span>
-              <span v-if="p.price_pending" class="badge b-warn">بلا سعر</span>
-              <span v-else-if="p.amount" class="pj-price num">{{ money(p.amount) }}</span></div>
-            <div class="pj-f">
-              <template v-if="p.state === 'done'"><span v-if="p.legacy" class="badge b-neutral">أرشيف</span><span v-if="!sel">سُلّم {{ dateTxt(p.date) }}</span><span v-else-if="!p.legacy">{{ p.id }}</span></template>
-              <template v-else><span v-if="!sel && p.column">في «{{ p.column }}»</span><span v-else-if="sel && p.due">التسليم</span>
-                <span v-if="late(p)" class="badge b-danger pj-due">{{ dueWord(p.due) }}</span><span v-else-if="today(p)" class="badge b-info pj-due">اليوم</span><span v-else-if="p.due" class="pj-due">{{ dueWord(p.due) }}</span></template></div></div>
+            <span class="pj-cu">{{ sel ? (p.state === 'done' ? 'سُلّم ' + dateTxt(p.date) : '') : p.customer_name }}<template v-if="p.legacy"> · أرشيف</template></span>
+            <div class="tc4-row">
+              <template v-if="p.state === 'done'"><span class="tc4-st" style="cursor:default"><i style="background:var(--success)"></i>{{ sel || p.legacy ? 'مسلّم' : 'سُلّم ' + dateTxt(p.date) }}</span></template>
+              <span v-else-if="p.column || p.status" class="tc4-st" style="cursor:default"><i :style="{background: p.status_color || 'var(--line-strong)'}"></i>{{ [p.column, p.status].filter(Boolean).join(' · ') }}</span>
+              <span class="spacer"></span>
+              <span v-if="p.price_pending" class="tc4-np">بلا سعر</span>
+              <span v-else-if="p.amount" class="tc4-amt num">{{ money(p.amount) }}</span></div>
+            <div v-if="(p.state === 'done' && p.owed > 0.005 && state.boot.can.finance) || (p.state !== 'done' && p.due)" class="tc4-row tc4-sub">
+              <span v-if="p.state === 'done'" class="tc4-owe num">الباقي {{ money(p.owed) }}</span>
+              <span v-else class="tc4-due" :class="{late: late(p), today: today(p)}">{{ dueWord(p.due) }}</span></div></div>
         </article></div>
     </div>
     <PastWorksSheet v-if="entry" :stages="s.data && s.data.stages" :start="s.data && s.data.start" @close="entry = false" @saved="load"/>

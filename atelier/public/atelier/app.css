@@ -3755,3 +3755,38 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
 }
 /* the sidebar always fills the visible height, at any text size */
 @media (min-width: 1024px) { .sidebar { height: 100vh; height: calc(100dvh / var(--zoom, 1)); max-height: calc(100dvh / var(--zoom, 1)); overflow-y: auto; } }
+
+/* ==== calm card (approved preview): dot + text, colour only for exceptions, no pills, no dashed rule ==== */
+.cb .tc4 { position: relative; }
+.cb .tc4.is-urgent::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 3px; background: var(--danger); border-radius: 0 3px 3px 0; }
+.tc4 .tc-cust { font-size: var(--fs-meta); color: var(--ink-3); }
+.tc4-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: var(--fs-meta); min-height: 22px; }
+.tc4-sub { margin-top: 4px; }
+.tc4-st { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); border-radius: var(--r-sm); padding: 1px 4px; margin-inline-start: -4px; }
+.tc4-st:hover { background: var(--sunken); } .tc4-st:focus-visible { box-shadow: var(--focus); }
+.tc4-st i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.tc4-urg { color: var(--danger); font-weight: 700; font-size: var(--fs-cap); }
+.tc4-amt { font-weight: 700; color: var(--ink); font-size: var(--fs-table); }
+.tc4-owe { font-weight: 700; color: var(--danger); }
+.tc4-np { color: var(--warning); font-weight: 600; }
+.tc4-due { color: var(--ink-3); } .tc4-due.late { color: var(--danger); font-weight: 700; } .tc4-due.today { color: var(--info); font-weight: 600; }
+.pj2 .pj-img { position: relative; overflow: hidden; }
+.pj-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pj2 .pj-more { z-index: 2; }
+.od-due-chips { flex-wrap: nowrap !important; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.od-due-chips .bd-chip { padding: 0 10px; flex: none; }
+.od-nodue { display: inline-block; margin: 6px 0 2px; font-size: var(--fs-meta); }
+.od-nodue.on { color: var(--ink-2); font-weight: 700; }
+.pw-cust .input { padding-inline-end: 48px; }
+.pw-in-tag { position: absolute; top: 9px; inset-inline-end: 10px; font-size: var(--fs-cap); color: var(--ink-3); pointer-events: none; }
+.pw-tag.new, .pw-tag.old { background: none; padding: 0; color: var(--ink-3); font-weight: 600; }
+.pw-tag.new { color: var(--info); }
+.pw-sum .pw-owe { color: var(--danger); }
+/* statuses and labels in the order window: small toggle buttons (several may be on), pencil and bin for the manager */
+.od-opts2 { display: flex; flex-wrap: wrap; gap: 6px; }
+.od-o2 { display: inline-flex; align-items: center; gap: 0; }
+.od-o2b { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink-2); font: inherit; font-size: var(--fs-meta); font-weight: 600; cursor: pointer; }
+.od-o2b i { width: 8px; height: 8px; border-radius: 50%; }
+.od-o2b[aria-pressed="true"] { background: var(--primary-weak); border-color: var(--primary-line); color: var(--primary); }
+.od-o2 .lp-ed { width: 24px; height: 24px; }
+.od-tagbar { margin-top: 6px; }
