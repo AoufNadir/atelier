@@ -4197,3 +4197,9 @@ body { font-size: var(--fs-body); }
 .od aside .od-card:has(.od-person) .od-pad{gap:0!important}
 .od aside .od-o2 .lp-ed{display:none}
 .od aside .od-o2:hover .lp-ed,.od aside .od-o2 .lp-ed:focus-visible{display:inline-flex;opacity:1}
+
+/* ===== decisions popover: opens inward, no box around the trigger ===== */
+.cb .ph-bar .mp-pop{inset-inline-start:auto!important;inset-inline-end:0!important;width:min(380px,calc(100vw - 32px))!important}
+.cb .ph-bar .mp-pop,.cb .ph-bar .mp-pop *{white-space:normal}
+.cb .ph-bar .mp,.cb .ph-bar .mp-strip,.cb .ph-bar .mp-pop-host,.cb .ph-bar .mp-pop-host>button.mp-pill{border:0!important;background:transparent!important;box-shadow:none!important;outline:0}
+.cb .ph-bar .mp-head{border:0!important;background:transparent!important;box-shadow:none!important;padding:0!important;min-height:0}
