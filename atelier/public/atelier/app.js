@@ -4350,7 +4350,7 @@ const SettingsPage = {
     </nav>
     <div class="cl-main">
       <header class="cl-head st2-head">
-        <div class="cl-head-row"><div style="min-width:0"><h1>{{ meta.title }}</h1><div class="muted">{{ meta.desc }}</div></div><span class="spacer"></span>
+        <div class="cl-head-row"><div style="min-width:0"><h1>{{ meta.title }}</h1></div><span class="spacer"></span>
           <button v-if="tab === 'profile' || tab === 'docs'" type="button" class="cl-btn" @click="preview = true"><Icon name="file" :size="16"/>معاينة الفاتورة</button>
           <button v-if="tab === 'prices' && state.boot.can.prices" type="button" class="cl-btn primary" @click="state.sheet = {type: 'item'}"><Icon name="plus" :size="16"/>خدمة جديدة</button>
 </div>
@@ -4729,8 +4729,8 @@ const ReportsPage2 = {
         <div style="min-width:0"><h1>التقارير</h1><div class="muted">{{ title }}</div></div><span class="spacer"></span>
         <div class="mn-month cb-views" role="group" aria-label="الفترة">
           <button v-for="p in PERIODS" :key="p[0]" type="button" :aria-pressed="(p[0] === 'custom' ? custom || period === 'custom' : !custom && period === p[0])" @click="setPeriod(p[0])">{{ p[1] }}</button></div>
-        <button type="button" class="cl-btn" :disabled="!d" @click="exportCsv"><Icon name="file" :size="16"/>تصدير Excel</button>
-        <button type="button" class="cl-btn" :disabled="!d" @click="printIt"><Icon name="printer" :size="16"/>طباعة</button></div>
+        <span class="btn-row rp-acts"><button type="button" class="cl-btn" :disabled="!d" @click="exportCsv"><Icon name="file" :size="16"/>تصدير Excel</button>
+        <button type="button" class="cl-btn" :disabled="!d" @click="printIt"><Icon name="printer" :size="16"/>طباعة</button></span></div>
         <nav class="mr-tabs" role="tablist"><button type="button" role="tab" :aria-selected="rtab === 'general'" @click="rtab = 'general'">المال والمبيعات</button><button type="button" role="tab" :aria-selected="rtab === 'profit'" @click="rtab = 'profit'">الربح</button><button type="button" role="tab" :aria-selected="rtab === 'materials'" @click="rtab = 'materials'">المواد</button><button v-if="state.boot.role === 'manager'" type="button" role="tab" :aria-selected="rtab === 'tva'" @click="rtab = 'tva'">TVA</button></nav>
         <form v-if="custom" class="cl-head-row rp-custom" @submit.prevent="applyCustom"><label class="cl-fgroup"><span>من</span><input type="date" class="input" v-model="from"></label>
           <label class="cl-fgroup"><span>إلى</span><input type="date" class="input" v-model="to"></label><button type="submit" class="cl-btn primary" style="align-self:flex-end" :disabled="!from || !to">عرض</button></form>
@@ -5355,7 +5355,7 @@ const CalcPage = {
   },
   template: `
   <div class="page tb cb calc">
-    <div class="calc-head"><div><h1>حاسبة التكلفة</h1><span class="muted">احسب السعر قبل أن تعطيه للعميل</span></div><span class="spacer"></span>
+    <div class="calc-head"><div><h1>حاسبة التكلفة</h1></div><span class="spacer"></span>
       <button type="button" class="cl-btn" @click="list = !list"><Icon name="file" :size="16"/>حسابات محفوظة<span v-if="s.data" class="muted"> {{ s.data.saved.length }}</span></button>
       <button type="button" class="cl-btn" @click="fresh"><Icon name="plus" :size="16"/>حساب جديد</button></div>
     <div v-if="s.error" class="alert error" style="margin:0 28px 12px">{{ s.error }}</div>
