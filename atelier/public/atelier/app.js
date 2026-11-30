@@ -1604,7 +1604,7 @@ const SizeControl = {
 
 // the manager's first look of the day: today's deliveries, what is late, money owed and in the boxes, decisions waiting
 const MorningPanel = {
-  props: ["when"], emits: ["open", "when"], components: { Icon },
+  props: ["when", "openTick"], emits: ["open", "when"], components: { Icon },
   setup(props, { emit }) {
     const d = ref(null), err = ref(null);
     const key = () => "raqmi.morning.closed." + todayISO();
@@ -1616,6 +1616,7 @@ const MorningPanel = {
     onMounted(load);
     watch(() => state.rev, load);
     const toggle = () => { closed.value = !closed.value; try { localStorage.setItem(key(), closed.value ? "1" : "0"); } catch { /* fine */ } if (!d.value) load(); };
+    watch(() => props.openTick, () => toggle());
     const waiting = computed(() => (d.value ? d.value.decisions.length + (d.value.books.differences ? 1 : 0) : 0));
     const pop = ref(false);
     const shut = () => { pop.value = false; };
@@ -2012,7 +2013,8 @@ const Board = {
     };
     const saved = async () => { await load(); panel.value = null; };
     const closePanel = () => { panel.value = null; if (route.value.name === "order-new") go("/"); };
-    return { inkOn, urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
+    const sumTick = ref(0);
+    return { sumTick, inkOn, urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
       tplAsk, tplName, tplBusy, saveTpl, BOARD_COLORS, money, me, delAsk, delBusy, doDelete, stMenu, openStatus, pickStatus, fopen, more, openCount, s, load, cfg, labels, mine, label, q, view, cols, panel, open, busy, dragging, over, before, moveTo, drop, dropOn, adding, newTitle, addCard, startAdd,
       newCol, addingCol, addColumn, startCol, archivePaid, paidCount, menu, openMenu, act, photoInput, onPhoto, archive, archTab, showArchive, restore,
       notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
@@ -2038,6 +2040,7 @@ const Board = {
         </div></div>
       <div class="cl-pop-host"><button type="button" class="cl-btn" :aria-expanded="more" @click.stop="more = !more; fopen = false; bell = false">المزيد ▾</button>
         <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="more = false; showArchive()"><Icon name="box" :size="16"/>الأرشيف</button>
+          <button v-if="state.boot.role === 'manager'" type="button" @click="more = false; sumTick++"><Icon name="file" :size="16"/>ملخص اليوم</button>
           <button v-if="s.data && s.data.manager" type="button" @click="go('/settings?tab=board')"><Icon name="gear" :size="16"/>تخصيص اللوحة</button>
           <template v-if="hiddenCols.length && s.data && s.data.manager"><span class="m tb-more-h">أعمدة مخفية</span>
             <button v-for="hc in hiddenCols" :key="hc.id" type="button" @click="hideCol(false, hc.id)"><i class="st-sw" :style="{background: hc.color}"></i>إظهار «{{ hc.name }}»</button></template>
@@ -2060,7 +2063,7 @@ const Board = {
           <div class="btn-row"><button type="button" class="cl-btn primary sm" @click="fopen = false">تم</button><button v-if="filtersOn" type="button" class="cl-btn sm" @click="clearFilters">مسح الكل</button></div>
         </div></div>
       <span class="spacer"></span>
-      <MorningPanel v-if="state.boot.role === 'manager'" :when="when" @open="(n) => (open = n)" @when="(w) => (when = when === w ? '' : w)"/>
+      <MorningPanel v-if="state.boot.role === 'manager'" :when="when" :open-tick="sumTick" @open="(n) => (open = n)" @when="(w) => (when = when === w ? '' : w)"/>
     </div>
     <div v-if="s.data && (otherFilters.length || view === 'calendar')" class="tb-filters" role="group" aria-label="التصفية المفعّلة">
       <span v-for="x in otherFilters" :key="x.k" class="tb-af">{{ x.t }}<button type="button" :aria-label="'إزالة ' + x.t" @click="x.off()">×</button></span>
@@ -5409,7 +5412,7 @@ const CalcPage = {
           <button type="button" class="cl-link" :disabled="!!busy" @click="saveMargins">اجعل هذه الهوامش افتراضية</button></section>
         <div class="calc-actions btn-row"><button type="button" class="cl-btn primary" :disabled="!total || !!busy" @click="startOrder('devis')">إنشاء عرض سعر</button>
           <button type="button" class="cl-btn" :disabled="!total || !!busy" @click="startOrder('order')">إنشاء طلب</button>
-          <button type="button" class="cl-btn ghost" :disabled="!c.lines.length || !!busy" @click="save">{{ busy === 'save' ? 'جارٍ…' : 'حفظ التقدير' }}</button></div>
+          <button type="button" class="cl-link" :disabled="!c.lines.length || !!busy" @click="save">{{ busy === 'save' ? 'جارٍ…' : 'حفظ التقدير' }}</button></div>
       </aside>
     </div>
     <div v-if="sheet" class="overlay" @click.self="sheet = null" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="submitOrder"><div class="sh-head"><div><h2>{{ sheet.kind === 'devis' ? 'إنشاء عرض سعر' : 'إنشاء طلب' }}</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null"><Icon name="x" :size="18"/></button></div>
