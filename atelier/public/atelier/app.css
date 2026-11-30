@@ -3748,3 +3748,16 @@ main#main>*{animation:r2fade 140ms ease both}
   .tk-stamps { padding: 10px 16px; align-items: center; } .tk-stamps .tk-stamp, .tk-stamps .tk-ln { display: none; }
   .tk-stamps .tk-stamp.now { display: flex; flex-direction: row; gap: 8px; } .tk-cnt { display: block; margin-inline-start: auto; font-weight: 700; color: var(--ink-2); font-size: 13px; }
 }
+
+/* «طلب سريع» in the search bar */
+.qk { margin: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.qk.on { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-weak); }
+.qk-h { font-size: 12px; font-weight: 700; color: var(--ink-3); margin-bottom: 8px; }
+.qk-toks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.qk-t { border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; line-height: 1.35; min-width: 0; }
+.qk-t small { display: block; font-size: 12px; font-weight: 700; color: var(--ink-3); }
+.qk-t b { font-size: 13px; font-weight: 700; color: var(--ink); }
+.qk-t.miss { background: var(--sunken); border-color: transparent; } .qk-t.miss b { color: var(--ink-3); font-weight: 600; }
+.qk-ft { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; } .qk-ft .m { font-size: 12px; white-space: nowrap; }
+.qk-ft kbd { font: 600 12px Cairo, sans-serif; border: 1px solid var(--line-strong); border-radius: 5px; padding: 0 5px; }
+.search .pop:has(.qk) { min-width: min(520px, calc(100vw - 32px)); }

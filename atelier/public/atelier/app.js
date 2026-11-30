@@ -264,22 +264,32 @@ const LoadState = {
 // ------------------------------------------------------------------ global search
 const SearchBox = {
   props: ["inPalette"], components: { Icon }, setup(props) {
-    const q = ref(""), res = ref([]), open = ref(false), busy = ref(false), active = ref(-1);
+    const q = ref(""), res = ref([]), open = ref(false), busy = ref(false), active = ref(-1), quick = ref(null);
     let timer;
+    // a line that reads like an order («500 بطاقة زيارة لمطعم الواحة غدًا 4500») is offered as a prefilled new order
+    const canQuick = () => state.boot?.can?.order && !state.boot?.worker;
+    const looksLikeOrder = (v) => /[0-9٠-٩]/.test(v) && v.trim().split(/\s+/).length >= 3;
     watch(q, (v) => {
       clearTimeout(timer); active.value = -1;
-      if (v.trim().length < 2) { res.value = []; return; }
+      if (v.trim().length < 2) { res.value = []; quick.value = null; return; }
       timer = setTimeout(async () => {
         busy.value = true;
-        try { res.value = await call("search", { q: v }); } catch { res.value = []; }
+        const asks = [call("search", { q: v }).catch(() => []), canQuick() && looksLikeOrder(v) ? call("quick_order", { text: v }).catch(() => null) : null];
+        const [r, k] = await Promise.all(asks);
+        if (q.value !== v) return;
+        res.value = r || []; quick.value = k && k.ready ? k : null;
         busy.value = false;
       }, 220);
     });
+    const openQuick = () => { const k = quick.value; open.value = false; q.value = ""; quick.value = null; state.palette = false; state.sheet = { type: "order", fill: k }; };
+    const quickItem = (k) => (k.item ? String(k.item.item_name).replace(/\s*\(.*?\)\s*/g, " ").split("/").pop().trim() : "");
+    const fig = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
     const pick = (r) => { open.value = false; q.value = ""; state.palette = false; go(r.route); };
     const onKeyNav = (e) => {
       if (e.key === "ArrowDown") { active.value = Math.min(active.value + 1, res.value.length - 1); e.preventDefault(); }
       else if (e.key === "ArrowUp") { active.value = Math.max(active.value - 1, 0); e.preventDefault(); }
       else if (e.key === "Enter" && res.value[active.value]) { pick(res.value[active.value]); e.preventDefault(); }
+      else if (e.key === "Enter" && active.value < 0 && quick.value) { openQuick(); e.preventDefault(); }
       else if (e.key === "Escape") { open.value = false; state.palette = false; }
     };
     // Ctrl+K from any page: the bar's box when it is on screen, else the same search in a window (pages with their own header)
@@ -289,7 +299,7 @@ const SearchBox = {
     onMounted(() => { if (props.inPalette) setTimeout(() => document.getElementById(inputId)?.focus(), 30); else window.addEventListener("keydown", onKey); });
     onBeforeUnmount(() => { if (!props.inPalette) window.removeEventListener("keydown", onKey); });
     const ICONS = { customer: "users", order: "orders", invoice: "file", supplier: "factory", material: "box" };
-    return { q, res, open, busy, pick, active, onKeyNav, t, ICONS, inputId, later: (f) => setTimeout(f, 150) };
+    return { q, res, open, busy, pick, active, onKeyNav, t, ICONS, inputId, quick, openQuick, quickItem, fig, date, later: (f) => setTimeout(f, 150) };
   },
   template: `
     <div class="search" @focusin="open=true" @focusout="later(()=>open=false)">
@@ -298,8 +308,18 @@ const SearchBox = {
       <input :id="inputId" class="input" type="search" v-model="q" :placeholder="t('search_ph')" autocomplete="off" enterkeyhint="search"
         role="combobox" :aria-expanded="open && q.trim().length>=2" aria-controls="search-pop" @keydown="onKeyNav">
       <div v-if="open && q.trim().length>=2" id="search-pop" class="pop" role="listbox">
-        <div v-if="busy && !res.length" class="empty">{{ t('loading') }}</div>
-        <div v-else-if="!res.length" class="empty">{{ t('search_none', q) }}</div>
+        <section v-if="quick" class="qk" :class="{on: active < 0}" aria-label="طلب سريع">
+          <div class="qk-h">طلب سريع — هكذا فهمتُ ما كتبت</div>
+          <div class="qk-toks">
+            <div class="qk-t" :class="{miss: !quick.customer}"><small>{{ quick.customer ? 'عميل مسجّل' : 'عميل جديد' }}</small><b>{{ quick.customer ? quick.customer.customer_name : quick.new_customer }}</b></div>
+            <div class="qk-t" :class="{miss: !quick.item}"><small>الخدمة</small><b>{{ quick.item ? quickItem(quick) : 'تُختار في الطلب' }}</b></div>
+            <div v-if="quick.qty || quick.size" class="qk-t"><small>{{ quick.size ? 'المقاس' : 'الكمية' }}</small><b class="num">{{ quick.size || fig(quick.qty) }}</b></div>
+            <div class="qk-t" :class="{miss: !quick.due}"><small>الموعد</small><b>{{ quick.due ? date(quick.due) : 'يُحدَّد في الطلب' }}</b></div>
+            <div class="qk-t" :class="{miss: !quick.total}"><small>الإجمالي</small><b class="num">{{ quick.total ? fig(quick.total) + ' دج' : 'من قائمة الأسعار' }}</b></div></div>
+          <div class="qk-ft"><button type="button" class="cl-btn primary sm" @mousedown.prevent="openQuick">افتح الطلب معبّأً</button><span class="m"><kbd>Enter</kbd> يفتح الطلب لتراجعه ثم تحفظ</span></div>
+        </section>
+        <div v-if="busy && !res.length && !quick" class="empty">{{ t('loading') }}</div>
+        <div v-else-if="!res.length && !quick" class="empty">{{ t('search_none', q) }}</div>
         <template v-for="(r,i) in res" :key="r.type + r.route + r.title">
           <div v-if="i === 0 || res[i-1].type !== r.type" class="srch-grp" role="presentation">{{ t('group_' + r.type) }}</div>
           <button class="list-item" role="option" :aria-selected="i===active" :style="i===active ? 'background:var(--surface-2)' : ''" @mousedown.prevent="pick(r)" @mouseenter="active = i">
@@ -870,7 +890,7 @@ const loadMats = async () => { if (matState.list || matState.loading) return; ma
   try { const [st, pr] = await Promise.all([call("stock"), call("pricing_info").catch(() => null)]); matState.list = st.items || []; matState.pricing = pr; } catch { matState.list = []; } finally { matState.loading = false; } };
 // Side panel: a new order (one short form) or an existing order card.
 const BoardPanel = {
-  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit"], emits: ["close", "saved", "move"], components: { Icon, Avatar, CustomerField, get ListPicker() { return ListPicker; } },
+  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill"], emits: ["close", "saved", "move"], components: { Icon, Avatar, CustomerField, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const f = reactive({ customer: props.preset || null, phone: "", type: "Individual", subject: "", lines: [newLine()], advance: "", due: isoIn(0), assignee: "", tags: [], column: null, mode: "Cash", description: "", checklist: [], cover_color: "", coverIdx: -1 });
     // opened from any page: the board settings come with it, or are fetched once
@@ -1041,8 +1061,19 @@ const BoardPanel = {
       if (props.edit) return;
       const d = store.get(DRAFT);
       if (d && d.f && Date.now() - (d.at || 0) < 30 * 86400000) {
-        if (!props.preset || d.f.customer?.name === props.preset.name) applyDraft(d); else otherDraft.value = d;
+        if (!props.fill && (!props.preset || d.f.customer?.name === props.preset.name)) applyDraft(d); else otherDraft.value = d;
       }
+      // «طلب سريع» from the search bar: what was read from the typed line, to check before saving
+      const q = props.fill; if (!q) return;
+      if (q.customer) { f.customer = q.customer; pickCust.value = false; }
+      else if (q.new_customer) { newName.value = q.new_customer; nextTick(() => { const el = document.getElementById("qo-customer"); if (el) el.value = q.new_customer; }); }
+      if (q.due) f.due = q.due;
+      const it = q.item && (state.boot.items || []).find((x) => x.item_code === q.item.item_code);
+      const l = f.lines[0];
+      if (it) pick(l, it); else if (q.item) l.text = q.item.item_name;
+      if (q.qty) l.qty = q.qty;
+      if (q.total) { l.rate = Math.round((q.total / (q.qty || 1)) * 100) / 100; l.auto = false; }
+      f.subject = [it ? it.item_name.replace(/\s*\(.*?\)\s*/g, " ").split("/").pop().trim() : "", q.size || ""].filter(Boolean).join(" ");
     });
     watch(() => [JSON.stringify(draftPick(f)), newName.value], () => {
       if (props.edit) return;
@@ -6008,7 +6039,7 @@ const App = {
     <PartialSheet v-if="state.sheet && state.sheet.type==='partial'" :key="'pd' + state.sheet.order" :opts="state.sheet"/>
     <OpeningSheet v-if="state.sheet && state.sheet.type==='opening'" :key="'op' + state.sheet.party" :opts="state.sheet"/>
     <div v-if="state.subsheet" class="subsheet-layer"><PaymentSheet v-if="state.subsheet.type === 'payment'" :opts="state.subsheet"/><ItemSheet v-else :opts="state.subsheet"/></div>
-    <BoardPanel v-if="state.sheet && state.sheet.type==='order'" :key="state.sheet.edit || 'new'" mode="new" :edit="state.sheet.edit" :preset="state.sheet.customer" @close="state.sheet = null; route.name === 'order-new' && go('/')" @saved="state.sheet = null; state.rev++; route.name === 'order-new' && go('/')"/>
+    <BoardPanel v-if="state.sheet && state.sheet.type==='order'" :key="state.sheet.edit || 'new'" mode="new" :edit="state.sheet.edit" :preset="state.sheet.customer" :fill="state.sheet.fill" @close="state.sheet = null; route.name === 'order-new' && go('/')" @saved="state.sheet = null; state.rev++; route.name === 'order-new' && go('/')"/>
     <div v-if="state.toast" class="toast" role="status" aria-live="polite"><div class="alert" :class="state.toast.kind"><Icon :name="state.toast.kind==='error' ? 'alert' : 'check'" :size="16"/>{{ state.toast.message }}</div></div>
   </div>`,
 };
