@@ -3988,3 +3988,4 @@ table.t thead th, .cl-table th, .sc-table th { background: var(--bg); color: var
   .od .od-ft > .spacer { display: none; }
   .od .od-ft .od-big { flex: 1 1 40%; }
 }
+.calc-actions.btn-row { display: flex; flex-wrap: wrap; gap: 8px; }

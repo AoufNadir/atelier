@@ -5386,17 +5386,16 @@ const CalcPage = {
             <span v-if="svc" class="muted">السعر المسجّل: {{ current(k[0]) ? money(current(k[0])) : 'غير محدد' }}<template v-if="curMargin(k[0]) === null && current(k[0])"> · <span class="muted">التكلفة غير معروفة بعد، أضف بنودها لحساب الهامش</span></template><template v-if="curMargin(k[0]) !== null"> · <b :class="curMargin(k[0]) < num(c.margins[k[0]]) ? 'bad' : 'good'">ربحه {{ curMargin(k[0]) }}%</b></template></span>
             <button v-if="svc && s.data.can_price" type="button" class="cl-btn sm" :disabled="!suggest(k[0]) || !!busy" @click="savePrice(k[0])">حفظ كسعر {{ k[1] }}</button></div>
           <button type="button" class="cl-link" :disabled="!!busy" @click="saveMargins">اجعل هذه الهوامش افتراضية</button></section>
-        <div class="calc-actions"><button type="button" class="cl-btn primary" :disabled="!total || !!busy" @click="startOrder('devis')"><Icon name="file" :size="16"/>إنشاء عرض سعر</button>
-          <div class="row" style="gap:8px"><button type="button" class="cl-btn" style="flex:1" :disabled="!total || !!busy" @click="startOrder('order')"><Icon name="plus" :size="16"/>إنشاء طلب</button>
-            <button type="button" class="cl-btn" style="flex:1" :disabled="!c.lines.length || !!busy" @click="save">{{ busy === 'save' ? 'جارٍ…' : 'حفظ التقدير' }}</button></div></div>
+        <div class="calc-actions btn-row"><button type="button" class="cl-btn primary" :disabled="!total || !!busy" @click="startOrder('devis')">إنشاء عرض سعر</button>
+          <button type="button" class="cl-btn" :disabled="!total || !!busy" @click="startOrder('order')">إنشاء طلب</button>
+          <button type="button" class="cl-btn ghost" :disabled="!c.lines.length || !!busy" @click="save">{{ busy === 'save' ? 'جارٍ…' : 'حفظ التقدير' }}</button></div>
       </aside>
     </div>
-    <div v-if="sheet" class="overlay" @click.self="sheet = null" role="dialog" aria-modal="true"><form class="sheet" @submit.prevent="submitOrder"><div class="sh-head"><h2>{{ sheet.kind === 'devis' ? 'إنشاء عرض سعر' : 'إنشاء طلب' }}</h2></div>
+    <div v-if="sheet" class="overlay" @click.self="sheet = null" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="submitOrder"><div class="sh-head"><div><h2>{{ sheet.kind === 'devis' ? 'إنشاء عرض سعر' : 'إنشاء طلب' }}</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null"><Icon name="x" :size="18"/></button></div>
       <div v-if="err" class="alert error">{{ err }}</div>
       <div class="field"><label for="calc-cust">العميل</label><select id="calc-cust" class="input" v-model="sheet.customer" @change="pickCustomer"><option value="">زبون نقدي</option><option v-for="x in customers" :key="x.name" :value="x.name">{{ x.customer_name }}</option></select></div>
       <div class="field"><label for="calc-rate">السعر لكل {{ unitName }} (دج)</label><input id="calc-rate" class="input num" v-model="sheet.rate" inputmode="decimal"><span class="muted">مقترح حسب نوع العميل. المجموع: {{ money(num(sheet.rate) * units) }}</span></div>
-      <span class="muted">يُنشأ الطلب في اللوحة، وتُحفظ بنود التكلفة في قسم التكلفة في البطاقة.{{ sheet.kind === 'devis' ? ' ويُفتح عرض السعر للطباعة.' : '' }}</span>
-      <div class="sh-foot"><button type="button" class="cl-btn" @click="sheet = null">إلغاء</button><button type="submit" class="cl-btn primary" :disabled="busy === 'order' || !(num(sheet.rate) > 0)">{{ busy === 'order' ? 'جارٍ…' : 'إنشاء' }}</button></div>
+      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy === 'order' || !(num(sheet.rate) > 0)">{{ busy === 'order' ? 'جارٍ…' : 'إنشاء' }}</button><button type="button" class="cl-btn" @click="sheet = null">إلغاء</button></div>
     </form></div>
   </div>`,
 };
