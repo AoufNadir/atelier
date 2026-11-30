@@ -4089,3 +4089,21 @@ body { font-size: var(--fs-body); }
 /* morning summary: a slim line under the toolbar (ClickUp-like), full summary only when asked */
 .cb .mp { margin: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 6px 20px; background: var(--surface); box-shadow: none; }
 .cb .mp-pill { height: 26px; font-size: 12px; }
+
+/* ==== tables everywhere, ClickUp-like: small grey header, 40px rows, hover tint, no zebra, light separators ==== */
+.cl-table, .cl-table2, .stk-table, .sv-table, table.t, .mn-table, .rp-table, .sc-table table, .mr-table {
+  border-collapse: collapse; font-size: 13px; }
+.cl-table th, .cl-table2 th, .stk-table th, .sv-table th, table.t thead th, .mn-table th, .rp-table th, .sc-table th, .mr-table th {
+  background: var(--surface) !important; color: var(--ink-3) !important; font-size: 12px !important; font-weight: 600 !important;
+  padding: 8px 10px !important; border-bottom: 1px solid var(--line) !important; text-transform: none; letter-spacing: 0; }
+.cl-table td, .cl-table2 td, .stk-table td, .sv-table td, table.t td, .mn-table td, .rp-table td, .sc-table td, .mr-table td {
+  padding: 8px 10px !important; border-bottom: 1px solid var(--sunken) !important; height: 40px; }
+.cl-table tbody tr:hover td, .cl-table2 tbody tr:hover td, .stk-table tbody tr:hover td, .sv-table tbody tr:hover td, table.t tbody tr:hover td, .mn-table tbody tr:hover td { background: var(--bg); }
+.cl-table-wrap, .mn-card, .stk-card, .sv-card, .cs-side, .rp .mn-card { border-radius: 8px !important; border: 1px solid var(--line) !important; box-shadow: var(--shadow) !important; }
+/* cards and panels: same frame as the board cards */
+.card, .kpi, .cp-card, .sm-card, .sm3-card, .sc-kpi, .sc2-kpi, .stk-kpi, .mr-kpis > div, .pj-card, .bx2-k, .bx2-list, .st2-card, .hc-card { border-radius: 8px !important; box-shadow: var(--shadow) !important; border-color: var(--line) !important; }
+/* section headings inside pages */
+.mn-card-h, .cs-sh, .sm-card-h { padding: 10px 14px !important; border-bottom: 1px solid var(--line); }
+.mn-card-h b, .cs-sh h3 { font-size: 13px !important; font-weight: 700; }
+/* page bodies on the light ground */
+.cl, .mn, .stk, .stock-body, .sv-body, .rp, .calc, .cp, .pj.pj2, .st2-body, .bx2-body, .hc-main { background: var(--bg); }
