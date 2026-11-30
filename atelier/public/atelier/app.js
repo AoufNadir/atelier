@@ -4085,7 +4085,7 @@ const ProjectsPage = {
     const stBadge = (p) => (p.status_aside || p.state === "waiting" ? "b-warn" : p.status_id === "l-cours" ? "b-info" : p.status_id === "l-done" ? "b-ok" : "b-neutral");
     const late = (p) => p.due && p.state !== "done" && daysFromToday(p.due) < 0;
     const today = (p) => p.due && p.state !== "done" && daysFromToday(p.due) === 0;
-    const AV = ["#3F2FB3", "#0B3D91", "#1D7C3A", "#9A4A06", "#7A2E8E", "#155E75", "#4A3F8C"];
+    const AV = ["#0B72B5", "#0B3D91", "#1D7C3A", "#9A4A06", "#7A2E8E", "#155E75", "#4A3F8C"];
     const avColor = (t) => AV[[...String(t || "")].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AV.length];
     const pickC = (c) => { cust.value = c; cpOpen.value = false; cq.value = ""; tab.value = c ? "all" : "active"; };
     return { s, load, cust, tab, pay, q, cq, entry, menu, manager, customers, counts, list, owedDone, sel, pick, initials, openP, newOrder, statementUrl, payNow, delPast, dateTxt, money, dueWord, PROJ_TABS, pdfUrl, go, state,
@@ -5912,7 +5912,8 @@ const App = {
   <div v-else class="shell" :class="{editing: state.editing}">
     <a href="#main" class="skip">{{ t('skip') }}</a>
     <nav class="sidebar sb2" :aria-label="t('app_name')">
-      <div class="sb2-ws"><svg class="brand-mark" width="30" height="30" viewBox="0 0 44 44" aria-hidden="true"><rect x="8" y="6" width="28" height="9" rx="1" fill="#D4F06A"/><rect x="8" y="6" width="9" height="32" rx="1" fill="#9B87F5"/><rect x="17" y="20" width="16" height="7" rx="1" fill="#D4F06A"/><rect x="24" y="30" width="12" height="8" rx="1" fill="#9B87F5"/></svg><span class="name"><b>{{ state.boot.company_label || t('app_name') }}</b><small>{{ t('app_name') }}</small></span></div>
+      <div class="cmyk" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="sb2-ws"><span class="brand-mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 1.5v21M1.5 12h21" stroke="currentColor" stroke-width="1.8"/><path d="M12 12V5.8A6.2 6.2 0 0 1 18.2 12Z M12 12v6.2A6.2 6.2 0 0 1 5.8 12Z" fill="currentColor"/></svg></span><span class="name"><b>{{ state.boot.company_label || t('app_name') }}</b><small>{{ t('app_name') }}</small></span></div>
       <button type="button" class="sb2-search" @click="state.palette = true"><Icon name="search" :size="15"/><span class="lbl">بحث</span><kbd class="lbl">Ctrl K</kbd></button>
       <a v-for="n in NAV.filter(n => !n.need || state.boot.can[n.need])" :key="n.key" :data-tour="'nav-' + n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+(n.path==='/'?'':n.path)" @click.prevent="go(n.path)"
         :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ t(n.label) }}</span><span v-if="n.key==='orders' && state.openOrders" class="nav-n">{{ state.openOrders }}</span></a>
