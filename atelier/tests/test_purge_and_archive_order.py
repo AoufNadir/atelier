@@ -57,3 +57,47 @@ class TestPurgeAndArchiveOrder(unittest.TestCase):
 		self.assertEqual(frappe.db.count("File", {"attached_to_doctype": "Sales Order", "attached_to_name": so}), 1)
 		with self.assertRaises(frappe.ValidationError):
 			self._order(from_archive=pw.name)
+
+
+class TestUndeliver(unittest.TestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.savepoint("undel_t")
+		from atelier import api
+
+		self.cust = api.save_customer({"customer_name": "Undeliver Test ZZ", "customer_type": "Company"})
+		self.cfg = simple.get_config()
+		self.work = next(c["id"] for c in self.cfg["columns"] if not c.get("deliver"))
+
+	def tearDown(self):
+		frappe.db.rollback(save_point="undel_t")
+		frappe.local.message_log = []
+
+	def _owes(self):
+		from erpnext.accounts.utils import get_balance_on
+		from atelier import api
+
+		return flt(get_balance_on(party_type="Customer", party=self.cust, company=api._company()))
+
+	def _delivered(self, **extra):
+		so = simple.quick_order(json.dumps({"customer": self.cust, "subject": "تسليم بالخطأ", "lines": [{"text": "x", "qty": 1, "rate": 3000}], **extra},
+			ensure_ascii=False))["sales_order"]
+		simple.move_card(so, simple._deliver_col(self.cfg))
+		self.assertEqual(flt(frappe.db.get_value("Sales Order", so, "per_delivered")), 100)
+		return so
+
+	def test_delivery_is_undone_and_the_card_is_back(self):
+		so = self._delivered()
+		self.assertEqual(self._owes(), 3000)
+		returns.undeliver_order(so, self.work)
+		self.assertEqual(flt(frappe.db.get_value("Sales Order", so, "per_delivered")), 0)
+		self.assertEqual(frappe.db.get_value("Sales Order", so, "atelier_column"), self.work)
+		self.assertEqual(self._owes(), 0)
+		simple.move_card(so, simple._deliver_col(self.cfg))  # it can be delivered again
+		self.assertEqual(self._owes(), 3000)
+
+	def test_the_advance_stays_on_the_order(self):
+		so = self._delivered(advance=1000, mode="Cash")
+		returns.undeliver_order(so, self.work)
+		self.assertEqual(returns._paid_on(so), 1000)
+		self.assertEqual(self._owes(), -1000)

@@ -3770,3 +3770,6 @@ main#main>*{animation:r2fade 140ms ease both}
 .aw-ask { align-self: center; }
 /* a cover photo is shown tall enough to read; a cover colour keeps its thin band */
 .cb .tc4 .tc-cover { height: 140px; object-fit: cover; object-position: center top; }
+/* each column reads as its own lane again (user: «كأنك في مساحة فارغة») */
+.cb .tb-col, .cb .tb-col.deliver { background: #ECEBE5 !important; border-radius: 12px !important; padding: 0 8px 8px !important; }
+.cb .tb-col.over { background: #E3E7F3 !important; }

@@ -339,4 +339,53 @@ def purge_mistaken_order(name):
 	return {"deleted": name, "invoices": invoices, "delivery_notes": notes}
 
 
+@frappe.whitelist(methods=["POST"])
+def undeliver_order(name, column):
+	"""Undo a delivery made by mistake (management only): the delivery notes and invoices of the order are cancelled
+	(they stay in the books as cancelled), and the card goes back to a work column. Advances paid on the order stay
+	its advances. Refused when a payment was taken against the invoice or a credit note was made."""
+	_manager()
+	from atelier import simple
+
+	api.lock_order(name)
+	so = frappe.get_doc("Sales Order", name)
+	if not flt(so.per_delivered) and not flt(so.per_billed):
+		frappe.throw(_("هذا الطلب لم يُسلَّم"))
+	cfg = simple.get_config()
+	col = next((c for c in cfg["columns"] if c["id"] == column), None)
+	if not col or col.get("deliver"):
+		frappe.throw(_("اختر عمود عمل يعود إليه الطلب"))
+	invoices = sorted({r.parent for r in frappe.get_all("Sales Invoice Item", filters={"sales_order": name, "docstatus": 1}, fields=["parent"])})
+	if invoices and frappe.db.exists("Sales Invoice", {"return_against": ["in", invoices], "docstatus": 1}):
+		frappe.throw(_("لهذا الطلب فاتورة دائنة: لا يُرجَع تسليمه"))
+	# money taken at delivery is a payment against the invoice: it is cancelled first, on purpose, from its own screen
+	taken = frappe.db.sql("""select distinct pe.name from `tabPayment Entry Reference` r join `tabPayment Entry` pe on pe.name=r.parent
+		where pe.docstatus=1 and r.reference_doctype='Sales Invoice' and r.reference_name in %s
+		and pe.name not in (select parent from `tabPayment Entry Reference` where reference_doctype='Sales Order' and reference_name=%s)""",
+		(invoices or [""], name))
+	advances = {r.reference_name for inv in invoices for r in frappe.get_doc("Sales Invoice", inv).get("advances") or []}
+	taken = [t[0] for t in taken if t[0] not in advances]
+	if taken:
+		frappe.throw(_("قُبضت دفعة عند التسليم ({0}): ألغِ الدفعة أولًا ثم أرجع التسليم").format(", ".join(taken)))
+	notes = sorted({r.parent for r in frappe.get_all("Delivery Note Item", filters={"against_sales_order": name, "docstatus": 1}, fields=["parent"])})
+	ledger = ("GL Entry", "Payment Ledger Entry", "Stock Ledger Entry", "Repost Item Valuation", "Serial and Batch Bundle", "Payment Entry")
+	for doctype, names in (("Sales Invoice", invoices), ("Delivery Note", notes)):
+		for n in names:
+			doc = frappe.get_doc(doctype, n)
+			doc.ignore_linked_doctypes = tuple(doc.get("ignore_linked_doctypes") or ()) + ledger
+			doc.flags.ignore_permissions = True
+			doc.cancel()
+	# the advances that the invoice had used are the order's again (its card shows them as paid)
+	if advances and frappe.db.has_column("Payment Entry", "atelier_order"):
+		for pe in advances:
+			if frappe.db.get_value("Payment Entry", pe, "docstatus") == 1 and not frappe.db.get_value("Payment Entry", pe, "atelier_order"):
+				frappe.db.set_value("Payment Entry", pe, "atelier_order", name)
+	frappe.db.set_value("Sales Order", name, "atelier_archived", 0)
+	simple.move_card(name, column)
+	frappe.get_doc("Sales Order", name).add_comment("Info", _("أُرجع التسليم إلى «{0}»: أُلغيت الفاتورة {1} وبون التسليم {2}").format(
+		col.get("name") or column, ", ".join(invoices) or "—", ", ".join(notes) or "—"))
+	return {"column": column, "invoices": invoices, "delivery_notes": notes}
+
+
+
 from atelier import api  # noqa: E402

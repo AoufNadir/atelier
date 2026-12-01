@@ -1151,7 +1151,14 @@ const BoardPanel = {
     watch(() => f.column, async (c, old) => { if (colRevert) { colRevert = false; return; } if (!(ready.value && c && old && c !== old)) return;
       const target = boardCols.value.find((x) => x.id === c);
       // delivering from the window (the way on a phone, where cards cannot be dragged): it issues the invoice, so ask first
-      if (target?.deliver && !confirm(`تسليم «${f.subject || ed.value?.title || ""}» للعميل؟ يُصدر بون التسليم والفاتورة، ولا يمكن إرجاعه إلى عمود سابق.`)) { colRevert = true; f.column = old; return; }
+      if (target?.deliver && !confirm(`تسليم «${f.subject || ed.value?.title || ""}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`)) { colRevert = true; f.column = old; return; }
+      if (!target?.deliver && ed.value?.per_delivered > 0) {
+        if (state.boot.role !== "manager") { toast("إرجاع التسليم للإدارة فقط", "error"); colRevert = true; f.column = old; return; }
+        if (!confirm(`إرجاع «${f.subject || ed.value?.title || ""}» إلى «${target?.name}»؟\nتُلغى فاتورته وبون تسليمه (يبقيان ملغيين في السجل)، ويعود الطلب قيد العمل. ما دُفع مسبقًا يبقى على الطلب.`)) { colRevert = true; f.column = old; return; }
+        try { await call("undeliver_order", { name: props.edit, column: c }, true); toast(`أُرجع إلى «${target?.name}»`); state.rev++; }
+        catch (e) { toast(e.message, "error"); colRevert = true; f.column = old; }
+        return;
+      }
       await run(() => call("move_card", { name: props.edit, column: c }, true));
       const col = boardCols.value.find((x) => x.id === c), e = ed.value || {};
       if (col && (col.supplier || col.materials || col.deliver)) toast(col.deliver ? "بعد إغلاق نافذة الطلب يُسأل عن التحصيل" : col.supplier ? "بعد إغلاق نافذة الطلب يُسأل عن تكلفة المورد" : "بعد إغلاق نافذة الطلب يُسأل عن المواد المستهلكة");
@@ -1894,6 +1901,18 @@ const Board = {
     async function moveTo(c, col, beforeName) {
       // delivery invoices the order: only for who may deliver (said before, not refused after)
       if (c.column !== col && cfg.value.columns.find((x) => x.id === col)?.deliver && state.boot.can.deliver === false) { toast("التسليم يُسجّله المدير. اطلب منه نقل الطلب إلى «" + cfg.value.columns.find((x) => x.id === col).name + "».", "error"); return; }
+      const toCol0 = cfg.value.columns.find((x) => x.id === col);
+      // delivering issues the delivery note and the invoice: asked before, never found out after
+      if (c.column !== col && toCol0?.deliver && !confirm(`تسليم «${c.title}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`)) return;
+      // a delivered card moved back to work: the delivery is undone (management only)
+      if (c.column !== col && c.per_delivered > 0 && !toCol0?.deliver) {
+        if (!s.data?.manager) { toast("إرجاع التسليم للإدارة فقط", "error"); return; }
+        if (!confirm(`إرجاع «${c.title}» إلى «${toCol0?.name}»؟\nتُلغى فاتورته وبون تسليمه (يبقيان ملغيين في السجل)، ويعود الطلب قيد العمل. ما دُفع مسبقًا يبقى على الطلب.`)) return;
+        busy.value = c.name;
+        try { await call("undeliver_order", { name: c.name, column: col }, true); toast(`أُرجع إلى «${toCol0?.name}»`); state.rev++; await load(); }
+        catch (e) { toast(e.message, "error"); } finally { busy.value = null; }
+        return;
+      }
       busy.value = c.name;
       try {
         if (c.column !== col) { await call("move_card", { name: c.name, column: col }, true); const toCol = cfg.value.columns.find((x) => x.id === col);
