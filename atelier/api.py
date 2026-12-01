@@ -1555,3 +1555,4 @@ from atelier.projects import archive_work, delete_past_work, projects, reclassif
 from atelier.simple import delete_board_column, save_board_column  # noqa: E402, F401
 from atelier.projects import set_program_start  # noqa: E402, F401
 from atelier.quick_order import read_order_line  # noqa: E402, F401
+from atelier.home import home_today  # noqa: E402, F401

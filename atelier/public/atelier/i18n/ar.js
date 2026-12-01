@@ -191,7 +191,7 @@ export default {
   ds_money_rule: "كل مبلغ بهذه الصيغة، والأرقام لاتينية دائمًا",
   ds_status_rule: "قاعدة: كل حالة = لون + أيقونة + نص، لا اللون وحده.",
   nav_workspace: "مساحة العمل", nav_finance: "المالية", nav_settings: "الإعدادات", nav_group_admin: "إدارة المطبعة",
-  crumb_root: "مساحة العمل", crumb_today: "نظرة اليوم", notifications: "الإشعارات", role_manager: "مدير المطبعة",
+  nav_home: "الرئيسية", crumb_root: "مساحة العمل", crumb_today: "نظرة اليوم", notifications: "الإشعارات", role_manager: "مدير المطبعة",
   ok_title_draft: "حُفظ الطلب كمسودة — سعّر البنود المعلّقة لاعتماده",
   of_intro: "املأ ما تعرفه الآن، والباقي يُكمل لاحقًا. ما تكتبه يُحفظ تلقائيًا.", of_recent: "آخر العملاء:",
   of_prices_from_company: "الأسعار من قائمة المؤسسات", of_prices_from_individual: "الأسعار من قائمة الأفراد",

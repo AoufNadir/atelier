@@ -151,6 +151,7 @@ const route = computed(() => {
   const p = state.path.replace(/^\/atelier/, "").replace(/\/$/, "") || "/";
   let m;
   if (p === "/") return { name: "home" };
+  if (p === "/today") return { name: "today" };
   if (p === "/orders/new") return { name: "order-new" };
   if (p === "/orders") return { name: "orders" };
   if ((m = p.match(/^\/orders\/(.+)$/))) return { name: "order", id: decodeURIComponent(m[1]) };
@@ -906,7 +907,7 @@ const BoardPanel = {
       try { tagCfg.value = await call("save_board_tag", { kind: e.kind, id: e.id, name: e.name, color: e.color }, true);
         if (!e.id) { const n = tagCfg.value[e.kind].find((x) => x.name === e.name.trim()); if (n) (e.kind === "labels" ? f.labels : f.status).push(n.id); }
         tagEdit.value = null; state.rev++; } catch (err) { toast(err.message, "error"); } finally { tagBusy.value = false; } };
-    const delTag = async () => { const e = tagEdit.value; if (!confirm(`حذف «${e.name}»؟ يختفي من كل الطلبات.`)) return; tagBusy.value = true;
+    const delTag = async () => { const e = tagEdit.value; if (!(await ask(`حذف «${e.name}»؟ يختفي من كل الطلبات.`))) return; tagBusy.value = true;
       try { tagCfg.value = await call("delete_board_tag", { kind: e.kind, id: e.id }, true); const l = e.kind === "labels" ? f.labels : f.status; const i = l.indexOf(e.id); if (i >= 0) l.splice(i, 1);
         tagEdit.value = null; state.rev++; } catch (err) { toast(err.message, "error"); } finally { tagBusy.value = false; } };
     const boardLabels = computed(() => tagCfg.value?.labels || props.labels || cfg.value?.labels || []);
@@ -1081,7 +1082,7 @@ const BoardPanel = {
       if (hasContent()) store.set(DRAFT, { f: draftPick(f), newName: newName.value, at: Date.now() });
     });
     const useOtherDraft = () => { applyDraft(otherDraft.value); otherDraft.value = null; };
-    const cancelNew = () => { if (hasContent() && !confirm("تجاهل هذا الطلب؟ ستُحذف المسودة المحفوظة.")) return; dropDraft(); emit("close"); };
+    const cancelNew = async () => { if (hasContent() && !(await ask("تجاهل هذا الطلب؟ ستُحذف المسودة المحفوظة."))) return; dropDraft(); emit("close"); };
     const flipMember = (p) => { const i = members.value.indexOf(p); if (i >= 0) members.value.splice(i, 1); else members.value.push(p); };
     // an opened card saves itself: details right after a change, lines once every line is complete
     const sv = ref(""), svMsg = ref(""), ready = ref(false), timers = {};
@@ -1137,7 +1138,7 @@ const BoardPanel = {
       secOpen.files = true; onFiles({ target: { files: named } }); toast(editing.value ? "جارٍ رفع الصورة الملصقة" : "أُضيفت الصورة، تُرفع عند حفظ الطلب");
     };
     onMounted(() => document.addEventListener("paste", onPaste)); onBeforeUnmount(() => document.removeEventListener("paste", onPaste));
-    const delFile = async (x) => { if (!confirm(`حذف «${x.file_name}»؟`)) return; try { ed.value = await call("delete_file", { name: props.edit, file: x.name }, true); state.rev++; } catch (e) { toast(e.message, "error"); } };
+    const delFile = async (x) => { if (!(await ask(`حذف «${x.file_name}»؟`))) return; try { ed.value = await call("delete_file", { name: props.edit, file: x.name }, true); state.rev++; } catch (e) { toast(e.message, "error"); } };
     const cardSet = async (changes) => { try { ed.value = await call("update_card", { name: props.edit, changes: JSON.stringify(changes) }, true); state.rev++; } catch (e) { toast(e.message, "error"); } };
     // money, payments and the card's conversation
     watch(() => state.rev, async () => { if (props.edit && ready.value) { try { const d = await call("card", { name: props.edit }); ed.value = d; } catch { /* keep */ } } });
@@ -1151,10 +1152,10 @@ const BoardPanel = {
     watch(() => f.column, async (c, old) => { if (colRevert) { colRevert = false; return; } if (!(ready.value && c && old && c !== old)) return;
       const target = boardCols.value.find((x) => x.id === c);
       // delivering from the window (the way on a phone, where cards cannot be dragged): it issues the invoice, so ask first
-      if (target?.deliver && !confirm(`تسليم «${f.subject || ed.value?.title || ""}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`)) { colRevert = true; f.column = old; return; }
+      if (target?.deliver && !(await ask(`تسليم «${f.subject || ed.value?.title || ""}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`))) { colRevert = true; f.column = old; return; }
       if (!target?.deliver && ed.value?.per_delivered > 0) {
         if (state.boot.role !== "manager") { toast("إرجاع التسليم للإدارة فقط", "error"); colRevert = true; f.column = old; return; }
-        if (!confirm(`إرجاع «${f.subject || ed.value?.title || ""}» إلى «${target?.name}»؟\nتُلغى فاتورته وبون تسليمه (يبقيان ملغيين في السجل)، ويعود الطلب قيد العمل. ما دُفع مسبقًا يبقى على الطلب.`)) { colRevert = true; f.column = old; return; }
+        if (!(await ask(`إرجاع «${f.subject || ed.value?.title || ""}» إلى «${target?.name}»؟\nتُلغى فاتورته وبون تسليمه (يبقيان ملغيين في السجل)، ويعود الطلب قيد العمل. ما دُفع مسبقًا يبقى على الطلب.`))) { colRevert = true; f.column = old; return; }
         try { await call("undeliver_order", { name: props.edit, column: c }, true); toast(`أُرجع إلى «${target?.name}»`); state.rev++; }
         catch (e) { toast(e.message, "error"); colRevert = true; f.column = old; }
         return;
@@ -1173,7 +1174,7 @@ const BoardPanel = {
     const nextStage = computed(() => { const n = stages.value[stageAt.value + 1]; return n && !n.deliver ? n : null; });
     // an order made by mistake, even delivered and invoiced: everything it created goes (refused if money was taken)
     const purgeIt = async () => { hdPop.value = null;
-      if (!confirm(`حذف الطلب «${f.subject || ed.value?.title || ""}» نهائيًا؟\n\nيُحذف الطلب مع فاتورته وبون تسليمه، ويعود حساب العميل كما كان قبل إنشائه.\nلا يمكن التراجع عن هذا. استعمله فقط لطلب أُنشئ بالخطأ.`)) return;
+      if (!(await ask(`حذف الطلب «${f.subject || ed.value?.title || ""}» نهائيًا؟\n\nيُحذف الطلب مع فاتورته وبون تسليمه، ويعود حساب العميل كما كان قبل إنشائه.\nلا يمكن التراجع عن هذا. استعمله فقط لطلب أُنشئ بالخطأ.`))) return;
       try { await call("purge_mistaken_order", { name: props.edit }, true); toast("حُذف الطلب نهائيًا"); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
     const closeEdit = async () => { if (ready.value && sv.value !== "error") await flush(); emit("close"); };
     // header actions of an opened card
@@ -1184,9 +1185,9 @@ const BoardPanel = {
       catch (e) { if (win) win.close(); sv.value = "error"; svMsg.value = e.message; }
     };
     const copyIt = async () => { hdPop.value = null; try { await flush(); const n = await cardActions.copy(props.edit); state.rev++; state.sheet = { type: "order", edit: n }; } catch (e) { toast(e.message, "error"); } };
-    const archiveIt = async () => { hdPop.value = null; if (!confirm("أرشفة هذه البطاقة؟ تجدها لاحقًا في «الأرشيف».")) return; try { await cardActions.archive(props.edit); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
+    const archiveIt = async () => { hdPop.value = null; if (!(await ask("أرشفة هذه البطاقة؟ تجدها لاحقًا في «الأرشيف»."))) return; try { await cardActions.archive(props.edit); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
     const templateIt = async () => { hdPop.value = null; const t = prompt("اسم القالب", f.subject || ""); if (!t || !t.trim()) return; try { await flush(); await call("save_card_template", { name: props.edit, title: t.trim() }, true); toast(`حُفظ القالب «${t.trim()}»`); } catch (e) { toast(e.message, "error"); } };
-    const deleteIt = async () => { hdPop.value = null; if (!confirm("حذف البطاقة نهائيًا؟ لا يمكن التراجع.")) return; try { await call("delete_card", { name: props.edit }, true); toast("حُذفت البطاقة"); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
+    const deleteIt = async () => { hdPop.value = null; if (!(await ask("حذف البطاقة نهائيًا؟ لا يمكن التراجع."))) return; try { await call("delete_card", { name: props.edit }, true); toast("حُذفت البطاقة"); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
     const closeHd = () => (hdPop.value = null);
     onMounted(() => document.addEventListener("click", closeHd)); onBeforeUnmount(() => { document.removeEventListener("click", closeHd); Object.values(timers).forEach(clearTimeout); });
     async function saveEdit() {
@@ -1226,7 +1227,7 @@ const BoardPanel = {
       f.lines.splice(0, f.lines.length, ...(ls.length ? ls : [newLine()]));
     };
     const clearTpl = () => { tplOn.value = null; f.checklist = []; f.subject = ""; f.lines.splice(0, f.lines.length, newLine()); };
-    const dropTpl = async (tp) => { if (!confirm(`حذف القالب «${tp.title}»؟`)) return; try { tpls.value = await call("delete_card_template", { id: tp.id }, true); if (tplOn.value === tp.id) tplOn.value = null; } catch (e) { error.value = e.message; } };
+    const dropTpl = async (tp) => { if (!(await ask(`حذف القالب «${tp.title}»؟`))) return; try { tpls.value = await call("delete_card_template", { id: tp.id }, true); if (tplOn.value === tp.id) tplOn.value = null; } catch (e) { error.value = e.message; } };
     const addFrom = (it) => { const last = f.lines[f.lines.length - 1]; const l = last && !last.text.trim() ? last : (f.lines.push(newLine()), f.lines[f.lines.length - 1]); pick(l, it); };
     const initialOf = (t) => (String(t || "?").trim()[0] || "?").toUpperCase();
     const folderHint = () => setTimeout(() => toast("إن لم يُفتح المجلد فأداة «فتح المجلد» غير مثبتة على هذا الحاسوب — استعمل «نسخ المسار»"), 1500);
@@ -1807,7 +1808,7 @@ const Board = {
     // an empty work column can be removed; one with cards asks to move them first (nothing is lost on the way)
     const delCol = async (col) => { colMenu.value = null;
       if (col.items.length) { toast(`انقل بطاقات «${col.name}» (${col.items.length}) إلى عمود آخر أولًا، من «نقل كل البطاقات إلى…»`, "error"); return; }
-      if (!confirm(`حذف العمود «${col.name}»؟`)) return;
+      if (!(await ask(`حذف العمود «${col.name}»؟`))) return;
       try { await call("delete_board_column", { id: col.id, move_to: "" }, true); toast("حُذف العمود"); state.rev++; await load(); } catch (e) { toast(e.message, "error"); } };
     const hideCol = async (on, id) => { colMenu.value = null; more.value = false; await editCol(id, on ? { hidden: 1 } : { hidden: 0 }); };
     // drag a column by its title to change the order (manager)
@@ -1909,11 +1910,11 @@ const Board = {
       if (c.column !== col && cfg.value.columns.find((x) => x.id === col)?.deliver && state.boot.can.deliver === false) { toast("التسليم يُسجّله المدير. اطلب منه نقل الطلب إلى «" + cfg.value.columns.find((x) => x.id === col).name + "».", "error"); return; }
       const toCol0 = cfg.value.columns.find((x) => x.id === col);
       // delivering issues the delivery note and the invoice: asked before, never found out after
-      if (c.column !== col && toCol0?.deliver && !confirm(`تسليم «${c.title}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`)) return;
+      if (c.column !== col && toCol0?.deliver && !(await ask(`تسليم «${c.title}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`))) return;
       // a delivered card moved back to work: the delivery is undone (management only)
       if (c.column !== col && c.per_delivered > 0 && !toCol0?.deliver) {
         if (!s.data?.manager) { toast("إرجاع التسليم للإدارة فقط", "error"); return; }
-        if (!confirm(`إرجاع «${c.title}» إلى «${toCol0?.name}»؟\nتُلغى فاتورته وبون تسليمه (يبقيان ملغيين في السجل)، ويعود الطلب قيد العمل. ما دُفع مسبقًا يبقى على الطلب.`)) return;
+        if (!(await ask(`إرجاع «${c.title}» إلى «${toCol0?.name}»؟\nتُلغى فاتورته وبون تسليمه (يبقيان ملغيين في السجل)، ويعود الطلب قيد العمل. ما دُفع مسبقًا يبقى على الطلب.`))) return;
         busy.value = c.name;
         try { await call("undeliver_order", { name: c.name, column: col }, true); toast(`أُرجع إلى «${toCol0?.name}»`); state.rev++; await load(); }
         catch (e) { toast(e.message, "error"); } finally { busy.value = null; }
@@ -1954,7 +1955,7 @@ const Board = {
     };
     const startCol = () => { addingCol.value = true; nextTick(() => document.getElementById("new-col")?.focus()); };
     const archivePaid = async (col) => {
-      if (!confirm("أرشفة كل البطاقات المسلّمة والمدفوعة في هذا العمود؟")) return;
+      if (!(await ask("أرشفة كل البطاقات المسلّمة والمدفوعة في هذا العمود؟"))) return;
       try { const n = await call("archive_paid", { column: col }, true); toast(`أُرشفت ${n} بطاقة`); await load(); } catch (e) { toast(e.message, "error"); }
     };
     const paidCount = (col) => col.items.filter((c) => c.per_delivered >= 100 && c.paid >= c.grand_total - 0.005).length;
@@ -2018,6 +2019,7 @@ const Board = {
     };
     const fopen = ref(false), more = ref(false);
     const openCount = computed(() => (s.data?.cards || []).filter((c) => c.per_delivered < 100).length);
+    const openValue = computed(() => (s.data?.cards || []).filter((c) => c.per_delivered < 100 && !c.price_pending).reduce((a, c) => a + (+c.grand_total || 0), 0));
     const closeMenu = () => { menu.value = null; stMenu.value = null; fopen.value = false; more.value = false; colMenu.value = null; };
     onMounted(() => window.addEventListener("click", closeMenu));
     onBeforeUnmount(() => window.removeEventListener("click", closeMenu));
@@ -2089,20 +2091,16 @@ const Board = {
     const saved = async () => { await load(); panel.value = null; };
     const closePanel = () => { panel.value = null; if (route.value.name === "order-new") go("/"); };
     const sumTick = ref(0);
-    return { delCol, sumTick, inkOn, urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
+    return { openValue, delCol, sumTick, inkOn, urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
       tplAsk, tplName, tplBusy, saveTpl, BOARD_COLORS, money, me, delAsk, delBusy, doDelete, stMenu, openStatus, pickStatus, fopen, more, openCount, s, load, cfg, labels, mine, label, q, view, cols, panel, open, busy, dragging, over, before, moveTo, drop, dropOn, adding, newTitle, addCard, startAdd,
       newCol, addingCol, addColumn, startCol, archivePaid, paidCount, menu, openMenu, act, photoInput, onPhoto, archive, archTab, showArchive, restore,
       notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
   },
   template: `
   <div class="page tb cb">
-    <div class="tb-head ph">
+    <div class="tb-head ph r3-ph">
       <div class="ph-title"><h1>الطلبات</h1>
-</div>
-    <div class="vtabs vt-in" role="tablist" aria-label="طريقة العرض">
-      <button type="button" role="tab" class="vt" :aria-selected="view === 'board'" @click="view = 'board'"><Icon name="grid" :size="15"/>لوحة</button>
-      <button type="button" role="tab" class="vt" :aria-selected="view === 'list'" @click="view = 'list'"><Icon name="file" :size="15"/>قائمة</button>
-      <button type="button" role="tab" class="vt" :aria-selected="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div>
+        <div v-if="s.data" class="r3-meta"><b>{{ openCount }}</b> مفتوحة<template v-if="whenN.late"> · <span class="bad">{{ whenN.late }} متأخرة</span></template><template v-if="whenN.today"> · <b>{{ whenN.today }}</b> للتسليم اليوم</template><template v-if="!s.data.worker && openValue > 0.005"> · قيمتها <b class="num">{{ money(openValue) }}</b></template></div></div>
       <span class="spacer"></span>
       <div class="tb-bell-host"><button type="button" class="cl-btn icon cb-bell" :aria-label="'التنبيهات' + (notes.unread ? ' — ' + notes.unread + ' جديدة' : '')" :aria-expanded="bell" @click.stop="fopen = false; more = false; toggleBell()"><Icon name="bell" :size="18"/><span v-if="notes.unread" class="cb-dot"></span></button>
         <div v-if="bell" class="tm-pop tb-bell-pop" @click.stop>
@@ -2115,7 +2113,7 @@ const Board = {
         </div></div>
       <div class="cl-pop-host"><button type="button" class="cl-btn" :aria-expanded="more" @click.stop="more = !more; fopen = false; bell = false">المزيد ▾</button>
         <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="more = false; showArchive()"><Icon name="box" :size="16"/>الأرشيف</button>
-          <button v-if="state.boot.role === 'manager'" type="button" @click="more = false; sumTick++"><Icon name="file" :size="16"/>ملخص اليوم</button>
+          <button v-if="state.boot.role === 'manager'" type="button" @click="more = false; go('/today')"><Icon name="home" :size="16"/>الرئيسية: ملخص اليوم</button>
           <button v-if="s.data && s.data.manager" type="button" @click="go('/settings?tab=board')"><Icon name="gear" :size="16"/>تخصيص اللوحة</button>
           <template v-if="hiddenCols.length && s.data && s.data.manager"><span class="m tb-more-h">أعمدة مخفية</span>
             <button v-for="hc in hiddenCols" :key="hc.id" type="button" @click="hideCol(false, hc.id)"><i class="st-sw" :style="{background: hc.color}"></i>إظهار «{{ hc.name }}»</button></template>
@@ -2123,22 +2121,25 @@ const Board = {
       <button v-if="state.boot.can.order" type="button" class="cl-btn primary mobile-only" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
     </div>
 
-    <div class="ph-bar">
-      <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="ابحث: عميل، عنوان، رقم"></label>
-      <div v-if="s.data && view !== 'calendar'" class="ph-chips" role="group" aria-label="تصفية سريعة">
+    <div class="ph-bar r3-tb">
+      <div v-if="s.data && view !== 'calendar'" class="ph-chips r3-tabs" role="group" aria-label="تصفية سريعة">
         <button type="button" class="fchip" :aria-pressed="!when && !mine" @click="when = ''; mine = false">الكل<b class="num">{{ openCount }}</b></button>
         <button v-for="w in WHEN" :key="w[0]" type="button" class="fchip" :class="w[0]" :aria-pressed="when === w[0]" @click="when = when === w[0] ? '' : w[0]">{{ w[1] }}<b v-if="whenN[w[0]]" class="num">{{ whenN[w[0]] }}</b><span v-if="when === w[0]" class="fchip-x" aria-hidden="true">×</span></button>
         <button v-if="memberOpts.includes(me)" type="button" class="fchip" :aria-pressed="mine" @click="mine = !mine">بطاقاتي<span v-if="mine" class="fchip-x" aria-hidden="true">×</span></button>
       </div>
-      <div v-if="s.data" class="cl-pop-host"><button type="button" class="cl-btn ghost" :class="{on: otherFilters.length}" :aria-expanded="fopen" @click.stop="fopen = !fopen; more = false; bell = false">تصفية أخرى<b v-if="otherFilters.length" class="tb-fn">{{ otherFilters.length }}</b> ▾</button>
+      <span class="spacer"></span>
+      <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="ابحث: عميل، عنوان، رقم"></label>
+      <div v-if="s.data" class="cl-pop-host"><button type="button" class="cl-btn" :class="{on: otherFilters.length}" :aria-expanded="fopen" @click.stop="fopen = !fopen; more = false; bell = false"><Icon name="filter" :size="15"/>تصفية<b v-if="otherFilters.length" class="tb-fn">{{ otherFilters.length }}</b></button>
         <div v-if="fopen" class="cl-pop tb-fpop" role="group" aria-label="تصفية البطاقات" @click.stop>
           <label class="cl-fgroup"><span>العميل</span><select class="input" v-model="fCust"><option value="">كل العملاء</option><option v-for="o in custOpts" :key="o[0]" :value="o[0]">{{ o[1] }}</option></select></label>
           <label v-if="memberOpts.length" class="cl-fgroup"><span>من يعمل عليه</span><select class="input" v-model="fMember"><option value="">الجميع</option><option v-for="m in memberOpts" :key="m" :value="m">{{ m }}</option></select></label>
           <label class="cl-fgroup"><span>الحالة أو الوسم</span><select class="input" v-model="label"><option value="">الكل</option><optgroup label="الحالة"><option v-for="l in cfg.statuses" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup><optgroup v-if="cfg.labels.length" label="الوسوم"><option v-for="l in cfg.labels" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup></select></label>
           <div class="btn-row"><button type="button" class="cl-btn primary sm" @click="fopen = false">تم</button><button v-if="filtersOn" type="button" class="cl-btn sm" @click="clearFilters">مسح الكل</button></div>
         </div></div>
-      <span class="spacer"></span>
-      <MorningPanel v-if="state.boot.role === 'manager'" :when="when" :open-tick="sumTick" @open="(n) => (open = n)" @when="(w) => (when = when === w ? '' : w)"/>
+      <div class="vtabs vt-in r3-seg" role="tablist" aria-label="طريقة العرض">
+        <button type="button" role="tab" class="vt" :aria-selected="view === 'board'" @click="view = 'board'"><Icon name="grid" :size="15"/>لوحة</button>
+        <button type="button" role="tab" class="vt" :aria-selected="view === 'list'" @click="view = 'list'"><Icon name="file" :size="15"/>قائمة</button>
+        <button type="button" role="tab" class="vt" :aria-selected="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div>
     </div>
     <div v-if="s.data && (otherFilters.length || view === 'calendar')" class="tb-filters" role="group" aria-label="التصفية المفعّلة">
       <span v-for="x in otherFilters" :key="x.k" class="tb-af">{{ x.t }}<button type="button" :aria-label="'إزالة ' + x.t" @click="x.off()">×</button></span>
@@ -2419,7 +2420,7 @@ const SimpleCustomers = {
     const toggleDisabled = async () => { pmenu.value = false;
       try { await call("set_customer_disabled", { name: d.value.name, disabled: d.value.disabled ? 0 : 1 }, true); toast(d.value.disabled ? "أُعيد تفعيل العميل" : "أُوقف العميل"); await open(d.value.name, true); load(); } catch (e) { err.value = e.message; } };
     const doMerge = async () => { const target = everyone.value.find((c) => c.name === merging.value);
-      if (!target || !confirm(`دمج «${d.value.customer_name}» في «${target.customer_name}»؟ لا يمكن التراجع.`)) return;
+      if (!target || !(await ask(`دمج «${d.value.customer_name}» في «${target.customer_name}»؟ لا يمكن التراجع.`))) return;
       try { await call("merge_customers", { source: d.value.name, target: target.name }, true); toast("تم الدمج"); merging.value = null; await load(); open(target.name); } catch (e) { err.value = e.message; } };
     const exportOrders = () => { pmenu.value = false; csv(`طلبات ${d.value.customer_name}.csv`, ["الطلب", "الرقم", "التاريخ", "المبلغ", "دفع"],
       d.value.orders.map((o) => [o.atelier_subject || o.name, o.name, o.transaction_date, o.grand_total.toFixed(2), o.paid.toFixed(2)])); };
@@ -2555,7 +2556,7 @@ const SimpleCustomers = {
     const setKind = async (x, kind) => { try { await call("set_file_kind", { name: x.name, kind }, true); x.atelier_kind = kind; toast("تغيّر نوع الملف"); } catch (e) { toast(e.message, "error"); } };
     const fmenu = ref(null);
     const KIND_LABEL = Object.fromEntries(FILE_KINDS);
-    const delCustFile = async (x) => { fmenu.value = null; if (!confirm(`حذف «${x.file_name}» نهائيًا؟`)) return;
+    const delCustFile = async (x) => { fmenu.value = null; if (!(await ask(`حذف «${x.file_name}» نهائيًا؟`))) return;
       try { await call("delete_customer_file", { file: x.name }, true); toast("حُذف الملف"); await open(d.value.name, true); } catch (e) { toast(e.message, "error"); } };
     const fileSize = (b) => (!b ? "" : b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
     const viewFile = (x) => { if (isImg(x)) viewer.value = { list: [{ url: x.file_url, name: x.file_name, o: {} }], i: 0 }; else window.open(x.file_url, "_blank", "noopener"); };
@@ -2897,7 +2898,7 @@ const CustomerSheet2 = {
     // the manager adds, renames, recolours or removes a customer tag here (same list as the customers page)
     const canTag = computed(() => state.boot.role === "manager"), tagMode = ref(false), tagEd = ref(null), tagBusy = ref(false);
     const editCTag = (tg) => (tagEd.value = tg ? { ...tg } : { id: null, name: "", color: BOARD_COLORS[(tags.value.length + 1) % BOARD_COLORS.length] });
-    const saveCTag = async (drop) => { const e = tagEd.value; if (drop && !confirm(`حذف تصنيف «${e.name}»؟ يُزال من كل العملاء.`)) return; tagBusy.value = true;
+    const saveCTag = async (drop) => { const e = tagEd.value; if (drop && !(await ask(`حذف تصنيف «${e.name}»؟ يُزال من كل العملاء.`))) return; tagBusy.value = true;
       try { let list = tags.value.map((x) => ({ ...x }));
         if (drop) list = list.filter((x) => x.id !== e.id); else if (e.id) list = list.map((x) => (x.id === e.id ? { ...x, name: e.name.trim(), color: e.color } : x)); else list.push({ name: e.name.trim(), color: e.color });
         const before = new Set(tags.value.map((x) => x.id)); tags.value = await call("save_customer_tags", { tags: JSON.stringify(list) }, true);
@@ -4158,7 +4159,7 @@ const ProjectsPage = {
     const newOrder = () => { const c = sel.value; state.sheet = c ? { type: "order", customer: { name: c.customer, customer_name: c.name } } : { type: "order" }; };
     const statementUrl = computed(() => (cust.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(cust.value)}` : "#"));
     const payNow = () => { const c = sel.value; if (c) state.sheet = { type: "payment", customer: { name: c.customer, customer_name: c.name } }; };
-    const delPast = async (p) => { menu.value = null; if (!confirm(`حذف العمل السابق «${p.title}»؟` + (p.owed > 0.005 ? " يُلغى دينه السابق بقيد تصحيح." : ""))) return;
+    const delPast = async (p) => { menu.value = null; if (!(await ask(`حذف العمل السابق «${p.title}»؟` + (p.owed > 0.005 ? " يُلغى دينه السابق بقيد تصحيح." : "")))) return;
       try { await call("delete_past_work", { name: p.id }, true); toast("حُذف"); await load(); } catch (x) { toast(x.message, "error"); } };
     const dateTxt = (iso) => (iso ? new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { day: "numeric", month: "long", year: "numeric" }).format(new Date(iso + "T00:00:00")) : "");
     const cpOpen = ref(false), more = ref(false), sort = ref("new");
@@ -5058,7 +5059,8 @@ const ExpenseSheet = {
 
 // ------------------------------------------------------------------ shell
 const NAV = [
-  { key: "orders", path: "/", icon: "orders", label: "nav_orders", match: ["home", "order", "order-new", "orders"] },
+  { key: "today", path: "/today", icon: "home", label: "nav_home", match: ["today"], manager: true },
+  { key: "orders", path: "/orders", icon: "orders", label: "nav_orders", match: ["home", "order", "order-new", "orders"] },
   { key: "projects", path: "/projects", icon: "grid", label: "nav_projects", match: ["projects"], need: "customer" },
   { key: "customers", path: "/customers", icon: "users", label: "nav_customers", match: ["customer", "customers"], need: "customer" },
   { key: "suppliers", path: "/suppliers", icon: "factory", label: "nav_suppliers", match: ["suppliers", "supplier"], need: "finance" },
@@ -5983,8 +5985,90 @@ const StockPage = {
   </div>`,
 };
 
+// ------------------------------------------------------------------ in-app confirmation (instead of the browser's grey box)
+// ask("title\nbody") → Promise<boolean>. The button says the act itself (حذف، سلّم الآن، أرجعه…).
+function ask(text, opts = {}) {
+  const [title, ...rest] = String(text).split("\n"); const first = title.trim().split(/\s+/)[0] || "";
+  const ACTS = { "حذف": ["حذف", true], "تسليم": ["سلّم الآن", false], "إرجاع": ["أرجعه", true], "أرشفة": ["أرشف", false], "دمج": ["ادمج", true], "تجاهل": ["تجاهل", true] };
+  const [ok, danger] = ACTS[first] || ["تأكيد", false];
+  return new Promise((resolve) => { state.ask = { title: title.trim(), body: rest.join("\n").trim(), ok: opts.ok || ok, danger: opts.danger ?? danger, resolve }; });
+}
+const AskLayer = {
+  setup() {
+    const done = (v) => { const a = state.ask; state.ask = null; a?.resolve(v); };
+    const onKey = (e) => { if (!state.ask) return; if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); } };
+    onMounted(() => window.addEventListener("keydown", onKey, true)); onBeforeUnmount(() => window.removeEventListener("keydown", onKey, true));
+    watch(() => state.ask, (v) => { if (v) nextTick(() => document.getElementById("ask-ok")?.focus()); });
+    return { state, done };
+  },
+  template: `<div v-if="state.ask" class="overlay r3-ask-ov" role="presentation" @click.self="done(false)">
+    <div class="r3-ask" role="alertdialog" aria-modal="true" aria-labelledby="ask-t" :aria-describedby="state.ask.body ? 'ask-b' : null">
+      <h3 id="ask-t">{{ state.ask.title }}</h3><p v-if="state.ask.body" id="ask-b">{{ state.ask.body }}</p>
+      <div class="btn-row"><button id="ask-ok" type="button" class="cl-btn" :class="state.ask.danger ? 'r3-dng' : 'primary'" @click="done(true)">{{ state.ask.ok }}</button><button type="button" class="cl-btn" @click="done(false)">تراجع</button></div>
+    </div></div>`,
+};
+
+// ------------------------------------------------------------------ «الرئيسية» (the manager's first screen)
+const TodayPage = {
+  components: { Icon },
+  setup() {
+    const { s, load } = useLoad(() => call("home_today"));
+    onMounted(load); watch(() => state.rev, load);
+    const d = computed(() => s.data);
+    const open = (name) => (state.sheet = { type: "order", edit: name });
+    const pay = (r) => (state.sheet = { type: "payment", customer: { name: r.customer_id, customer_name: r.customer }, order: r.name });
+    const lateWord = (days) => { const n = -days; return n === 1 ? "متأخر يومًا" : n === 2 ? "متأخر يومين" : n <= 10 ? `متأخر ${n} أيام` : `متأخر ${n} يومًا`; };
+    const WD = ["أح", "اث", "ثل", "أر", "خم", "جم", "سب"];
+    const week = computed(() => { const w = d.value?.money.week || []; const top = Math.max(1, ...w.map((x) => x.amount));
+      return w.map((x, i) => ({ ...x, h: Math.max(3, Math.round((x.amount / top) * 48)), day: WD[parseDate(x.date).getDay()], last: i === w.length - 1 })); });
+    const modeName = (m) => (state.boot.modes || []).find((x) => x.value === m)?.label || m || "—";
+    const decisions = computed(() => { const v = d.value; if (!v) return [];
+      const out = [];
+      for (const r of v.unpriced) out.push({ key: "p" + r.name, title: r.title, sub: r.customer, flag: "بلا سعر", tone: "warn", act: "حدّد السعر", run: () => open(r.name) });
+      for (const r of v.waiting) out.push({ key: "w" + r.name, title: r.title, sub: r.customer, flag: "ينتظر موافقة العميل", tone: "mute", act: "افتح البطاقة", run: () => open(r.name) });
+      for (const r of v.owed_orders) out.push({ key: "o" + r.name, title: r.title, sub: r.customer, flag: "الباقي " + money(r.left), tone: "late", act: "استلمت دفعة", run: () => pay(r) });
+      if (v.archive_unsorted) out.push({ key: "arch", title: v.archive_unsorted + " بطاقة أرشيف لم تُفرز", sub: "قيد الإنجاز، أو تنتظر العميل، أو سُلّمت بدَين", flag: "أرشيف", tone: "mute", act: "افرزها", run: () => go("/projects") });
+      for (const x of v.decisions) out.push({ key: "d" + x.kind + x.title, title: x.title, sub: x.detail, flag: "", tone: x.tone === "bad" ? "late" : "warn", act: x.action, run: () => go(x.go === "/" ? "/orders" : x.go) });
+      return out; });
+    const today = computed(() => (d.value ? new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { weekday: "long", day: "numeric", month: "long" }).format(parseDate(d.value.date)) : ""));
+    const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso.replace(" ", "T")).getTime()) / 60000); return m < 60 ? `منذ ${Math.max(1, m)} دقيقة` : m < 1440 ? `منذ ${Math.round(m / 60)} ساعة` : `منذ ${Math.round(m / 1440)} يوم`; };
+    return { s, d, load, open, pay, lateWord, week, modeName, decisions, today, ago, money, state, go };
+  },
+  template: `
+  <div class="r3-page">
+    <header class="r3-ph"><div><h1>الرئيسية</h1>
+      <div class="r3-meta" v-if="d">{{ today }} · <b>{{ d.due_today.length }}</b> للتسليم اليوم<template v-if="d.late_count"> · <span class="bad">{{ d.late_count }} متأخرة</span></template><template v-if="decisions.length"> · {{ decisions.length }} تنتظر قرارك</template></div></div>
+      <span class="spacer"></span>
+      <div class="btn-row"><button v-if="state.boot.can.payment" type="button" class="cl-btn" @click="state.sheet = {type: 'payment'}"><Icon name="wallet" :size="16"/>استلمت دفعة</button>
+        <button v-if="state.boot.can.finance" type="button" class="cl-btn" @click="state.sheet = {type: 'expense'}">مصروف</button></div></header>
+    <div v-if="s.error" class="alert error" role="alert" style="margin:0 32px">{{ s.error }} <button class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
+    <div v-else-if="!d" class="r3-body"><div class="skeleton" style="height:240px"></div></div>
+    <div v-else class="r3-body r3-home">
+      <div class="r3-stack">
+        <section class="r3-blk"><header><h2>يُسلَّم اليوم</h2><span class="n">{{ d.due_today.length }}</span><a href="/atelier/orders" @click.prevent="go('/orders')">كل الطلبات</a></header>
+          <button v-for="r in d.due_today" :key="r.name" type="button" class="r3-row" @click="open(r.name)"><span class="r3-th"><img v-if="r.cover" :src="r.cover" alt="" loading="lazy"></span><span class="t"><b>{{ r.title }}</b><small>{{ r.customer }}<template v-if="r.column"> · {{ r.column }}</template></small></span><span v-if="r.left > 0.005 && r.left < r.amount" class="v num bad">الباقي {{ money(r.left) }}</span><span v-else-if="r.amount" class="v num">{{ money(r.amount) }}</span></button>
+          <p v-if="!d.due_today.length" class="r3-empty">لا تسليم اليوم.</p></section>
+        <section v-if="d.late.length" class="r3-blk"><header><h2>متأخرة</h2><span class="n bad">{{ d.late_count }}</span></header>
+          <button v-for="r in d.late" :key="r.name" type="button" class="r3-row" @click="open(r.name)"><span class="t"><b>{{ r.title }}</b><small>{{ r.customer }}<template v-if="r.column"> · {{ r.column }}</template></small></span><span class="r3-flag late">{{ lateWord(r.days) }}</span><span class="cl-btn sm">تغيير الموعد</span></button></section>
+        <section class="r3-blk"><header><h2>تنتظر قرارك</h2><span class="n">{{ decisions.length }}</span></header>
+          <button v-for="x in decisions" :key="x.key" type="button" class="r3-row" @click="x.run()"><span class="t"><b>{{ x.title }}</b><small>{{ x.sub }}</small></span><span v-if="x.flag" class="r3-flag" :class="x.tone">{{ x.flag }}</span><span class="cl-btn sm">{{ x.act }}</span></button>
+          <p v-if="!decisions.length" class="r3-empty">لا شيء ينتظرك الآن.</p></section>
+      </div>
+      <div class="r3-stack">
+        <section class="r3-blk r3-money"><span class="k">قُبض اليوم</span><div class="big num">{{ money(d.money.today) }}</div>
+          <span class="k2">{{ d.money.today_count ? d.money.today_count + ' دفعات' : 'لا دفعات بعد' }}<template v-for="(v, m) in d.money.modes" :key="m"> · {{ modeName(m) }} {{ money(v) }}</template></span>
+          <div class="r3-days" aria-label="المقبوض في الأيام السبعة الأخيرة"><div v-for="w in week" :key="w.date" :title="money(w.amount)"><i :class="{t: w.last}" :style="{height: w.h + 'px'}"></i><span>{{ w.day }}</span></div></div>
+          <div class="r3-lines"><div><span>في الصناديق</span><b class="num">{{ money(d.money.in_funds) }}</b></div><div><span>على العملاء</span><b class="num bad">{{ money(d.money.owed) }}</b></div><div><span>للموردين</span><b class="num">{{ money(d.money.payables) }}</b></div></div>
+          <a class="r3-link" href="/atelier/money" @click.prevent="go('/money')">المال والصناديق</a></section>
+        <section v-if="d.events.length" class="r3-blk"><header><h2>آخر ما حدث</h2></header>
+          <div v-for="e in d.events" :key="e.at + e.name" class="r3-row r3-ev"><i class="dot" :class="e.kind"></i><span class="t"><b>{{ e.text }}</b><small>{{ ago(e.at) }}<template v-if="e.by"> · {{ e.by }}</template></small></span></div></section>
+      </div>
+    </div>
+  </div>`,
+};
+
 const App = {
-  components: { ProjectsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { AskLayer, TodayPage, ProjectsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const loadBoot = async () => {
@@ -6007,7 +6091,18 @@ const App = {
       if ("serviceWorker" in navigator) navigator.serviceWorker.register("/atelier-sw.js", { scope: "/atelier" }).catch(() => {});
     });
     const isActive = (n) => n.match.includes(route.value.name);
-    const titles = { ds: "ds_title", "order-new": "of_title", customer: "c_title", customers: "c_title", order: "nav_orders", orders: "orders_title",
+    // the manager starts the day on «الرئيسية»; «/» (and an old bookmark) still opens the board for everyone else
+    const swap = (path) => { history.replaceState({}, "", BASE + path); state.path = location.pathname; state.query = new URLSearchParams(location.search); };
+    const toToday = () => { if (!state.boot) return;
+      if (route.value.name === "home" && state.boot.role === "manager" && !state.query.get("card")) swap("/today");
+      else if (route.value.name === "today" && state.boot.role !== "manager") swap("/orders"); };
+    watch(() => [route.value.name, !!state.boot], toToday, { immediate: true });
+    // N: a new order from anywhere (not while typing)
+    const onN = (e) => { if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || state.sheet || !state.boot?.can?.order) return;
+      const el = document.activeElement; if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      e.preventDefault(); state.sheet = { type: "order" }; };
+    onMounted(() => window.addEventListener("keydown", onN)); onBeforeUnmount(() => window.removeEventListener("keydown", onN));
+    const titles = { today: "nav_home", ds: "ds_title", "order-new": "of_title", customer: "c_title", customers: "c_title", order: "nav_orders", orders: "orders_title",
       money: "nav_money", box: "nav_box", suppliers: "nav_suppliers", supplier: "nav_suppliers", stock: "nav_stock", calc: "nav_calc", machines: "nav_machines", reports: "nav_reports", more: "nav_more", prices: "nav_prices", team: "nav_team", "board-settings": "nav_board_settings", settings: "nav_settings" };
     const back = () => (history.length > 1 ? history.back() : go("/"));
     const initials = (n) => String(n || "").split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join(" ");
@@ -6027,8 +6122,9 @@ const App = {
       <div class="cmyk" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="sb2-ws"><span class="brand-mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 1.5v21M1.5 12h21" stroke="currentColor" stroke-width="1.8"/><path d="M12 12V5.8A6.2 6.2 0 0 1 18.2 12Z M12 12v6.2A6.2 6.2 0 0 1 5.8 12Z" fill="currentColor"/></svg></span><span class="name"><b>{{ state.boot.company_label || t('app_name') }}</b><small>{{ t('app_name') }}</small></span></div>
       <button type="button" class="sb2-search" @click="state.palette = true"><Icon name="search" :size="15"/><span class="lbl">بحث</span><kbd class="lbl">Ctrl K</kbd></button>
-      <a v-for="n in NAV.filter(n => !n.need || state.boot.can[n.need])" :key="n.key" :data-tour="'nav-' + n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+(n.path==='/'?'':n.path)" @click.prevent="go(n.path)"
-        :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ t(n.label) }}</span><span v-if="n.key==='orders' && state.openOrders" class="nav-n">{{ state.openOrders }}</span></a>
+      <button v-if="state.boot.can.order" type="button" class="sb3-new" data-tour="new-order" title="طلب جديد (N)" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/><span class="lbl">طلب جديد</span><kbd class="lbl">N</kbd></button>
+      <a v-for="n in NAV.filter(n => (!n.need || state.boot.can[n.need]) && (!n.manager || state.boot.role === 'manager'))" :key="n.key" :data-tour="'nav-' + n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+(n.path==='/'?'':n.path)" @click.prevent="go(n.path)"
+        :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ n.text || t(n.label) }}</span><span v-if="n.key==='orders' && state.openOrders" class="nav-n">{{ state.openOrders }}</span></a>
       <div v-if="state.boot.can.finance" class="group">{{ t('nav_group_admin') }}</div>
       <a v-for="n in SECTION_NAV.filter(n => !['machines', 'team'].includes(n.key) && (!n.need || state.boot.can[n.need]))" :key="n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+n.path" @click.prevent="go(n.path)"
         :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ t(n.label) }}</span></a>
@@ -6052,7 +6148,8 @@ const App = {
         <button v-if="state.boot.can.order" type="button" class="cl-btn primary desktop-only tb-new-g" data-tour="new-order" title="N" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
       </header>
       <main id="main" tabindex="-1" style="outline:none">
-        <Board v-if="['home', 'orders', 'order-new'].includes(route.name)" :key="route.name === 'order-new' ? state.path : 'board'" :start-new="route.name === 'order-new'"/>
+        <TodayPage v-if="route.name==='today'"/>
+        <Board v-else-if="['home', 'orders', 'order-new'].includes(route.name)" :key="route.name === 'order-new' ? state.path : 'board'" :start-new="route.name === 'order-new'"/>
         <Board v-else-if="route.name==='order'" :key="'order-' + route.id" :open-card="route.id"/>
         <SimpleCustomers v-else-if="route.name==='customers' || route.name==='customer'" :key="state.path + state.query" :open-id="route.id"/>
         <div v-else-if="['money', 'reports', 'suppliers', 'supplier', 'calc', 'prices'].includes(route.name) && !state.boot.can.finance" class="noaccess"><h1>هذه الصفحة للمدير</h1><p class="muted">{{ ({money: 'المال والصناديق', reports: 'التقارير', suppliers: 'الموردون وديونهم', supplier: 'ملف المورد وديونه', calc: 'حاسبة التكلفة', prices: 'قائمة الأسعار والتكاليف والهوامش'})[route.name] }} للمدير فقط.</p><button type="button" class="cl-btn primary" @click="go('/')">العودة إلى الطلبات</button></div>
@@ -6072,7 +6169,8 @@ const App = {
     </div>
 
     <nav class="bottom-nav" :aria-label="t('app_name')">
-      <a href="/atelier" data-tour="nav-orders" :class="{active: ['home','orders','order'].includes(route.name)}" @click.prevent="go('/')"><Icon name="orders"/>{{ t('nav_orders') }}</a>
+      <a v-if="state.boot.role === 'manager'" href="/atelier/today" :class="{active: route.name==='today'}" @click.prevent="go('/today')"><Icon name="home"/>{{ t('nav_home') }}</a>
+      <a href="/atelier/orders" data-tour="nav-orders" :class="{active: ['home','orders','order'].includes(route.name)}" @click.prevent="go('/orders')"><Icon name="orders"/>{{ t('nav_orders') }}</a>
       <a class="fab" data-tour="new-order" href="/atelier/orders/new" @click.prevent="state.sheet = {type: 'order'}"><span class="fab-circle"><Icon name="plus" :size="22"/></span><span class="lbl">{{ t('new_order') }}</span></a>
       <a href="/atelier/customers" data-tour="nav-customers" :class="{active: ['customer','customers'].includes(route.name)}" @click.prevent="go('/customers')"><Icon name="users"/>{{ t('nav_customers') }}</a>
       <a v-if="state.boot.can.finance" href="/atelier/money" data-tour="nav-money" :class="{active: route.name==='money'}" @click.prevent="go('/money')"><Icon name="wallet"/>{{ t('nav_money_simple') }}</a>
@@ -6080,6 +6178,7 @@ const App = {
     </nav>
 
     <TourLayer/>
+    <AskLayer/>
     <PaymentSheet v-if="state.sheet && state.sheet.type==='payment'" :opts="state.sheet"/>
     <ExpenseSheet v-if="state.sheet && state.sheet.type==='expense'" :opts="state.sheet"/>
     <CustomerSheet2 v-if="state.sheet && state.sheet.type==='customer'" :opts="state.sheet"/>
