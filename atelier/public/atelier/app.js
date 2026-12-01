@@ -5087,7 +5087,9 @@ const CollectSheet = {
       try { await call("record_payment", { customer: o.customer, amount: got.value, mode_of_payment: mode.value, sales_order: o.order }, true);
         toast(left - got.value > 0.005 ? `سُجّل التحصيل — يبقى على العميل ${money(left - got.value)}` : "سُجّل التحصيل — خالص"); state.rev++; close(); }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
-    return { o, left, amount, mode, got, busy, err, close, save, money, state, modeLabel: (v) => (state.boot.modes || []).find((m) => m.value === v)?.label || v };
+    // delivered without money: nothing is recorded, the invoice stays owed on the customer
+    const owed = () => { toast(`سُلّم دون تحصيل — على ${o.customer_name} ${money(left)}`); state.rev++; close(); };
+    return { owed, o, left, amount, mode, got, busy, err, close, save, money, state, modeLabel: (v) => (state.boot.modes || []).find((m) => m.value === v)?.label || v };
   },
   components: { Icon },
   template: `
@@ -5100,7 +5102,7 @@ const CollectSheet = {
     </div>
     <aside class="f2-side"><div><span class="k">مجموع الطلب</span><span class="v">{{ money(o.total) }}</span></div><div><span class="k">دُفع من قبل</span><span class="v sm">{{ money(o.paid) }}</span></div>
       <div><span class="k">الباقي</span><span class="v bad">{{ money(left) }}</span></div><div><span class="k">يبقى بعد هذا</span><span class="v" :class="left - got > 0.005 ? 'bad' : 'ok'">{{ money(Math.max(0, left - got)) }}</span></div></aside></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy">{{ got > 0 ? 'تسجيل التحصيل' : 'تسليم بلا دفع' }}</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy">{{ got > 0 ? 'تسجيل التحصيل' : 'تسليم بلا دفع' }}</button><button type="button" class="cl-btn" :disabled="busy" @click="owed">لم أستلم شيئًا — يبقى دينًا</button></div>
   </form></div>`,
 };
 // cancelling an order / returning a delivered one (manager): never a deletion, always the reversing document
