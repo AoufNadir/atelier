@@ -6,3 +6,4 @@
 # Patches added in this section will be executed after doctypes are migrated
 atelier.patches.arabic_status_names
 atelier.patches.stage_status_names
+atelier.patches.manager_price_role

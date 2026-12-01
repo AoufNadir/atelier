@@ -3011,8 +3011,8 @@ table.t thead th, .cl-table th { background: var(--bg); color: var(--ink-3); fon
 .who-row .who-txt { min-width: 0; }
 .who-row .who-role, .who-row .who-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .side-size { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; margin-top: 6px; color: var(--nav-muted); font-size: var(--fs-cap); }
-.side-size .sz-host { position: relative; }
-.side-size .sz-pop { top: auto; bottom: calc(100% + 8px); inset-inline-end: auto; inset-inline-start: 0; }
+.side-size { position: relative; } .side-size .sz-host { position: static !important; }
+.side-size .sz-pop { top: auto !important; bottom: calc(100% + 8px) !important; left: 8px !important; right: 8px !important; width: auto !important; }  /* spans the sidebar, never past the screen edge */
 .sidebar.collapsed .side-size > span { display: none; }
 /* the past-works window grows with its rows and the page scrolls, so a list opened in the last row is never cut */
 .pj-sheet { overflow: visible; max-height: none; }
@@ -3684,8 +3684,6 @@ select.input,select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http:
 .page.sv,.page.bx2{max-width:none!important;padding-inline:24px!important}
 /* display-size popover opens beside the sidebar, never clipped by it */
 @media (min-width:1024px){
-  .side-size .sz-pop{position:fixed!important;bottom:72px!important;top:auto!important;right:calc(var(--sidebar-w) + 8px)!important;left:auto!important;inset-inline:auto!important;z-index:300}
-  .sidebar.collapsed .side-size .sz-pop{right:calc(var(--sidebar-w-collapsed) + 8px)!important}
   .sidebar.sb2{overflow-x:hidden}
 }
 

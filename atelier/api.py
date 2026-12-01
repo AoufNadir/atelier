@@ -169,7 +169,7 @@ def boot():
 		"can": {
 			"order": _can("Sales Order", "create") and not worker,
 			"customer": _can("Customer", "create") and not worker,
-			"prices": _can("Item Price", "write"),
+			"prices": _can("Item Price", "write") or role == "manager",
 			"payment": (_can("Payment Entry", "create") or role == "sales") and not worker,
 			"box": role == "sales" and not worker,
 			"deliver": _may_deliver(),

@@ -1763,8 +1763,10 @@ def customer_extras(name):
 		l.by = frappe.utils.get_fullname(l.owner)
 	months = frappe.db.sql("""select date_format(transaction_date, '%%Y-%%m') m, sum(grand_total) total from `tabSales Order`
 		where customer=%s and docstatus=1 and transaction_date >= %s group by m order by m""", (name, add_days(get_first_day(nowdate()), -150)), as_dict=True)
-	top = frappe.db.sql("""select coalesce(nullif(so.atelier_subject, ''), soi.item_name) what, count(distinct so.name) n from `tabSales Order` so
-		join `tabSales Order Item` soi on soi.parent=so.name where so.customer=%s and so.docstatus<2 group by what order by n desc limit 5""", name, as_dict=True)
+	# the services the customer asks for (not the jobs' titles); the catch-all «general work» item says nothing, so it is left out
+	top = frappe.db.sql("""select soi.item_name what, count(distinct so.name) n from `tabSales Order` so
+		join `tabSales Order Item` soi on soi.parent=so.name where so.customer=%s and so.docstatus<2 and soi.item_code != 'SRV-GENERAL'
+		group by soi.item_code, soi.item_name order by n desc limit 5""", name, as_dict=True)
 	return {"legal": {"nif": c.get("tax_id"), "rc": c.get("atelier_rc"), "nis": c.get("atelier_nis"), "ai": c.get("atelier_ai")},
 		"credit_limit": flt(c.get("atelier_credit_limit")), "tags": _jl(c.get("atelier_tags")), "contacts": _jl(c.get("atelier_contacts")),
 		"disabled": cint(c.get("disabled")), "tva_exempt": cint(frappe.db.get_value("Customer", name, "atelier_tva_exempt")),
@@ -1910,7 +1912,7 @@ def apply_tva(so):
 
 
 STAFF_ROLES = ["Sales User", "Projects User", "Stock User", "Purchase User"]
-MANAGER_ROLES = STAFF_ROLES + ["Sales Manager", "Accounts User", "Accounts Manager", "Item Manager", "Purchase Manager", "Projects Manager"]
+MANAGER_ROLES = STAFF_ROLES + ["Sales Manager", "Accounts User", "Accounts Manager", "Item Manager", "Purchase Manager", "Projects Manager", "Sales Master Manager"]  # Sales Master Manager: the price list (Item Price)
 # The workshop's four roles. Manager sees everything; sales works on orders, customers and payments but never
 # cost or profit; designer and printer see only the cards they are on, without prices.
 ROLE_GRANTS = {
