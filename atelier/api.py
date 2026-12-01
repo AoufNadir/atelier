@@ -1501,7 +1501,7 @@ def statement_pdf(name, from_date=None, to_date=None):
 		rows.append({**e, "balance": running})
 	from atelier.printing import TITLES, print_context
 
-	ctx = print_context(frappe._dict(doctype="Statement", company=company, customer=name, posting_date=to_date))
+	ctx = print_context(frappe._dict(doctype="Statement", name="", company=company, customer=name, posting_date=to_date))  # a statement has no number
 	html = frappe.render_template("templates/print/atelier_statement.html", {
 		"c": ctx, "rows": rows, "opening": opening, "closing": running, "titles": TITLES,
 		"from_date": formatdate(from_date, "dd/MM/yyyy"), "to_date": formatdate(to_date, "dd/MM/yyyy"),
