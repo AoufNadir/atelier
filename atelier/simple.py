@@ -425,7 +425,8 @@ def board_fields():
 
 
 def _is_manager():
-	return bool(frappe.has_permission("Item Price", "write"))
+	# a manager given from «الإعدادات ← الفريق» is a manager even where Item Price rights differ by ERPNext version
+	return app_role() == "manager" or bool(frappe.has_permission("Item Price", "write"))
 
 
 # new sites start with Arabic statuses; older sites keep the names they stored (all editable)
