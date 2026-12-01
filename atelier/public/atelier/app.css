@@ -4011,3 +4011,21 @@ button.r3-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .r3-dp .cp-side { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; }
 .r3-dp .cp-side > * { margin: 0 !important; }
 .r3-dp .cp-sts { display: inline-flex; gap: 10px; flex-wrap: wrap; }
+
+/* ---------- RAQMI 3 — «طلب جديد»: numbered sections, recent customers, a live summary ---------- */
+.r3-k { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; display: inline-grid; place-items: center; font-size: 12px; font-weight: 800; flex: none; }
+.r3-sh { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; margin-bottom: 10px; }
+.od-ch .r3-k { margin-inline-end: 2px; }
+.r3-recent { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.r3-recent .m { font-size: 12px; }
+.r3-chip { all: unset; box-sizing: border-box; cursor: pointer; height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font-size: 13px; font-weight: 700; color: var(--ink-2); display: inline-flex; align-items: center; }
+.r3-chip:hover { border-color: var(--primary); color: var(--primary); }
+.r3-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.r3-sum .od-pad { display: flex; flex-direction: column; }
+.r3-sl { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 13px; color: var(--ink-3); }
+.r3-sl b { color: var(--ink); font-weight: 700; } .r3-sl.warn, .r3-sl.warn b { color: #9A5B00; }
+.r3-tot { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 12px; }
+.r3-tot span { font-weight: 700; } .r3-tot b { font-size: 24px; font-weight: 800; color: var(--ink); }
+.od-kb { font-size: 12px; white-space: nowrap; }
+@media (max-width: 1023px) { .od-kb { display: none; } }
+.od .od-ch b { color: var(--ink); }
