@@ -84,6 +84,8 @@
     const usr = $("usr").value.trim();
     if (!usr) { say("اكتب بريدك أولًا، ثم اضغط «نسيت كلمة السر؟»."); $("usr").focus(); return; }
     try {
+      const ready = await fetch("/api/method/atelier.api.mail_ready").then((r) => r.json()).then((d) => d.message).catch(() => true);
+      if (!ready) { say("إرسال البريد غير مُفعَّل في هذا البرنامج، فلن تصل رسالة. اطلب من مدير المطبعة رابط كلمة سر جديدة من «الإعدادات ← الفريق»، أو يفعّل البريد من «الإعدادات ← البريد»."); return; }
       const body = new URLSearchParams({ cmd: "frappe.core.doctype.user.user.reset_password", user: usr });
       await fetch("/", { method: "POST", body });
       say("إن كان البريد مسجّلًا، تصله رسالة لاختيار كلمة سر جديدة. إن لم تصل، اطلب الرابط من مدير المطبعة.", true);
