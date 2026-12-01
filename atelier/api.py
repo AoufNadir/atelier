@@ -660,10 +660,21 @@ def _files(customer, res):
 	for dt, dn in attached:
 		by_dt.setdefault(dt, []).append(dn)
 	for dt, names in by_dt.items():
-		files += frappe.get_list("File",
-			filters={"attached_to_doctype": dt, "attached_to_name": ["in", names], "is_folder": 0},
-			fields=["name", "file_name", "file_url", "file_size", "is_private", "attached_to_doctype", "attached_to_name", "creation"],
-			order_by="creation desc", limit=200)
+		query = {
+			"filters": {"attached_to_doctype": dt, "attached_to_name": ["in", names], "is_folder": 0},
+			"fields": ["name", "file_name", "file_url", "file_size", "is_private", "attached_to_doctype", "attached_to_name", "creation"],
+			"order_by": "creation desc",
+			"limit": 200,
+		}
+		try:
+			batch = frappe.get_list("File", **query)
+		except UnicodeDecodeError:
+			from frappe.model.meta import clear_meta_cache
+
+			# The File permission query reads cached metadata for the user's readable DocTypes.
+			clear_meta_cache()
+			batch = frappe.get_list("File", **query)
+		files.extend(batch)
 	files.sort(key=lambda f: str(f.creation), reverse=True)
 	return files
 
