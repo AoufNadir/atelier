@@ -20,7 +20,7 @@
       "type": "image/png"
     },
     {
-      "src": "/assets/atelier/atelier/icon.svg",
+      "src": "/assets/atelier/atelier/icon.svg?v=2",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
