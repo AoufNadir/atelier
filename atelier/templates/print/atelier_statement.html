@@ -1,58 +1,90 @@
+{%- set fr = c.lang == "fr" -%}
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="{{ 'fr' if fr else 'ar' }}" dir="{{ 'ltr' if fr else 'rtl' }}">
 <head>
 <meta charset="utf-8">
 <link href="{{ c.font_url }}" rel="stylesheet">
 <style>
-  body { direction: rtl; font-family: "Cairo", "Noto Sans Arabic", "DejaVu Sans", sans-serif; font-size: 12px; color: #1D1630; margin: 24px; line-height: 1.6; }
+  body { direction: {{ 'ltr' if fr else 'rtl' }}; font-family: "Cairo", "Noto Sans Arabic", "DejaVu Sans", sans-serif; font-size: 11px; color: #0E1730; margin: 22px; line-height: 1.5; }
   table { width: 100%; border-collapse: collapse; }
-  .num { direction: ltr; unicode-bidi: embed; display: inline-block; white-space: nowrap; }
-  .brand { font-size: 18px; font-weight: 700; color: #0E1730; }
+  .num { direction: ltr; unicode-bidi: embed; white-space: nowrap; }
+  .brand { font-size: 17px; font-weight: 700; }
   .cmyk { display: table; width: 100%; height: 4px; margin-bottom: 14px; table-layout: fixed; } .cmyk i { display: table-cell; height: 4px; }
-  .muted { color: #5C5670; font-size: 11px; }
-  .title { font-size: 20px; font-weight: 600; text-align: left; }
-  .box { border: 1px solid #DCD6E8; border-radius: 6px; padding: 8px 10px; margin: 12px 0; }
-  .lines th { background: #F5F6F8; font-weight: 600; font-size: 12px; color: #3B4555; padding: 6px 8px; border-bottom: 1px solid #E3E6EB; text-align: right; }
-  .lines td { padding: 6px 8px; border-bottom: 1px solid #ECE9F3; }
-  .lines .n { text-align: left; white-space: nowrap; }
-  .lines tr.item td { border-bottom: 0; padding: 0 8px 4px 8px; font-size: 11px; color: #5C5670; }
-  .lines tr.item td:nth-child(2) { padding-inline-start: 22px; }
-  .lines tr.sum td { font-weight: 600; border-top: 2px solid #1D1630; }
-  .demo { background: #FFF4E5; color: #8A4B00; text-align: center; padding: 4px; margin-bottom: 10px; font-size: 11px; }
-  .closing { font-size: 15px; font-weight: 600; margin-top: 12px; }
+  .muted { color: #5B6680; font-size: 10.5px; }
+  .title { font-size: 20px; font-weight: 700; text-align: {{ 'right' if fr else 'left' }}; }
+  .period { text-align: {{ 'right' if fr else 'left' }}; }
+  .box { border: 1px solid #DCD9D2; border-radius: 6px; padding: 8px 12px; margin: 12px 0; }
+  .kpis td { width: 25%; border: 1px solid #DCD9D2; padding: 7px 10px; vertical-align: top; }
+  .kpis .k { display: block; color: #5B6680; font-size: 10px; }
+  .kpis b { font-size: 13px; }
+  .lines { margin-top: 12px; }
+  .lines th:not(:nth-child(3)), .lines td:not(:nth-child(3)) { width: 1%; white-space: nowrap; }
+  .kpis b, .kpis .num { white-space: nowrap; }
+  .lines th { background: #F2F1ED; font-weight: 700; font-size: 10px; color: #38425A; padding: 6px 6px; border-bottom: 1px solid #D8D5CE; text-align: {{ 'left' if fr else 'right' }}; white-space: nowrap; }
+  .lines td { padding: 5px 6px; vertical-align: top; }
+  .lines .n { text-align: {{ 'right' if fr else 'left' }}; white-space: nowrap; }
+  .lines tr.doc td { border-top: 1px solid #E7E5E0; padding-top: 7px; }
+  .lines tr.doc .what { font-weight: 700; }
+  .lines tr.item td { color: #38425A; padding-top: 2px; padding-bottom: 2px; }
+  .lines tr.item .what { padding-{{ 'left' if fr else 'right' }}: 16px; }
+  .lines tr.open td, .lines tr.sum td { font-weight: 700; background: #FAF9F7; }
+  .lines tr.sum td { border-top: 2px solid #0E1730; }
+  .demo { background: #FFF4E5; color: #8A4B00; text-align: center; padding: 4px; margin-bottom: 10px; font-size: 10.5px; }
+  .closing { font-size: 14px; font-weight: 700; margin-top: 12px; }
 </style>
 </head>
 <body>
+{%- set L = {
+  "title": "Relevé de compte" if fr else "كشف حساب", "from": "Du" if fr else "من", "to": "au" if fr else "إلى",
+  "customer": "Client" if fr else "العميل", "phone": "Tél" if fr else "الهاتف",
+  "open": "Solde initial" if fr else "الرصيد الافتتاحي", "billed": "Total facturé" if fr else "مجموع الفواتير",
+  "paid": "Total réglé" if fr else "مجموع المدفوع", "close": "Solde final" if fr else "الرصيد الختامي",
+  "date": "Date" if fr else "التاريخ", "piece": "Pièce" if fr else "المستند", "desc": "Désignation" if fr else "البيان",
+  "qty": "Qté" if fr else "الكمية", "pu": "P.U." if fr else "سعر الوحدة", "amount": "Montant" if fr else "المبلغ",
+  "debit": "Débit" if fr else "عليه", "credit": "Crédit" if fr else "له", "bal": "Solde" if fr else "الرصيد",
+  "total": "Total de la période" if fr else "مجموع الفترة",
+  "owes": "à régler par le client" if fr else "على العميل", "credit_word": "en faveur du client" if fr else "للعميل عندنا", "clear": "compte soldé" if fr else "الحساب خالص",
+} -%}
+{%- macro m(v) -%}<span class="num">{{ dz_money(v, c.lang) }}</span>{%- endmacro -%}
 <div class="cmyk"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#1A1A1A"></i></div>
-{% if c.is_demo %}<div class="demo">وثيقة تجريبية — الأسماء والأرقام وهمية</div>{% endif %}
+{% if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
 <table><tr>
   <td style="width:60%;vertical-align:top">
-    {% if c.company.logo %}<img src="{{ c.company.logo }}" style="max-height:60px;max-width:180px"><br>{% endif %}
+    {% if c.company.logo %}<img src="{{ c.company.logo }}" style="max-height:56px;max-width:170px"><br>{% endif %}
     <div class="brand">{{ c.company.name }}</div>
     {% if c.company.address %}<div class="muted">{{ c.company.address }}</div>{% endif %}
+    {% if c.company.phone %}<div class="muted">{{ L.phone }} : <span class="num">{{ c.company.phone }}</span></div>{% endif %}
     {%- set ids = [("RC", c.company.rc), ("NIF", c.company.tax_id), ("NIS", c.company.nis), ("AI", c.company.ai)] | selectattr(1) | list %}
-      {%- if ids %}<div class="muted">{% for k, v in ids %}<span class="num">{{ k }}: {{ v }}</span>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+      {%- if ids %}<div class="muted">{% for k, v in ids %}<span class="num">{{ k }} : {{ v }}</span>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
   </td>
   <td style="vertical-align:top">
-    <div class="title">كشف حساب</div>
-    <div class="muted" style="text-align:left">من <span class="num">{{ from_date }}</span> إلى <span class="num">{{ to_date }}</span></div>
+    <div class="title">{{ L.title }}</div>
+    <div class="muted period">{{ L.from }} <span class="num">{{ from_date }}</span> {{ L.to }} <span class="num">{{ to_date }}</span></div>
   </td>
 </tr></table>
-<div class="box"><div class="muted">العميل</div><div style="font-weight:600;font-size:14px">{{ c.customer.name }}</div>
+<div class="box"><span class="muted">{{ L.customer }}</span><div style="font-weight:700;font-size:14px">{{ c.customer.name }}</div>
   {% if c.customer.address %}<div class="muted">{{ c.customer.address }}</div>{% endif %}
-  {% if c.customer.phone %}<div class="muted">الهاتف: <span class="num">{{ c.customer.phone }}</span></div>{% endif %}</div>
+  {% if c.customer.phone %}<div class="muted">{{ L.phone }} : <span class="num">{{ c.customer.phone }}</span></div>{% endif %}</div>
+<table class="kpis"><tr>
+  <td><span class="k">{{ L.open }}</span><b>{{ m(opening) }}</b></td>
+  <td><span class="k">{{ L.billed }}</span><b>{{ m(debit) }}</b></td>
+  <td><span class="k">{{ L.paid }}</span><b>{{ m(credit) }}</b></td>
+  <td><span class="k">{{ L.close }}</span><b>{{ m(closing) }}</b></td>
+</tr></table>
 <table class="lines">
-  <thead><tr><th>التاريخ</th><th>المستند</th><th class="n">مدين (عليه)</th><th class="n">دائن (له)</th><th class="n">الرصيد</th></tr></thead>
+  <thead><tr><th>{{ L.date }}</th><th>{{ L.piece }}</th><th>{{ L.desc }}</th><th class="n">{{ L.qty }}</th><th class="n">{{ L.pu }}</th><th class="n">{{ L.amount }}</th><th class="n">{{ L.debit }}</th><th class="n">{{ L.credit }}</th><th class="n">{{ L.bal }}</th></tr></thead>
   <tbody>
-    <tr><td></td><td>الرصيد الافتتاحي</td><td></td><td></td><td class="n">{{ dz_money(opening) }}</td></tr>
-    {% for r in rows %}<tr><td><span class="num">{{ frappe.utils.formatdate(r.posting_date, "dd/MM/yyyy") }}</span></td>
-      <td><b>{{ r.label or titles.get(r.voucher_type, r.voucher_type) }}</b> <span class="num muted">{{ r.voucher_no }}</span></td>
-      <td class="n">{{ dz_money(r.debit) if r.debit else "" }}</td><td class="n">{{ dz_money(r.credit) if r.credit else "" }}</td>
-      <td class="n">{{ dz_money(r.balance) }}</td></tr>
-      {% for l in r.lines %}<tr class="item"><td></td><td colspan="4">{{ l.what }} — <span class="num">{{ frappe.utils.fmt_money(l.qty, precision=0) if l.qty == l.qty|int else l.qty }}</span> {{ l.uom }} × <span class="num">{{ dz_money(l.rate) }}</span> = <span class="num"><b>{{ dz_money(l.amount) }}</b></span></td></tr>{% endfor %}{% endfor %}
-    <tr class="sum"><td></td><td>المجموع</td><td class="n">{{ dz_money(debit) }}</td><td class="n">{{ dz_money(credit) }}</td><td class="n">{{ dz_money(closing) }}</td></tr>
+    <tr class="open"><td></td><td></td><td>{{ L.open }}</td><td></td><td></td><td></td><td></td><td></td><td class="n">{{ m(opening) }}</td></tr>
+    {% for r in rows %}
+    <tr class="doc"><td><span class="num">{{ frappe.utils.formatdate(r.posting_date, "dd/MM/yyyy") }}</span></td><td class="muted" style="white-space:nowrap">{{ r.piece }}</td>
+      <td class="what">{{ r.label }}</td><td></td><td></td><td></td>
+      <td class="n">{{ m(r.debit) if r.debit else "" }}</td><td class="n">{{ m(r.credit) if r.credit else "" }}</td><td class="n">{{ m(r.balance) }}</td></tr>
+    {% for l in r.lines %}<tr class="item"><td></td><td></td><td class="what">{{ l.what }}</td>
+      <td class="n"><span class="num">{{ (l.qty | int) if l.qty == (l.qty | int) else l.qty }}</span> {{ l.uom }}</td><td class="n">{{ m(l.rate) }}</td><td class="n">{{ m(l.amount) }}</td><td></td><td></td><td></td></tr>{% endfor %}
+    {% endfor %}
+    <tr class="sum"><td></td><td></td><td>{{ L.total }}</td><td></td><td></td><td></td><td class="n">{{ m(debit) }}</td><td class="n">{{ m(credit) }}</td><td class="n">{{ m(closing) }}</td></tr>
   </tbody>
 </table>
-<div class="closing">الرصيد الختامي: {{ dz_money(closing if closing >= 0 else -closing) }} — {{ "عليه" if closing > 0.005 else ("له" if closing < -0.005 else "الحساب خالص") }}</div>
+<div class="closing">{{ L.close }} : {{ m(closing if closing >= 0 else -closing) }} — {{ L.owes if closing > 0.005 else (L.credit_word if closing < -0.005 else L.clear) }}</div>
 </body>
 </html>

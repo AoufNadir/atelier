@@ -1478,27 +1478,41 @@ def create_item(data):
 		atelier_category=item.atelier_category)])[0]
 
 
-def _statement_detail(vtype, vno):
+def _statement_detail(vtype, vno, lang="ar"):
 	"""What a statement line was, in the customer's words: the job and its items with their prices, or the payment."""
 	from frappe.utils import strip_html
 
+	from atelier.printing import WORDS, item_name
+
+	fr = lang == "fr"
+	w = WORDS[lang]
+	num = (vno.rsplit("-", 1)[-1].lstrip("0") or vno) if "-" in vno else vno
 	if vtype == "Sales Invoice":
-		inv = frappe.db.get_value("Sales Invoice", vno, ["is_return", "remarks"], as_dict=True) or {}
-		items = frappe.get_all("Sales Invoice Item", filters={"parent": vno}, fields=["item_name", "description", "qty", "uom", "rate", "amount", "sales_order"],
+		inv = frappe.db.get_value("Sales Invoice", vno, ["is_return"], as_dict=True) or {}
+		items = frappe.get_all("Sales Invoice Item", filters={"parent": vno}, fields=["item_code", "item_name", "description", "qty", "uom", "rate", "amount", "sales_order"],
 			order_by="idx asc")
-		orders = [o for o in dict.fromkeys(i.sales_order for i in items if i.sales_order)]
-		subject = "، ".join(filter(None, (frappe.db.get_value("Sales Order", o, "atelier_subject") for o in orders)))
-		lines = [{"what": (strip_html(i.description or "").strip() or i.item_name)[:160], "qty": abs(flt(i.qty)), "uom": i.uom or "",
-			"rate": flt(i.rate), "amount": abs(flt(i.amount))} for i in items]
-		return {"label": ("إرجاع: " if inv.get("is_return") else "") + (subject or "فاتورة"), "lines": lines}
+		orders = list(dict.fromkeys(i.sales_order for i in items if i.sales_order))
+		subject = ", ".join(filter(None, (frappe.db.get_value("Sales Order", o, "atelier_subject") for o in orders)))
+		lines = []
+		for i in items:
+			what = item_name(i, lang) if fr else ""
+			what = what if fr and what != i.item_name else (strip_html(i.description or "").strip() or i.item_name)
+			lines.append({"what": what[:160], "qty": abs(flt(i.qty)), "uom": w["units"].get(i.uom, i.uom or ""), "rate": flt(i.rate), "amount": abs(flt(i.amount))})
+		kind = ("Avoir" if inv.get("is_return") else "Facture") if fr else ("فاتورة دائنة" if inv.get("is_return") else "فاتورة")
+		return {"piece": f"{kind} {num}", "label": subject or kind, "lines": lines}
 	if vtype == "Payment Entry":
-		pe = frappe.db.get_value("Payment Entry", vno, ["mode_of_payment", "payment_type", "reference_no"], as_dict=True) or {}
-		mode = dict(all_modes()).get(pe.get("mode_of_payment"), pe.get("mode_of_payment") or "")
-		return {"label": ("ردّ مبلغ" if pe.get("payment_type") == "Pay" else "دفعة") + (f" — {mode}" if mode else ""), "lines": []}
+		pe = frappe.db.get_value("Payment Entry", vno, ["mode_of_payment", "payment_type"], as_dict=True) or {}
+		m = pe.get("mode_of_payment") or ""
+		mode = w["modes"].get(m) or (m if fr else dict(all_modes()).get(m, m))
+		back = pe.get("payment_type") == "Pay"
+		word = ("Remboursement" if back else "Règlement") if fr else ("ردّ مبلغ" if back else "دفعة")
+		return {"piece": f"{'Reçu' if fr else 'وصل'} {num}", "label": word + (f" — {mode}" if mode else ""), "lines": []}
 	if vtype == "Journal Entry":
-		remark = frappe.db.get_value("Journal Entry", vno, "user_remark") or ""
-		return {"label": remark.strip()[:140] or "قيد", "lines": []}
-	return {"label": "", "lines": []}
+		remark = (frappe.db.get_value("Journal Entry", vno, "user_remark") or "").strip()[:140]
+		if fr:
+			remark = "Solde antérieur" if remark.startswith(("عمل سابق", "دين سابق", "رصيد افتتاحي")) else ("Correction" if remark.startswith("تصحيح") else (remark if remark.isascii() else "Écriture"))
+		return {"piece": f"{'Écr.' if fr else 'قيد'} {num}", "label": remark or ("Écriture" if fr else "قيد"), "lines": []}
+	return {"piece": vno, "label": "", "lines": []}
 
 
 @frappe.whitelist()
@@ -1514,6 +1528,9 @@ def statement_pdf(name, from_date=None, to_date=None):
 	company = _company()
 	to_date = getdate(to_date or nowdate())
 	from_date = getdate(from_date or add_months(to_date, -12))
+	from atelier.printing import doc_lang
+
+	lang = doc_lang(frappe._dict(doctype="Statement", customer=name))
 	opening = flt(frappe.db.sql("""select sum(debit - credit) from `tabGL Entry` where party_type='Customer' and party=%s
 		and company=%s and is_cancelled=0 and posting_date < %s""", (name, company, from_date))[0][0])
 	rows, running = [], opening
@@ -1521,7 +1538,7 @@ def statement_pdf(name, from_date=None, to_date=None):
 			"posting_date": ["between", [from_date, to_date]]}, fields=["posting_date", "voucher_type", "voucher_no", "debit", "credit"],
 			order_by="posting_date asc, creation asc"):
 		running += flt(e.debit) - flt(e.credit)
-		rows.append({**e, "balance": running, **_statement_detail(e.voucher_type, e.voucher_no)})
+		rows.append({**e, "balance": running, **_statement_detail(e.voucher_type, e.voucher_no, lang)})
 	from atelier.printing import TITLES, print_context
 
 	ctx = print_context(frappe._dict(doctype="Statement", name="", company=company, customer=name, posting_date=to_date))  # a statement has no number
@@ -1530,8 +1547,8 @@ def statement_pdf(name, from_date=None, to_date=None):
 		"from_date": formatdate(from_date, "dd/MM/yyyy"), "to_date": formatdate(to_date, "dd/MM/yyyy"),
 		"debit": sum(flt(r["debit"]) for r in rows), "credit": sum(flt(r["credit"]) for r in rows),
 	})
-	frappe.local.response.filename = f"كشف حساب {doc.customer_name}.pdf"
-	frappe.local.response.filecontent = get_pdf(html)
+	frappe.local.response.filename = (f"Releve de compte {doc.customer_name}.pdf" if lang == "fr" else f"كشف حساب {doc.customer_name}.pdf")
+	frappe.local.response.filecontent = get_pdf(html, {"orientation": "Landscape"})  # nine columns: the page lies flat
 	frappe.local.response.type = "pdf"
 
 

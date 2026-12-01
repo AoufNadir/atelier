@@ -2451,7 +2451,9 @@ const SimpleCustomers = {
         out.push({ key, label: new Intl.DateTimeFormat("ar", { month: "short" }).format(m), total: (d.value?.months || []).find((x) => x.m === key)?.total || 0 }); } return out; });
     const maxMonth = computed(() => Math.max(1, ...months6.value.map((m) => m.total)));
     const stTo = ref(todayISO()), stFrom = ref(isoOf(new Date(parseDate(todayISO()).getFullYear(), parseDate(todayISO()).getMonth() - 3, 1)));
-    const statementUrl = computed(() => (d.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(d.value.name)}&from_date=${stFrom.value}&to_date=${stTo.value}` : "#"));
+    // the statement's language: the customer's document language unless chosen here
+    const stLang = ref("");
+    const statementUrl = computed(() => (d.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(d.value.name)}&from_date=${stFrom.value}&to_date=${stTo.value}&lang=${stLang.value || d.value.doc_lang || "ar"}` : "#"));
     const sendStatement = () => { window.open(statementUrl.value, "_blank", "noopener");
       const text = `السلام عليكم ${d.value.customer_name}،\nنرسل لكم كشف حسابكم من ${date(stFrom.value)} إلى ${date(stTo.value)}.\nالرصيد الحالي: ${fig(Math.max(0, d.value.balance))} دج.\n${state.boot.company_label || ""}`;
       window.open(waLink(d.value.mobile_no) + "?text=" + encodeURIComponent(text), "_blank", "noopener"); };
@@ -2590,7 +2592,7 @@ const SimpleCustomers = {
     if (sel.value) open(sel.value);
     return { s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
-      doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, addLog, months6, maxMonth, stFrom, stTo, statementUrl, sendStatement, STATE_DOT,
+      doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, addLog, months6, maxMonth, stFrom, stTo, stLang, statementUrl, sendStatement, STATE_DOT,
       owesNow, TABS, labelStyle, isImg, waLink, money, fig, date, ago, state, go, t,
       pv, pvd, peek, biggest, ageing, topCustomers, num, all,
       account, remaining, showNote, chips, gGroup, gSort, gAll, groupOf, galleryJobs, gGroups, gallery2, specOf, unitOf, coverOf, picking, picked, togglePick, startShare, makeShare, endShare, shareBox, fk, fq, fsel, verOpen, FILE_KINDS, kindOf, verOf, kindCount, fileGroups, shownGroups, setKind, fmenu, KIND_LABEL, delCustFile, fileSize, viewFile, allFiles, extOf, jf, jobChips, stOpen, logAll, filesAll, closeCustomer, jq, hview, openYears, viewer, jobs, imagesOf, thumbOf, years, yearOpen, stOf, payWord, gallery, showImages, openCard, initial, finalName, openCount, folderLink, inkOn };
@@ -2658,6 +2660,7 @@ const SimpleCustomers = {
               <div v-if="stOpen" class="cl-pop cp-stpop" @click.stop>
                 <b>كشف حساب {{ d.customer_name }}</b>
                 <div class="cp-stdates"><label class="cl-fgroup"><span>من</span><input type="date" class="input" v-model="stFrom"></label><label class="cl-fgroup"><span>إلى</span><input type="date" class="input" v-model="stTo"></label></div>
+                <div class="cl-fgroup"><span>اللغة</span><div class="cl-seg"><button type="button" :aria-pressed="(stLang || d.doc_lang || 'ar') === 'ar'" @click="stLang = 'ar'">العربية</button><button type="button" :aria-pressed="(stLang || d.doc_lang || 'ar') === 'fr'" @click="stLang = 'fr'">Français</button></div></div>
                 <div class="btn-row"><a class="cl-btn primary sm" target="_blank" rel="noopener" :href="statementUrl" @click="stOpen = false">تحميل PDF</a>
                   <button v-if="waLink(d.mobile_no)" type="button" class="cl-btn sm" @click="sendStatement(); stOpen = false">إرسال بواتساب</button></div>
                 <span v-if="waLink(d.mobile_no)" class="muted cp-small">واتساب لا يقبل الإرفاق من رابط: يُحمَّل الملف ثم أرفقه في المحادثة.</span></div></div>
