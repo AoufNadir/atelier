@@ -892,7 +892,7 @@ const loadMats = async () => { if (matState.list || matState.loading) return; ma
 const BoardPanel = {
   props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill"], emits: ["close", "saved", "move"], components: { Icon, Avatar, CustomerField, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
-    const f = reactive({ customer: props.preset || null, phone: "", type: "Individual", subject: "", lines: [newLine()], advance: "", due: isoIn(0), assignee: "", tags: [], column: null, mode: "Cash", description: "", checklist: [], cover_color: "", coverIdx: -1 });
+    const f = reactive({ from_archive: null, customer: props.preset || null, phone: "", type: "Individual", subject: "", lines: [newLine()], advance: "", due: isoIn(0), assignee: "", tags: [], column: null, mode: "Cash", description: "", checklist: [], cover_color: "", coverIdx: -1 });
     // opened from any page: the board settings come with it, or are fetched once
     const cfg = ref(null);
     onMounted(async () => { if (props.mode === "new" && !props.columns) { try { cfg.value = (await call("board2")).config; } catch { /* columns stay empty */ } } });
@@ -1009,7 +1009,7 @@ const BoardPanel = {
           customer: f.customer?.name || null, subject: f.subject.trim(), new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, type: f.type },
           lines: filled.value.map((l) => ({ text: l.text.trim(), item_code: l.item_code, qty: +l.qty, rate: l.rate === "" ? null : +l.rate,
             unit: l.unit, width: +l.width || 0, height: +l.height || 0, length: +l.length || 0, pieces: +l.qty, category: l.category || null, material: l.material || null, per: +l.per || 1 })),
-          status: f.status, labels: f.labels, checklist: (f.checklist || []).map((c) => c.text), description: f.description || "", advance: +f.advance || 0, mode: f.mode, delivery_date: f.due, assignee: f.assignee, tags: f.tags, column: f.column,
+          from_archive: f.from_archive || null, status: f.status, labels: f.labels, checklist: (f.checklist || []).map((c) => c.text), description: f.description || "", advance: +f.advance || 0, mode: f.mode, delivery_date: f.due, assignee: f.assignee, tags: f.tags, column: f.column,
         }) }, true);
         let coverUrl = "";
         if (res?.sales_order && queued.value.length) {
@@ -1068,12 +1068,13 @@ const BoardPanel = {
       if (q.customer) { f.customer = q.customer; pickCust.value = false; }
       else if (q.new_customer) { newName.value = q.new_customer; nextTick(() => { const el = document.getElementById("qo-customer"); if (el) el.value = q.new_customer; }); }
       if (q.due) f.due = q.due;
+      if (q.from_archive) { f.from_archive = q.from_archive; f.description = q.description || ""; f.due = null; }
       const it = q.item && (state.boot.items || []).find((x) => x.item_code === q.item.item_code);
       const l = f.lines[0];
       if (it) pick(l, it); else if (q.item) l.text = q.item.item_name;
       if (q.qty) l.qty = q.qty;
       if (q.total) { l.rate = Math.round((q.total / (q.qty || 1)) * 100) / 100; l.auto = false; }
-      f.subject = [it ? it.item_name.replace(/\s*\(.*?\)\s*/g, " ").split("/").pop().trim() : "", q.size || ""].filter(Boolean).join(" ");
+      f.subject = q.subject || [it ? it.item_name.replace(/\s*\(.*?\)\s*/g, " ").split("/").pop().trim() : "", q.size || ""].filter(Boolean).join(" ");
     });
     watch(() => [JSON.stringify(draftPick(f)), newName.value], () => {
       if (props.edit) return;
@@ -1163,6 +1164,10 @@ const BoardPanel = {
     const stages = computed(() => boardCols.value.filter((c) => !c.archive));
     const stageAt = computed(() => Math.max(0, stages.value.findIndex((c) => c.id === f.column)));
     const nextStage = computed(() => { const n = stages.value[stageAt.value + 1]; return n && !n.deliver ? n : null; });
+    // an order made by mistake, even delivered and invoiced: everything it created goes (refused if money was taken)
+    const purgeIt = async () => { hdPop.value = null;
+      if (!confirm(`حذف «${f.subject || ed.value?.title || ""}» نهائيًا؟\nتُلغى وتُحذف فاتورته وبون تسليمه والطلب نفسه، ويعود رصيد العميل كما كان قبله. لا رجعة في ذلك.\nاستعمله للطلب المُنشأ بالخطأ فقط.`)) return;
+      try { await call("purge_mistaken_order", { name: props.edit }, true); toast("حُذف الطلب نهائيًا"); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
     const closeEdit = async () => { if (ready.value && sv.value !== "error") await flush(); emit("close"); };
     // header actions of an opened card
     const hdPop = ref(null);
@@ -1218,7 +1223,7 @@ const BoardPanel = {
     const addFrom = (it) => { const last = f.lines[f.lines.length - 1]; const l = last && !last.text.trim() ? last : (f.lines.push(newLine()), f.lines[f.lines.length - 1]); pick(l, it); };
     const initialOf = (t) => (String(t || "?").trim()[0] || "?").toUpperCase();
     const folderHint = () => setTimeout(() => toast("إن لم يُفتح المجلد فأداة «فتح المجلد» غير مثبتة على هذا الحاسوب — استعمل «نسخ المسار»"), 1500);
-    return { ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { purgeIt, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
@@ -1240,9 +1245,10 @@ const BoardPanel = {
               <button v-if="!worker" type="button" class="tm-pop-row" @click="templateIt"><Icon name="grid" :size="15"/>حفظ كقالب</button>
               <button v-if="!worker" type="button" class="tm-pop-row" @click="archiveIt"><Icon name="box" :size="15"/>أرشفة</button>
               <button v-if="ed.can_delete" type="button" class="tm-pop-row tm3-danger" @click="deleteIt"><Icon name="trash" :size="15"/>حذف البطاقة</button>
-              <span v-else-if="!worker" class="m tm3-hint">عليها دفعة أو تسليم، فلا تُحذف. الأرشفة تُخفيها من اللوحة فقط: الدفعة والدين يبقيان على العميل.</span></div></span>
+              <span v-else-if="!worker" class="m tm3-hint">عليها دفعة أو تسليم، فلا تُحذف. الأرشفة تُخفيها من اللوحة فقط: الدفعة والدين يبقيان على العميل.</span>
+              <button v-if="!ed.can_delete && canTag" type="button" class="tm-pop-row tm3-danger" @click="purgeIt"><Icon name="trash" :size="15"/>حذف نهائي — أُنشئ بالخطأ</button></div></span>
         </template>
-        <div v-else><h2 id="od-h">طلب جديد</h2><span class="m">{{ colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
+        <div v-else><h2 id="od-h">طلب جديد</h2><span class="m">{{ f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
         <button type="button" class="od-x" aria-label="إغلاق" @click="editing ? closeEdit() : $emit('close')"><Icon name="x" :size="18"/></button></header>
       <template v-if="editing && ed && stages.length > 1"><div class="tk-perf" aria-hidden="true"></div>
       <nav class="tk-stamps" aria-label="مراحل الطلب"><template v-for="(c, i) in stages" :key="c.id"><span v-if="i" class="tk-ln" :class="{done: i <= stageAt}"></span>
@@ -4113,9 +4119,10 @@ const ProjectsPage = {
       re.value = null; try { arch.value = await call("archive_work", { name: p.id }); } catch (e) { arch.value = null; toast(e.message, "error"); } };
     // the shop sorts its archive: still in progress, waiting for the customer, or delivered with money still owed
     const re = ref(null);
-    const RE = { active: ["قيد الإنجاز", "يصير طلبًا في لوحة الطلبات، في العمود الذي تختاره، وتنتقل معه صوره ووصفه."],
-      waiting: ["ينتظر موافقة العميل", "يصير طلبًا في عمود موافقة العميل، وتنتقل معه صوره ووصفه."],
-      owed: ["سُلّم ولم يُدفع كاملًا", "يبقى عملًا سابقًا، ويُسجَّل الباقي دينًا سابقًا على العميل بتاريخ العمل. لا يدخل صندوق اليوم."] };
+    const RE = { owed: ["سُلّم ولم يُدفع كاملًا", "يبقى عملًا سابقًا، ويُسجَّل الباقي دينًا سابقًا على العميل بتاريخ العمل. لا يدخل صندوق اليوم."] };
+    // in progress or waiting: the new-order window itself, prefilled, to price it and pick its column; its images follow
+    const toOrders = () => { const a = arch.value; arch.value = null; re.value = null;
+      state.sheet = { type: "order", fill: { from_archive: a.id, customer: { name: a.customer, customer_name: a.customer_name }, subject: a.title, description: a.description } }; };
     const startRe = (k) => { re.value = { state: k, amount: "", paid: "", column: (s.data?.stages?.columns || [])[0]?.id || "", busy: false, err: null }; };
     const saveRe = async () => { const r = re.value; r.err = null; r.busy = true;
       try { const out = await call("reclassify_archive", { name: arch.value.id, state: r.state, amount: +r.amount || 0, paid: +r.paid || 0, column: r.column || null }, true);
@@ -4144,7 +4151,7 @@ const ProjectsPage = {
     const AV = ["#0B72B5", "#0B3D91", "#1D7C3A", "#9A4A06", "#7A2E8E", "#155E75", "#4A3F8C"];
     const avColor = (t) => AV[[...String(t || "")].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AV.length];
     const pickC = (c) => { cust.value = c; cpOpen.value = false; cq.value = ""; tab.value = c ? "all" : "active"; };
-    return { re, RE, startRe, saveRe, arch, isPic, s, load, cust, tab, pay, q, cq, entry, menu, manager, customers, counts, list, owedDone, sel, pick, initials, openP, newOrder, statementUrl, payNow, delPast, dateTxt, money, dueWord, PROJ_TABS, pdfUrl, go, state,
+    return { re, RE, startRe, saveRe, toOrders, arch, isPic, s, load, cust, tab, pay, q, cq, entry, menu, manager, customers, counts, list, owedDone, sel, pick, initials, openP, newOrder, statementUrl, payNow, delPast, dateTxt, money, dueWord, PROJ_TABS, pdfUrl, go, state,
       cpOpen, more, sort, shown, owedAll, paidDone, doneN, stBadge, late, today, avColor, pickC };
   },
   template: `
@@ -4191,7 +4198,7 @@ const ProjectsPage = {
           <img v-if="isPic(f)" :src="f.file_url" alt="" loading="lazy"><span v-else class="aw-ext">{{ (f.file_name.split('.').pop() || '').toUpperCase() }}</span><small>{{ f.file_name }}</small></a></div></div>
       <div class="sh-foot"><button type="button" class="cl-btn" @click="arch = null">إغلاق</button>
         <template v-if="manager && arch.archive && !re && !arch.loading"><span class="spacer"></span><span class="m aw-ask">حالته الحقيقية:</span>
-          <div class="btn-row"><button v-for="(v, k) in RE" :key="k" type="button" class="cl-btn" @click="startRe(k)">{{ v[0] }}</button></div></template></div></div></div>
+          <div class="btn-row"><button type="button" class="cl-btn primary" @click="toOrders">انقله إلى الطلبات وسعّره</button><button type="button" class="cl-btn" @click="startRe('owed')">{{ RE.owed[0] }}</button></div></template></div></div></div>
     <div class="pj-body">
       <section v-if="sel" class="pj-cust">
         <span class="pj-av lg" :style="{background: avColor(sel.name)}">{{ initials(sel.name) }}</span>

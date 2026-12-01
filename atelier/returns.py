@@ -256,7 +256,6 @@ def create_return(name, qtys, refund_mode=None, reason=""):
 
 
 # imported last: atelier.api imports this module at its end, so the import must not run before our functions exist
-from atelier import api  # noqa: E402
 
 
 @frappe.whitelist(methods=["POST"])
@@ -289,3 +288,54 @@ def cancel_payment(name, reason=""):
 	if order:
 		_log(order, text)
 	return {"cancelled": pe.name, "party": party}
+
+
+@frappe.whitelist(methods=["POST"])
+def purge_mistaken_order(name):
+	"""An order created by mistake, even delivered and invoiced: its invoices, delivery notes and the order itself are
+	cancelled and deleted, as if it never existed (the customer's balance comes back). Refused once money was taken on
+	it or a credit note was made: those stay in the books and the card is archived instead."""
+	_manager()
+	api.lock_order(name)
+	so = frappe.get_doc("Sales Order", name)
+	if _paid_on(name) > 0.005 or frappe.db.sql("""select 1 from `tabPayment Entry Reference` r join `tabSales Invoice Item` i
+			on i.parent=r.reference_name where r.reference_doctype='Sales Invoice' and r.docstatus=1 and i.sales_order=%s limit 1""", name):
+		frappe.throw(_("على هذا الطلب دفعة: لا يُحذف، أرشف البطاقة بدل ذلك"))
+	invoices = sorted({r.parent for r in frappe.get_all("Sales Invoice Item", filters={"sales_order": name, "docstatus": ["<", 2]}, fields=["parent"])})
+	if invoices and frappe.db.exists("Sales Invoice", {"return_against": ["in", invoices], "docstatus": ["<", 2]}):
+		frappe.throw(_("لهذا الطلب فاتورة دائنة: لا يُحذف، أرشف البطاقة بدل ذلك"))
+	notes = sorted({r.parent for r in frappe.get_all("Delivery Note Item", filters={"against_sales_order": name, "docstatus": ["<", 2]}, fields=["parent"])})
+	project = so.project
+	ledger = ("GL Entry", "Payment Ledger Entry", "Stock Ledger Entry", "Repost Item Valuation", "Serial and Batch Bundle")
+
+	def drop(doctype, docname):
+		doc = frappe.get_doc(doctype, docname)
+		if doc.docstatus == 1:
+			doc.ignore_linked_doctypes = tuple(doc.get("ignore_linked_doctypes") or ()) + ledger
+			doc.flags.ignore_permissions = True
+			doc.cancel()
+		frappe.delete_doc(doctype, docname, force=1, ignore_permissions=True)
+
+	frappe.db.savepoint("purge_order")
+	try:
+		for inv in invoices:
+			drop("Sales Invoice", inv)
+		for dn in notes:
+			drop("Delivery Note", dn)
+		for ce in frappe.get_all("Cost Estimate", filters={"sales_order": name}, pluck="name") if frappe.db.exists("DocType", "Cost Estimate") else []:
+			frappe.delete_doc("Cost Estimate", ce, force=1, ignore_permissions=True)
+		drop("Sales Order", name)
+	except Exception:
+		frappe.db.rollback(save_point="purge_order")
+		raise
+	# the job's project goes too when nothing else uses it (an expense charged to it keeps it)
+	if project and not frappe.db.exists("Sales Order", {"project": project}) and not frappe.db.exists("GL Entry", {"project": project}):
+		try:
+			frappe.db.savepoint("purge_project")
+			frappe.delete_doc("Project", project, force=1, ignore_permissions=True)
+		except Exception:
+			frappe.db.rollback(save_point="purge_project")
+	return {"deleted": name, "invoices": invoices, "delivery_notes": notes}
+
+
+from atelier import api  # noqa: E402

@@ -337,13 +337,25 @@ def reclassify_archive(name, state, amount=0, paid=0, column=None):
 		frappe.throw(_("اختر حالة العمل"))
 	res = _save_one({"state": state, "title": pw.title, "customer_id": pw.customer, "amount": amount, "paid": paid, "mode": OLD_MODE,
 		"column": column, "image": pw.image, "date": str(pw.work_date or nowdate())}, _cfg())
-	so = res["id"]
-	if pw.description:
+	take_archive(pw.name, res["id"])
+	return {"kind": "order", "id": res["id"]}
+
+
+def take_archive(name, so):
+	"""The order made from an archive card takes its images, cover and description; the card is kept (moved_to) so
+	a later import does not bring it back."""
+	pw = frappe.get_doc("Past Work", name)
+	if not cint(pw.is_archive) or pw.get("moved_to"):
+		frappe.throw(_("بطاقة الأرشيف نُقلت من قبل"))
+	if frappe.db.get_value("Sales Order", so, "customer") != pw.customer:
+		frappe.throw(_("عميل الطلب غير عميل بطاقة الأرشيف"))
+	if pw.description and not frappe.db.get_value("Sales Order", so, "atelier_description"):
 		frappe.db.set_value("Sales Order", so, "atelier_description", pw.description)
+	if pw.image and not frappe.db.get_value("Sales Order", so, "atelier_cover"):
+		frappe.db.set_value("Sales Order", so, "atelier_cover", pw.image)
 	for f in frappe.get_all("File", filters={"attached_to_doctype": "Past Work", "attached_to_name": pw.name}, pluck="name"):
 		frappe.db.set_value("File", f, {"attached_to_doctype": "Sales Order", "attached_to_name": so})
 	pw.db_set("moved_to", so)
-	return {"kind": "order", "id": so}
 
 
 @frappe.whitelist()

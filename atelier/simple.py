@@ -207,6 +207,10 @@ def quick_order(data):
 			frappe.db.set_value("Sales Order", so, "atelier_status", ",".join(st))
 		if lb:
 			frappe.db.set_value("Sales Order", so, "atelier_labels", json.dumps(lb))
+	if d.get("from_archive"):
+		from atelier.projects import take_archive
+
+		take_archive(d["from_archive"], so)
 	return res
 
 
