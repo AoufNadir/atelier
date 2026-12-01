@@ -965,22 +965,21 @@ def update_lines(name, lines):
 		so.save()
 		api.confirm_if_priced(so)  # the last price given: the order is confirmed (and can be delivered)
 	else:
-		if any(r["rate"] is None for r in rows):
-			frappe.throw(_("الطلب مؤكَّد: اكتب سعر كل بند"))
+		# a line may go back to «price later» while nothing was invoiced or delivered (checked above)
 		from erpnext.controllers.accounts_controller import update_child_qty_rate
 
 		old = list(so.items)
 		trans = []
 		for idx, r in enumerate(rows):
-			t = {"item_code": r["item_code"], "qty": r["qty"], "rate": r["rate"], "conversion_factor": 1,
-				"uom": frappe.db.get_value("Item", r["item_code"], "stock_uom"), "delivery_date": str(so.delivery_date), "idx": idx + 1}
+			t = {"item_code": r["item_code"], "qty": r["qty"], "rate": r["rate"] or 0, "conversion_factor": 1,
+				"uom": frappe.db.get_value("Item", r["item_code"], "stock_uom"), "delivery_date": str(so.delivery_date) if so.delivery_date else None, "idx": idx + 1}
 			if idx < len(old) and old[idx].item_code == r["item_code"]:
 				t["docname"] = old[idx].name
 			trans.append(t)
 		update_child_qty_rate("Sales Order", json.dumps(trans), name)
 		so.reload()
 		for i, r in zip(so.items, rows):
-			frappe.db.set_value("Sales Order Item", i.name, {"description": r["description"] or i.item_name, "atelier_price_pending": 0, **extra(r)},
+			frappe.db.set_value("Sales Order Item", i.name, {"description": r["description"] or i.item_name, "atelier_price_pending": 1 if r["rate"] is None else 0, **extra(r)},
 				update_modified=False)
 	_log(name, _("عدّل البنود"))
 	return card(name)

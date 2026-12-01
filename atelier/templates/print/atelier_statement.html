@@ -31,6 +31,13 @@
   .lines tr.sum td { border-top: 2px solid #0E1730; }
   .demo { background: #FFF4E5; color: #8A4B00; text-align: center; padding: 4px; margin-bottom: 10px; font-size: 10.5px; }
   .closing { font-size: 14px; font-weight: 700; margin-top: 12px; }
+  .lines tr { page-break-inside: avoid; }
+  .lines.main tbody tr:last-child td { border-bottom: 2px solid #0E1730; }
+  .keep { page-break-inside: avoid; }
+  .sub { font-size: 13px; font-weight: 700; margin: 18px 0 2px; }
+  .sub-note { color: #5B6680; font-size: 10.5px; margin-bottom: 4px; }
+  .due td { border: 1px solid #DCD9D2; padding: 8px 10px; }
+  .due .grand td { border-top: 2px solid #0E1730; font-weight: 700; font-size: 13px; background: #FAF9F7; }
 </style>
 </head>
 <body>
@@ -43,6 +50,10 @@
   "qty": "Qté" if fr else "الكمية", "pu": "P.U." if fr else "سعر الوحدة", "amount": "Montant" if fr else "المبلغ",
   "debit": "Débit" if fr else "عليه", "credit": "Crédit" if fr else "له", "bal": "Solde" if fr else "الرصيد",
   "total": "Total de la période" if fr else "مجموع الفترة",
+  "unb": "Commandes non encore facturées" if fr else "طلبات لم تُفوتر بعد",
+  "unb_note": "Travaux enregistrés, facture à émettre. Les acomptes versés sont déjà déduits du solde ci-dessus." if fr else "أعمال مسجلة لم تصدر فاتورتها بعد. التسبيقات المدفوعة مخصومة من الرصيد أعلاه.",
+  "order": "Commande" if fr else "الطلب", "unb_total": "Total non facturé" if fr else "مجموع غير المفوتر",
+  "due_title": "Total dû" if fr else "مجموع المستحق", "due_ledger": "Solde des factures" if fr else "رصيد الفواتير",
   "owes": "à régler par le client" if fr else "على العميل", "credit_word": "en faveur du client" if fr else "للعميل عندنا", "clear": "compte soldé" if fr else "الحساب خالص",
 } -%}
 {%- macro m(v) -%}<span class="num">{{ dz_money(v, c.lang) }}</span>{%- endmacro -%}
@@ -71,7 +82,7 @@
   <td><span class="k">{{ L.paid }}</span><b>{{ m(credit) }}</b></td>
   <td><span class="k">{{ L.close }}</span><b>{{ m(closing) }}</b></td>
 </tr></table>
-<table class="lines">
+<table class="lines main">
   <thead><tr><th>{{ L.date }}</th><th>{{ L.piece }}</th><th>{{ L.desc }}</th><th class="n">{{ L.qty }}</th><th class="n">{{ L.pu }}</th><th class="n">{{ L.amount }}</th><th class="n">{{ L.debit }}</th><th class="n">{{ L.credit }}</th><th class="n">{{ L.bal }}</th></tr></thead>
   <tbody>
     <tr class="open"><td></td><td></td><td>{{ L.open }}</td><td></td><td></td><td></td><td></td><td></td><td class="n">{{ m(opening) }}</td></tr>
@@ -82,9 +93,26 @@
     {% for l in r.lines %}<tr class="item"><td></td><td></td><td class="what">{{ l.what }}</td>
       <td class="n"><span class="num">{{ (l.qty | int) if l.qty == (l.qty | int) else l.qty }}</span> {{ l.uom }}</td><td class="n">{{ m(l.rate) }}</td><td class="n">{{ m(l.amount) }}</td><td></td><td></td><td></td></tr>{% endfor %}
     {% endfor %}
-    <tr class="sum"><td></td><td></td><td>{{ L.total }}</td><td></td><td></td><td></td><td class="n">{{ m(debit) }}</td><td class="n">{{ m(credit) }}</td><td class="n">{{ m(closing) }}</td></tr>
   </tbody>
 </table>
-<div class="closing">{{ L.close }} : {{ m(closing if closing >= 0 else -closing) }} — {{ L.owes if closing > 0.005 else (L.credit_word if closing < -0.005 else L.clear) }}</div>
+{%- set due = closing + unbilled_total %}
+{% if unbilled %}
+<div class="keep">
+<div class="sub">{{ L.unb }}</div><div class="sub-note">{{ L.unb_note }}</div>
+<table class="lines">
+  <thead><tr><th>{{ L.date }}</th><th>{{ L.piece }}</th><th>{{ L.desc }}</th><th class="n">{{ L.amount }}</th></tr></thead>
+  <tbody>
+  {% for u in unbilled %}<tr class="doc"><td><span class="num">{{ u.date }}</span></td><td class="muted">{{ u.piece }}</td><td class="what">{{ u.label }}</td><td class="n">{{ m(u.amount) }}</td></tr>{% endfor %}
+  <tr class="sum"><td></td><td></td><td>{{ L.unb_total }}</td><td class="n">{{ m(unbilled_total) }}</td></tr>
+  </tbody>
+</table>
+<table class="due" style="margin-top:14px;width:50%;{{ 'margin-left:auto' if fr else 'margin-right:auto' }}">
+  <tr><td>{{ L.due_ledger }}</td><td class="n" style="text-align:{{ 'right' if fr else 'left' }}">{{ m(closing) }}</td></tr>
+  <tr><td>{{ L.unb_total }}</td><td class="n" style="text-align:{{ 'right' if fr else 'left' }}">{{ m(unbilled_total) }}</td></tr>
+  <tr class="grand"><td>{{ L.due_title }}</td><td class="n" style="text-align:{{ 'right' if fr else 'left' }}">{{ m(due) }}</td></tr>
+</table>
+</div>
+{% endif %}
+<div class="closing">{{ L.due_title if unbilled else L.close }} : {{ m(due if due >= 0 else -due) }} — {{ L.owes if due > 0.005 else (L.credit_word if due < -0.005 else L.clear) }}</div>
 </body>
 </html>

@@ -1301,9 +1301,24 @@ def _sync_estimate(so):
 def price_order(name, rates):
 	"""Set prices of lines still 'priced later' on a draft order. rates = {row name: rate}."""
 	so = _so_for(name)
-	if so.docstatus != 0:
-		frappe.throw(_("الطلب معتمد؛ تعديل الأسعار يكون من ERPNext بإلغاء وتعديل"))
 	rates = frappe.parse_json(rates) or {}
+	if so.docstatus == 1:
+		# a confirmed order whose line was put back to «price later»: priced in place, like an edit of its lines
+		from erpnext.controllers.accounts_controller import update_child_qty_rate
+
+		trans = [{"docname": i.name, "item_code": i.item_code, "qty": i.qty, "conversion_factor": i.conversion_factor or 1, "uom": i.uom,
+			"delivery_date": str(i.delivery_date or so.delivery_date) if (i.delivery_date or so.delivery_date) else None, "idx": i.idx,
+			"rate": flt(rates[i.name]) if i.name in rates and rates[i.name] not in (None, "") else i.rate} for i in so.items]
+		if any(t["rate"] < 0 for t in trans):
+			frappe.throw(_("السعر لا يكون سالبًا"))
+		# the flag first: while it is set, order_pricing keeps the line at zero
+		for i in so.items:
+			if i.name in rates and rates[i.name] not in (None, ""):
+				frappe.db.set_value("Sales Order Item", i.name, "atelier_price_pending", 0, update_modified=False)
+		update_child_qty_rate("Sales Order", json.dumps(trans), so.name)
+		so.reload()
+		_sync_estimate(so)
+		return {"pending": sum(1 for i in so.items if i.atelier_price_pending)}
 	for row in so.items:
 		if row.name in rates and rates[row.name] not in (None, ""):
 			if flt(rates[row.name]) < 0:
@@ -1538,6 +1553,12 @@ def statement_pdf(name, from_date=None, to_date=None):
 			order_by="posting_date asc, creation asc"):
 		running += flt(e.debit) - flt(e.credit)
 		rows.append({**e, "balance": running, **_statement_detail(e.voucher_type, e.voucher_no, lang)})
+	# orders done or under way but not yet invoiced: owed all the same, shown apart from the ledger
+	# (their advances are already credited above, so the full amount is added)
+	unbilled = [{"date": formatdate(o.transaction_date, "dd/MM/yyyy"), "piece": ("Commande " if lang == "fr" else "طلب ") + (str(int(o.name.rsplit("-", 1)[-1])) if o.name.rsplit("-", 1)[-1].isdigit() else o.name), "label": o.atelier_subject or o.name,
+		"amount": round(flt(o.grand_total) * (1 - flt(o.per_billed) / 100), 2)}
+		for o in sorted(_order_rows({"customer": name, "docstatus": 1, "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0),
+			key=lambda o: (o.transaction_date, o.name)) if not o.price_pending and flt(o.grand_total) * (1 - flt(o.per_billed) / 100) > 0.005]
 	from atelier.printing import TITLES, print_context
 
 	frappe.form_dict["lang"] = lang  # the heading and words follow the same language
@@ -1546,6 +1567,7 @@ def statement_pdf(name, from_date=None, to_date=None):
 		"c": ctx, "rows": rows, "opening": opening, "closing": running, "titles": TITLES,
 		"from_date": formatdate(from_date, "dd/MM/yyyy"), "to_date": formatdate(to_date, "dd/MM/yyyy"),
 		"debit": sum(flt(r["debit"]) for r in rows), "credit": sum(flt(r["credit"]) for r in rows),
+		"unbilled": unbilled, "unbilled_total": sum(u["amount"] for u in unbilled),
 	})
 	frappe.local.response.filename = (f"Releve de compte {doc.customer_name}.pdf" if lang == "fr" else f"كشف حساب {doc.customer_name}.pdf")
 	frappe.local.response.filecontent = get_pdf(html, {"orientation": "Landscape"})  # nine columns: the page lies flat

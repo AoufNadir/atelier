@@ -1098,8 +1098,7 @@ const BoardPanel = {
     const saveLinesNow = () => {
       if (ro.value || !ready.value) return;
       const bad = !filled.value.length ? "أبقِ بندًا واحدًا على الأقل" : filled.value.some((l) => !(+l.qty > 0)) ? "الكمية غير صحيحة"
-        : (() => { const x = filled.value.find((l) => (calcOf(l) === "area" && !(+l.width > 0 && +l.height > 0)) || (calcOf(l) === "length" && !(+l.length > 0))); return x ? `أكمل مقاس البند «${x.text.trim()}»` : ""; })()
-        || (ed.value?.docstatus === 1 && filled.value.some((l) => l.rate === "") ? "الطلب مؤكَّد: يلزم سعر لكل بند" : "");
+        : (() => { const x = filled.value.find((l) => (calcOf(l) === "area" && !(+l.width > 0 && +l.height > 0)) || (calcOf(l) === "length" && !(+l.length > 0))); return x ? `أكمل مقاس البند «${x.text.trim()}»` : ""; })() || "";
       if (bad) { sv.value = "pending"; svMsg.value = bad; return; }
       const p = linesPayload(); if (p === lastLines) return;
       return run(async () => { await call("update_lines", { name: props.edit, lines: p }, true); lastLines = p; });
@@ -1199,7 +1198,6 @@ const BoardPanel = {
       if (filled.value.some((l) => !(+l.qty > 0))) return (error.value = "الكمية غير صحيحة");
       const noSize = filled.value.find((l) => (calcOf(l) === "area" && !(+l.width > 0 && +l.height > 0)) || (calcOf(l) === "length" && !(+l.length > 0)));
       if (noSize) return (error.value = `اكتب ${calcOf(noSize) === "area" ? "العرض والارتفاع" : "الطول"} للبند «${noSize.text.trim()}»`);
-      if (d.docstatus === 1 && filled.value.some((l) => l.rate === "")) return (error.value = "الطلب مؤكَّد: يلزم سعر لكل بند");
       saving.value = true;
       try {
         const changes = { title: f.subject.trim() || d.name, status: f.status, labels: f.labels, members: members.value };
