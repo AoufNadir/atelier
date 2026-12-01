@@ -179,6 +179,7 @@ def boot():
 			"stock": _can("Bin", "read") and role != "designer",
 		},
 		"role": role, "worker": worker, "ui_scale": ui_scale(),
+		"admin": frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles(),
 		"tva_rate": _tva_rate_on(),
 	}
 

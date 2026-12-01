@@ -294,8 +294,9 @@ def cancel_payment(name, reason=""):
 def purge_mistaken_order(name):
 	"""An order created by mistake, even delivered and invoiced: its invoices, delivery notes and the order itself are
 	cancelled and deleted, as if it never existed (the customer's balance comes back). Refused once money was taken on
-	it or a credit note was made: those stay in the books and the card is archived instead."""
-	_manager()
+	it or a credit note was made: those stay in the books and the card is archived instead. The system admin only."""
+	if frappe.session.user != "Administrator" and "System Manager" not in frappe.get_roles():
+		frappe.throw(_("الحذف النهائي لمدير النظام فقط"), frappe.PermissionError)
 	api.lock_order(name)
 	so = frappe.get_doc("Sales Order", name)
 	if _paid_on(name) > 0.005 or frappe.db.sql("""select 1 from `tabPayment Entry Reference` r join `tabSales Invoice Item` i

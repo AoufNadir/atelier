@@ -1166,7 +1166,7 @@ const BoardPanel = {
     const nextStage = computed(() => { const n = stages.value[stageAt.value + 1]; return n && !n.deliver ? n : null; });
     // an order made by mistake, even delivered and invoiced: everything it created goes (refused if money was taken)
     const purgeIt = async () => { hdPop.value = null;
-      if (!confirm(`حذف «${f.subject || ed.value?.title || ""}» نهائيًا؟\nتُلغى وتُحذف فاتورته وبون تسليمه والطلب نفسه، ويعود رصيد العميل كما كان قبله. لا رجعة في ذلك.\nاستعمله للطلب المُنشأ بالخطأ فقط.`)) return;
+      if (!confirm(`حذف الطلب «${f.subject || ed.value?.title || ""}» نهائيًا؟\n\nيُحذف الطلب مع فاتورته وبون تسليمه، ويعود حساب العميل كما كان قبل إنشائه.\nلا يمكن التراجع عن هذا. استعمله فقط لطلب أُنشئ بالخطأ.`)) return;
       try { await call("purge_mistaken_order", { name: props.edit }, true); toast("حُذف الطلب نهائيًا"); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
     const closeEdit = async () => { if (ready.value && sv.value !== "error") await flush(); emit("close"); };
     // header actions of an opened card
@@ -1245,8 +1245,8 @@ const BoardPanel = {
               <button v-if="!worker" type="button" class="tm-pop-row" @click="templateIt"><Icon name="grid" :size="15"/>حفظ كقالب</button>
               <button v-if="!worker" type="button" class="tm-pop-row" @click="archiveIt"><Icon name="box" :size="15"/>أرشفة</button>
               <button v-if="ed.can_delete" type="button" class="tm-pop-row tm3-danger" @click="deleteIt"><Icon name="trash" :size="15"/>حذف البطاقة</button>
-              <span v-else-if="!worker" class="m tm3-hint">عليها دفعة أو تسليم، فلا تُحذف. الأرشفة تُخفيها من اللوحة فقط: الدفعة والدين يبقيان على العميل.</span>
-              <button v-if="!ed.can_delete && canTag" type="button" class="tm-pop-row tm3-danger" @click="purgeIt"><Icon name="trash" :size="15"/>حذف نهائي — أُنشئ بالخطأ</button></div></span>
+              <span v-else-if="!worker" class="m tm3-hint">لا تُحذف هذه البطاقة لأنها سُلِّمت أو قُبضت عليها دفعة. «أرشفة» تُخفيها من اللوحة، ويبقى ما دُفع وما بقي على العميل في حسابه.</span>
+              <button v-if="!ed.can_delete && state.boot.admin" type="button" class="tm-pop-row tm3-danger" @click="purgeIt"><Icon name="trash" :size="15"/>حذف الطلب المُنشأ بالخطأ</button></div></span>
         </template>
         <div v-else><h2 id="od-h">طلب جديد</h2><span class="m">{{ f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
         <button type="button" class="od-x" aria-label="إغلاق" @click="editing ? closeEdit() : $emit('close')"><Icon name="x" :size="18"/></button></header>
