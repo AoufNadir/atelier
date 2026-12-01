@@ -274,7 +274,7 @@ const SearchBox = {
       if (v.trim().length < 2) { res.value = []; quick.value = null; return; }
       timer = setTimeout(async () => {
         busy.value = true;
-        const asks = [call("search", { q: v }).catch(() => []), canQuick() && looksLikeOrder(v) ? call("quick_order", { text: v }).catch(() => null) : null];
+        const asks = [call("search", { q: v }).catch(() => []), canQuick() && looksLikeOrder(v) ? call("read_order_line", { text: v }).catch(() => null) : null];
         const [r, k] = await Promise.all(asks);
         if (q.value !== v) return;
         res.value = r || []; quick.value = k && k.ready ? k : null;

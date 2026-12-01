@@ -1553,4 +1553,4 @@ from atelier.simple import password_by_link, set_user_password, tour_mark  # noq
 from atelier.projects import archive_work, delete_past_work, projects, save_past_works  # noqa: E402, F401
 from atelier.simple import delete_board_column, save_board_column  # noqa: E402, F401
 from atelier.projects import set_program_start  # noqa: E402, F401
-from atelier.quick_order import quick_order  # noqa: E402, F401
+from atelier.quick_order import read_order_line  # noqa: E402, F401

@@ -60,7 +60,7 @@ def _item(text, items):
 
 
 @frappe.whitelist()
-def quick_order(text):
+def read_order_line(text):
 	from atelier.api import _no_worker
 
 	_no_worker()
