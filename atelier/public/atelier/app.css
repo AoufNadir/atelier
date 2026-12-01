@@ -3768,3 +3768,5 @@ main#main>*{animation:r2fade 140ms ease both}
 .aw-re-f { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; } .aw-re-f .f { flex: 1 1 180px; margin: 0; }
 .aw-ask { font-size: 13px; white-space: nowrap; }
 .aw-ask { align-self: center; }
+/* a cover photo is shown tall enough to read; a cover colour keeps its thin band */
+.cb .tc4 .tc-cover { height: 140px; object-fit: cover; object-position: center top; }
