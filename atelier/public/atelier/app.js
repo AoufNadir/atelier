@@ -1757,7 +1757,8 @@ const Board = {
     const whenN = computed(() => Object.fromEntries(WHEN.map((w) => [w[0], (s.data?.cards || []).filter((c) => isWhen(c, w[0])).length])));
     // an empty column shrinks to a narrow strip (a click opens it; it opens by itself while a card is dragged)
     const openEmpty = reactive({});
-    const isThin = (c) => !c.items.length && !filtersOn.value && !dragging.value && !openEmpty[c.id] && adding.value !== c.id;
+    // an empty column stays open like the others (user: «اتركها مفتوحة»): the board keeps its shape
+    const isThin = () => false;
     const rows = computed(() => (s.data?.cards || []).filter((c) => (!mine.value || c.members.includes(me.value)) && (!label.value || c.labels.includes(label.value) || (c.status || []).includes(label.value))
       && (!fCust.value || c.customer === fCust.value) && (!fMember.value || c.members.includes(fMember.value)) && inWhen(c)
       && (!needle.value || [c.title, c.customer_name, c.name].some((v) => String(v || "").toLowerCase().includes(needle.value)))));
