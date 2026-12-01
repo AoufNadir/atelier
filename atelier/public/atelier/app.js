@@ -2453,6 +2453,10 @@ const SimpleCustomers = {
     const stTo = ref(todayISO()), stFrom = ref(isoOf(new Date(parseDate(todayISO()).getFullYear(), parseDate(todayISO()).getMonth() - 3, 1)));
     // the statement's language: the customer's document language unless chosen here
     const stLang = ref("");
+    const ST_PERIODS = [{ id: "m", label: "هذا الشهر" }, { id: "q", label: "3 أشهر" }, { id: "y", label: "هذه السنة" }];
+    const stStart = (id) => { const n = parseDate(todayISO()); return isoOf(id === "m" ? new Date(n.getFullYear(), n.getMonth(), 1) : id === "q" ? new Date(n.getFullYear(), n.getMonth() - 3, 1) : new Date(n.getFullYear(), 0, 1)); };
+    const setPeriod = (id) => { stFrom.value = stStart(id); stTo.value = todayISO(); };
+    const stPeriod = () => (stTo.value === todayISO() ? (ST_PERIODS.find((p) => stStart(p.id) === stFrom.value) || {}).id : null);
     const statementUrl = computed(() => (d.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(d.value.name)}&from_date=${stFrom.value}&to_date=${stTo.value}&lang=${stLang.value || "fr"}` : "#"));
     const sendStatement = () => { window.open(statementUrl.value, "_blank", "noopener");
       const text = `السلام عليكم ${d.value.customer_name}،\nنرسل لكم كشف حسابكم من ${date(stFrom.value)} إلى ${date(stTo.value)}.\nالرصيد الحالي: ${fig(Math.max(0, d.value.balance))} دج.\n${state.boot.company_label || ""}`;
@@ -2592,7 +2596,7 @@ const SimpleCustomers = {
     if (sel.value) open(sel.value);
     return { s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
-      doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, addLog, months6, maxMonth, stFrom, stTo, stLang, statementUrl, sendStatement, STATE_DOT,
+      doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, addLog, months6, maxMonth, stFrom, stTo, stLang, ST_PERIODS, setPeriod, stPeriod, statementUrl, sendStatement, STATE_DOT,
       owesNow, TABS, labelStyle, isImg, waLink, money, fig, date, ago, state, go, t,
       pv, pvd, peek, biggest, ageing, topCustomers, num, all,
       account, remaining, showNote, chips, gGroup, gSort, gAll, groupOf, galleryJobs, gGroups, gallery2, specOf, unitOf, coverOf, picking, picked, togglePick, startShare, makeShare, endShare, shareBox, fk, fq, fsel, verOpen, FILE_KINDS, kindOf, verOf, kindCount, fileGroups, shownGroups, setKind, fmenu, KIND_LABEL, delCustFile, fileSize, viewFile, allFiles, extOf, jf, jobChips, stOpen, logAll, filesAll, closeCustomer, jq, hview, openYears, viewer, jobs, imagesOf, thumbOf, years, yearOpen, stOf, payWord, gallery, showImages, openCard, initial, finalName, openCount, folderLink, inkOn };
@@ -2658,12 +2662,15 @@ const SimpleCustomers = {
             <a v-if="waLink(d.mobile_no)" class="cl-btn" target="_blank" rel="noopener" :href="waLink(d.mobile_no)"><Icon name="msg" :size="15"/>واتساب</a>
             <div v-if="d.balance !== undefined" class="cl-pop-host"><button type="button" class="cl-btn" :aria-expanded="stOpen" @click.stop="stOpen = !stOpen; pmenu = false"><Icon name="file" :size="15"/>كشف حساب</button>
               <div v-if="stOpen" class="cl-pop cp-stpop" @click.stop>
-                <b>كشف حساب {{ d.customer_name }}</b>
-                <div class="cp-stdates"><label class="cl-fgroup"><span>من</span><input type="date" class="input" v-model="stFrom"></label><label class="cl-fgroup"><span>إلى</span><input type="date" class="input" v-model="stTo"></label></div>
-                <div class="cl-fgroup"><span>اللغة</span><div class="cl-seg"><button type="button" :aria-pressed="(stLang || 'fr') === 'ar'" @click="stLang = 'ar'">العربية</button><button type="button" :aria-pressed="(stLang || 'fr') === 'fr'" @click="stLang = 'fr'">Français</button></div></div>
-                <div class="btn-row"><a class="cl-btn primary sm" target="_blank" rel="noopener" :href="statementUrl" @click="stOpen = false">تحميل PDF</a>
-                  <button v-if="waLink(d.mobile_no)" type="button" class="cl-btn sm" @click="sendStatement(); stOpen = false">إرسال بواتساب</button></div>
-                <span v-if="waLink(d.mobile_no)" class="muted cp-small">واتساب لا يقبل الإرفاق من رابط: يُحمَّل الملف ثم أرفقه في المحادثة.</span></div></div>
+                <div class="st-h"><b>كشف الحساب</b><span class="muted">{{ d.customer_name }}</span></div>
+                <div class="st-sec"><span class="st-l">الفترة</span>
+                  <div class="st-seg"><button v-for="p in ST_PERIODS" :key="p.id" type="button" :aria-pressed="stPeriod() === p.id" @click="setPeriod(p.id)">{{ p.label }}</button></div>
+                  <div class="cp-stdates"><label class="cl-fgroup"><span>من</span><input type="date" class="input" v-model="stFrom"></label><label class="cl-fgroup"><span>إلى</span><input type="date" class="input" v-model="stTo"></label></div></div>
+                <div class="st-sec"><span class="st-l">لغة الكشف</span>
+                  <div class="st-seg two"><button type="button" :aria-pressed="(stLang || 'fr') === 'fr'" @click="stLang = 'fr'">Français</button><button type="button" :aria-pressed="(stLang || 'fr') === 'ar'" @click="stLang = 'ar'">العربية</button></div></div>
+                <div class="st-act"><a class="cl-btn primary" target="_blank" rel="noopener" :href="statementUrl" @click="stOpen = false">تحميل PDF</a>
+                  <button v-if="waLink(d.mobile_no)" type="button" class="cl-btn" @click="sendStatement(); stOpen = false">إرسال بواتساب</button></div>
+                <span v-if="waLink(d.mobile_no)" class="muted st-note">واتساب لا يقبل الإرفاق من رابط: يُحمَّل الملف ثم أرفقه في المحادثة.</span></div></div>
             <div class="cl-pop-host"><button type="button" class="cl-btn icon" aria-label="المزيد" :aria-expanded="pmenu" @click.stop="pmenu = !pmenu; stOpen = false"><Icon name="more" :size="18"/></button>
               <div v-if="pmenu" class="cl-pop cl-menu" @click.stop>
                 <a v-if="d.folder" :href="folderLink(d.folder)" class="cp-menu-a" @click="pmenu = false"><Icon name="file" :size="16"/>افتح مجلد العميل</a>

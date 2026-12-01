@@ -1962,7 +1962,23 @@ button.rp-rank { display: flex; align-items: center; gap: 12px; padding: 10px 18
 .cp-tbl thead th { position: sticky; top: 0; z-index: 1; background: var(--bg); }
 .cp-mo td { background: #FCFCFD; font-size: 12px; font-weight: 700; color: var(--ink-2); padding: 4px 14px; }
 .cp-mo td .muted { font-weight: 400; margin-inline-start: 8px; }
-.cp-stpop { width: 320px; padding: 12px; display: flex; flex-direction: column; gap: 8px; inset-inline-end: 0; }
+.cp-stpop { width: 340px; padding: 16px; display: flex; flex-direction: column; gap: 14px; inset-inline-end: 0; }
+.cp-stpop .st-h { display: flex; flex-direction: column; gap: 2px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.cp-stpop .st-h b { font-size: 15px; } .cp-stpop .st-h .muted { font-size: 13px; }
+.cp-stpop .st-sec { display: flex; flex-direction: column; gap: 8px; }
+.cp-stpop .st-l { font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.cp-stpop .st-seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.cp-stpop .st-seg.two { grid-template-columns: 1fr 1fr; }
+.cp-stpop .st-seg button { all: unset; cursor: pointer; height: 34px; text-align: center; font-size: 13px; font-weight: 600; color: var(--ink-2); background: var(--surface); }
+.cp-stpop .st-seg button + button { border-inline-start: 1px solid var(--line); }
+.cp-stpop .st-seg button[aria-pressed="true"] { background: var(--primary-weak); color: var(--primary); font-weight: 700; }
+.cp-stpop .st-seg button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.cp-stpop .cp-stdates .input { height: 36px; width: 100%; box-sizing: border-box; }
+.cp-stpop .cp-stdates .cl-fgroup span { font-size: 12px; }
+.cp-stpop .st-act { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cp-stpop .st-act .cl-btn { height: 38px; justify-content: center; white-space: nowrap; }
+.cp-stpop .st-act .cl-btn:only-child { grid-column: 1 / -1; }
+.cp-stpop .st-note { font-size: 12px; line-height: 1.6; margin-top: -6px; }
 .cp-stdates { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .cp-acc4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cp-2col { grid-template-columns: minmax(0, 1fr) 340px; }
