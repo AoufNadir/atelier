@@ -3904,3 +3904,63 @@ button.r3-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 @keyframes r3pop { from { opacity: 0; transform: translateY(6px) scale(.99); } }
 @media (prefers-reduced-motion: reduce) { .r3-ask { animation: none; } }
 .shell .cb .tb-head.r3-ph .ph-title { display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: 2px !important; white-space: normal; }
+
+/* ---------- RAQMI 3 — projects ---------- */
+.shell .pj2 .tb-head.r3-ph { background: transparent !important; border-bottom: 0 !important; padding: 20px 32px 14px !important; min-height: 0; flex-wrap: nowrap; }
+.shell .pj2 .tb-head.r3-ph h1 { font-size: 26px !important; font-weight: 800; margin: 0; line-height: 1.2; }
+.shell .pj2 .tb-head.r3-ph .ph-title { display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: 2px !important; white-space: normal; }
+.shell .pj2 .ph-bar.r3-tb { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; padding: 0 32px 14px !important; background: transparent !important; border: 0 !important; }
+.shell .pj2 .r3-tabs { display: flex; gap: 2px; flex-wrap: nowrap; }
+.shell .pj2 .r3-tabs .fchip { height: 36px; padding: 0 10px; border: 0 !important; border-radius: 8px !important; background: none !important; color: var(--ink-3); font-weight: 700; font-size: 13px !important; box-shadow: none !important; }
+.shell .pj2 .r3-tabs .fchip:hover { background: #F0EFEB !important; color: var(--ink); }
+.shell .pj2 .r3-tabs .fchip[aria-pressed="true"] { background: var(--ink) !important; color: #fff !important; }
+.shell .pj2 .r3-tabs .fchip b { font-size: 12px; color: inherit; opacity: .75; background: none !important; padding: 0 !important; }
+.shell .pj2 .r3-tb .cl-search { width: 240px !important; height: 36px; flex: none; }
+.shell .pj2 .r3-tb .pj-cpick, .shell .pj2 .r3-tb .pj-sort { height: 36px !important; min-height: 36px; }
+.shell .pj2 .r3-tb .pj-sort { width: 130px; }
+.pj-owe { color: var(--danger); font-weight: 700; font-size: 12px; }
+.shell .pj2 .pj-body { padding: 0 32px 32px !important; }
+.shell .pj2 .pj-cust { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin-bottom: 16px; box-shadow: none; }
+.pj-tw { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: visible; }
+.pj-tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
+.pj-tbl th { height: 40px; text-align: start; font-size: 12px; font-weight: 700; color: var(--ink-3); background: #FAF9F7; border-bottom: 1px solid var(--line); padding: 0 14px; white-space: nowrap; }
+.pj-tbl thead tr th:first-child { border-start-start-radius: 12px; } .pj-tbl thead tr th:last-child { border-start-end-radius: 12px; }
+.pj-tbl td { height: 56px; border-bottom: 1px solid var(--line); padding: 0 14px; font-size: 14px; white-space: nowrap; }
+.pj-tbl tbody tr:last-child td { border-bottom: 0; }
+.pj-tbl tbody tr { cursor: pointer; }
+.pj-tbl tbody tr:hover td { background: #FBFAF8; }
+.pj-tbl tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pj-tbl .n { text-align: left; }
+.pj-tbl .pj-amt { font-weight: 800; }
+.pj-tbl td.bad { color: var(--danger); }
+.pj-cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pj-th { width: 44px; height: 44px; border-radius: 8px; background: var(--sunken); border: 1px solid var(--line); overflow: hidden; flex: none; }
+.pj-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pj-t { min-width: 0; } .pj-t b { display: block; font-weight: 700; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.pj-t small { display: block; font-size: 12px; color: var(--ink-3); line-height: 1.3; }
+.pj-st { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.pj-st i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.pj-mc { width: 52px; padding: 0 6px !important; }
+.pj-mh { position: relative; }
+.pj-mh .pj-menu { position: absolute; top: 38px; left: 0; z-index: 20; }
+.pj-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 14px; }
+.pj-gc { background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.pj-gc:hover { box-shadow: 0 2px 6px rgba(14,23,48,.06), 0 8px 20px -10px rgba(14,23,48,.14); transform: translateY(-1px); }
+.pj-gc:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pj-gi { height: 168px; background: var(--sunken); border-bottom: 1px solid var(--line); position: relative; display: grid; place-items: center; color: var(--ink-3); }
+.pj-gi img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pj-gn { position: absolute; bottom: 8px; left: 8px; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 6px; background: rgba(14,23,48,.72); color: #fff; font-size: 12px; font-weight: 700; }
+.pj-gb { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 2px; }
+.pj-gb b { font-size: 14px; font-weight: 700; line-height: 1.45; }
+.pj-gb .m { font-size: 13px; }
+.pj-gd { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); margin-top: 8px; }
+.pj-gd i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); display: inline-block; }
+.aw-note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 8px; background: #FBF2E2; color: #6B4100; font-size: 13px; margin-bottom: 16px; }
+@media (max-width: 1023px) {
+  .shell .pj2 .tb-head.r3-ph { padding: 14px 16px 8px !important; } .shell .pj2 .tb-head.r3-ph h1 { font-size: 22px !important; }
+  .shell .pj2 .ph-bar.r3-tb { padding: 0 16px 12px !important; overflow-x: auto; }
+  .shell .pj2 .pj-body { padding: 0 16px 24px !important; }
+  .pj-tbl .hide-m { display: none; } .pj-tbl td, .pj-tbl th { padding: 0 10px; } .pj-t b { max-width: 180px; }
+  .pj-gal { grid-template-columns: 1fr 1fr; gap: 10px; } .pj-gi { height: 130px; }
+}
+.shell .pj2 .pj-tw { padding: 0 !important; }

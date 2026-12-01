@@ -134,11 +134,14 @@ def projects():
 	past = frappe.get_all("Past Work", filters={"moved_to": ["is", "not set"]}, fields=["name", "customer", "customer_name", "title", "work_date",
 		"amount", "paid", "image", "is_archive", "last_work_date"], order_by="work_date desc", limit=2000)
 	_past_owed(past)
+	# how many images each archive card holds (shown on its gallery tile)
+	nfiles = dict(frappe.db.sql("""select attached_to_name, count(*) from `tabFile` where attached_to_doctype='Past Work'
+		and attached_to_name in %s group by attached_to_name""", [[p.name for p in past if p.is_archive] or [""]]))
 	for p in past:
 		out.append({"kind": "past", "id": p.name, "title": p.title, "customer": p.customer, "customer_name": p.customer_name,
 			"state": "archive" if p.is_archive else "done", "archive": cint(p.is_archive), "last_date": str(p.last_work_date or ""), "date": str(p.work_date or ""), "due": "", "status": "", "status_color": "", "column": "",
 			"amount": flt(p.amount), "paid": round(flt(p.amount) - flt(p.owed), 2), "owed": flt(p.owed), "price_pending": False,
-			"image": p.image or "", "color": "", "legacy": 1})
+			"image": p.image or "", "color": "", "legacy": 1, "files": nfiles.get(p.name, 0)})
 	out.sort(key=lambda p: (p["date"] or ""), reverse=True)
 	custs = {}
 	for p in out:
