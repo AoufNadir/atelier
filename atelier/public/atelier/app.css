@@ -83,7 +83,7 @@
 html { scroll-padding-top: calc(var(--topbar-h) + 8px); }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: var(--fs-body);
   line-height: var(--lh); font-weight: var(--fw-regular); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
-body { -webkit-tap-highlight-color: transparent; overflow-x: hidden; }
+body { -webkit-tap-highlight-color: transparent; overflow-x: clip; }  /* clip, not hidden: hidden makes body a scroll box and the sticky sidebar scrolls away */
 h1, h2, h3 { margin: 0; line-height: var(--lh-tight); font-weight: var(--fw-strong); }
 h1 { font-size: var(--fs-page); }
 h2 { font-size: var(--fs-section); }
