@@ -148,6 +148,11 @@ def _one(project, ctx, decision):
 	key = project["external_id"]
 	row = {"external_id": key, "title": project["title"], "images": len(project["images"]), "archive_date": project["archive_date"],
 		"customer_candidates": project.get("customer_candidates") or [], "added": 0, "skipped": 0, "failed": [], "needs": []}
+	# an archive card the shop moved to the board (in progress / waiting): its images went with the order
+	moved = frappe.db.get_value("Past Work", {"external_id": key}, "moved_to")
+	if moved:
+		row.update(status="moved_to_order", target=moved, skipped=len(project["images"]))
+		return row
 	customer, how = _match_customer(project, ctx["customers"], decision)
 	row["customer"], row["customer_match"] = customer, how
 	if not customer:

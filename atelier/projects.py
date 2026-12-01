@@ -130,8 +130,9 @@ def projects():
 			"column": (columns.get(x.atelier_column) or {}).get("name", ""), "amount": total, "paid": paid,
 			"owed": round(max(0.0, total - paid), 2) if done else 0, "price_pending": bool(r.price_pending),
 			"image": x.atelier_cover or "", "color": x.atelier_cover_color or "", "legacy": 0})
-	past = frappe.get_all("Past Work", fields=["name", "customer", "customer_name", "title", "work_date", "amount", "paid", "image",
-		"is_archive", "last_work_date"], order_by="work_date desc", limit=2000)
+	# an archive card that became an order is shown by its order only
+	past = frappe.get_all("Past Work", filters={"moved_to": ["is", "not set"]}, fields=["name", "customer", "customer_name", "title", "work_date",
+		"amount", "paid", "image", "is_archive", "last_work_date"], order_by="work_date desc", limit=2000)
 	_past_owed(past)
 	for p in past:
 		out.append({"kind": "past", "id": p.name, "title": p.title, "customer": p.customer, "customer_name": p.customer_name,
@@ -304,6 +305,45 @@ def delete_past_work(name):
 		opening.reverse_opening(pw.opening_journal, _("حُذف العمل السابق «{0}»").format(pw.title))
 	frappe.delete_doc("Past Work", name, ignore_permissions=True)
 	return {"deleted": name}
+
+
+@frappe.whitelist(methods=["POST"])
+def reclassify_archive(name, state, amount=0, paid=0, column=None):
+	"""An imported archive card whose real state is known: still in progress or waiting for the customer (it becomes an
+	order on the board, its images and description go with it), or delivered with money still owed (a past job with an
+	opening debt, like any job finished before رقمي). What was paid on it before is never counted into today's cash."""
+	_manager()
+	from atelier import opening
+
+	pw = frappe.get_doc("Past Work", name)
+	if not cint(pw.is_archive) or pw.get("moved_to"):
+		frappe.throw(_("هذه البطاقة ليست في الأرشيف"))
+	amount, paid = flt(amount), flt(paid)
+	if amount < 0 or paid < 0:
+		frappe.throw(_("المبالغ لا تكون سالبة"))
+	if amount and paid > amount + 0.005:
+		frappe.throw(_("المدفوع أكبر من السعر"))
+	if state == "owed":
+		if amount <= 0:
+			frappe.throw(_("اكتب سعر العمل"))
+		if paid >= amount - 0.005:
+			frappe.throw(_("المدفوع يساوي السعر: لا دين على هذا العمل، فيبقى في الأرشيف"))
+		date = pw.last_work_date or pw.work_date or nowdate()
+		pw.db_set({"is_archive": 0, "amount": amount, "paid": paid, "work_date": date})
+		res = opening.add_opening("Customer", pw.customer, round(amount - paid, 2), str(date), _("عمل سابق: {0}").format(pw.title))
+		pw.db_set("opening_journal", res["journal"])
+		return {"kind": "past", "id": pw.name}
+	if state not in ("active", "waiting"):
+		frappe.throw(_("اختر حالة العمل"))
+	res = _save_one({"state": state, "title": pw.title, "customer_id": pw.customer, "amount": amount, "paid": paid, "mode": OLD_MODE,
+		"column": column, "image": pw.image, "date": str(pw.work_date or nowdate())}, _cfg())
+	so = res["id"]
+	if pw.description:
+		frappe.db.set_value("Sales Order", so, "atelier_description", pw.description)
+	for f in frappe.get_all("File", filters={"attached_to_doctype": "Past Work", "attached_to_name": pw.name}, pluck="name"):
+		frappe.db.set_value("File", f, {"attached_to_doctype": "Sales Order", "attached_to_name": so})
+	pw.db_set("moved_to", so)
+	return {"kind": "order", "id": so}
 
 
 @frappe.whitelist()

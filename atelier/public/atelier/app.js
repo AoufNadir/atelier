@@ -4110,7 +4110,17 @@ const ProjectsPage = {
     const arch = ref(null);
     const openP = async (p) => { if (p.kind === "order") return go("/?card=" + encodeURIComponent(p.id));
       if (!p.archive) return; menu.value = null; arch.value = { loading: true, title: p.title, customer_name: p.customer_name, files: [] };
-      try { arch.value = await call("archive_work", { name: p.id }); } catch (e) { arch.value = null; toast(e.message, "error"); } };
+      re.value = null; try { arch.value = await call("archive_work", { name: p.id }); } catch (e) { arch.value = null; toast(e.message, "error"); } };
+    // the shop sorts its archive: still in progress, waiting for the customer, or delivered with money still owed
+    const re = ref(null);
+    const RE = { active: ["قيد الإنجاز", "يصير طلبًا في لوحة الطلبات، في العمود الذي تختاره، وتنتقل معه صوره ووصفه."],
+      waiting: ["ينتظر موافقة العميل", "يصير طلبًا في عمود موافقة العميل، وتنتقل معه صوره ووصفه."],
+      owed: ["سُلّم ولم يُدفع كاملًا", "يبقى عملًا سابقًا، ويُسجَّل الباقي دينًا سابقًا على العميل بتاريخ العمل. لا يدخل صندوق اليوم."] };
+    const startRe = (k) => { re.value = { state: k, amount: "", paid: "", column: (s.data?.stages?.columns || [])[0]?.id || "", busy: false, err: null }; };
+    const saveRe = async () => { const r = re.value; r.err = null; r.busy = true;
+      try { const out = await call("reclassify_archive", { name: arch.value.id, state: r.state, amount: +r.amount || 0, paid: +r.paid || 0, column: r.column || null }, true);
+        toast(out.kind === "order" ? "صار طلبًا في لوحة الطلبات" : "سُجّل الدين على العميل"); arch.value = null; re.value = null; state.rev++; await load();
+      } catch (e) { r.err = e.message; } finally { r.busy = false; } };
     const isPic = (f) => /\.(png|jpe?g|webp|gif|svg)$/i.test(f.file_name || "");
     const newOrder = () => { const c = sel.value; state.sheet = c ? { type: "order", customer: { name: c.customer, customer_name: c.name } } : { type: "order" }; };
     const statementUrl = computed(() => (cust.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(cust.value)}` : "#"));
@@ -4134,7 +4144,7 @@ const ProjectsPage = {
     const AV = ["#0B72B5", "#0B3D91", "#1D7C3A", "#9A4A06", "#7A2E8E", "#155E75", "#4A3F8C"];
     const avColor = (t) => AV[[...String(t || "")].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AV.length];
     const pickC = (c) => { cust.value = c; cpOpen.value = false; cq.value = ""; tab.value = c ? "all" : "active"; };
-    return { arch, isPic, s, load, cust, tab, pay, q, cq, entry, menu, manager, customers, counts, list, owedDone, sel, pick, initials, openP, newOrder, statementUrl, payNow, delPast, dateTxt, money, dueWord, PROJ_TABS, pdfUrl, go, state,
+    return { re, RE, startRe, saveRe, arch, isPic, s, load, cust, tab, pay, q, cq, entry, menu, manager, customers, counts, list, owedDone, sel, pick, initials, openP, newOrder, statementUrl, payNow, delPast, dateTxt, money, dueWord, PROJ_TABS, pdfUrl, go, state,
       cpOpen, more, sort, shown, owedAll, paidDone, doneN, stBadge, late, today, avColor, pickC };
   },
   template: `
@@ -4166,12 +4176,22 @@ const ProjectsPage = {
     <div v-if="arch" class="overlay" @click.self="arch = null" role="dialog" aria-modal="true"><div class="sheet form2 aw-sheet">
       <div class="sh-head"><div><h2>{{ arch.title }}</h2><span class="muted">{{ arch.customer_name }}<template v-if="arch.date"> · أرشيف {{ dateTxt(arch.date) }}<template v-if="arch.last_date && arch.last_date !== arch.date"> — {{ dateTxt(arch.last_date) }}</template></template></span></div>
         <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="arch = null"><Icon name="x" :size="18"/></button></div>
-      <div class="aw-body"><p v-if="arch.description" class="aw-desc">{{ arch.description }}</p>
+      <div class="aw-body">
+        <form v-if="re" class="aw-re" @submit.prevent="saveRe"><b>{{ RE[re.state][0] }}</b><p class="m">{{ RE[re.state][1] }}</p>
+          <div class="aw-re-f">
+            <label v-if="re.state === 'active'" class="f"><span class="lbl">العمود</span><select class="input" v-model="re.column"><option v-for="c in s.data.stages.columns" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
+            <label class="f"><span class="lbl">السعر{{ re.state === 'owed' ? '' : ' (اختياري)' }}</span><input class="input num" type="number" min="0" step="any" inputmode="decimal" v-model="re.amount" :required="re.state === 'owed'"></label>
+            <label class="f"><span class="lbl">دُفع منه سابقًا</span><input class="input num" type="number" min="0" step="any" inputmode="decimal" v-model="re.paid" placeholder="0"></label></div>
+          <div v-if="re.err" class="alert error" role="alert">{{ re.err }}</div>
+          <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="re.busy">{{ re.busy ? 'جارٍ…' : 'تأكيد' }}</button><button type="button" class="cl-btn" @click="re = null">تراجع</button></div></form>
+        <p v-if="arch.description" class="aw-desc">{{ arch.description }}</p>
         <div class="aw-facts"><span>التسليم: غير مؤكَّد</span><span>السعر: غير مسجَّل</span><span>{{ (arch.files || []).length }} ملفًا</span><span v-if="arch.source_group">المصدر: {{ arch.source_group }}</span></div>
         <div v-if="arch.loading" class="muted">جارٍ التحميل…</div>
         <div v-else class="aw-grid"><a v-for="f in arch.files" :key="f.name" class="aw-f" :href="f.file_url" target="_blank" rel="noopener" :title="f.file_name">
           <img v-if="isPic(f)" :src="f.file_url" alt="" loading="lazy"><span v-else class="aw-ext">{{ (f.file_name.split('.').pop() || '').toUpperCase() }}</span><small>{{ f.file_name }}</small></a></div></div>
-      <div class="sh-foot"><button type="button" class="cl-btn" @click="arch = null">إغلاق</button></div></div></div>
+      <div class="sh-foot"><button type="button" class="cl-btn" @click="arch = null">إغلاق</button>
+        <template v-if="manager && arch.archive && !re && !arch.loading"><span class="spacer"></span><span class="m aw-ask">حالته الحقيقية:</span>
+          <div class="btn-row"><button v-for="(v, k) in RE" :key="k" type="button" class="cl-btn" @click="startRe(k)">{{ v[0] }}</button></div></template></div></div></div>
     <div class="pj-body">
       <section v-if="sel" class="pj-cust">
         <span class="pj-av lg" :style="{background: avColor(sel.name)}">{{ initials(sel.name) }}</span>

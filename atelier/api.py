@@ -1550,7 +1550,7 @@ from atelier.printing import set_item_name_fr  # noqa: E402,F401
 from atelier.importer import import_check, import_errors, import_run, import_template  # noqa: E402, F401
 from atelier.setup_wizard import setup_hide, setup_skip, setup_status  # noqa: E402, F401
 from atelier.simple import password_by_link, set_user_password, tour_mark  # noqa: E402, F401
-from atelier.projects import archive_work, delete_past_work, projects, save_past_works  # noqa: E402, F401
+from atelier.projects import archive_work, delete_past_work, projects, reclassify_archive, save_past_works  # noqa: E402, F401
 from atelier.simple import delete_board_column, save_board_column  # noqa: E402, F401
 from atelier.projects import set_program_start  # noqa: E402, F401
 from atelier.quick_order import read_order_line  # noqa: E402, F401

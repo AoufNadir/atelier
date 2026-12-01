@@ -38,12 +38,15 @@ fi
 
 IMG="$(winpath "${IMG:?images folder}")"
 [ -d "$IMG" ] || { echo "مجلد الصور غير موجود: $IMG" >&2; exit 2; }
-# the images are copied once; delete $IN/images in the container to copy them again
-if [ -z "$(compose exec -T frappe bash -lc "ls -A $IN/images 2>/dev/null | head -1")" ]; then
+# each images folder is copied once, into its own place (a second package never mixes with the first);
+# delete that folder in the container to copy it again
+IMGIN="$IN/images-$(printf %s "$IMG" | md5sum | cut -c1-10)"
+if [ -z "$(compose exec -T frappe bash -lc "ls -A '$IMGIN' 2>/dev/null | head -1")" ]; then
   echo "نسخ الصور إلى الحاوية (مرة واحدة)…"
-  compose cp "$IMG/." "frappe:$IN/images/" >/dev/null
+  compose exec -T frappe bash -lc "mkdir -p '$IMGIN'"
+  compose cp "$IMG/." "frappe:$IMGIN/" >/dev/null
 fi
 
-compose exec -T frappe bash -lc "cd /workspace/development/frappe-bench && bench --site '$SITE' execute atelier.archive_import.run --kwargs \"{'manifest': '$IN/pkg/projects.json', 'images_root': '$IN/images', 'decisions': $DEC_ARG, 'mode': '$MODE', 'report': '$IN/pkg/$REPORT'}\""
+compose exec -T frappe bash -lc "cd /workspace/development/frappe-bench && bench --site '$SITE' execute atelier.archive_import.run --kwargs \"{'manifest': '$IN/pkg/projects.json', 'images_root': '$IMGIN', 'decisions': $DEC_ARG, 'mode': '$MODE', 'report': '$IN/pkg/$REPORT'}\""
 compose cp "frappe:$IN/pkg/$REPORT" "$PKG/$REPORT" >/dev/null
 echo "$REPORT → $PKG"

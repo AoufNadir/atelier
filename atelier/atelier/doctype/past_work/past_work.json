@@ -19,7 +19,8 @@
   "source_group",
   "description",
   "last_work_date",
-  "archive_files"
+  "archive_files",
+  "moved_to"
  ],
  "fields": [
   {
@@ -116,11 +117,19 @@
    "label": "بصمات صور الأرشيف (SHA-256)",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "moved_to",
+   "fieldtype": "Data",
+   "label": "نُقل إلى الطلب",
+   "read_only": 1,
+   "hidden": 1,
+   "description": "بطاقة أرشيف صارت طلبًا في اللوحة (رقم الطلب)"
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-30 21:00:00.000000",
+ "modified": "2026-12-01 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Atelier",
  "name": "Past Work",

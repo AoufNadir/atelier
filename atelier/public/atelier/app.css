@@ -3761,3 +3761,10 @@ main#main>*{animation:r2fade 140ms ease both}
 .qk-ft { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; } .qk-ft .m { font-size: 12px; white-space: nowrap; }
 .qk-ft kbd { font: 600 12px Cairo, sans-serif; border: 1px solid var(--line-strong); border-radius: 5px; padding: 0 5px; }
 .search .pop:has(.qk) { min-width: min(520px, calc(100vw - 32px)); }
+
+/* archive card: its real state (in progress, waiting, owed) */
+.aw-re { border: 1px solid var(--primary-line, var(--line)); background: var(--primary-weak); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+.aw-re > b { font-size: 15px; } .aw-re > p { margin: 4px 0 12px; font-size: 13px; }
+.aw-re-f { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; } .aw-re-f .f { flex: 1 1 180px; margin: 0; }
+.aw-ask { font-size: 13px; white-space: nowrap; }
+.aw-ask { align-self: center; }
