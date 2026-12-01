@@ -1478,6 +1478,29 @@ def create_item(data):
 		atelier_category=item.atelier_category)])[0]
 
 
+def _statement_detail(vtype, vno):
+	"""What a statement line was, in the customer's words: the job and its items with their prices, or the payment."""
+	from frappe.utils import strip_html
+
+	if vtype == "Sales Invoice":
+		inv = frappe.db.get_value("Sales Invoice", vno, ["is_return", "remarks"], as_dict=True) or {}
+		items = frappe.get_all("Sales Invoice Item", filters={"parent": vno}, fields=["item_name", "description", "qty", "uom", "rate", "amount", "sales_order"],
+			order_by="idx asc")
+		orders = [o for o in dict.fromkeys(i.sales_order for i in items if i.sales_order)]
+		subject = "، ".join(filter(None, (frappe.db.get_value("Sales Order", o, "atelier_subject") for o in orders)))
+		lines = [{"what": (strip_html(i.description or "").strip() or i.item_name)[:160], "qty": abs(flt(i.qty)), "uom": i.uom or "",
+			"rate": flt(i.rate), "amount": abs(flt(i.amount))} for i in items]
+		return {"label": ("إرجاع: " if inv.get("is_return") else "") + (subject or "فاتورة"), "lines": lines}
+	if vtype == "Payment Entry":
+		pe = frappe.db.get_value("Payment Entry", vno, ["mode_of_payment", "payment_type", "reference_no"], as_dict=True) or {}
+		mode = dict(all_modes()).get(pe.get("mode_of_payment"), pe.get("mode_of_payment") or "")
+		return {"label": ("ردّ مبلغ" if pe.get("payment_type") == "Pay" else "دفعة") + (f" — {mode}" if mode else ""), "lines": []}
+	if vtype == "Journal Entry":
+		remark = frappe.db.get_value("Journal Entry", vno, "user_remark") or ""
+		return {"label": remark.strip()[:140] or "قيد", "lines": []}
+	return {"label": "", "lines": []}
+
+
 @frappe.whitelist()
 def statement_pdf(name, from_date=None, to_date=None):
 	"""Customer statement (opening balance, every movement, closing balance) as an Arabic PDF."""
@@ -1498,7 +1521,7 @@ def statement_pdf(name, from_date=None, to_date=None):
 			"posting_date": ["between", [from_date, to_date]]}, fields=["posting_date", "voucher_type", "voucher_no", "debit", "credit"],
 			order_by="posting_date asc, creation asc"):
 		running += flt(e.debit) - flt(e.credit)
-		rows.append({**e, "balance": running})
+		rows.append({**e, "balance": running, **_statement_detail(e.voucher_type, e.voucher_no)})
 	from atelier.printing import TITLES, print_context
 
 	ctx = print_context(frappe._dict(doctype="Statement", name="", company=company, customer=name, posting_date=to_date))  # a statement has no number

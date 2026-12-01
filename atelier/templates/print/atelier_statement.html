@@ -15,6 +15,8 @@
   .lines th { background: #F5F6F8; font-weight: 600; font-size: 12px; color: #3B4555; padding: 6px 8px; border-bottom: 1px solid #E3E6EB; text-align: right; }
   .lines td { padding: 6px 8px; border-bottom: 1px solid #ECE9F3; }
   .lines .n { text-align: left; white-space: nowrap; }
+  .lines tr.item td { border-bottom: 0; padding: 0 8px 4px 8px; font-size: 11px; color: #5C5670; }
+  .lines tr.item td:nth-child(2) { padding-inline-start: 22px; }
   .lines tr.sum td { font-weight: 600; border-top: 2px solid #1D1630; }
   .demo { background: #FFF4E5; color: #8A4B00; text-align: center; padding: 4px; margin-bottom: 10px; font-size: 11px; }
   .closing { font-size: 15px; font-weight: 600; margin-top: 12px; }
@@ -44,9 +46,10 @@
   <tbody>
     <tr><td></td><td>الرصيد الافتتاحي</td><td></td><td></td><td class="n">{{ dz_money(opening) }}</td></tr>
     {% for r in rows %}<tr><td><span class="num">{{ frappe.utils.formatdate(r.posting_date, "dd/MM/yyyy") }}</span></td>
-      <td>{{ titles.get(r.voucher_type, r.voucher_type) }} <span class="num muted">{{ r.voucher_no }}</span></td>
+      <td><b>{{ r.label or titles.get(r.voucher_type, r.voucher_type) }}</b> <span class="num muted">{{ r.voucher_no }}</span></td>
       <td class="n">{{ dz_money(r.debit) if r.debit else "" }}</td><td class="n">{{ dz_money(r.credit) if r.credit else "" }}</td>
-      <td class="n">{{ dz_money(r.balance) }}</td></tr>{% endfor %}
+      <td class="n">{{ dz_money(r.balance) }}</td></tr>
+      {% for l in r.lines %}<tr class="item"><td></td><td colspan="4">{{ l.what }} — <span class="num">{{ frappe.utils.fmt_money(l.qty, precision=0) if l.qty == l.qty|int else l.qty }}</span> {{ l.uom }} × <span class="num">{{ dz_money(l.rate) }}</span> = <span class="num"><b>{{ dz_money(l.amount) }}</b></span></td></tr>{% endfor %}{% endfor %}
     <tr class="sum"><td></td><td>المجموع</td><td class="n">{{ dz_money(debit) }}</td><td class="n">{{ dz_money(credit) }}</td><td class="n">{{ dz_money(closing) }}</td></tr>
   </tbody>
 </table>

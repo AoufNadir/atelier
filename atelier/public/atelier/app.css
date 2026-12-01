@@ -4086,3 +4086,18 @@ button.r3-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 /* these two pages already sit in a 24px page padding: 8px more makes 32 */
 @media (min-width: 1024px) { .shell .main .page.sv > .sv-body, .shell .main .page.bx2 > .bx2-body { padding-inline: 8px !important; } }
 @media (max-width: 1023px) { .shell .main .page.sv > .sv-body, .shell .main .page.bx2 > .bx2-body { padding-inline: 0 !important; } }
+/* one page head everywhere: the title 20px from the top, its numbers under it, the actions on the same line */
+.shell .main :is(.r3-ph, .cl-head, .stk-head, .calc-head, .page-head, .bd-head, .st2-head) { margin: 0 !important; padding-top: 20px !important; }
+.shell .main .cl-head > .cl-head-row:first-child { min-height: 0 !important; align-items: center !important; }
+.shell .main .cl-head > .cl-head-row:first-child > div:first-child { display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: 2px !important; white-space: normal !important; }
+.shell .main :is(.r3-ph, .cl-head, .stk-head, .calc-head, .page-head, .bd-head) :is(.ph-title, .cl-head-row > div:first-child) { margin: 0 !important; padding: 0 !important; }
+.shell .main :is(.r3-ph, .cl-head, .stk-head, .calc-head, .page-head, .bd-head) h1 { padding: 0 !important; }
+.shell .main :is(.r3-ph, .cl-head > .cl-head-row:first-child, .stk-head, .calc-head, .page-head, .bd-head) { align-items: flex-start !important; }
+.shell .main :is(.r3-ph, .cl-head, .stk-head, .calc-head, .page-head, .bd-head, .st2-head) h1 { margin: 0 !important; transform: none !important; position: static !important; top: auto !important; }
+.shell .main :is(.r3-ph, .cl-head, .stk-head, .calc-head, .page-head, .bd-head) :is(.ph-title, .cl-head-row > div:first-child) { align-self: flex-start !important; transform: none !important; position: static !important; }
+.shell .main .cl-head .ph-bar2 { margin-top: 6px !important; }
+.shell .main .cl.mn .mn-funds { margin-top: 0 !important; }
+.shell .main :is(.r3-ph, .cl-head, .stk-head, .calc-head, .page-head, .bd-head) { height: auto !important; max-height: none !important; min-height: 0 !important; padding-bottom: 14px !important; }
+.shell .main .cl-head > .cl-head-row:first-child { height: auto !important; }
+.shell .main .cl-head .ph-bar2, .shell .main .cl-head .mr-tabs { margin-top: 0 !important; }
+.shell .main .cl-head > .cl-head-row:first-child + * { margin-top: 14px !important; }
