@@ -2583,11 +2583,11 @@ const SimpleCustomers = {
       account, remaining, showNote, chips, gGroup, gSort, gAll, groupOf, galleryJobs, gGroups, gallery2, specOf, unitOf, coverOf, picking, picked, togglePick, startShare, makeShare, endShare, shareBox, fk, fq, fsel, verOpen, FILE_KINDS, kindOf, verOf, kindCount, fileGroups, shownGroups, setKind, fmenu, KIND_LABEL, delCustFile, fileSize, viewFile, allFiles, extOf, jf, jobChips, stOpen, logAll, filesAll, closeCustomer, jq, hview, openYears, viewer, jobs, imagesOf, thumbOf, years, yearOpen, stOf, payWord, gallery, showImages, openCard, initial, finalName, openCount, folderLink, inkOn };
   },
   template: `
-  <div class="cl">
-    <div v-if="!sel" class="cl-main">
+  <div class="cl r3-cl" :class="{'has-sel': sel}">
+    <div class="cl-main">
       <header class="cl-head ph2">
         <div class="cl-head-row">
-          <div class="ph-title"><h1>العملاء</h1><span class="ph-meta" v-if="s.data">{{ rows.length }} {{ rows.length === 1 ? 'عميل' : 'عملاء' }}</span></div>
+          <div class="ph-title"><h1>العملاء</h1><div class="r3-meta" v-if="s.data"><b>{{ rows.length }}</b> {{ rows.length === 1 ? 'عميل' : 'عملاء' }}<template v-if="kpi.debtN"> · <span class="bad">{{ kpi.debtN }} عليهم {{ money(kpi.debt) }}</span></template></div></div>
           <span class="spacer"></span>
           <div class="cl-pop-host">
             <button type="button" class="cl-btn icon" aria-label="المزيد" :aria-expanded="more" @click.stop="more = !more; fopen = false"><Icon name="more" :size="18"/></button>
@@ -2599,7 +2599,7 @@ const SimpleCustomers = {
           <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث</span><input type="search" v-model="q" placeholder="ابحث بالاسم أو الهاتف"></label>
           <div v-if="s.data" class="ph-chips" role="group" aria-label="تصفية سريعة"><button v-for="c in chips" :key="c.k" type="button" class="fchip" :class="{late: c.k === 'debt'}" :aria-pressed="c.on" @click="c.run()">{{ c.t }}<b class="num">{{ c.n }}</b></button></div>
           <div class="cl-pop-host">
-            <button type="button" class="cl-btn ghost" :class="{on: active.length}" :aria-expanded="fopen" @click.stop="openFilters"><Icon name="filter" :size="16"/>تصفية أخرى<b v-if="active.length" class="tb-fn">{{ active.length }}</b> ▾</button>
+            <button type="button" class="cl-btn" :class="{on: active.length}" :aria-expanded="fopen" @click.stop="openFilters"><Icon name="filter" :size="16"/>تصفية<b v-if="active.length" class="tb-fn">{{ active.length }}</b></button>
             <div v-if="fopen" class="cl-pop cl-filters" @click.stop>
               <div class="cl-fgroup"><span>النوع</span><div class="cl-seg"><button v-for="x in TYPES" :key="x[0]" type="button" :aria-pressed="draft.type === x[0]" @click="draft.type = x[0]">{{ x[1] }}</button></div></div>
               <div class="cl-fgroup"><span>الحالة</span><div class="cl-seg wrap"><button v-for="x in STATUSES" :key="x[0]" type="button" :aria-pressed="draft.status === x[0]" @click="draft.status = x[0]">{{ x[1] }}</button></div></div>
@@ -2617,63 +2617,17 @@ const SimpleCustomers = {
       <div v-if="s.loading && !s.data" class="ws-loading">جارٍ التحميل…</div>
       <div v-else-if="s.error" class="alert error" style="margin:20px 28px">{{ s.error }}</div>
       <template v-else-if="s.data">
-        <div class="cs-grid">
-        <div class="cl-table-wrap">
-          <table class="cl-table cl-table2">
-            <thead><tr><th>العميل</th><th class="desktop-only">الأعمال</th><th class="desktop-only">آخر عمل</th><th class="n">الرصيد</th><th class="acts desktop-only"><span class="sr-only">إجراءات</span></th></tr></thead>
-            <tbody>
-              <tr v-if="!rows.length"><td colspan="5" class="cl-empty">لا عملاء يطابقون البحث أو التصفية.</td></tr>
-              <tr v-for="c in rows" :key="c.name" :class="{off: c.disabled, sel: pv && pv.name === c.name}" tabindex="0" :data-cs="c.name" @click="peek(c)" @dblclick="open(c.name)" @keydown.enter="open(c.name)">
-                <td><div class="cl-who"><Avatar :name="c.customer_name" :size="36"/>
-                  <div style="min-width:0"><span class="cl-name">{{ c.customer_name }}<Icon v-if="c.vip" name="star" :size="14" class="cl-star"/></span>
-                    <span class="cl-sub">{{ c.customer_type === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="c.mobile_no"> · <span dir="ltr">{{ c.mobile_no }}</span></template></span>
-                    <span v-if="(c.tags || []).length" class="cl-tags"><span v-for="id in c.tags.filter(x => ctags[x])" :key="id"><i :style="{background: ctags[id].color}"></i>{{ ctags[id].name }}</span></span></div></div></td>
-                <td class="desktop-only">{{ c.orders ? c.orders + (c.orders === 1 ? ' عمل' : ' أعمال') : '—' }}<span v-if="c.open_orders" class="cl-sub">{{ c.open_orders }} جارية</span></td>
-                <td class="desktop-only muted" :class="{warn: c.away}">{{ lastWord(c.last_order) }}</td>
-                <td class="n"><span class="cl-bal" :class="bal(c.balance).cls"><i v-if="bal(c.balance).cls"></i>{{ c.balance === null ? '' : (bal(c.balance).cls === 'bad' ? 'عليه ' : '') + bal(c.balance).text }}<small v-if="c.unbilled > 0.005 && c.balance > 0.005" class="cl-bal-sub">{{ c.invoices > 0.005 ? 'منها ' + fig(c.unbilled) + ' لم تُفوتر' : 'طلبات لم تُفوتر' }}</small></span>
-                  <span v-if="c.overdue_days" class="cl-late">متأخر {{ c.overdue_days }} يومًا</span></td>
-                <td class="acts desktop-only"><span class="cl-row-acts">
-                  <a v-if="c.mobile_no" class="cl-btn icon sm" :href="'tel:' + c.mobile_no" :aria-label="'اتصال بـ ' + c.customer_name" @click.stop><Icon name="phone" :size="14"/></a>
-                  <button v-if="state.boot.can.order" type="button" class="cl-btn icon sm" :aria-label="'طلب جديد لـ ' + c.customer_name" @click.stop="newOrderFor(c)"><Icon name="plus" :size="14"/></button></span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <aside class="cs-side">
-          <template v-if="!pv">
-            <div class="cs-sh"><div><h3>نظرة عامة</h3><small>اختر عميلًا لترى تفاصيله · <kbd>↑</kbd> <kbd>↓</kbd> للتنقل</small></div></div>
-            <button type="button" class="cs-big" @click="quick('debt')"><span>عليهم دين</span><b class="bad money">{{ money(kpi.debt) }}</b><small>{{ kpi.debtN }} عملاء<template v-if="biggest"> · أكبرهم {{ biggest.customer_name }} ({{ Math.round(biggest.balance / kpi.debt * 100) }}%)</template></small></button>
-            <div class="cs-sec"><h4>الديون حسب الأقدمية</h4><div class="cs-age"><div v-for="a in ageing" :key="a[0]"><span>{{ a[1] }}</span><b :class="a[3]">{{ num(Math.round(a[2])) }}</b></div></div></div>
-            <div class="cs-sec"><h4>الأكثر طلبًا</h4><div v-for="c in topCustomers" :key="c.name" class="cs-barrow" @click="peek(c)"><span class="ellipsis">{{ c.customer_name }}</span><i :style="{width: (c.orders / (topCustomers[0].orders || 1) * 120) + 'px'}"></i><b>{{ c.orders }}</b></div>
-              <div v-if="!topCustomers.length" class="muted">لا طلبات بعد.</div></div>
-            <div class="cs-sec"><h4>غابوا عنا (أكثر من {{ s.data.away_days }} يومًا)</h4><div v-if="!kpi.away" class="muted">لا أحد — كل العملاء طلبوا مؤخرًا.</div>
-              <div v-for="c in all.filter(x => x.away).slice(0, 5)" :key="c.name" class="cs-li" @click="peek(c)"><span>{{ c.customer_name }}</span><span class="muted">{{ lastWord(c.last_order) }}</span></div></div>
-            <div class="cs-sec"><h4>هذا الشهر</h4><div class="cs-li"><span>عملاء جدد</span><b>{{ kpi.fresh }}</b></div><div class="cs-li"><span>كل العملاء</span><b>{{ kpi.total }}</b></div></div>
-          </template>
-          <template v-else>
-            <div class="cs-sh"><Avatar :name="pv.customer_name" :size="44"/><div style="min-width:0"><h3 class="ellipsis">{{ pv.customer_name }}</h3><small>{{ pv.customer_type === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="pv.mobile_no"> · <span dir="ltr">{{ pv.mobile_no }}</span></template></small></div>
-              <button type="button" class="cl-btn icon sm" style="margin-inline-start:auto" aria-label="إغلاق" @click="pv = null">×</button></div>
-            <div class="cs-big"><span>المطلوب منه الآن</span><b :class="pv.balance > 0.005 ? 'bad' : 'ok'" class="money">{{ pv.balance > 0.005 ? money(pv.balance) : 'لا شيء' }}</b>
-              <small><template v-if="pv.unbilled > 0.005">طلبات لم تُفوتر {{ fig(pv.unbilled) }}</template><template v-if="pvd && pvd.avg_pay_days"> · عادة يدفع بعد {{ pvd.avg_pay_days }} يومًا</template><template v-if="pv.overdue_days"> · متأخر {{ pv.overdue_days }} يومًا</template></small></div>
-            <div class="cs-acts"><a v-if="pv.mobile_no" class="cl-btn sm" :href="'tel:' + pv.mobile_no">اتصال</a><a v-if="waLink(pv.mobile_no)" class="cl-btn sm" target="_blank" rel="noopener" :href="waLink(pv.mobile_no)">واتساب</a>
-              <button v-if="state.boot.can.payment" type="button" class="cl-btn sm" data-g="cust-pay" @click="state.sheet = {type: 'payment', customer: {name: pv.name, customer_name: pv.customer_name}}">استلمت دفعة</button>
-              <button v-if="state.boot.can.order" type="button" class="cl-btn sm" @click="newOrderFor(pv)">+ طلب</button><span class="spacer"></span><button type="button" class="cl-btn sm primary" @click="open(pv.name)">فتح الملف</button></div>
-            <div v-if="!pvd" class="ws-loading">…</div>
-            <template v-else>
-              <div class="cs-sec"><h4>آخر أعماله<button v-if="(pvd.orders || []).length > 3" type="button" class="cl-link" @click="open(pv.name)">الكل {{ pvd.orders.length }}</button></h4>
-                <div v-for="o in (pvd.orders || []).slice(0, 3)" :key="o.name" class="cs-li" @click="go('/?card=' + encodeURIComponent(o.name))"><span class="ellipsis">{{ o.atelier_subject || o.name }}</span>
-                  <span :class="(o.per_delivered || 0) < 100 ? 'warn' : 'muted'">{{ (o.per_delivered || 0) < 100 ? 'جارٍ' : 'سُلّم' }} · {{ o.price_pending ? 'بلا سعر' : fig(o.grand_total) }}</span></div>
-                <div v-if="!(pvd.orders || []).length" class="muted">لا أعمال بعد.</div></div>
-              <div v-if="(pvd.log || []).length" class="cs-sec"><h4>آخر تواصل</h4><div class="cs-li"><span class="ellipsis" v-html="pvd.log[0].content"></span><span class="muted">{{ ago(pvd.log[0].creation) }}</span></div></div>
-              <div v-if="pvd.note" class="cs-sec"><h4>ملاحظة</h4><div class="muted">{{ pvd.note }}</div></div>
-            </template>
-          </template>
-        </aside>
-        </div>
-      </template>
-    </div>
-
-    <div v-else class="cp">
+        <div class="r3-md">
+          <aside class="r3-ml" aria-label="قائمة العملاء">
+            <div v-if="!rows.length" class="cl-empty">لا عملاء يطابقون البحث أو التصفية.</div>
+            <button v-for="c in rows" :key="c.name" type="button" class="r3-ci" :class="{on: sel === c.name, off: c.disabled}" :data-cs="c.name" :aria-current="sel === c.name ? 'true' : null" @click="open(c.name)">
+              <Avatar :name="c.customer_name" :size="36"/>
+              <span class="t"><b>{{ c.customer_name }}<Icon v-if="c.vip" name="star" :size="13" class="cl-star"/></b><small>{{ c.customer_type === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="c.orders"> · {{ c.orders }} {{ c.orders === 1 ? 'عمل' : 'أعمال' }}</template><template v-if="c.open_orders"> · {{ c.open_orders }} جارية</template></small></span>
+              <span class="v"><b :class="bal(c.balance).cls">{{ c.balance === null ? '' : bal(c.balance).text }}</b><small :class="{warn: c.away}">{{ c.overdue_days ? 'متأخر ' + c.overdue_days + ' يومًا' : lastWord(c.last_order) }}</small></span>
+            </button>
+          </aside>
+          <div class="r3-dp">
+          <div v-if="sel" class="cp">
       <div v-if="err" class="alert error">{{ err }}</div>
       <div v-else-if="!d" class="ws-loading">جارٍ التحميل…</div>
       <template v-else>
@@ -2784,8 +2738,8 @@ const SimpleCustomers = {
                       <span v-if="o.size" class="cl-sub">{{ o.size }}</span>
                       <a v-if="o.final" class="cp-final" :href="o.final" download @click.stop><Icon name="star" :size="12"/>الملف النهائي</a></td>
                     <td class="muted cp-nowrap cp-c-date">{{ date(o.transaction_date) }}</td>
-                    <td class="desktop-only cp-c-stage"><span class="cp-stage">{{ o.archived ? 'مؤرشفة' : o.column || '—' }}</span></td>
-                    <td class="cp-c-st"><span class="cp-sts"><span v-for="x in stOf(o)" :key="x.id" class="st-pill" :style="{background: x.color, color: inkOn(x.color)}">{{ x.name }}</span></span></td>
+                    <td class="desktop-only cp-c-stage"><span class="pj-st">{{ o.archived ? 'مؤرشفة' : o.column || '—' }}</span></td>
+                    <td class="cp-c-st"><span class="cp-sts"><span v-for="x in stOf(o)" :key="x.id" class="pj-st"><i :style="{background: x.color}"></i>{{ x.name }}</span></span></td>
                     <td class="n desktop-only cp-nowrap cp-c-amt"><span v-if="o.price_pending" class="cp-pay warn">بلا سعر</span><template v-else>{{ fig(o.grand_total) }}</template></td>
                     <td class="n cp-nowrap cp-c-rem"><span v-if="remaining(o) === null" class="muted">—</span><span v-else-if="remaining(o) > 0.005" class="cp-pay bad">{{ fig(remaining(o)) }}</span><span v-else class="cp-pay ok">مدفوع</span></td>
                   </tr>
@@ -2863,6 +2817,20 @@ const SimpleCustomers = {
           <section v-if="d.top && d.top.length" class="cp-card cp-sc"><h3>أكثر ما يطلبه</h3>
             <div v-for="x in d.top.slice(0, 5)" :key="x.what" class="cp-kv"><span class="ellipsis">{{ x.what }}</span><b>{{ x.n }}</b></div></section>
         </aside></div>
+      </template>
+    </div>
+          <section v-else class="r3-ov"><template v-if="true">
+            <div class="cs-sh"><div><h3>نظرة عامة</h3><small>اختر عميلًا من القائمة لترى ملفه هنا</small></div></div>
+            <button type="button" class="cs-big" @click="quick('debt')"><span>عليهم دين</span><b class="bad money">{{ money(kpi.debt) }}</b><small>{{ kpi.debtN }} عملاء<template v-if="biggest"> · أكبرهم {{ biggest.customer_name }} ({{ Math.round(biggest.balance / kpi.debt * 100) }}%)</template></small></button>
+            <div class="cs-sec"><h4>الديون حسب الأقدمية</h4><div class="cs-age"><div v-for="a in ageing" :key="a[0]"><span>{{ a[1] }}</span><b :class="a[3]">{{ num(Math.round(a[2])) }}</b></div></div></div>
+            <div class="cs-sec"><h4>الأكثر طلبًا</h4><div v-for="c in topCustomers" :key="c.name" class="cs-barrow" @click="open(c.name)"><span class="ellipsis">{{ c.customer_name }}</span><i :style="{width: (c.orders / (topCustomers[0].orders || 1) * 120) + 'px'}"></i><b>{{ c.orders }}</b></div>
+              <div v-if="!topCustomers.length" class="muted">لا طلبات بعد.</div></div>
+            <div class="cs-sec"><h4>غابوا عنا (أكثر من {{ s.data.away_days }} يومًا)</h4><div v-if="!kpi.away" class="muted">لا أحد — كل العملاء طلبوا مؤخرًا.</div>
+              <div v-for="c in all.filter(x => x.away).slice(0, 5)" :key="c.name" class="cs-li" @click="open(c.name)"><span>{{ c.customer_name }}</span><span class="muted">{{ lastWord(c.last_order) }}</span></div></div>
+            <div class="cs-sec"><h4>هذا الشهر</h4><div class="cs-li"><span>عملاء جدد</span><b>{{ kpi.fresh }}</b></div><div class="cs-li"><span>كل العملاء</span><b>{{ kpi.total }}</b></div></div>
+          </template></template></section>
+          </div>
+        </div>
       </template>
     </div>
     <ImageViewer v-if="viewer" :list="viewer.list" :start="viewer.i" @close="viewer = null"/>

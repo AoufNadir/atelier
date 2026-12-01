@@ -3964,3 +3964,50 @@ button.r3-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .pj-gal { grid-template-columns: 1fr 1fr; gap: 10px; } .pj-gi { height: 130px; }
 }
 .shell .pj2 .pj-tw { padding: 0 !important; }
+
+/* ---------- RAQMI 3 — customers: the list and the profile on one screen ---------- */
+.shell .r3-cl .cl-head.ph2 { background: transparent !important; border-bottom: 0 !important; padding: 20px 32px 14px !important; }
+.shell .r3-cl .cl-head h1 { font-size: 26px !important; font-weight: 800; margin: 0; }
+.shell .r3-cl .ph-bar2 { padding: 0 !important; margin-top: 12px; border: 0 !important; background: none !important; flex-wrap: nowrap; gap: 10px; }
+.shell .r3-cl .ph-bar2 .ph-chips .fchip { height: 36px; padding: 0 10px; border: 0 !important; border-radius: 8px !important; background: none !important; color: var(--ink-3); font-weight: 700; font-size: 13px !important; box-shadow: none !important; }
+.shell .r3-cl .ph-bar2 .ph-chips .fchip:hover { background: #F0EFEB !important; color: var(--ink); }
+.shell .r3-cl .ph-bar2 .ph-chips .fchip[aria-pressed="true"] { background: var(--ink) !important; color: #fff !important; }
+.shell .r3-cl .ph-bar2 .ph-chips .fchip b { font-size: 12px; color: inherit; opacity: .75; background: none !important; padding: 0 !important; }
+.shell .r3-cl .ph-bar2 .ph-chips .fchip.late b { color: var(--danger); opacity: 1; }
+.shell .r3-cl .ph-bar2 .cl-search { width: 280px !important; height: 36px; }
+.shell .r3-cl .cl-head .cl-btn { height: 36px; min-height: 36px; }
+.r3-md { display: grid; grid-template-columns: 360px minmax(0, 1fr); align-items: start; border-top: 1px solid var(--line); }
+.r3-ml { position: sticky; top: 0; max-height: calc(100dvh / var(--zoom, 1)); overflow-y: auto; background: #fff; border-inline-end: 1px solid var(--line); min-height: 60vh; }
+.r3-ci { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.r3-ci:hover { background: #FBFAF8; }
+.r3-ci:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.r3-ci.on { background: var(--primary-weak, #E8F1F8); box-shadow: inset -3px 0 0 var(--primary); }
+.r3-ci.off { opacity: .6; }
+.r3-ci .t { flex: 1; min-width: 0; }
+.r3-ci .t b { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r3-ci .t small, .r3-ci .v small { display: block; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.r3-ci .v { text-align: left; flex: none; }
+.r3-ci .v b { font-size: 13px; font-weight: 800; color: var(--ink-3); }
+.r3-ci .v b.bad { color: var(--danger); } .r3-ci .v b.ok { color: var(--success); }
+.r3-ci .v small.warn { color: #9A5B00; }
+.r3-dp { min-width: 0; padding: 20px 28px 32px; }
+.r3-dp .cp { padding: 0 !important; max-width: none !important; margin: 0 !important; }
+.r3-dp .cp-head { margin-top: 0; }
+.r3-ov { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 4px 0; max-width: 720px; }
+.r3-ov .cs-sh, .r3-ov .cs-big, .r3-ov .cs-sec { padding-inline: 20px; }
+@media (max-width: 1023px) {
+  .shell .r3-cl .cl-head.ph2 { padding: 14px 16px 8px !important; } .shell .r3-cl .cl-head h1 { font-size: 22px !important; }
+  .shell .r3-cl .ph-bar2 { overflow-x: auto; } .shell .r3-cl .ph-bar2 .cl-search { width: 100% !important; }
+  .r3-md { grid-template-columns: 1fr; }
+  .r3-ml { position: static; max-height: none; border-inline-end: 0; min-height: 0; }
+  .r3-cl:not(.has-sel) .r3-dp { display: none; }
+  .r3-cl.has-sel .r3-ml, .r3-cl.has-sel .cl-head { display: none; }
+  .r3-dp { padding: 12px 16px 24px; }
+}
+.shell .r3-cl .cl-head-row { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; }
+.shell .r3-cl .cl-head .ph-title { display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: 2px !important; white-space: normal; }
+.r3-dp .cp-2col { display: flex !important; flex-direction: column; gap: 16px; }
+.r3-dp .cp-2col > .cp-main, .r3-dp .cp-2col > .cp-side { width: 100% !important; max-width: none !important; position: static !important; }
+.r3-dp .cp-side { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.r3-dp .cp-side > * { margin: 0 !important; }
+.r3-dp .cp-sts { display: inline-flex; gap: 10px; flex-wrap: wrap; }
