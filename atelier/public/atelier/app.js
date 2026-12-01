@@ -1804,6 +1804,11 @@ const Board = {
     const editCol = (id, ch) => saveCols(cfg.value.columns.map((c) => (c.id === id ? { ...c, ...ch } : c)));
     const renameCol = async () => { const v = colName.value.trim(), m = colMenu.value; if (!m || !v || v === m.col.name) return; colMenu.value = null; await editCol(m.col.id, { name: v }); toast("تغيّر اسم العمود"); };
     const setColColor = async (color) => { const m = colMenu.value; if (!m) return; m.col.color = color; await editCol(m.col.id, { color }); };
+    // an empty work column can be removed; one with cards asks to move them first (nothing is lost on the way)
+    const delCol = async (col) => { colMenu.value = null;
+      if (col.items.length) { toast(`انقل بطاقات «${col.name}» (${col.items.length}) إلى عمود آخر أولًا، من «نقل كل البطاقات إلى…»`, "error"); return; }
+      if (!confirm(`حذف العمود «${col.name}»؟`)) return;
+      try { await call("delete_board_column", { id: col.id, move_to: "" }, true); toast("حُذف العمود"); state.rev++; await load(); } catch (e) { toast(e.message, "error"); } };
     const hideCol = async (on, id) => { colMenu.value = null; more.value = false; await editCol(id, on ? { hidden: 1 } : { hidden: 0 }); };
     // drag a column by its title to change the order (manager)
     // pointer-driven (not HTML drag): the column lifts, follows the cursor, the others slide aside live
@@ -2084,7 +2089,7 @@ const Board = {
     const saved = async () => { await load(); panel.value = null; };
     const closePanel = () => { panel.value = null; if (route.value.name === "order-new") go("/"); };
     const sumTick = ref(0);
-    return { sumTick, inkOn, urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
+    return { delCol, sumTick, inkOn, urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
       tplAsk, tplName, tplBusy, saveTpl, BOARD_COLORS, money, me, delAsk, delBusy, doDelete, stMenu, openStatus, pickStatus, fopen, more, openCount, s, load, cfg, labels, mine, label, q, view, cols, panel, open, busy, dragging, over, before, moveTo, drop, dropOn, adding, newTitle, addCard, startAdd,
       newCol, addingCol, addColumn, startCol, archivePaid, paidCount, menu, openMenu, act, photoInput, onPhoto, archive, archTab, showArchive, restore,
       notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
@@ -2280,7 +2285,8 @@ const Board = {
       <template v-if="state.boot.can.order && colMenu.col.items.length"><hr class="tm2-hr">
         <button type="button" class="tm-pop-row" :aria-expanded="colMove" @click="colMove = !colMove">نقل كل البطاقات ({{ colMenu.col.items.length }}) إلى…</button>
         <template v-if="colMove"><button v-for="to in cfg.columns.filter(x => x.id !== colMenu.col.id)" :key="to.id" type="button" class="tm-pop-row tb-cm-sub" @click="moveAll(colMenu.col, to)"><i class="st-sw" :style="{background: to.color}"></i>{{ to.name }}</button></template></template>
-      <template v-if="s.data.manager"><hr class="tm2-hr"><button type="button" class="tm-pop-row" @click="hideCol(true, colMenu.col.id)">إخفاء العمود</button></template>
+      <template v-if="s.data.manager"><hr class="tm2-hr"><button type="button" class="tm-pop-row" @click="hideCol(true, colMenu.col.id)">إخفاء العمود</button>
+        <button v-if="!colMenu.col.deliver" type="button" class="tm-pop-row tm3-danger" @click="delCol(colMenu.col)"><Icon name="trash" :size="15"/>حذف العمود</button></template>
     </div>
     <div v-if="tplAsk" class="overlay tm3-confirm tb-confirm" role="dialog" aria-modal="true" aria-labelledby="tpl-h" @click.self="tplAsk = null">
       <form class="tm3-cbox" @submit.prevent="saveTpl"><b id="tpl-h">حفظ البطاقة كقالب</b>

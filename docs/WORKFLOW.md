@@ -128,3 +128,15 @@ bash tools/dev/archive_import.sh <site> pilot   <مجلد الحزمة> <مجل�
 bash tools/dev/archive_import.sh <site> full    <مجلد الحزمة> <مجلد الصور> decisions.json
 ```
 - يحتاج `bench migrate` مرة واحدة على كل موقع (حقول الأرشيف في Past Work). الموقع الحقيقي لا يُشغَّل عليه إلا بموافقة صريحة بعد مراجعة تقرير نسخة الاختبار.
+
+## تحميل كود الخادم الجديد على nasaq.localhost:8000
+
+الموقع على المنفذ 8000 يخدمه `bench start` داخل الحاوية، ولا يعيد تحميل ملفات Python دائمًا. بعد `git pull` فيه تغيير Python (رسالة مثل «has no attribute» في الواجهة):
+
+```powershell
+wsl -d Ubuntu-24.04 -- docker restart erpdev-frappe-1
+.\tools\dev\Start-Nasaq.ps1
+```
+
+`Start-Nasaq.ps1` وحده لا يعيد تشغيل ما يعمل، و`restart_nasaq_web.sh` يخص المنفذ 8001 فقط.
+
