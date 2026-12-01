@@ -76,7 +76,13 @@
         document.cookie = "atelier_live=1; path=/; SameSite=Lax";
         location.href = safeNext; return;
       }
-      say(r.status === 429 ? "محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة." : "البريد أو كلمة السر غير صحيحة.");
+      // the server's own reason when it is not a plain wrong password (a locked account, a disabled user…)
+      const d = await r.json().catch(() => ({}));
+      const why = String(d.message || "").replace(/<[^>]+>/g, "");
+      const plain = !why || /invalid login|incorrect|not allowed|غير صحيح/i.test(why);
+      say(r.status === 429 ? "محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة."
+        : /lock/i.test(why) ? "الحساب مقفل مؤقتًا بعد محاولات خاطئة. انتظر بضع دقائق ثم أعد المحاولة (رد الخادم: " + why + ")"
+        : plain ? "البريد أو كلمة السر غير صحيحة." : "رفض الخادم الدخول: " + why);
     } catch { say("تعذّر الاتصال بالخادم. تحقق من الشبكة."); }
     $("go").disabled = false; $("go").textContent = "دخول";
   });
