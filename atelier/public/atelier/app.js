@@ -2956,7 +2956,7 @@ const HandoverCard = {
     const d = ref(null), busy = ref(null);
     const load = async () => { try { d.value = await call("boxes"); } catch { d.value = null; } };
     onMounted(load);
-    const act = async (h, ok) => { if (!ok && !confirm(`رفض تسليم ${h.name}؟ يعود الصندوق إليه ليعيد العدّ.`)) return;
+    const act = async (h, ok) => { if (!ok && !(await ask(`رفض تسليم ${h.name}؟ يعود الصندوق إليه ليعيد العدّ.`))) return;
       busy.value = h.id; try { await call(ok ? "confirm_handover" : "reject_handover", { id: h.id }, true); toast(ok ? `استلمت ${money(h.counted)} من ${h.name}` : "رُفض التسليم"); await load(); emit("done"); }
       catch (e) { toast(e.message, "error"); } finally { busy.value = null; } };
     const when = (at) => ago(String(at).replace(" ", "T"));
@@ -3688,7 +3688,7 @@ const OpeningGroup = {
     const load = async () => { try { d.value = await call("opening_balances"); d.value.rows.forEach((r) => (r.input = "")); error.value = null; } catch (e) { error.value = e.message; } };
     const run = async (fn, msg) => { busy.value = true; try { await fn(); toast(msg); await load(); } catch (e) { toast(e.message, "error"); } finally { busy.value = false; } };
     const save = (r) => run(() => call("save_opening", { account: r.account, amount: r.input, posting_date: date.value }, true), "سُجّل الرصيد الافتتاحي");
-    const cancel = (r) => { if (confirm(`إلغاء الرصيد الافتتاحي لـ«${r.label}»؟`)) run(() => call("cancel_opening", { entry: r.entry }, true), "أُلغي الرصيد الافتتاحي"); };
+    const cancel = async (r) => { if ((await ask(`إلغاء الرصيد الافتتاحي لـ«${r.label}»؟`))) run(() => call("cancel_opening", { entry: r.entry }, true), "أُلغي الرصيد الافتتاحي"); };
     load();
     return { d, date, busy, error, save, cancel, money };
   },
@@ -3757,7 +3757,7 @@ const YearPanel = {
     const load = async () => { err.value = null; d.value = null; try { d.value = await call("year_status", { year: year.value }); } catch (e) { err.value = e.message; } };
     onMounted(() => { year.value = new Date().getMonth() === 0 ? year.value - 1 : year.value; load(); });
     const close = async () => {
-      if (!confirm(`إقفال سنة ${year.value} نهائيًا؟ لا يمكن بعده إضافة أو تعديل أي قيد بتاريخ ${year.value}.`)) return;
+      if (!(await ask(`إقفال سنة ${year.value} نهائيًا؟ لا يمكن بعده إضافة أو تعديل أي قيد بتاريخ ${year.value}.`))) return;
       busy.value = true; try { d.value = await call("close_year", { year: year.value }, true); toast(`أُقفلت سنة ${year.value}`); } catch (e) { toast(e.message, "error"); } finally { busy.value = false; } };
     const csv = () => { const rows = view.value === "results" ? d.value.results.lines.map((l) => [l.code + " — " + l.label, l.amount]).concat([["النتيجة الصافية", d.value.results.result]])
         : d.value.balance.lines.map((l) => [l.label, l.amount]);
@@ -3807,7 +3807,7 @@ const ImportPanel = {
     const shown = computed(() => (res.value?.columns || []).slice(0, 5));
     const rows = computed(() => { const l = res.value?.rows || []; const order = { error: 0, exists: 1, new: 2 }; return [...l].sort((a, b) => order[a.status] - order[b.status]).slice(0, 300); });
     const cell = (v) => (v === null || v === undefined || v === "" ? "—" : v);
-    const run = async () => { if (!confirm(`استيراد ${res.value.count.new} سطرًا؟`)) return; busy.value = true;
+    const run = async () => { if (!(await ask(`استيراد ${res.value.count.new} سطرًا؟`))) return; busy.value = true;
       try { done.value = await call("import_run", { kind: kind.value, content: content.value }, true); toast(`استُورد ${done.value.imported} سطرًا`); res.value = null; }
       catch (x) { toast(x.message, "error"); } finally { busy.value = false; } };
     const errorsFile = async () => { try { const b64 = await call("import_errors", { kind: kind.value, content: content.value }, true);
@@ -4380,9 +4380,9 @@ const SettingsPage = {
     const newFund = reactive({ label: "", type: "Cash" }), newMode = reactive({ label: "", account: null });
     const refreshModes = async () => { await load(); state.boot.modes = (await call("boot")).modes; };
     const addFund = () => run("fund", async () => { await call("add_fund", { label: newFund.label, fund_type: newFund.type }, true); newFund.label = ""; await load(); }, "أُضيف الصندوق");
-    const removeFund = (x) => { if (confirm(`حذف «${x.account_name}»؟`)) run("fund", async () => { await call("remove_fund", { account: x.name }, true); await load(); }, "حُذف الصندوق"); };
+    const removeFund = async (x) => { if ((await ask(`حذف «${x.account_name}»؟`))) run("fund", async () => { await call("remove_fund", { account: x.name }, true); await load(); }, "حُذف الصندوق"); };
     const addMode = () => run("mode", async () => { await call("add_mode", { label: newMode.label, account: newMode.account }, true); newMode.label = ""; newMode.account = null; await refreshModes(); }, "أُضيفت الطريقة");
-    const removeMode = (m) => { if (confirm(`حذف «${m.label}»؟ تبقى الدفعات السابقة كما هي.`)) run("mode", async () => { await call("remove_mode", { value: m.value }, true); await refreshModes(); }, "حُذفت الطريقة"); };
+    const removeMode = async (m) => { if ((await ask(`حذف «${m.label}»؟ تبقى الدفعات السابقة كما هي.`))) run("mode", async () => { await call("remove_mode", { value: m.value }, true); await refreshModes(); }, "حُذفت الطريقة"); };
     const setMode = (m) => run("mode", async () => { await call("set_mode_account", { mode: m.value, account: m.account, label: m.label }, true); await refreshModes(); }, "حُفظ");
     const backup = () => run("backup", async () => { s.data.backups = await call("backup_now", {}, true); }, "أُنشئت نسخة احتياطية");
     const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.round(b / 1024) + " KB");
@@ -5431,7 +5431,7 @@ const CalcPage = {
       c.value.id = r.id; s.data.saved = [r, ...s.data.saved.filter((x) => x.id !== r.id)];
     }, "حُفظ الحساب");
     const open = (x) => run("open", async () => { const r = await call("get_calc", { id: x.id }); c.value = { ...blank(), ...r.data, id: r.id, margins: { ...r.data.margins } }; list.value = false; });
-    const drop = (x) => { if (confirm(`حذف «${x.title}»؟`)) run("drop", async () => { await call("delete_calc", { id: x.id }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); }); };
+    const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟`))) run("drop", async () => { await call("delete_calc", { id: x.id }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); }); };
     const fresh = () => { c.value = blank(); err.value = null; };
     // order / devis
     const sheet = ref(null), customers = ref([]);
@@ -5706,7 +5706,7 @@ const StockPage = {
         toast(`انتهت ${c.d.pack} — التالف ${qn(c.item, r.waste)} ${uom(c.item.uom)} · التغطية ${Math.round(r.coverage)}%`); closing.value = null; await load(); pick(c.item); }
       catch (e) { c.err = e.message; } finally { if (closing.value) closing.value.busy = false; } };
     const _oldOpenPack = async (i) => { rowMenu.value = null;
-      if (!confirm(`فتحت ${packWord(i)} جديدة من «${i.item_name}»؟\nيعني أن السابقة انتهت. يبقى بعدها ${Math.max(0, (i.cfg.closed || 0) - 1)} ${packWord(i)} مغلقة.`)) return;
+      if (!(await ask(`فتحت ${packWord(i)} جديدة من «${i.item_name}»؟\nيعني أن السابقة انتهت. يبقى بعدها ${Math.max(0, (i.cfg.closed || 0) - 1)} ${packWord(i)} مغلقة.`))) return;
       try { const r = await call("open_pack", { item_code: i.item_code }, true);
         toast(Math.abs(r.gap) < 0.01 ? "سُجّل الفتح — الرصيد مطابق" : r.gap > 0 ? `سُجّل الفتح — صُحّح الرصيد: تالف أو غير مسجّل ${qn(i, r.gap)} ${uom(i.uom)}` : `سُجّل الفتح — صُحّح الرصيد: +${qn(i, -r.gap)} ${uom(i.uom)}`);
         await load(); if (sel.value === i.item_code) pick(i); } catch (e) { toast(e.message, "error"); } };
@@ -5815,7 +5815,7 @@ const StockPage = {
       } catch (e) { err.value = e.message; } finally { busy.value = false; }
     };
     const remove = async (i) => {
-      if (!confirm(`حذف «${i.item_name}»؟ يبقى سجلها محفوظًا.`)) return;
+      if (!(await ask(`حذف «${i.item_name}»؟ يبقى سجلها محفوظًا.`))) return;
       try { await call("remove_material", { item_code: i.item_code }, true); toast("حُذفت المادة"); await load(); } catch (e) { toast(e.message, "error"); }
     };
     const MOVE = { "Purchase Invoice": "شراء", "Stock Entry": "صرف", "Stock Reconciliation": "جرد" };
@@ -5972,7 +5972,8 @@ const StockPage = {
 // ask("title\nbody") → Promise<boolean>. The button says the act itself (حذف، سلّم الآن، أرجعه…).
 function ask(text, opts = {}) {
   const [title, ...rest] = String(text).split("\n"); const first = title.trim().split(/\s+/)[0] || "";
-  const ACTS = { "حذف": ["حذف", true], "تسليم": ["سلّم الآن", false], "إرجاع": ["أرجعه", true], "أرشفة": ["أرشف", false], "دمج": ["ادمج", true], "تجاهل": ["تجاهل", true] };
+  const ACTS = { "حذف": ["حذف", true], "تسليم": ["سلّم الآن", false], "إرجاع": ["أرجعه", true], "أرشفة": ["أرشف", false], "دمج": ["ادمج", true], "تجاهل": ["تجاهل", true],
+    "رفض": ["ارفض", true], "إلغاء": ["ألغِه", true], "إقفال": ["أقفل السنة", true], "استيراد": ["استورد", false], "فتحت": ["نعم، فتحتها", false] };
   const [ok, danger] = ACTS[first] || ["تأكيد", false];
   return new Promise((resolve) => { state.ask = { title: title.trim(), body: rest.join("\n").trim(), ok: opts.ok || ok, danger: opts.danger ?? danger, resolve }; });
 }

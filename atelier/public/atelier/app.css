@@ -4029,3 +4029,60 @@ button.r3-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .od-kb { font-size: 12px; white-space: nowrap; }
 @media (max-width: 1023px) { .od-kb { display: none; } }
 .od .od-ch b { color: var(--ink); }
+
+/* ===================== RAQMI 3 — the same head, tabs and margins on every other page ===================== */
+.shell .main :is(.cl-head, .stk-head, .calc-head, .page-head, .bd-head, .st2-head):not(.r3-ph) { background: transparent !important; border-bottom: 0 !important; box-shadow: none !important; padding: 20px 32px 14px !important; min-height: 0 !important; }
+.shell .main :is(.cl-head, .stk-head, .calc-head, .page-head, .bd-head, .st2-head) .cl-head-row { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; border-radius: 0 !important; }
+.shell .main :is(.cl-head, .stk-head, .calc-head, .page-head, .bd-head, .st2-head) h1 { font-size: 26px !important; font-weight: 800 !important; line-height: 1.2 !important; margin: 0 !important; }
+.shell .main :is(.cl-head, .stk-head, .calc-head, .page-head, .bd-head, .st2-head) h1::before { content: none !important; display: none !important; }
+.shell .main :is(.cl-head, .stk-head, .page-head, .bd-head, .st2-head) .ph-title { display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: 2px !important; white-space: normal !important; }
+.shell .main .ph-meta { font-size: 13px !important; color: var(--ink-3); }
+.shell .main :is(.cl-head, .stk-head, .calc-head, .page-head, .bd-head, .st2-head) .cl-btn { height: 36px; min-height: 36px; font-size: 14px; }
+.shell .main .ph-bar2 { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; margin-top: 12px; gap: 10px; flex-wrap: nowrap; }
+.shell .main > div > .ph-bar2.stk-bar, .shell .main .page > .ph-bar2 { padding: 0 32px 6px !important; margin-top: 0; }
+.shell .main .ph-bar2 .cl-search { height: 36px; }
+.shell .main .ph-chips { gap: 2px !important; border: 0 !important; background: none !important; padding: 0 !important; }
+.shell .main .ph-chips .fchip { height: 36px; padding: 0 10px; border: 0 !important; border-radius: 8px !important; background: none !important; color: var(--ink-3); font-weight: 700; font-size: 13px !important; box-shadow: none !important; }
+.shell .main .ph-chips .fchip:hover { background: #F0EFEB !important; color: var(--ink); }
+.shell .main .ph-chips .fchip[aria-pressed="true"] { background: var(--ink) !important; color: #fff !important; }
+.shell .main .ph-chips .fchip b { font-size: 12px; color: inherit; opacity: .75; background: none !important; padding: 0 !important; }
+.shell .main .ph-chips .fchip.late b { color: var(--danger); opacity: 1; }
+.shell .main .ph-chips .fchip.late[aria-pressed="true"] b { color: #FFB3CF; }
+/* the stock sections read like the other tabs */
+.shell .main .stk-tabs { border-bottom: 0 !important; margin: 0 0 14px !important; gap: 2px; flex-wrap: nowrap; overflow-x: auto; }
+.shell .main .stk-tabs [role="tab"] { height: 36px; padding: 0 10px; border: 0 !important; border-radius: 8px; color: var(--ink-3); font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.shell .main .stk-tabs [role="tab"]:hover { background: #F0EFEB; color: var(--ink); }
+.shell .main .stk-tabs [role="tab"][aria-selected="true"] { background: var(--ink); color: #fff; }
+.shell .main .stk-tabs [role="tab"] small { color: inherit; opacity: .75; font-size: 12px; }
+.shell .main .stk-tabs .fchip { height: 36px; border: 0 !important; border-radius: 8px !important; }
+@media (max-width: 1023px) {
+  .shell .main :is(.cl-head, .stk-head, .calc-head, .page-head, .bd-head, .st2-head):not(.r3-ph) { padding: 14px 16px 8px !important; }
+  .shell .main :is(.cl-head, .stk-head, .calc-head, .page-head, .bd-head, .st2-head) h1 { font-size: 22px !important; }
+  .shell .main .ph-bar2 { overflow-x: auto; }
+  .shell .main > div > .ph-bar2.stk-bar, .shell .main .page > .ph-bar2 { padding: 0 16px 6px !important; }
+}
+/* one side margin for every page body: 32px (16px on a phone), as on orders and projects */
+@media (min-width: 1024px) {
+  .shell .main .cl.mn .cl-main > :not(.cl-head), .shell .main .cl.rp .cl-main > :not(.cl-head) { margin-inline: 32px !important; }
+  .shell .main .cl:not(.r3-cl):not(.mn):not(.rp) .cs-grid { padding-inline: 32px !important; }
+  .shell .main .cl:not(.r3-cl) .cs-grid > * { margin-inline: 0 !important; }
+  .shell .main .calc-body, .shell .main .sv-body, .shell .main .bx2-body, .shell .main .stock-body { padding-inline: 32px !important; }
+  .shell .main .bx2-body > .bx2-kpis, .shell .main .bx2-body > * { margin-inline: 0 !important; }
+  .shell .main .sv-body > .sv-bar { padding-inline: 0 !important; }
+}
+@media (max-width: 1023px) {
+  .shell .main .cl.mn .cl-main > :not(.cl-head), .shell .main .cl.rp .cl-main > :not(.cl-head) { margin-inline: 16px !important; }
+  .shell .main .calc-body, .shell .main .sv-body, .shell .main .bx2-body, .shell .main .stock-body { padding-inline: 16px !important; }
+}
+/* the reports' tabs and the money/stock tab bands: no white band behind them */
+.shell .main .mr-tabs { background: transparent !important; border-bottom: 1px solid var(--line) !important; margin-top: 12px !important; }
+.shell .main .stk-bar, .shell .main .stock-body > .stk-tabs { background: transparent !important; }
+@media (min-width: 1024px) {
+  .shell .main .mn-funds { padding-inline: 0 !important; }
+  .shell .main .sv-body, .shell .main .bx2-body { margin-inline: 0 !important; }
+  .shell .main .sv-body > .sv-bar { margin-inline: 0 !important; }
+}
+@media (max-width: 1023px) { .shell .main .sv-body, .shell .main .bx2-body { margin-inline: 0 !important; } }
+/* these two pages already sit in a 24px page padding: 8px more makes 32 */
+@media (min-width: 1024px) { .shell .main .page.sv > .sv-body, .shell .main .page.bx2 > .bx2-body { padding-inline: 8px !important; } }
+@media (max-width: 1023px) { .shell .main .page.sv > .sv-body, .shell .main .page.bx2 > .bx2-body { padding-inline: 0 !important; } }
