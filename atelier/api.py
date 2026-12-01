@@ -1528,9 +1528,8 @@ def statement_pdf(name, from_date=None, to_date=None):
 	company = _company()
 	to_date = getdate(to_date or nowdate())
 	from_date = getdate(from_date or add_months(to_date, -12))
-	from atelier.printing import doc_lang
-
-	lang = doc_lang(frappe._dict(doctype="Statement", customer=name))
+	# the statement is in French unless Arabic is asked for (?lang=ar)
+	lang = "ar" if (frappe.form_dict.get("lang") or "") == "ar" else "fr"
 	opening = flt(frappe.db.sql("""select sum(debit - credit) from `tabGL Entry` where party_type='Customer' and party=%s
 		and company=%s and is_cancelled=0 and posting_date < %s""", (name, company, from_date))[0][0])
 	rows, running = [], opening
@@ -1541,6 +1540,7 @@ def statement_pdf(name, from_date=None, to_date=None):
 		rows.append({**e, "balance": running, **_statement_detail(e.voucher_type, e.voucher_no, lang)})
 	from atelier.printing import TITLES, print_context
 
+	frappe.form_dict["lang"] = lang  # the heading and words follow the same language
 	ctx = print_context(frappe._dict(doctype="Statement", name="", company=company, customer=name, posting_date=to_date))  # a statement has no number
 	html = frappe.render_template("templates/print/atelier_statement.html", {
 		"c": ctx, "rows": rows, "opening": opening, "closing": running, "titles": TITLES,

@@ -2453,7 +2453,7 @@ const SimpleCustomers = {
     const stTo = ref(todayISO()), stFrom = ref(isoOf(new Date(parseDate(todayISO()).getFullYear(), parseDate(todayISO()).getMonth() - 3, 1)));
     // the statement's language: the customer's document language unless chosen here
     const stLang = ref("");
-    const statementUrl = computed(() => (d.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(d.value.name)}&from_date=${stFrom.value}&to_date=${stTo.value}&lang=${stLang.value || d.value.doc_lang || "ar"}` : "#"));
+    const statementUrl = computed(() => (d.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(d.value.name)}&from_date=${stFrom.value}&to_date=${stTo.value}&lang=${stLang.value || "fr"}` : "#"));
     const sendStatement = () => { window.open(statementUrl.value, "_blank", "noopener");
       const text = `السلام عليكم ${d.value.customer_name}،\nنرسل لكم كشف حسابكم من ${date(stFrom.value)} إلى ${date(stTo.value)}.\nالرصيد الحالي: ${fig(Math.max(0, d.value.balance))} دج.\n${state.boot.company_label || ""}`;
       window.open(waLink(d.value.mobile_no) + "?text=" + encodeURIComponent(text), "_blank", "noopener"); };
@@ -2660,7 +2660,7 @@ const SimpleCustomers = {
               <div v-if="stOpen" class="cl-pop cp-stpop" @click.stop>
                 <b>كشف حساب {{ d.customer_name }}</b>
                 <div class="cp-stdates"><label class="cl-fgroup"><span>من</span><input type="date" class="input" v-model="stFrom"></label><label class="cl-fgroup"><span>إلى</span><input type="date" class="input" v-model="stTo"></label></div>
-                <div class="cl-fgroup"><span>اللغة</span><div class="cl-seg"><button type="button" :aria-pressed="(stLang || d.doc_lang || 'ar') === 'ar'" @click="stLang = 'ar'">العربية</button><button type="button" :aria-pressed="(stLang || d.doc_lang || 'ar') === 'fr'" @click="stLang = 'fr'">Français</button></div></div>
+                <div class="cl-fgroup"><span>اللغة</span><div class="cl-seg"><button type="button" :aria-pressed="(stLang || 'fr') === 'ar'" @click="stLang = 'ar'">العربية</button><button type="button" :aria-pressed="(stLang || 'fr') === 'fr'" @click="stLang = 'fr'">Français</button></div></div>
                 <div class="btn-row"><a class="cl-btn primary sm" target="_blank" rel="noopener" :href="statementUrl" @click="stOpen = false">تحميل PDF</a>
                   <button v-if="waLink(d.mobile_no)" type="button" class="cl-btn sm" @click="sendStatement(); stOpen = false">إرسال بواتساب</button></div>
                 <span v-if="waLink(d.mobile_no)" class="muted cp-small">واتساب لا يقبل الإرفاق من رابط: يُحمَّل الملف ثم أرفقه في المحادثة.</span></div></div>
@@ -4141,7 +4141,7 @@ const ProjectsPage = {
       } catch (e) { r.err = e.message; } finally { r.busy = false; } };
     const isPic = (f) => /\.(png|jpe?g|webp|gif|svg)$/i.test(f.file_name || "");
     const newOrder = () => { const c = sel.value; state.sheet = c ? { type: "order", customer: { name: c.customer, customer_name: c.name } } : { type: "order" }; };
-    const statementUrl = computed(() => (cust.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(cust.value)}` : "#"));
+    const statementUrl = computed(() => (cust.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(cust.value)}&lang=fr` : "#"));
     const payNow = () => { const c = sel.value; if (c) state.sheet = { type: "payment", customer: { name: c.customer, customer_name: c.name } }; };
     const delPast = async (p) => { menu.value = null; if (!(await ask(`حذف العمل السابق «${p.title}»؟` + (p.owed > 0.005 ? " يُلغى دينه السابق بقيد تصحيح." : "")))) return;
       try { await call("delete_past_work", { name: p.id }, true); toast("حُذف"); await load(); } catch (x) { toast(x.message, "error"); } };
