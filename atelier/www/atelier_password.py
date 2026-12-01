@@ -9,5 +9,7 @@ def get_context(context):
 
 	p = workshop_profile()
 	context.workshop = " · ".join(x for x in (p.get("name_ar"), p.get("city")) if x)
+	context.workshop_name = p.get("name_ar") or ""
+	context.year = frappe.utils.nowdate()[:4]
 	context.no_header = True
 	return context

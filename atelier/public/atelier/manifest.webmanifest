@@ -6,8 +6,8 @@
   "start_url": "/atelier",
   "scope": "/atelier",
   "display": "standalone",
-  "background_color": "#F6F5F9",
-  "theme_color": "#2B1B4A",
+  "background_color": "#F5F4F0",
+  "theme_color": "#0E1730",
   "icons": [
     {
       "src": "/assets/atelier/atelier/icon-192.png",
