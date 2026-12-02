@@ -2535,11 +2535,13 @@ const SimpleCustomers = {
       if (i >= 0) viewer.value = { list, i }; else go("/?card=" + encodeURIComponent(o.name)); };
     const openCard = (o) => go("/?card=" + encodeURIComponent(o.name));
     // gallery for the salesperson: delivered work, what it was and what it cost
-    const gGroup = ref("all"), gSort = ref("new"), gAll = ref(true);
+    const gGroup = ref("all"), gSort = ref("new");
     const groupOf = (o) => (o.lines || [])[0]?.group || "أخرى";
-    const galleryJobs = computed(() => jobs.value.filter((o) => gAll.value || (o.per_delivered || 0) >= 100));
-    const gGroups = computed(() => { const c = {}; for (const o of galleryJobs.value) c[groupOf(o)] = (c[groupOf(o)] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1]); });
-    const gallery2 = computed(() => { const list = galleryJobs.value.filter((o) => gGroup.value === "all" || groupOf(o) === gGroup.value);
+    const gGroups = computed(() => { const c = {}; for (const o of jobs.value) c[groupOf(o)] = (c[groupOf(o)] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1]); });
+    watch(gGroups, (groups) => {
+      if (gGroup.value !== "all" && !groups.some(([group]) => group === gGroup.value)) gGroup.value = "all";
+    });
+    const gallery2 = computed(() => { const list = jobs.value.filter((o) => gGroup.value === "all" || groupOf(o) === gGroup.value);
       return gSort.value === "price" ? [...list].sort((a, b) => (b.grand_total || 0) - (a.grand_total || 0)) : list; });
     const specOf = (o) => { const l = (o.lines || [])[0]; if (!l) return o.size || "";
       return [l.size || o.size, l.qty ? (Number.isInteger(l.qty) ? l.qty.toLocaleString("en-US") : fig(l.qty)) + " " + (l.unit || uom(l.uom)) : "", (o.lines.length > 1 ? "و" + (o.lines.length - 1 === 1 ? "بند آخر" : (o.lines.length - 1) + " بنود أخرى") : "")].filter(Boolean).join(" · "); };
@@ -2661,7 +2663,7 @@ const SimpleCustomers = {
       doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, ST_PERIODS, setPeriod, stPeriod, statementUrl, sendStatement, STATE_DOT,
       owesNow, TABS, labelStyle, isImg, waLink, money, fig, date, ago, state, go, t,
       pv, pvd, peek, biggest, ageing, topCustomers, num, all,
-      account, remaining, showNote, chips, gGroup, gSort, gAll, groupOf, galleryJobs, gGroups, gallery2, specOf, unitOf, coverOf, picking, picked, togglePick, startShare, makeShare, endShare, shareBox, fk, fq, fsel, verOpen, FILE_KINDS, kindOf, verOf, kindCount, fileGroups, shownGroups, setKind, fmenu, KIND_LABEL, delCustFile, fileSize, viewFile, allFiles, extOf, jf, jobChips, stOpen, logAll, filesAll, closeCustomer, jq, hview, openYears, viewer, jobs, imagesOf, thumbOf, years, yearOpen, stOf, payWord, gallery, showImages, openCard, initial, finalName, openCount, folderLink, inkOn };
+      account, remaining, showNote, chips, gGroup, gSort, groupOf, gGroups, gallery2, specOf, unitOf, coverOf, picking, picked, togglePick, startShare, makeShare, endShare, shareBox, fk, fq, fsel, verOpen, FILE_KINDS, kindOf, verOf, kindCount, fileGroups, shownGroups, setKind, fmenu, KIND_LABEL, delCustFile, fileSize, viewFile, allFiles, extOf, jf, jobChips, stOpen, logAll, filesAll, closeCustomer, jq, hview, openYears, viewer, jobs, imagesOf, thumbOf, years, yearOpen, stOf, payWord, gallery, showImages, openCard, initial, finalName, openCount, folderLink, inkOn };
   },
   template: `
   <div class="cl r3-cl" :class="{'has-sel': sel}">
@@ -2791,15 +2793,20 @@ const SimpleCustomers = {
 
         <div class="cp-2col"><div class="cp-main">
         <section class="cp-card cp-hist" aria-label="أعماله">
-          <div class="cp-hist-head"><h2>الأعمال <span class="muted">{{ d.orders.length }}</span></h2>
+          <div class="cp-hist-head" :class="{'cpg-head': hview === 'gallery'}"><h2>الأعمال <span class="muted">{{ d.orders.length }}</span></h2>
             <template v-if="hview !== 'files' && d.orders.length">
               <div class="c4-seg" role="group" aria-label="الأعمال"><button v-for="c in JOB_SEG" :key="c.k" type="button" :aria-pressed="jf === c.k" @click="jf = c.k; jobLimit = 20">{{ c.k === 'all' ? c.t : c.t + ' ' + c.n }}</button></div>
               <button v-if="JF_WORD[jf]" type="button" class="cl-chip" :aria-label="'إلغاء: ' + JF_WORD[jf]" @click="jf = 'all'">{{ JF_WORD[jf] }}<Icon name="x" :size="13"/></button></template>
             <template v-if="hview === 'files'"><button v-for="k in [['all', 'الكل'], ['final', 'نهائي'], ['source', 'مصدر'], ['ref', 'مراجع'], ['identity', 'الهوية']]" :key="k[0]" v-show="k[0] === 'all' || kindCount[k[0]]" type="button" class="bd-chip" :aria-pressed="fk === k[0]" @click="fk = k[0]">{{ k[1] }} <span class="cl-quick-n">{{ kindCount[k[0]] || 0 }}</span></button></template>
-            <span class="spacer"></span>
+            <span v-if="hview !== 'gallery'" class="spacer"></span>
             <label v-if="hview === 'files'" class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الملفات</span><input type="search" v-model="fq" placeholder="اسم الملف أو العمل"></label>
             <label v-else-if="needSearch" class="cl-search c4-jq"><Icon name="search" :size="16"/><span class="sr-only">بحث في أعماله</span><input type="search" v-model="jq" placeholder="ابحث في أعماله"></label>
-            <div class="c4-seg" role="group" aria-label="طريقة العرض"><button type="button" :aria-pressed="hview === 'list'" @click="hview = 'list'">قائمة</button><button type="button" :aria-pressed="hview === 'gallery'" @click="hview = 'gallery'">صور</button><button type="button" :aria-pressed="hview === 'files'" @click="hview = 'files'">ملفات {{ d.card_files.length }}</button></div></div>
+            <div class="c4-seg c4-views" role="group" aria-label="طريقة العرض"><button type="button" :aria-pressed="hview === 'list'" @click="hview = 'list'">قائمة</button><button type="button" :aria-pressed="hview === 'gallery'" @click="hview = 'gallery'">صور</button><button type="button" :aria-pressed="hview === 'files'" @click="hview = 'files'">ملفات {{ d.card_files.length }}</button></div>
+            <div v-if="hview === 'gallery'" class="btn-row cpg-tools" role="group" aria-label="أدوات الصور">
+              <template v-if="!picking"><button type="button" class="cl-btn" @click="picking = true">مشاركة نماذج</button>
+                <select class="input cpg-sort" v-model="gSort" aria-label="الترتيب"><option value="new">الأحدث</option><option value="price">الأعلى سعرًا</option></select></template>
+              <template v-else><span class="cpg-pickn">اختر الأعمال: {{ picked.size }}</span><button type="button" class="cl-btn primary" :disabled="!picked.size" @click="startShare">مشاركة</button><button type="button" class="cl-btn" @click="endShare">إلغاء</button></template></div>
+          </div>
           <div v-if="hview === 'files'" class="cpf">
             <nav class="cpf-tree" aria-label="مجموعات الملفات"><button type="button" :aria-pressed="!fsel" @click="fsel = null">كل الأعمال<i>{{ d.card_files.length }}</i></button>
               <button v-for="G in fileGroups" :key="G.key" type="button" :aria-pressed="fsel === G.key" :class="{id: G.key === '__id'}" @click="fsel = G.key"><span class="ellipsis">{{ G.title }}</span><i>{{ G.n }}</i></button>
@@ -2831,7 +2838,7 @@ const SimpleCustomers = {
               </section>
             </div>
           </div>
-          <div v-else-if="!jobs.length" class="muted cp-pad">{{ jq.trim() || jf !== 'all' ? 'لا أعمال تطابق التصفية.' : 'لا أعمال بعد.' }}</div>
+          <div v-else-if="!jobs.length" class="muted cp-pad">{{ jf === 'done' && !account.delivered ? 'لا أعمال مسلَّمة بعد.' : jq.trim() || jf !== 'all' ? 'لا أعمال تطابق التصفية.' : 'لا أعمال بعد.' }}</div>
           <div v-else-if="hview === 'list'" class="cp-tbl-wrap">
             <table class="cl-table cp-tbl c4-tbl" aria-label="الأعمال والمبالغ بالدينار الجزائري">
               <colgroup><col class="c4-work-col"><col class="c4-state-col"><col class="c4-date-col"><col class="c4-money-col"><col class="c4-money-col"></colgroup>
@@ -2856,14 +2863,8 @@ const SimpleCustomers = {
             <button v-if="jobs.length > jobLimit" type="button" class="c4-more" @click="jobLimit = 1000">عرض {{ jobs.length - jobLimit }} {{ jobs.length - jobLimit === 1 ? 'عمل أقدم' : 'أعمال أقدم' }}</button>
           </div>
           <div v-else class="cpg">
-            <div class="cpg-bar"><template v-if="gGroups.length > 1"><button type="button" class="bd-chip" :aria-pressed="gGroup === 'all'" @click="gGroup = 'all'">كل الخدمات <span class="cl-quick-n">{{ galleryJobs.length }}</span></button>
-              <button v-for="g in gGroups" :key="g[0]" type="button" class="bd-chip" :aria-pressed="gGroup === g[0]" @click="gGroup = g[0]">{{ g[0] }} <span class="cl-quick-n">{{ g[1] }}</span></button></template>
-              <span class="spacer"></span>
-              <button v-if="!picking" type="button" class="cl-btn sm" @click="picking = true">مشاركة نماذج</button>
-              <template v-else><span class="cpg-pickn">اختر الأعمال: {{ picked.size }}</span><button type="button" class="cl-btn sm primary" :disabled="!picked.size" @click="startShare">مشاركة</button><button type="button" class="cl-btn sm" @click="endShare">إلغاء</button></template>
-              <label v-if="!picking" class="cpg-chk"><input type="checkbox" :checked="!gAll" @change="gAll = !$event.target.checked">المسلَّمة فقط</label>
-              <select v-if="!picking" class="input cpg-sort" v-model="gSort" aria-label="الترتيب"><option value="new">الأحدث</option><option value="price">الأعلى سعرًا</option></select></div>
-            <div v-if="!gallery2.length" class="muted cp-pad">{{ gAll ? 'لا أعمال.' : 'لا أعمال مسلَّمة بعد — ألغِ «المسلَّمة فقط» لرؤية الكل.' }}</div>
+            <div v-if="gGroups.length > 1" class="cpg-bar btn-row" role="group" aria-label="تصفية الصور حسب الخدمة"><button type="button" class="bd-chip" :aria-pressed="gGroup === 'all'" @click="gGroup = 'all'">كل الخدمات <span class="cl-quick-n">{{ jobs.length }}</span></button>
+              <button v-for="g in gGroups" :key="g[0]" type="button" class="bd-chip" :aria-pressed="gGroup === g[0]" @click="gGroup = g[0]">{{ g[0] }} <span class="cl-quick-n">{{ g[1] }}</span></button></div>
             <div class="cpg-grid">
               <article v-for="o in gallery2" :key="o.name" class="cpg-it" :class="{picking, picked: picked.has(o.name), nopic: picking && !coverOf(o)}">
                 <button type="button" class="cpg-ph" :style="coverOf(o) ? {} : {background: o.cover_color || '#98A2B3'}" :aria-label="'صور ' + (o.atelier_subject || o.name)" @click="picking ? togglePick(o) : coverOf(o) ? showImages(o, imagesOf(o)[0]?.file_url) : openCard(o)">

@@ -2018,10 +2018,8 @@ button.rp-rank { display: flex; align-items: center; gap: 12px; padding: 10px 18
 .cp-hist-head .cl-search { min-width: 150px; flex: 0 1 220px; }
 /* customer gallery for sales */
 .cpg { border-top: 1px solid var(--line); }
-.cpg-bar { display: flex; align-items: center; gap: 6px; padding: 8px 14px; overflow-x: auto; white-space: nowrap; }
-.cpg-bar .bd-chip { flex: none; }
+.cpg-bar { gap: 6px; padding: 8px 14px; overflow-x: auto; white-space: nowrap; }
 .cpg-chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-2); flex: none; }
-.cpg-sort { height: 28px; font-size: 12px; width: auto; flex: none; }
 .cpg-grid { display: grid; gap: 12px; padding: 4px 14px 14px; max-height: 680px; overflow: auto; }
 .cpg-it { border: 1px solid var(--line); overflow: hidden; background: #fff; display: flex; flex-direction: column; transition: box-shadow .15s, transform .15s; }
 .cpg-it:hover { box-shadow: 0 8px 22px rgba(16,24,40,.12); transform: translateY(-1px); }
@@ -2042,8 +2040,6 @@ button.rp-rank { display: flex; align-items: center; gap: 12px; padding: 10px 18
 .cpg-pr small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cpg-ph:not(:has(img)) { height: 96px; }
 /* customer profile fixes */
-.cpg-bar { overflow: hidden; flex-wrap: nowrap; }
-.cpg-sort, .cpg-bar select.input { width: auto !important; min-width: 120px; }
 .cpf-help { font-size: 12px; color: var(--ink-2); background: var(--bg); border-bottom: 1px solid var(--line); padding: 6px 14px; line-height: 1.7; }
 .cpf-acts { opacity: 1; } .cpf-acts .cl-btn { color: var(--ink-2); }
 
@@ -4298,6 +4294,12 @@ button.r3-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .c4-seg button:hover, .c4-seg button[aria-pressed="true"] { background: var(--primary-weak); color: var(--primary); }
 .c4-seg button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .r3-cl .cp-hist-head .c4-seg:last-child { margin-inline-start: auto; }
+.r3-cl .cpg-head { column-gap: var(--s2); }
+.r3-cl .cpg-head .c4-seg button { min-height: calc(var(--control-h) - 2px); padding-inline: 6px; }
+.cpg-head .c4-jq, .cpg-head:not(:has(.c4-jq)) .c4-views { margin-inline-start: auto; }
+.cpg-tools :is(.cl-btn, .cpg-sort) { font-size: var(--fs-cap) !important; }
+.cpg-tools .cl-btn { padding-inline: 6px; }
+.cpg-tools .cpg-sort { width: auto; }
 .c4-jq { flex: 0 1 185px !important; }
 .r3-cl .cpf { grid-template-columns: clamp(128px, 28%, 190px) minmax(0, 1fr); }
 .r3-cl .cp-tbl-wrap { max-height: none; }
