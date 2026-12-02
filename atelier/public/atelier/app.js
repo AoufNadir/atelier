@@ -1281,7 +1281,7 @@ const BoardPanel = {
           <div v-if="!editing && draftNote" class="od-draft" role="status"><Icon name="check" :size="15"/><span>{{ draftNote }}. تُحفظ كتابتك تلقائيًا حتى تحفظ الطلب.</span><button type="button" class="cl-link" @click="cancelNew">بدء طلب فارغ</button></div>
           <div v-if="!editing && otherDraft" class="od-draft" role="status"><span>لديك مسودة لم تُحفظ<template v-if="otherDraft.f.customer"> للعميل «{{ otherDraft.f.customer.customer_name }}»</template>.</span><div class="btn-row"><button type="button" class="cl-link" @click="useOtherDraft">استعادتها</button><button type="button" class="cl-link" @click="dropDraft(); otherDraft = null">حذفها</button></div></div>
           <section class="od-card od-pad od-client">
-            <h3 v-if="!editing" class="od-section-title">العميل</h3>
+            <h3 v-if="!editing" class="od-ch od-section-title"><Icon name="users" :size="16"/><b>العميل</b></h3>
             <div v-if="f.customer && !pickCust" class="od-cust">
               <span class="od-av">{{ initialOf(f.customer.customer_name) }}</span>
               <div class="od-cust-detail" style="flex:1;min-width:0">
@@ -1302,7 +1302,7 @@ const BoardPanel = {
           </section>
 
           <section class="od-card od-lines">
-            <div class="od-ch"><Icon v-if="editing" name="orders" :size="18"/><b>البنود</b><span class="m od-r hint">اكتب الوصف بحرية — تظهر اقتراحات من قائمة الأسعار</span></div>
+            <div class="od-ch"><Icon name="orders" :size="18"/><b>البنود</b><span class="m od-r hint">اكتب الوصف بحرية — تظهر اقتراحات من قائمة الأسعار</span></div>
             <div v-if="locked" class="od-lock2" :title="'صدر لهذا الطلب ' + ed.lines_locked.join('، ')"><Icon name="alert" :size="14"/>البنود مقفلة ({{ ed.lines_locked.join('، ') }})</div>
             <div v-if="tpls.length && !editing" class="od-tpls" role="group" aria-label="ابدأ من قالب"><span class="m">من قالب:</span>
               <span v-for="tp in tpls" :key="tp.id" class="od-tpl" :class="{on: tplOn === tp.id}"><button type="button" :aria-pressed="tplOn === tp.id" @click="useTpl(tp)">{{ tp.title }}<span class="m">{{ (tp.lines || []).length }} بند<template v-if="(tp.checklist || []).length"> · {{ tp.checklist.length }} مهام</template></span></button>
@@ -1406,7 +1406,7 @@ const BoardPanel = {
             <template v-if="filled.length > unpriced || +f.advance > 0">
               <div class="r3-tot"><span>الإجمالي</span><b class="num">{{ money(gross) }}</b></div>
               <div class="r3-sl"><span>الباقي بعد التسبيق</span><b class="num">{{ money(Math.max(0, remain)) }}</b></div></template></div></section>
-          <section class="od-card"><div class="od-ch"><Icon v-if="editing" name="calendar" :size="18"/><b>التسليم</b></div><div class="od-pad">
+          <section class="od-card"><div class="od-ch"><Icon name="calendar" :size="18"/><b>التسليم</b></div><div class="od-pad">
             <div class="bd-chips od-due-chips"><button v-for="c in dueChips" :key="c[1]" type="button" class="bd-chip" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1])">{{ c[0] }}</button></div>
             <button type="button" class="cl-link od-nodue" :class="{on: !f.due}" @click="f.due = ''; f.due_time = ''">{{ f.due ? 'بلا موعد' : 'بلا موعد ✓' }}</button>
             <div class="od-due"><input type="date" class="input" v-model="f.due" :min="editing ? null : isoIn(0)" aria-label="تاريخ التسليم"><input v-if="editing" type="time" class="input od-time" v-model="f.due_time" aria-label="الساعة"></div>
