@@ -2130,7 +2130,7 @@ const Board = {
   <div class="page tb cb">
     <div class="tb-head ph r3-ph">
       <div class="ph-title"><h1>الطلبات</h1></div>
-      <dl v-if="s.data" class="orders-summary" aria-label="ملخص الطلبات">
+      <dl v-if="s.data" class="workspace-summary orders-summary" aria-label="ملخص الطلبات">
         <div><dt>مفتوحة</dt><dd class="num">{{ openCount }}</dd></div>
         <div v-if="whenN.late"><dt>متأخرة</dt><dd class="num bad">{{ whenN.late }}</dd></div>
         <div v-if="whenN.today"><dt>للتسليم اليوم</dt><dd class="num orders-due-today">{{ whenN.today }}</dd></div>
@@ -4389,7 +4389,10 @@ const ProjectsPage = {
       return result;
     });
     const sel = computed(() => (s.data?.customers || []).find((c) => c.customer === cust.value));
-    const owedAll = computed(() => (s.data?.customers || []).reduce((a, c) => a + (+c.owed || 0), 0));
+    const summaryCustomers = computed(() => cust.value ? Number(Boolean(sel.value)) : (s.data?.customers?.length || 0));
+    const summaryOwed = computed(() => cust.value
+      ? Number(sel.value?.owed) || 0
+      : (s.data?.customers || []).reduce((total, c) => total + (Number(c.owed) || 0), 0));
     const owedDone = computed(() => mine.value.filter((p) => p.state === "done" && p.owed > 0.005).length);
     const SORTS = {
       new: (a, b) => String(b.date || "").localeCompare(String(a.date || "")),
@@ -4535,7 +4538,7 @@ const ProjectsPage = {
       restore(trigger);
     };
     return { s, load, cust, tab, pay, q, cq, sort, entry, entryButton, menu, cpOpen, clientButton, clientSearch, search, work, workHeading, workSheet, image, debt,
-      manager, customers, counts, sel, owedAll, owedDone, shown, toggleClients, pickCustomer, reset, selectTab, toggleMenu, dismissMenus, shut,
+      manager, customers, counts, sel, summaryCustomers, summaryOwed, owedDone, shown, toggleClients, pickCustomer, reset, selectTab, toggleMenu, dismissMenus, shut,
       rowKey, initials, deadline, dateLabel, shortDate, settled, openEntry, closeEntry, openWork, loadWork, closeWork, showImage,
       backToWork, workEscape, isPic, files, startDebt, debtLeft, saveDebt, toOrders, newOrder, statementUrl, payNow, delPast,
       PROJ_TABS, pdfUrl, date, money, go, state, keepProjectDialogFocus };
@@ -4544,39 +4547,39 @@ const ProjectsPage = {
   <div class="pj pj2" @keydown.esc="dismissMenus">
     <div class="pj-layout" :inert="work || entry ? true : null">
       <header class="tb-head ph pj-ph r3-ph">
-        <div class="ph-title"><h1>المشاريع</h1>
-          <div class="r3-meta" v-if="s.data"><template v-if="sel">{{ sel.name }} · <b>{{ counts.all }}</b> مشروع</template>
-            <template v-else><b>{{ s.data.projects.length }}</b> مشروعًا لـ <b>{{ s.data.customers.length }}</b> {{ s.data.customers.length === 1 ? 'عميل' : 'عملاء' }}
-              <template v-if="owedAll > 0.005 && state.boot.can.finance"> · <span class="bad">عليهم {{ money(owedAll) }}</span></template></template></div>
-        </div>
+        <div class="ph-title"><h1>المشاريع</h1></div>
+        <dl v-if="s.data" class="workspace-summary pj-summary" aria-label="ملخص المشاريع">
+          <div><dt>المشاريع</dt><dd class="num">{{ counts.all }}</dd></div>
+          <div><dt>العملاء</dt><dd class="num">{{ summaryCustomers }}</dd></div>
+          <div v-if="state.boot.can.finance"><dt>الباقي على العملاء</dt><dd class="num" :class="{bad: summaryOwed > 0.005}">{{ money(summaryOwed) }}</dd></div>
+        </dl>
         <div class="btn-row pj-head-actions"><button v-if="manager" ref="entryButton" type="button" class="cl-btn primary" :disabled="!s.data" @click="openEntry"><Icon name="plus" :size="16"/>مشروع منجز</button>
           <button v-if="state.boot.can.order" type="button" class="cl-btn mobile-only" @click="newOrder">مشروع جديد</button></div>
       </header>
-      <div class="pj-body">
-        <section class="pj-controls" aria-label="أدوات المشاريع">
-          <div class="pj-stage-tabs" role="group" aria-label="مرحلة المشاريع"><button v-for="[key, label] in PROJ_TABS" :key="key" type="button" :aria-pressed="tab === key" @click="selectTab(key)">{{ label }}<b class="num">{{ counts[key] }}</b></button></div>
-          <div class="pj-tools">
-            <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المشاريع</span>
-              <input ref="search" type="search" name="project" v-model="q" autocomplete="off" placeholder="ابحث باسم المشروع أو العميل…"></label>
-            <div class="pj-tool-filters">
-              <div class="cl-pop-host pj-cp-host">
-                <button ref="clientButton" type="button" class="cl-btn pj-client-trigger" :class="{on: cust || cpOpen}" :aria-expanded="cpOpen" :aria-controls="cpOpen ? 'pj-client-menu' : null" @click.stop="toggleClients">
-                  <span>{{ sel ? sel.name : 'كل العملاء' }}</span><Icon name="down" :size="14"/></button>
+      <section class="pj-controls" aria-label="أدوات المشاريع">
+        <div class="pj-stage-tabs" role="group" aria-label="مرحلة المشاريع"><button v-for="[key, label] in PROJ_TABS" :key="key" type="button" :aria-pressed="tab === key" @click="selectTab(key)">{{ label }}<b class="num">{{ counts[key] }}</b></button></div>
+        <div class="pj-tools">
+          <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المشاريع</span>
+            <input ref="search" type="search" name="project" v-model="q" autocomplete="off" placeholder="ابحث باسم المشروع أو العميل…"></label>
+          <div class="pj-tool-filters">
+            <div class="cl-pop-host pj-cp-host">
+              <button ref="clientButton" type="button" class="cl-btn pj-client-trigger" :class="{on: cust || cpOpen}" :aria-expanded="cpOpen" :aria-controls="cpOpen ? 'pj-client-menu' : null" @click.stop="toggleClients">
+                <span>{{ sel ? sel.name : 'كل العملاء' }}</span><Icon name="down" :size="14"/></button>
               <div v-if="cpOpen" id="pj-client-menu" class="cl-pop pj-cpop" @click.stop>
-                  <input ref="clientSearch" type="search" class="input" v-model="cq" name="customer" placeholder="ابحث عن عميل…" aria-label="ابحث عن عميل" autocomplete="off">
-                  <button v-if="cust" type="button" class="pj-crow" @click="pickCustomer('', true)"><span class="pj-av all"><Icon name="grid" :size="15"/></span><span class="pj-cn"><b>كل العملاء</b></span></button>
-                  <div class="pj-clist"><button v-for="c in customers" :key="c.customer" type="button" class="pj-crow" :class="{on: cust === c.customer}" @click="pickCustomer(c.customer, true)">
-                    <span class="pj-av all" aria-hidden="true">{{ initials(c.name) }}</span><span class="pj-cn"><b>{{ c.name }}</b><small>{{ c.active + c.waiting + c.done + (c.archive || 0) }} مشروع</small></span>
-                    <span v-if="c.owed > 0.005 && state.boot.can.finance" class="pj-owe num">{{ money(c.owed) }}</span></button>
-                    <p v-if="!customers.length" class="m">لا عميل بهذا الاسم.</p></div>
-                </div>
+                <input ref="clientSearch" type="search" class="input" v-model="cq" name="customer" placeholder="ابحث عن عميل…" aria-label="ابحث عن عميل" autocomplete="off">
+                <button v-if="cust" type="button" class="pj-crow" @click="pickCustomer('', true)"><span class="pj-av all"><Icon name="grid" :size="15"/></span><span class="pj-cn"><b>كل العملاء</b></span></button>
+                <div class="pj-clist"><button v-for="c in customers" :key="c.customer" type="button" class="pj-crow" :class="{on: cust === c.customer}" @click="pickCustomer(c.customer, true)">
+                  <span class="pj-av all" aria-hidden="true">{{ initials(c.name) }}</span><span class="pj-cn"><b>{{ c.name }}</b><small>{{ c.active + c.waiting + c.done + (c.archive || 0) }} مشروع</small></span>
+                  <span v-if="c.owed > 0.005 && state.boot.can.finance" class="pj-owe num">{{ money(c.owed) }}</span></button>
+                  <p v-if="!customers.length" class="m">لا عميل بهذا الاسم.</p></div>
               </div>
-              <label for="pj-sort" class="pj-sort-label">الترتيب</label>
-              <select id="pj-sort" class="input pj-sort" v-model="sort" aria-label="ترتيب المشاريع"><option value="new">بالأحدث</option><option value="due">بالموعد</option><option value="amount">بالمبلغ</option></select>
             </div>
-            <span v-if="s.data" class="pj-results" aria-live="polite">{{ shown.length }} من {{ counts.all }} مشروع</span>
+            <label for="pj-sort" class="pj-sort-label">الترتيب</label>
+            <select id="pj-sort" class="input pj-sort" v-model="sort" aria-label="ترتيب المشاريع"><option value="new">بالأحدث</option><option value="due">بالموعد</option><option value="amount">بالمبلغ</option></select>
           </div>
-        </section>
+        </div>
+      </section>
+      <div class="pj-body">
         <section v-if="sel" class="pj-cust" aria-label="العميل المحدد">
           <span class="pj-av lg all" aria-hidden="true">{{ initials(sel.name) }}</span>
           <div class="pj-cust-n"><h2>{{ sel.name }}</h2><span class="m" v-if="sel.last">آخر مشروع {{ date(sel.last, true) }}</span></div>
@@ -4594,6 +4597,7 @@ const ProjectsPage = {
           <button type="button" :aria-pressed="pay === 'owed'" @click="pay = pay === 'owed' ? 'all' : 'owed'">لم تُدفع {{ owedDone }}</button>
           <button type="button" :aria-pressed="pay === 'paid'" @click="pay = 'paid'">مدفوعة {{ counts.done - owedDone }}</button>
         </div>
+        <p v-if="s.data && !s.error" class="pj-results" aria-live="polite">{{ shown.length }} من {{ counts.all }} مشروع</p>
         <div v-if="s.error" class="pj-empty" role="alert"><b>{{ s.error }}</b><button type="button" class="cl-btn" @click="load">إعادة المحاولة</button></div>
         <p v-else-if="!s.data" class="pj-empty m" role="status">جارٍ التحميل…</p>
         <div v-else-if="!shown.length" class="pj-empty">
