@@ -3889,7 +3889,6 @@ button.r3-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   gap: 2px !important; min-width: 0; white-space: normal;
 }
 .pj-head-actions { flex: none; }
-.pj-layout { width: 100%; max-width: calc(1320px + 2 * var(--hdX)); }
 .pj2 .pj-body { padding: 0 var(--hdX) var(--s8); }
 .pj-controls, .pj-tw, .pj-empty {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r);
