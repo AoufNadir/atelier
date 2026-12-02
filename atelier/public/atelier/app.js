@@ -1249,7 +1249,7 @@ const BoardPanel = {
   template: `
   <aside class="bd-panel" :aria-label="mode === 'new' ? 'طلب جديد' : 'الطلب'">
     <div v-if="mode === 'new'" class="overlay od-ov" :class="{'od-new-ov': !editing}" @click.self="editing ? closeEdit() : $emit('close')">
-    <form class="od" :class="{'od-new': !editing}" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : save(false)">
+    <form class="od" :class="editing ? 'od-edit' : 'od-new'" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : save(false)">
       <header class="od-hd"><a v-if="ed && ed.cover" class="od-ic od-cov" :href="ed.cover" target="_blank" rel="noopener" title="عرض صورة الغلاف"><img :src="ed.cover" alt=""></a>
         <span v-else-if="ed && ed.cover_color" class="od-ic od-cov" :style="{background: ed.cover_color}"><b>{{ (f.subject || ed.title || '?').trim().charAt(0).toUpperCase() }}</b></span>
 
@@ -1286,9 +1286,9 @@ const BoardPanel = {
               <span class="od-av">{{ initialOf(f.customer.customer_name) }}</span>
               <div class="od-cust-detail" style="flex:1;min-width:0">
                 <div class="od-cn"><b>{{ f.customer.customer_name }}</b>
-                  <span v-if="!editing && (f.customer.mobile_no || credit?.mobile_no)" class="od-phone"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ f.customer.mobile_no || credit.mobile_no }}</bdi></span></div>
+                  <span v-if="f.customer.mobile_no || (!editing && credit?.mobile_no)" class="od-phone"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ f.customer.mobile_no || credit.mobile_no }}</bdi></span></div>
                 <span class="od-cmeta">{{ customerType === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="!worker"> · {{ customerType === 'Company' ? 'أسعار المؤسسات' : 'أسعار الأفراد' }}</template><template v-if="credit && credit.owes > 0.005"> · <b class="bad">عليه {{ fig(credit.owes) }} دج</b></template></span>
-                <span v-if="editing && f.customer.mobile_no" class="m" dir="ltr">{{ f.customer.mobile_no }}</span></div>
+              </div>
               <button v-if="!editing" type="button" class="cl-link" @click="pickCust = true">تغيير العميل</button></div>
             <div v-else class="f"><label for="qo-customer" :class="{'sr-only': !editing}">العميل</label><CustomerField v-model="f.customer" @input="onCustomerInput"/>
               <div v-if="!editing && !f.customer && !newName && recent.length" class="r3-recent"><span class="m">الأخيرون:</span><button v-for="c in recent" :key="c.name" type="button" class="r3-chip" @click="f.customer = c; pickCust = false">{{ c.customer_name }}</button></div>
@@ -1318,13 +1318,12 @@ const BoardPanel = {
                   <button v-if="f.lines.length > 1" type="button" class="lb-del" :aria-label="'حذف البند ' + (i + 1)" @click="dropLine(i)"><Icon name="x" :size="14"/></button></div>
                 <div class="lb-f">
                   <label class="lb-c"><span>الوحدة</span><ListPicker class="lb-in" :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="(v) => { const o = l.unit; if (v === o) return; l.unit = v; unitChanged(l, o); }"/></label>
-                  <div v-if="editing || calcOf(l) !== 'count'" class="lb-c lb-measure"><span>{{ calcOf(l) === 'count' ? 'المقاس' : 'المقاس (' + sym(l) + ')' }}</span>
+                  <div v-if="calcOf(l) !== 'count'" class="lb-c lb-measure"><span>المقاس ({{ sym(l) }})</span>
                     <div v-if="calcOf(l) === 'area'" class="lb-size"><input class="input lb-in num" :class="{miss: !(+l.width > 0)}" inputmode="decimal" v-model="l.width" placeholder="العرض" :aria-label="'العرض ' + (i + 1)"><span>×</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" placeholder="الارتفاع" :aria-label="'الارتفاع ' + (i + 1)"></div>
-                    <div v-else-if="calcOf(l) === 'length'" class="lb-size"><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" placeholder="الطول" :aria-label="'الطول ' + (i + 1)"></div>
-                    <span v-else class="lb-none">—</span></div>
+                    <div v-else-if="calcOf(l) === 'length'" class="lb-size"><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" placeholder="الطول" :aria-label="'الطول ' + (i + 1)"></div></div>
                   <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" inputmode="decimal" v-model="l.qty"></label>
                   <label v-if="!worker" class="lb-c"><span>سعر الوحدة</span><input class="input lb-in num" inputmode="decimal" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا"></label>
-                  <div v-if="!worker && (editing || lineTotal(l) !== null || (l.rate !== '' && calcOf(l) !== 'count' && l.text.trim()))" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
+                  <div v-if="!worker && ((editing && l.text.trim()) || lineTotal(l) !== null || (l.rate !== '' && calcOf(l) !== 'count' && l.text.trim()))" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
                 </div>
                 <div v-if="!worker && ((lineCalc(l) && (editing || calcOf(l) !== 'count' || l.rate !== '')) || (l.text.trim() && !l.item_code && state.boot.can.prices))" class="lb-calc"><span v-if="editing || calcOf(l) !== 'count' || l.rate !== ''">{{ lineCalc(l) }}</span>
                   <button v-if="l.text.trim() && !l.item_code && state.boot.can.prices" type="button" class="cl-link od-tolist" @click="addToList(l)">+ إلى قائمة الأسعار</button></div>
@@ -1551,26 +1550,31 @@ const BoardCard = {
     return { dragStart, sts, inkOn, labelStyle, dueWord, daysFromToday, money, late, lateDays, cur, stText, urgent, otherLabels, today, left };
   },
   template: `
-  <article class="tc tc2 tc4" :class="{busy, 'drop-before': dropBefore, 'is-late': late, 'is-urgent': urgent}" draggable="true" tabindex="0" @dragstart="dragStart($event)" @dragend="$el.classList.remove('is-dragging')" @click="$emit('open', c)" @keydown.enter="$emit('open', c)"
+  <article class="tc tc2 tc4 board-ticket" :class="{busy, 'drop-before': dropBefore, 'is-late': late, 'is-urgent': urgent}" draggable="true" tabindex="0" @dragstart="dragStart($event)" @dragend="$el.classList.remove('is-dragging')" @click="$emit('open', c)" @keydown.enter.self="$emit('open', c)"
      @contextmenu.prevent.stop="$emit('menu', c, $event)" @mouseenter="$emit('hover', c)" @mouseleave="$emit('hover', null)" @focus="$emit('hover', c)"
     @dragover.prevent.stop="$emit('dropon', c, false)" @drop.prevent.stop="$emit('dropon', c, true)" :aria-label="c.title + ' — ' + c.customer_name">
-    <img v-if="c.cover" class="tc-cover" :src="c.cover" alt="" loading="lazy" @error="$event.target.style.display = 'none'">
-    <div v-else-if="c.cover_color" class="tc2-band" :style="{background: c.cover_color}"></div>
     <div class="tc-body">
-      <div class="tc3-top"><div class="tc-title">{{ c.title }}</div>
-        <button type="button" class="tc2-more" aria-label="خيارات البطاقة" @click.stop="$emit('menu', c, $event)"><Icon name="more" :size="14"/></button></div>
-      <div class="tc-cust">{{ c.customer_name }}<template v-for="id in otherLabels" :key="id"> · {{ labels[id].name }}</template></div>
-      <div class="tc4-row">
-        <span v-if="c.due && c.per_delivered < 100" class="tc4-due" :class="{late: late, today: !late && today}"><Icon name="calendar" :size="13"/>{{ late ? 'متأخر ' + lateDays : dueWord(c.due) }}<template v-if="c.due_time && !late"> {{ c.due_time }}</template></span>
-        <span v-if="urgent" class="tc4-flag" title="عاجل" aria-label="عاجل"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h11l-2 4 2 4H5"/></svg></span>
-        <span class="spacer"></span>
+      <div class="ticket-identity">
+        <span class="ticket-mark" :style="c.cover_color ? {'--ticket-cover': c.cover_color} : null" aria-hidden="true">
+          <Icon name="file" :size="17"/>
+          <img v-if="c.cover" :key="c.cover" class="ticket-thumbnail" :src="c.cover" alt="" loading="lazy" @error="$event.target.style.display = 'none'">
+        </span>
+        <div class="ticket-name">
+          <div class="tc-title" :title="c.title">{{ c.title }}</div>
+          <div class="tc-cust" :title="c.customer_name">{{ c.customer_name }}<template v-for="id in otherLabels" :key="id"> · {{ labels[id].name }}</template></div>
+        </div>
+        <button type="button" class="tc2-more" aria-label="خيارات البطاقة" @click.stop="$emit('menu', c, $event)"><Icon name="more" :size="14"/></button>
+      </div>
+      <div v-if="cur || urgent || (c.due && c.per_delivered < 100)" class="tc4-row ticket-progress">
+        <button v-if="cur" type="button" class="tc4-st" :title="'الحالة — اضغط للتالية، والزر الأيمن لكل الحالات'" :style="{'--ticket-status':cur.color}" @click.stop="$emit('cycle', c)" @contextmenu.prevent.stop="$emit('status', c, $event)"><i :style="{background: cur.color}"></i><span>{{ stText }}</span></button>
+        <span v-if="urgent" class="tc4-flag" title="عاجل" aria-label="عاجل"><Icon name="alert" :size="14"/></span>
+        <span v-if="c.due && c.per_delivered < 100" class="tc4-due" :class="{late: late, today: !late && today}"><Icon name="calendar" :size="13"/><span>{{ late ? 'متأخر ' + lateDays : dueWord(c.due) }}<template v-if="c.due_time && !late"> <bdi>{{ c.due_time }}</bdi></template></span></span>
+      </div>
+      <div v-if="c.price_pending || c.grand_total > 0 || c.comments || c.files || c.members.length" class="tc4-row ticket-details">
         <template v-if="c.grand_total !== null && c.grand_total !== undefined">
           <span v-if="c.price_pending" class="tc4-np">بلا سعر</span>
           <span v-else-if="ready && left > 0.005" class="tc4-owe num">الباقي {{ money(left) }}</span>
           <span v-else-if="c.grand_total > 0" class="tc4-amt num">{{ money(c.grand_total) }}</span></template>
-      </div>
-      <div class="tc4-row tc4-sub">
-        <button v-if="cur" type="button" class="tc4-st" :title="'الحالة — اضغط للتالية، والزر الأيمن لكل الحالات'" @click.stop="$emit('cycle', c)" @contextmenu.prevent.stop="$emit('status', c, $event)"><i :style="{background: cur.color}"></i>{{ stText }}</button>
         <span class="spacer"></span>
         <span v-if="c.comments" class="tc4-mi" :title="c.comments + ' تعليق'"><Icon name="msg" :size="13"/>{{ c.comments }}</span>
         <span v-if="c.files" class="tc4-mi" :title="c.files + ' مرفق'"><Icon name="image" :size="13"/>{{ c.files }}</span>
@@ -2125,8 +2129,13 @@ const Board = {
   template: `
   <div class="page tb cb">
     <div class="tb-head ph r3-ph">
-      <div class="ph-title"><h1>الطلبات</h1>
-        <div v-if="s.data" class="r3-meta"><b>{{ openCount }}</b> مفتوحة<template v-if="whenN.late"> · <span class="bad">{{ whenN.late }} متأخرة</span></template><template v-if="whenN.today"> · <b>{{ whenN.today }}</b> للتسليم اليوم</template><template v-if="!s.data.worker && openValue > 0.005"> · قيمتها <b class="num">{{ money(openValue) }}</b></template></div></div>
+      <div class="ph-title"><h1>الطلبات</h1></div>
+      <dl v-if="s.data" class="orders-summary" aria-label="ملخص الطلبات">
+        <div><dt>مفتوحة</dt><dd class="num">{{ openCount }}</dd></div>
+        <div v-if="whenN.late"><dt>متأخرة</dt><dd class="num bad">{{ whenN.late }}</dd></div>
+        <div v-if="whenN.today"><dt>للتسليم اليوم</dt><dd class="num orders-due-today">{{ whenN.today }}</dd></div>
+        <div v-if="!s.data.worker && openValue > 0.005"><dt>قيمة الطلبات المفتوحة</dt><dd class="num">{{ money(openValue) }}</dd></div>
+      </dl>
       <span class="spacer"></span>
       <div class="tb-bell-host"><button type="button" class="cl-btn icon cb-bell" :aria-label="'التنبيهات' + (notes.unread ? ' — ' + notes.unread + ' جديدة' : '')" :aria-expanded="bell" @click.stop="fopen = false; more = false; toggleBell()"><Icon name="bell" :size="18"/><span v-if="notes.unread" class="cb-dot"></span></button>
         <div v-if="bell" class="tm-pop tb-bell-pop" @click.stop>
@@ -2237,7 +2246,7 @@ const Board = {
           <span class="bd-n" :class="{over: c.limit && c.items.length > c.limit}">{{ c.items.length }}<template v-if="c.limit"> / {{ c.limit }}<template v-if="c.items.length > c.limit"> !</template></template></span>
           <button type="button" class="tb-cdots" :aria-label="'خيارات العمود ' + c.name" :aria-expanded="colMenu && colMenu.col.id === c.id" @click.stop="openColMenu(c, $event)"><Icon name="more" :size="16"/></button></h2>
         <div v-if="(c.sum && !s.data.worker) || colSort[c.id]" class="tb-cstat" :title="colTip(c)">
-          <template v-if="!s.data.worker && c.items.length"><span v-if="c.deliver && c.owed > 0.005" class="tb-owed">لم يُحصَّل <b class="num">{{ money(c.owed) }}</b></span><span v-else-if="c.sum" class="num">{{ money(c.sum) }}</span></template>
+          <template v-if="!s.data.worker && c.items.length"><span v-if="c.deliver && c.owed > 0.005" class="tb-owed">لم يُحصَّل <b class="num">{{ money(c.owed) }}</b></span><span v-else-if="c.sum">القيمة <b class="num">{{ money(c.sum) }}</b></span></template>
           <span v-if="colSort[c.id]" class="m">مرتّبة {{ {due: 'بالموعد', created: 'بالأحدث', amount: 'بالمبلغ'}[colSort[c.id]] }}</span></div>
         <TransitionGroup name="tcm" tag="div" class="tb-list">
           <BoardCard v-for="card in c.items" :key="card.name" :c="card" :labels="labels" :statuses="cfg.statuses" :busy="busy === card.name" :drop-before="before === card.name" :next-col="nextOf(c.id)?.name" :ready="!!nextOf(c.id)?.deliver"
