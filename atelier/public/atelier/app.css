@@ -4201,10 +4201,10 @@ button.r3-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .shell .main .cl-head > .cl-head-row:first-child + * { margin-top: 14px !important; }
 
 /* Customers: compact directory, account header, work register and customer details. */
-.r3-cl { --customer-gutter: clamp(16px, 2vw, 32px); --customer-gap: 16px; }
+.r3-cl { --customer-gap: 16px; }
 .shell .main .r3-cl .cl-head.ph2,
-.r3-md { width: 100%; max-width: 1480px; margin-inline: auto; padding-inline: var(--customer-gutter) !important; }
-.shell .main .r3-cl .cl-head.ph2 { margin-inline: auto !important; background: transparent !important; border: 0 !important; padding-block-start: 20px !important; }
+.r3-md { padding-inline: var(--hdX) !important; }
+.shell .main .r3-cl .cl-head.ph2 { background: transparent !important; border: 0 !important; padding-block-start: 20px !important; }
 .shell .r3-cl .cl-head-row { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
 .shell .r3-cl .cl-head .ph-title { display: flex !important; flex-direction: column !important; align-items: flex-start !important; gap: 2px !important; white-space: normal !important; }
 .shell .r3-cl .cl-head h1 { font-size: 26px !important; font-weight: 800; margin: 0; }
@@ -4350,7 +4350,6 @@ button.r3-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .r3-cl .c4-seg button { min-height: 36px; }
 }
 @media (max-width: 760px) {
-  .r3-cl { --customer-gutter: 12px; }
   .r3-cl .c4-banner { grid-template-columns: minmax(0, 1fr) minmax(0, 40%); gap: 8px; padding: 12px 10px; min-height: 116px; }
   .c4-avatar { display: none; }
   .c4-identity { gap: 6px; }
@@ -4385,6 +4384,8 @@ button.r3-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 
   .c4-tbl .c4-grp td { display: block; width: 100%; }
 }
 @media (max-width: 372px) {
+  .r3-cl .cp-head .cp-acts { padding-inline: 6px; }
+  .r3-cl .cp-head .cp-acts > .cl-btn { padding-inline: var(--s1) !important; }
   .r3-cl .cp-acts .c4-stl span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .r3-cl .cp-acts .cl-btn.c4-stl svg { display: inline-block; }
 }
