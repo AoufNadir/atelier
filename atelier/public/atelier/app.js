@@ -936,8 +936,18 @@ const BoardPanel = {
       nextTick(() => { const el = document.getElementById("qo-customer"); if (el && !f.customer && d.newName) el.value = d.newName; }); draftNote.value = "استُعيدت مسودة لم تُحفظ"; };
     const dropDraft = () => store.del(DRAFT);
     // the customer's type (it picks the price list) and phone come from the server, whatever page opened the form
-    watch(() => f.customer, async (c) => { credit.value = null; if (c) { try { credit.value = await call("customer_credit", { name: c.name });
-      if (f.customer === c && credit.value.customer_type && c.customer_type !== credit.value.customer_type) { f.customer = { ...c, customer_type: credit.value.customer_type, mobile_no: c.mobile_no || credit.value.mobile_no }; } } catch { /* optional */ } } }, { immediate: true });
+    watch(() => f.customer, async (c) => {
+      credit.value = null;
+      if (!c) return;
+      try {
+        const details = await call("customer_credit", { name: c.name });
+        if (f.customer !== c) return;
+        credit.value = details;
+        if (details.customer_type && c.customer_type !== details.customer_type) {
+          f.customer = { ...c, customer_type: details.customer_type, mobile_no: c.mobile_no || details.mobile_no };
+        }
+      } catch { /* optional */ }
+    }, { immediate: true });
     const toggle = (l, v) => { const i = l.indexOf(v); if (i >= 0) l.splice(i, 1); else l.push(v); };
     const onCustomerInput = () => { newName.value = document.getElementById("qo-customer")?.value?.trim() || ""; };
     // a line is a known service (its price follows the customer's type) or free text
@@ -1238,8 +1248,8 @@ const BoardPanel = {
   },
   template: `
   <aside class="bd-panel" :aria-label="mode === 'new' ? 'طلب جديد' : 'الطلب'">
-    <div v-if="mode === 'new'" class="overlay od-ov" @click.self="editing ? closeEdit() : $emit('close')">
-    <form class="od" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : save(false)">
+    <div v-if="mode === 'new'" class="overlay od-ov" :class="{'od-new-ov': !editing}" @click.self="editing ? closeEdit() : $emit('close')">
+    <form class="od" :class="{'od-new': !editing}" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : save(false)">
       <header class="od-hd"><a v-if="ed && ed.cover" class="od-ic od-cov" :href="ed.cover" target="_blank" rel="noopener" title="عرض صورة الغلاف"><img :src="ed.cover" alt=""></a>
         <span v-else-if="ed && ed.cover_color" class="od-ic od-cov" :style="{background: ed.cover_color}"><b>{{ (f.subject || ed.title || '?').trim().charAt(0).toUpperCase() }}</b></span>
 
@@ -1257,7 +1267,10 @@ const BoardPanel = {
               <span v-else-if="!worker" class="m tm3-hint">لا تُحذف هذه البطاقة لأنها سُلِّمت أو قُبضت عليها دفعة. «أرشفة» تُخفيها من اللوحة، ويبقى ما دُفع وما بقي على العميل في حسابه.</span>
               <button v-if="!ed.can_delete && state.boot.admin" type="button" class="tm-pop-row tm3-danger" @click="purgeIt"><Icon name="trash" :size="15"/>حذف الطلب المُنشأ بالخطأ</button></div></span>
         </template>
-        <div v-else><h2 id="od-h">طلب جديد</h2><span class="m">{{ f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
+        <template v-else>
+          <img v-if="!editing" class="od-brand" src="/assets/atelier/atelier/icon.svg" alt="" width="36" height="36">
+          <div><h2 id="od-h">طلب جديد</h2><span class="m">{{ f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
+        </template>
         <button type="button" class="od-x" aria-label="إغلاق" @click="editing ? closeEdit() : $emit('close')"><Icon name="x" :size="18"/></button></header>
       <template v-if="editing && ed && stages.length > 1"><div class="tk-perf" aria-hidden="true"></div>
       <nav class="tk-stamps" aria-label="مراحل الطلب"><template v-for="(c, i) in stages" :key="c.id"><span v-if="i" class="tk-ln" :class="{done: i <= stageAt}"></span>
@@ -1265,16 +1278,17 @@ const BoardPanel = {
         <span class="tk-cnt">المرحلة {{ stageAt + 1 }} من {{ stages.length }}</span></nav></template>
       <div class="od-bd">
         <div class="od-main">
-          <div v-if="!editing && draftNote" class="od-draft" role="status"><Icon name="check" :size="15"/>{{ draftNote }}. تُحفظ كتابتك تلقائيًا حتى تحفظ الطلب.<span class="spacer"></span><button type="button" class="cl-link" @click="cancelNew">بدء طلب فارغ</button></div>
-          <div v-if="!editing && otherDraft" class="od-draft" role="status">لديك مسودة لم تُحفظ<template v-if="otherDraft.f.customer"> للعميل «{{ otherDraft.f.customer.customer_name }}»</template>.<span class="spacer"></span><button type="button" class="cl-link" @click="useOtherDraft">استعادتها</button><button type="button" class="cl-link" @click="dropDraft(); otherDraft = null">حذفها</button></div>
-          <section class="od-card od-pad">
-            <div v-if="!editing" class="r3-sh"><span class="r3-k">1</span>العميل</div>
+          <div v-if="!editing && draftNote" class="od-draft" role="status"><Icon name="check" :size="15"/><span>{{ draftNote }}. تُحفظ كتابتك تلقائيًا حتى تحفظ الطلب.</span><button type="button" class="cl-link" @click="cancelNew">بدء طلب فارغ</button></div>
+          <div v-if="!editing && otherDraft" class="od-draft" role="status"><span>لديك مسودة لم تُحفظ<template v-if="otherDraft.f.customer"> للعميل «{{ otherDraft.f.customer.customer_name }}»</template>.</span><div class="btn-row"><button type="button" class="cl-link" @click="useOtherDraft">استعادتها</button><button type="button" class="cl-link" @click="dropDraft(); otherDraft = null">حذفها</button></div></div>
+          <section class="od-card od-pad od-client">
+            <h3 v-if="!editing" class="od-section-title">العميل</h3>
             <div v-if="f.customer && !pickCust" class="od-cust">
               <span class="od-av">{{ initialOf(f.customer.customer_name) }}</span>
-              <div style="flex:1;min-width:0">
-                <div class="od-cn"><b>{{ f.customer.customer_name }}</b></div>
+              <div class="od-cust-detail" style="flex:1;min-width:0">
+                <div class="od-cn"><b>{{ f.customer.customer_name }}</b>
+                  <span v-if="!editing && (f.customer.mobile_no || credit?.mobile_no)" class="od-phone"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ f.customer.mobile_no || credit.mobile_no }}</bdi></span></div>
                 <span class="od-cmeta">{{ customerType === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="!worker"> · {{ customerType === 'Company' ? 'أسعار المؤسسات' : 'أسعار الأفراد' }}</template><template v-if="credit && credit.owes > 0.005"> · <b class="bad">عليه {{ fig(credit.owes) }} دج</b></template></span>
-                <span v-if="f.customer.mobile_no" class="m" dir="ltr">{{ f.customer.mobile_no }}</span></div>
+                <span v-if="editing && f.customer.mobile_no" class="m" dir="ltr">{{ f.customer.mobile_no }}</span></div>
               <button v-if="!editing" type="button" class="cl-link" @click="pickCust = true">تغيير العميل</button></div>
             <div v-else class="f"><label for="qo-customer" :class="{'sr-only': !editing}">العميل</label><CustomerField v-model="f.customer" @input="onCustomerInput"/>
               <div v-if="!editing && !f.customer && !newName && recent.length" class="r3-recent"><span class="m">الأخيرون:</span><button v-for="c in recent" :key="c.name" type="button" class="r3-chip" @click="f.customer = c; pickCust = false">{{ c.customer_name }}</button></div>
@@ -1287,8 +1301,8 @@ const BoardPanel = {
               <input id="qo-subject" class="input" v-model="f.subject" maxlength="120" placeholder="مثال: هوية مطعم الواحة"></div>
           </section>
 
-          <section class="od-card">
-            <div class="od-ch"><span v-if="!editing" class="r3-k">2</span><Icon v-else name="orders" :size="18"/><b>البنود</b><span class="m od-r hint">اكتب الوصف بحرية — تظهر اقتراحات من قائمة الأسعار</span></div>
+          <section class="od-card od-lines">
+            <div class="od-ch"><Icon v-if="editing" name="orders" :size="18"/><b>البنود</b><span class="m od-r hint">اكتب الوصف بحرية — تظهر اقتراحات من قائمة الأسعار</span></div>
             <div v-if="locked" class="od-lock2" :title="'صدر لهذا الطلب ' + ed.lines_locked.join('، ')"><Icon name="alert" :size="14"/>البنود مقفلة ({{ ed.lines_locked.join('، ') }})</div>
             <div v-if="tpls.length && !editing" class="od-tpls" role="group" aria-label="ابدأ من قالب"><span class="m">من قالب:</span>
               <span v-for="tp in tpls" :key="tp.id" class="od-tpl" :class="{on: tplOn === tp.id}"><button type="button" :aria-pressed="tplOn === tp.id" @click="useTpl(tp)">{{ tp.title }}<span class="m">{{ (tp.lines || []).length }} بند<template v-if="(tp.checklist || []).length"> · {{ tp.checklist.length }} مهام</template></span></button>
@@ -1304,15 +1318,15 @@ const BoardPanel = {
                   <button v-if="f.lines.length > 1" type="button" class="lb-del" :aria-label="'حذف البند ' + (i + 1)" @click="dropLine(i)"><Icon name="x" :size="14"/></button></div>
                 <div class="lb-f">
                   <label class="lb-c"><span>الوحدة</span><ListPicker class="lb-in" :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="(v) => { const o = l.unit; if (v === o) return; l.unit = v; unitChanged(l, o); }"/></label>
-                  <div class="lb-c"><span>{{ calcOf(l) === 'count' ? 'المقاس' : 'المقاس (' + sym(l) + ')' }}</span>
+                  <div v-if="editing || calcOf(l) !== 'count'" class="lb-c lb-measure"><span>{{ calcOf(l) === 'count' ? 'المقاس' : 'المقاس (' + sym(l) + ')' }}</span>
                     <div v-if="calcOf(l) === 'area'" class="lb-size"><input class="input lb-in num" :class="{miss: !(+l.width > 0)}" inputmode="decimal" v-model="l.width" placeholder="العرض" :aria-label="'العرض ' + (i + 1)"><span>×</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" placeholder="الارتفاع" :aria-label="'الارتفاع ' + (i + 1)"></div>
                     <div v-else-if="calcOf(l) === 'length'" class="lb-size"><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" placeholder="الطول" :aria-label="'الطول ' + (i + 1)"></div>
                     <span v-else class="lb-none">—</span></div>
                   <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" inputmode="decimal" v-model="l.qty"></label>
                   <label v-if="!worker" class="lb-c"><span>سعر الوحدة</span><input class="input lb-in num" inputmode="decimal" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا"></label>
-                  <div v-if="!worker" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ fig(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
+                  <div v-if="!worker && (editing || lineTotal(l) !== null || (l.rate !== '' && calcOf(l) !== 'count' && l.text.trim()))" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
                 </div>
-                <div v-if="!worker && (lineCalc(l) || (l.text.trim() && !l.item_code && state.boot.can.prices))" class="lb-calc"><span>{{ lineCalc(l) }}</span>
+                <div v-if="!worker && ((lineCalc(l) && (editing || calcOf(l) !== 'count' || l.rate !== '')) || (l.text.trim() && !l.item_code && state.boot.can.prices))" class="lb-calc"><span v-if="editing || calcOf(l) !== 'count' || l.rate !== ''">{{ lineCalc(l) }}</span>
                   <button v-if="l.text.trim() && !l.item_code && state.boot.can.prices" type="button" class="cl-link od-tolist" @click="addToList(l)">+ إلى قائمة الأسعار</button></div>
                 <template v-if="!worker && !ro && l.text.trim() && matKind(l)">
                   <button v-if="!l.matOpen && !l.material" type="button" class="cl-link lb-matadd" @click="openMat(l)">+ المادة</button>
@@ -1383,16 +1397,17 @@ const BoardPanel = {
         </div>
 
         <aside class="od-side">
-          <section v-if="!editing && !worker" class="od-card r3-sum"><div class="od-ch"><b>الملخص</b><span class="m od-r">يتحدّث وأنت تكتب</span></div><div class="od-pad">
-            <div class="r3-sl"><span>{{ !filled.length ? 'لا بنود بعد' : filled.length === 1 ? 'بند واحد' : filled.length + ' بنود' }}{{ filled.length && taxRate ? ' خارج الرسم' : '' }}</span><b class="num">{{ money(priced) }}</b></div>
-            <div v-if="taxRate" class="r3-sl"><span>الرسم <bdi dir="ltr">{{ taxRate }}%</bdi></span><b class="num">{{ money(tax) }}</b></div>
+          <section v-if="!editing && !worker" class="od-card r3-sum"><div class="od-ch"><b>ملخص الطلب</b></div><div class="od-pad">
+            <div class="r3-sl"><span>{{ !filled.length ? 'لا بنود بعد' : filled.length === 1 ? 'بند واحد' : filled.length + ' بنود' }}{{ filled.length > unpriced && taxRate ? ' خارج الرسم' : '' }}</span><b v-if="filled.length > unpriced" class="num">{{ money(priced) }}</b></div>
+            <div v-if="taxRate && filled.length > unpriced" class="r3-sl"><span>الرسم <bdi dir="ltr">{{ taxRate }}%</bdi></span><b class="num">{{ money(tax) }}</b></div>
             <div v-if="unpriced - noSize > 0" class="r3-sl"><span>بنود بلا سعر</span><b>{{ unpriced - noSize }}</b></div>
             <div v-if="noSize" class="r3-sl warn"><span>ينقصها المقاس أو الكمية</span><b>{{ noSize }}</b></div>
             <div class="r3-sl"><span>التسليم</span><b>{{ f.due ? dueWord(f.due) : 'بلا موعد' }}</b></div>
             <div v-if="+f.advance > 0" class="r3-sl"><span>التسبيق</span><b class="num">− {{ money(+f.advance) }}</b></div>
-            <div class="r3-tot"><span>الإجمالي</span><b class="num">{{ money(gross) }}</b></div>
-            <div class="r3-sl"><span>الباقي بعد التسبيق</span><b class="num">{{ money(Math.max(0, remain)) }}</b></div></div></section>
-          <section class="od-card"><div class="od-ch"><span v-if="!editing" class="r3-k">3</span><Icon v-else name="calendar" :size="18"/><b>التسليم</b></div><div class="od-pad">
+            <template v-if="filled.length > unpriced || +f.advance > 0">
+              <div class="r3-tot"><span>الإجمالي</span><b class="num">{{ money(gross) }}</b></div>
+              <div class="r3-sl"><span>الباقي بعد التسبيق</span><b class="num">{{ money(Math.max(0, remain)) }}</b></div></template></div></section>
+          <section class="od-card"><div class="od-ch"><Icon v-if="editing" name="calendar" :size="18"/><b>التسليم</b></div><div class="od-pad">
             <div class="bd-chips od-due-chips"><button v-for="c in dueChips" :key="c[1]" type="button" class="bd-chip" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1])">{{ c[0] }}</button></div>
             <button type="button" class="cl-link od-nodue" :class="{on: !f.due}" @click="f.due = ''; f.due_time = ''">{{ f.due ? 'بلا موعد' : 'بلا موعد ✓' }}</button>
             <div class="od-due"><input type="date" class="input" v-model="f.due" :min="editing ? null : isoIn(0)" aria-label="تاريخ التسليم"><input v-if="editing" type="time" class="input od-time" v-model="f.due_time" aria-label="الساعة"></div>
@@ -1419,7 +1434,7 @@ const BoardPanel = {
               <span v-if="unpriced > 0" class="m tm3-hint hint">سعّر كل البنود لإصدار Devis أو Pro forma.</span></div></span>
             <button v-if="ed.materials_pending" type="button" class="cl-btn sm" @click="materials">خصم مواد الطلب من المخزون</button></div></section>
 
-          <section v-else-if="state.boot.can.payment" class="od-card"><div class="od-ch"><span class="r3-k">4</span><b>التسبيق</b></div><div class="od-pad">
+          <section v-else-if="state.boot.can.payment" class="od-card"><div class="od-ch"><span v-if="editing" class="r3-k">4</span><b>التسبيق</b></div><div class="od-pad">
             <div class="unit-wrap"><input id="qo-adv" class="input num" inputmode="decimal" v-model="f.advance" placeholder="0" aria-label="التسبيق"><span class="u">دج</span></div>
             <div v-if="+f.advance > 0" class="bd-chips"><button v-for="m in state.boot.modes" :key="m.value" type="button" class="bd-chip" :aria-pressed="f.mode === m.value" @click="f.mode = m.value">{{ m.label }}</button></div></div></section>
           <section class="od-card"><div class="od-ch"><Icon name="users" :size="18"/><b>من يعمل عليه؟</b></div><div class="od-pad">
@@ -1452,11 +1467,11 @@ const BoardPanel = {
       <footer class="od-ft">
         <button v-if="editing && worker && nextStage && ed && ed.can_edit" type="button" class="cl-btn primary od-btn" @click="f.column = nextStage.id">انقل إلى: {{ nextStage.name }}</button>
         <button v-if="editing" type="button" class="cl-btn od-btn" :class="{primary: !(worker && nextStage && ed && ed.can_edit)}" @click="closeEdit">إغلاق</button>
-        <template v-else><button type="submit" class="cl-btn primary od-btn" :disabled="saving" title="Ctrl + Enter">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الطلب' }}</button>
+        <div v-else class="od-actions btn-row"><button type="submit" class="cl-btn primary od-btn" :disabled="saving" title="Ctrl + Enter">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الطلب' }}</button>
           <button type="button" class="cl-btn od-btn" :disabled="saving" @click="save(true)">حفظ وفتح البطاقة</button>
-          <button type="button" class="cl-btn od-btn" title="Esc" @click="cancelNew">إلغاء</button></template>
+          <button type="button" class="cl-btn od-btn" title="Esc" @click="cancelNew">إلغاء</button></div>
         <div v-if="error" class="alert error od-err" role="alert">{{ error }}</div>
-        <span class="spacer"></span>
+        <span v-if="editing" class="spacer"></span>
         <span v-if="!editing" class="m od-kb">Ctrl Enter للحفظ · Esc للإلغاء</span>
       </footer>
     </form>
