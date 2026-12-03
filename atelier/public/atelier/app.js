@@ -3087,109 +3087,190 @@ const SimpleCustomers = {
   </div>`,
 };
 
-// ------------------------------------------------------------------ customer form (new / edit), board identity
+// ------------------------------------------------------------------ customer form (new / edit)
 const CustomerSheet2 = {
-  props: ["opts"], components: { Icon, Avatar },
+  props: ["opts"], components: { Icon },
   setup(props) {
     const editing = !!props.opts.name;
     const f = reactive({ name: props.opts.name || null, customer_name: "", customer_type: "", mobile_no: "", email_id: "", address: "", city: "",
       nif: "", rc: "", nis: "", ai: "", contacts: [], credit_limit: "", tags: [], note: "", tva_exempt: 0, doc_lang: "ar" });
-    const tags = ref([]), ready = ref(!editing), saving = ref(false), error = ref(null), attempted = ref(false);
-    onMounted(async () => {
+    const dialog = ref(null), heading = ref(null);
+    const tags = ref([]), loading = ref(editing), loadError = ref(null), tagsError = ref(null);
+    const saving = ref(false), error = ref(null), attempted = ref(false);
+    const loadTags = async () => {
+      tagsError.value = null;
+      try { tags.value = (await call("customers2")).customer_tags; } catch (e) { tagsError.value = e.message; }
+    };
+    const loadCustomer = async () => {
+      loading.value = true; loadError.value = null;
       try {
-        if (editing) {
-          const d = await call("customer2", { name: f.name });
-          Object.assign(f, { customer_name: d.customer_name, customer_type: d.customer_type, mobile_no: d.mobile_no || "", email_id: d.email_id || "",
-            address: d.address || "", city: d.city || "", nif: d.legal.nif || "", rc: d.legal.rc || "", nis: d.legal.nis || "", ai: d.legal.ai || "",
-            contacts: d.contacts.map((c) => ({ ...c })), credit_limit: d.credit_limit || "", tags: [...d.tags], note: d.note || "", tva_exempt: d.tva_exempt || 0, doc_lang: d.doc_lang || "ar" });
-          tags.value = d.customer_tags;
-        } else tags.value = (await call("customers2")).customer_tags;
-      } catch (e) { error.value = e.message; }
-      ready.value = true;
-      setTimeout(() => document.getElementById("c2-name")?.focus(), 50);
+        const d = await call("customer2", { name: f.name });
+        Object.assign(f, { customer_name: d.customer_name, customer_type: d.customer_type, mobile_no: d.mobile_no || "", email_id: d.email_id || "",
+          address: d.address || "", city: d.city || "", nif: d.legal.nif || "", rc: d.legal.rc || "", nis: d.legal.nis || "", ai: d.legal.ai || "",
+          contacts: d.contacts.map((c) => ({ ...c })), credit_limit: d.credit_limit || "", tags: [...d.tags], note: d.note || "", tva_exempt: d.tva_exempt || 0, doc_lang: d.doc_lang || "ar" });
+        tags.value = d.customer_tags;
+      } catch (e) { loadError.value = e.message; } finally { loading.value = false; }
+    };
+    onMounted(() => {
+      dialog.value.showModal();
+      heading.value.focus({ preventScroll: true });
+      if (editing) loadCustomer(); else loadTags();
     });
     const company = computed(() => f.customer_type === "Company");
-    const errs = computed(() => ({ name: !f.customer_name.trim() ? "اكتب اسم العميل" : null,
+    const errs = computed(() => ({ type: validCustomerType(f.customer_type) ? null : "اختر نوع العميل",
+      name: !f.customer_name.trim() ? "اكتب اسم العميل" : null,
       phone: validPhone(f.mobile_no) ? null : "أدخل رقم هاتف صالحًا للتواصل",
-      type: validCustomerType(f.customer_type) ? null : "اختر نوع العميل",
       email: f.email_id && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email_id) ? "البريد غير صالح" : null,
-      limit: !(moneyValue(f.credit_limit) >= 0) ? "السقف غير صحيح" : null }));
+      limit: !(moneyValue(f.credit_limit) >= 0) ? "أدخل سقف دين صالحًا" : null }));
+    const fieldError = (key) => attempted.value && errs.value[key] ? `c2-${key}-error` : null;
     const toggleTag = (id) => { const i = f.tags.indexOf(id); if (i >= 0) f.tags.splice(i, 1); else f.tags.push(id); };
-    // the manager adds, renames, recolours or removes a customer tag here (same list as the customers page)
-    const canTag = computed(() => state.boot.role === "manager"), tagMode = ref(false), tagEd = ref(null), tagBusy = ref(false);
-    const editCTag = (tg) => (tagEd.value = tg ? { ...tg } : { id: null, name: "", color: BOARD_COLORS[(tags.value.length + 1) % BOARD_COLORS.length] });
-    const saveCTag = async (drop) => { const e = tagEd.value; if (drop && !(await ask(`حذف تصنيف «${e.name}»؟ يُزال من كل العملاء.`))) return; tagBusy.value = true;
-      try { let list = tags.value.map((x) => ({ ...x }));
-        if (drop) list = list.filter((x) => x.id !== e.id); else if (e.id) list = list.map((x) => (x.id === e.id ? { ...x, name: e.name.trim(), color: e.color } : x)); else list.push({ name: e.name.trim(), color: e.color });
-        const before = new Set(tags.value.map((x) => x.id)); tags.value = await call("save_customer_tags", { tags: JSON.stringify(list) }, true);
-        if (drop) { const i = f.tags.indexOf(e.id); if (i >= 0) f.tags.splice(i, 1); } else if (!e.id) { const n = tags.value.find((x) => !before.has(x.id)); if (n) f.tags.push(n.id); }
-        tagEd.value = null; state.rev++; } catch (err) { toast(err.message, "error"); } finally { tagBusy.value = false; } };
-    const close = () => (state.sheet = null);
-    const onKey = (e) => { if (e.key === "Escape") close(); };
-    onMounted(() => window.addEventListener("keydown", onKey));
-    onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
+    const canTag = computed(() => state.boot.role === "manager"), tagMode = ref(false), tagEd = ref(null), tagBusy = ref(false), tagError = ref(null);
+    const toggleTagMode = () => { tagMode.value = !tagMode.value; tagEd.value = null; tagError.value = null; };
+    const editCTag = (tag) => (tagEd.value = tag ? { ...tag } : { id: null, name: "", color: BOARD_COLORS[(tags.value.length + 1) % BOARD_COLORS.length] });
+    const saveCTag = async (drop) => {
+      const draft = tagEd.value;
+      if (tagBusy.value || !draft || (!drop && !draft.name.trim())) return;
+      tagBusy.value = true; tagError.value = null;
+      try {
+        if (drop && !(await ask(`حذف تصنيف «${draft.name}»؟\nيُزال التصنيف من جميع العملاء.`, { ok: "حذف التصنيف" }))) return;
+        const before = new Set(tags.value.map((tag) => tag.id));
+        const saved = { ...draft, name: draft.name.trim() };
+        let list = tags.value.filter((tag) => tag.id !== draft.id || !drop);
+        if (!drop) list = draft.id ? list.map((tag) => tag.id === draft.id ? saved : tag) : [...list, saved];
+        tags.value = await call("save_customer_tags", { tags: JSON.stringify(list) }, true);
+        if (drop) f.tags = f.tags.filter((id) => id !== draft.id);
+        else if (!draft.id) { const added = tags.value.find((tag) => !before.has(tag.id)); if (added) f.tags.push(added.id); }
+        tagEd.value = null; state.rev++;
+      } catch (e) { tagError.value = e.message; } finally { tagBusy.value = false; }
+    };
+    const close = () => {
+      if (saving.value || tagBusy.value) return;
+      dialog.value.close();
+      state.sheet = null;
+    };
     async function save() {
+      if (saving.value || tagBusy.value || loading.value || loadError.value) return;
       attempted.value = true; error.value = null;
-      if (saving.value || Object.values(errs.value).some(Boolean)) return;
+      const first = Object.keys(errs.value).find((key) => errs.value[key]);
+      if (first) {
+        await nextTick();
+        const field = dialog.value?.querySelector(`#c2-${first}`);
+        const details = field?.closest("details");
+        if (details) details.open = true;
+        field?.focus();
+        return;
+      }
       saving.value = true;
       try {
         const name = await call("save_customer2", { data: JSON.stringify({ ...f, credit_limit: moneyValue(f.credit_limit),
           contact_person: f.contacts[0]?.name || "" }) }, true);
-        toast(editing ? "حُفظ العميل" : "أُضيف العميل"); close(); state.rev++;
+        toast(editing ? "حُفظ العميل" : "أُضيف العميل");
+        dialog.value?.close(); state.sheet = null; state.rev++;
         if (!editing) go("/customers?c=" + encodeURIComponent(name));
-      } catch (e) { error.value = e.message; }
-      saving.value = false;
+      } catch (e) { error.value = e.message; } finally { saving.value = false; }
     }
-    return { f, editing, tags, ready, saving, error, attempted, company, errs, toggleTag, close, save, labelStyle, canTag, tagMode, tagEd, tagBusy, editCTag, saveCTag, BOARD_COLORS };
+    return { f, editing, dialog, heading, tags, loading, loadError, loadCustomer, tagsError, loadTags, saving, error, company, errs, fieldError,
+      toggleTag, close, save, canTag, tagMode, toggleTagMode, tagEd, tagBusy, tagError, editCTag, saveCTag, BOARD_COLORS };
   },
   template: `
-  <div class="overlay tm-overlay" @click.self="close">
-    <form class="tm cs2 customer-editor" role="dialog" aria-modal="true" :aria-label="editing ? 'تعديل العميل' : 'عميل جديد'" novalidate @submit.prevent="save">
-      <div class="cs2-head"><b>{{ editing ? 'تعديل العميل' : 'عميل جديد' }}</b><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
-      <div v-if="!ready" class="tm-loading">جارٍ التحميل…</div>
-      <div v-else class="cs2-body">
-        <section class="cs2-sec"><div class="customer-editor-heading"><b>بيانات العميل</b>
-          <label class="customer-editor-type"><span>نوع العميل <em aria-hidden="true">*</em></span><select class="input" v-model="f.customer_type" required :aria-invalid="attempted && !!errs.type">
-            <option value="" disabled>اختر النوع</option><option value="Individual">فرد</option><option value="Company">مؤسسة</option></select></label></div>
-          <span v-if="attempted && errs.type" class="err">{{ errs.type }}</span>
-          <div class="cs2-row customer-identity"><label class="cs2-f grow2"><span>{{ company ? 'اسم المؤسسة' : 'الاسم' }} <em aria-hidden="true">*</em></span><input id="c2-name" class="input" v-model="f.customer_name" required :aria-invalid="attempted && !!errs.name"><span v-if="attempted && errs.name" class="err">{{ errs.name }}</span></label>
-            <label class="cs2-f"><span>الهاتف <em aria-hidden="true">*</em></span><input class="input" v-model="f.mobile_no" type="tel" dir="ltr" required :aria-invalid="attempted && !!errs.phone"><span v-if="attempted && errs.phone" class="err">{{ errs.phone }}</span></label></div>
-          <div class="cs2-row"><label class="cs2-f"><span class="m">البريد</span><input class="input" v-model="f.email_id" type="email" dir="ltr" :aria-invalid="attempted && !!errs.email"><span v-if="attempted && errs.email" class="err">{{ errs.email }}</span></label>
-            <label class="cs2-f grow2"><span class="m">العنوان</span><input class="input" v-model="f.address"></label>
-            <label class="cs2-f"><span class="m">المدينة</span><input class="input" v-model="f.city"></label></div>
-        </section>
-        <section v-if="company" class="cs2-sec"><b>البيانات القانونية</b>
-          <div class="cs2-row"><label class="cs2-f"><span class="m">السجل التجاري RC</span><input class="input" v-model="f.rc" dir="ltr"></label><label class="cs2-f"><span class="m">الرقم الجبائي NIF</span><input class="input" v-model="f.nif" dir="ltr"></label></div>
-          <div class="cs2-row"><label class="cs2-f"><span class="m">NIS</span><input class="input" v-model="f.nis" dir="ltr"></label><label class="cs2-f"><span class="m">المادة AI</span><input class="input" v-model="f.ai" dir="ltr"></label></div>
-        </section>
-        <section class="cs2-sec"><b>الأشخاص</b>
-          <div v-for="(p, i) in f.contacts" :key="i" class="cs2-row cs2-person">
-            <input class="input" v-model="p.name" placeholder="الاسم" :aria-label="'اسم الشخص ' + (i + 1)">
-            <input class="input" v-model="p.role" placeholder="الدور (المحاسبة، الطلبات…)" :aria-label="'دور الشخص ' + (i + 1)">
-            <input class="input" v-model="p.phone" placeholder="الهاتف" dir="ltr" inputmode="tel" :aria-label="'هاتف الشخص ' + (i + 1)">
-            <button type="button" class="cl-btn icon ghost sm danger" :aria-label="'حذف ' + (p.name || 'الشخص')" @click="f.contacts.splice(i, 1)"><Icon name="trash" :size="15"/></button></div>
-          <button type="button" class="tm-pop-add" style="border:0;padding:2px 0" @click="f.contacts.push({name: '', role: '', phone: ''})">+ إضافة شخص</button>
-        </section>
-        <section class="cs2-sec"><b>للفريق</b>
-          <div class="cs2-row"><label class="cs2-f"><span class="m">سقف الدين</span><div class="unit-wrap"><input data-amount inputmode="text" class="input num" v-model="f.credit_limit" placeholder="بلا سقف"><span class="u">دج</span></div><span v-if="attempted && errs.limit" class="err">{{ errs.limit }}</span></label>
-            <div v-if="tags.length || canTag" class="cs2-f grow2"><span class="m">التصنيف</span><div class="bd-chips">
-              <template v-for="tg in tags" :key="tg.id"><button type="button" class="tl tl-btn" :class="{on: f.tags.includes(tg.id)}" :aria-pressed="f.tags.includes(tg.id)" @click="toggleTag(tg.id)"><i :style="{background: tg.color}"></i>{{ tg.name }}</button>
-                <template v-if="canTag"><button type="button" class="lp-ed" :aria-label="'تعديل ' + tg.name" title="تعديل" @click="editCTag(tg)"><Icon name="edit" :size="13"/></button><button type="button" class="lp-ed lp-rm" :aria-label="'حذف ' + tg.name" title="حذف" @click="editCTag(tg); saveCTag(true)"><Icon name="trash" :size="13"/></button></template></template>
-              <button v-if="canTag" type="button" class="cl-link" @click="editCTag(null)">+ تصنيف جديد</button></div>
-              <div v-if="tagEd" class="od-tagedit"><b>{{ tagEd.id ? 'تعديل التصنيف' : 'تصنيف جديد' }}</b><input class="input" v-model="tagEd.name" aria-label="اسم التصنيف" placeholder="الاسم">
-                <div class="lp-sw" role="group" aria-label="اللون"><button v-for="c in BOARD_COLORS" :key="c" type="button" :aria-pressed="tagEd.color === c" :aria-label="c" :style="{background: c}" @click="tagEd.color = c"></button></div>
-                <div class="btn-row lp-btns"><button v-if="tagEd.id" type="button" class="cl-btn sm lp-del" :disabled="tagBusy" @click="saveCTag(true)">حذف</button><span class="spacer"></span><button type="button" class="cl-btn sm" @click="tagEd = null">إلغاء</button><button type="button" class="cl-btn sm primary" :disabled="tagBusy || !tagEd.name.trim()" @click="saveCTag(false)">حفظ</button></div></div></div></div>
-          <label class="cs2-f"><span class="m">ملاحظة ثابتة</span><textarea class="input" v-model="f.note" rows="2"></textarea></label>
-        </section>
-        <section class="cs2-sec"><b>الفوترة والضرائب</b>
-          <div class="bs-deliver" style="gap:8px"><span>لغة طباعة المستندات</span><div class="seg" role="group" aria-label="لغة وثائق العميل"><button type="button" :aria-pressed="f.doc_lang !== 'fr'" @click="f.doc_lang = 'ar'">العربية</button><button type="button" :aria-pressed="f.doc_lang === 'fr'" @click="f.doc_lang = 'fr'">Français</button></div></div>
-          <label class="bs-deliver"><input type="checkbox" :checked="!!f.tva_exempt" @change="f.tva_exempt = $event.target.checked ? 1 : 0">معفى من TVA</label>
-        </section>
-        <div v-if="error" class="alert error" role="alert">{{ error }}</div>
+  <dialog ref="dialog" class="form2 customer-editor" aria-labelledby="c2-heading" @cancel.prevent="close" @click.self="close">
+    <form class="customer-editor-form" novalidate @submit.prevent="save">
+      <header class="sh-head">
+        <span class="customer-editor-icon" aria-hidden="true"><Icon name="users" :size="20"/></span>
+        <h2 ref="heading" id="c2-heading" tabindex="-1">{{ editing ? 'تعديل العميل' : 'عميل جديد' }}</h2>
+        <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="saving || tagBusy" @click="close"><Icon name="x" :size="18"/></button>
+      </header>
+      <div class="customer-editor-body">
+        <div v-if="loading" class="customer-editor-status" role="status">جارٍ تحميل بيانات العميل…</div>
+        <div v-else-if="loadError" class="customer-editor-status">
+          <div class="alert error" role="alert">{{ loadError }}</div><button type="button" class="cl-btn" @click="loadCustomer">إعادة المحاولة</button>
+        </div>
+        <template v-else>
+          <div v-if="error" class="alert error" role="alert"><Icon name="alert" :size="16"/>{{ error }}</div>
+          <section class="customer-editor-core" aria-labelledby="c2-core">
+            <h3 id="c2-core">بيانات العميل</h3>
+            <div class="customer-editor-fields identity-fields">
+              <div class="customer-editor-field"><label for="c2-type">نوع العميل <span class="required-indicator" aria-hidden="true">*</span></label>
+                <select id="c2-type" class="input" v-model="f.customer_type" required :aria-invalid="!!fieldError('type')" :aria-describedby="fieldError('type')">
+                  <option value="" disabled>اختر النوع</option><option value="Individual">فرد</option><option value="Company">مؤسسة</option></select>
+                <span v-if="fieldError('type')" id="c2-type-error" class="error-text">{{ errs.type }}</span></div>
+              <div class="customer-editor-field"><label for="c2-name">{{ company ? 'اسم المؤسسة' : 'الاسم' }} <span class="required-indicator" aria-hidden="true">*</span></label>
+                <input id="c2-name" class="input" v-model="f.customer_name" :autocomplete="company ? 'organization' : 'name'" required :aria-invalid="!!fieldError('name')" :aria-describedby="fieldError('name')">
+                <span v-if="fieldError('name')" id="c2-name-error" class="error-text">{{ errs.name }}</span></div>
+              <div class="customer-editor-field"><label for="c2-phone">الهاتف <span class="required-indicator" aria-hidden="true">*</span></label>
+                <input id="c2-phone" class="input" v-model="f.mobile_no" type="tel" autocomplete="tel" dir="ltr" required :aria-invalid="!!fieldError('phone')" :aria-describedby="fieldError('phone')">
+                <span v-if="fieldError('phone')" id="c2-phone-error" class="error-text">{{ errs.phone }}</span></div>
+            </div>
+          </section>
+          <div class="customer-editor-details" aria-label="تفاصيل العميل">
+            <details>
+              <summary><Icon name="phone" :size="16"/><span>التواصل والعنوان</span><Icon name="down" :size="15" class="customer-caret"/></summary>
+              <div class="customer-editor-detail">
+                <div class="customer-editor-fields">
+                  <div class="customer-editor-field"><label for="c2-email">البريد الإلكتروني</label><input id="c2-email" class="input" v-model="f.email_id" type="email" autocomplete="email" dir="ltr" :aria-invalid="!!fieldError('email')" :aria-describedby="fieldError('email')">
+                    <span v-if="fieldError('email')" id="c2-email-error" class="error-text">{{ errs.email }}</span></div>
+                  <label class="customer-editor-field"><span>المدينة</span><input class="input" v-model="f.city" autocomplete="address-level2"></label>
+                  <label class="customer-editor-field customer-editor-wide"><span>العنوان</span><input class="input" v-model="f.address" autocomplete="street-address"></label>
+                </div>
+                <div class="customer-editor-people">
+                  <div class="customer-editor-subhead"><h4>جهات الاتصال</h4><button type="button" class="cl-btn sm" @click="f.contacts.push({name: '', role: '', phone: ''})"><Icon name="plus" :size="14"/>إضافة شخص</button></div>
+                  <div v-for="(person, i) in f.contacts" :key="i" class="customer-editor-person">
+                    <input class="input" v-model="person.name" placeholder="الاسم" :aria-label="'اسم الشخص ' + (i + 1)">
+                    <input class="input" v-model="person.role" placeholder="الدور" :aria-label="'دور الشخص ' + (i + 1)">
+                    <input class="input" v-model="person.phone" placeholder="الهاتف" type="tel" dir="ltr" :aria-label="'هاتف الشخص ' + (i + 1)">
+                    <button type="button" class="cl-btn icon ghost sm danger" :aria-label="'حذف ' + (person.name || 'الشخص')" @click="f.contacts.splice(i, 1)"><Icon name="trash" :size="15"/></button>
+                  </div>
+                </div>
+              </div>
+            </details>
+            <details v-if="company">
+              <summary><Icon name="file" :size="16"/><span>البيانات القانونية</span><Icon name="down" :size="15" class="customer-caret"/></summary>
+              <div class="customer-editor-detail customer-editor-fields">
+                <label class="customer-editor-field"><span>السجل التجاري RC</span><input class="input" v-model="f.rc" dir="ltr"></label>
+                <label class="customer-editor-field"><span>الرقم الجبائي NIF</span><input class="input" v-model="f.nif" dir="ltr"></label>
+                <label class="customer-editor-field"><span>NIS</span><input class="input" v-model="f.nis" dir="ltr"></label>
+                <label class="customer-editor-field"><span>المادة AI</span><input class="input" v-model="f.ai" dir="ltr"></label>
+              </div>
+            </details>
+            <details>
+              <summary><Icon name="tag" :size="16"/><span>التصنيف وإعدادات الحساب</span><Icon name="down" :size="15" class="customer-caret"/></summary>
+              <div class="customer-editor-detail">
+                <div v-if="canTag || tags.length || tagsError" class="customer-editor-field">
+                  <div class="customer-editor-subhead"><h4>التصنيفات</h4><button v-if="canTag && !tagsError" type="button" class="cl-btn sm" aria-controls="c2-tag-management" :aria-expanded="tagMode" :disabled="tagBusy" @click="toggleTagMode">{{ tagMode ? 'إنهاء الإدارة' : 'إدارة التصنيفات' }}</button></div>
+                  <div v-if="tagsError" class="customer-editor-status"><div class="alert error" role="alert">{{ tagsError }}</div><button type="button" class="cl-btn sm" @click="loadTags">إعادة تحميل التصنيفات</button></div>
+                  <div v-else-if="tags.length" class="customer-editor-tags" role="group" aria-label="تصنيفات العميل">
+                    <button v-for="tag in tags" :key="tag.id" type="button" class="cl-btn sm customer-tag" :aria-pressed="f.tags.includes(tag.id)" @click="toggleTag(tag.id)"><i :style="{backgroundColor: tag.color}" aria-hidden="true"></i>{{ tag.name }}</button>
+                  </div>
+                  <div v-if="tagMode" id="c2-tag-management" class="customer-editor-tag-management">
+                    <div v-if="tagError" class="alert error" role="alert">{{ tagError }}</div>
+                    <div v-for="tag in tags" :key="tag.id" class="customer-editor-subhead"><span>{{ tag.name }}</span><button type="button" class="cl-btn sm" :aria-label="'تعديل تصنيف ' + tag.name" :disabled="tagBusy" @click="editCTag(tag)">تعديل</button></div>
+                    <button type="button" class="cl-btn sm" :disabled="tagBusy" @click="editCTag(null)"><Icon name="plus" :size="14"/>تصنيف جديد</button>
+                    <div v-if="tagEd" class="customer-editor-detail customer-editor-tag-editor">
+                      <label class="customer-editor-field"><span>اسم التصنيف</span><input class="input" v-model="tagEd.name" maxlength="40" @keydown.enter.prevent="saveCTag(false)"></label>
+                      <div class="lp-sw" role="group" aria-label="لون التصنيف"><button v-for="color in BOARD_COLORS" :key="color" type="button" :aria-pressed="tagEd.color === color" :aria-label="color" :style="{background: color}" @click="tagEd.color = color"></button></div>
+                      <div class="btn-row"><button type="button" class="cl-btn sm primary" :disabled="tagBusy || !tagEd.name.trim()" @click="saveCTag(false)">حفظ التصنيف</button><button type="button" class="cl-btn sm" :disabled="tagBusy" @click="tagEd = null">تراجع</button><button v-if="tagEd.id" type="button" class="cl-btn sm danger" :disabled="tagBusy" @click="saveCTag(true)">حذف التصنيف</button></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="customer-editor-field customer-editor-credit"><label for="c2-limit">سقف الدين</label>
+                  <div class="unit-wrap"><input id="c2-limit" data-amount inputmode="text" class="input num" v-model="f.credit_limit" placeholder="بلا سقف" :aria-invalid="!!fieldError('limit')" :aria-describedby="fieldError('limit')"><span class="u">دج</span></div>
+                  <span v-if="fieldError('limit')" id="c2-limit-error" class="error-text">{{ errs.limit }}</span></div>
+                <label class="customer-editor-field"><span>ملاحظة ثابتة</span><textarea class="input" v-model="f.note" rows="2"></textarea></label>
+              </div>
+            </details>
+            <details>
+              <summary><Icon name="invoice" :size="16"/><span>الفوترة والضرائب</span><Icon name="down" :size="15" class="customer-caret"/></summary>
+              <div class="customer-editor-detail customer-editor-fields billing-fields">
+                <label class="customer-editor-field"><span>لغة طباعة المستندات</span><select class="input" v-model="f.doc_lang"><option value="ar">العربية</option><option value="fr" lang="fr">Français</option></select></label>
+                <label class="customer-editor-check"><input type="checkbox" v-model="f.tva_exempt" :true-value="1" :false-value="0">معفى من TVA</label>
+              </div>
+            </details>
+          </div>
+        </template>
       </div>
-      <div v-if="ready" class="cs2-foot"><button type="submit" class="cl-btn primary" :disabled="saving">{{ saving ? 'جارٍ الحفظ…' : 'حفظ العميل' }}</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+      <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="loading || !!loadError || saving || tagBusy">{{ saving ? 'جارٍ الحفظ…' : 'حفظ العميل' }}</button><button type="button" class="cl-btn" :disabled="saving || tagBusy" @click="close">إلغاء</button></footer>
     </form>
-  </div>`,
+  </dialog>`,
 };
 
 const BoxPage = {
