@@ -341,6 +341,49 @@ def cancel_payment(name, reason=""):
 	return _cancel_payment_doc(_active_payment(name, lock=True), reason)
 
 
+@frappe.whitelist()
+def payment_cancel_effect(name):
+	"""What cancelling a payment would change, before it is done: the party's balance, the box it went into
+	or came out of, and the invoices it settled. Read only; «blocked» carries the reason it cannot be cancelled."""
+	from erpnext.accounts.utils import get_balance_on
+
+	_manager()
+	pe = frappe.get_doc("Payment Entry", name)
+	blocked = None
+	try:
+		_active_payment(name)
+	except frappe.ValidationError as e:
+		blocked = str(e)
+	amount = flt(pe.paid_amount)
+	receive = pe.payment_type == "Receive"
+	rows = []
+	if pe.party_type and pe.party:
+		bal = flt(get_balance_on(party_type=pe.party_type, party=pe.party, company=pe.company))
+		owed = bal if pe.party_type == "Customer" else -bal  # what the customer owes us / what we owe the supplier
+		if pe.party_type == "Customer":
+			# as the app shows it: the ledger plus orders not invoiced yet (an advance on such an order sits as a credit)
+			owed += sum(flt(o.grand_total) * (1 - flt(o.per_billed) / 100) for o in api._order_rows(
+				{"customer": pe.party, "docstatus": 1, "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0) if not o.price_pending)
+		rows.append({"label": (_("دين {0}") if pe.party_type == "Customer" else _("ما علينا لـ{0}")).format(pe.party_name or pe.party),
+			"before": round(owed, 2), "after": round(owed + amount, 2), "up": True})
+	account = pe.paid_to if receive else pe.paid_from
+	if account and frappe.db.get_value("Account", account, "account_type") in ("Cash", "Bank"):
+		have = flt(get_balance_on(account))
+		after = have - amount if receive else have + amount
+		rows.append({"label": _("الصندوق «{0}»").format(frappe.db.get_value("Account", account, "account_name")),
+			"before": round(have, 2), "after": round(after, 2), "up": False, "short": receive and after < -0.005})
+		if receive and after < -0.005 and not blocked:
+			blocked = _("الرصيد في الصندوق أقل من مبلغ الدفعة")
+	for ref in pe.references:
+		if ref.reference_doctype in ("Sales Invoice", "Purchase Invoice") and flt(ref.allocated_amount):
+			out = flt(frappe.db.get_value(ref.reference_doctype, ref.reference_name, "outstanding_amount"))
+			rows.append({"label": _("الفاتورة {0}").format(ref.reference_name), "before": round(out, 2),
+				"after": round(out + flt(ref.allocated_amount), 2), "up": True, "doc": True})
+	mode = dict(api.all_modes()).get(pe.mode_of_payment, pe.mode_of_payment)
+	return {"name": pe.name, "amount": amount, "party": pe.party_name or pe.party, "mode": mode,
+		"date": str(pe.posting_date), "by": frappe.utils.get_fullname(pe.owner), "rows": rows, "blocked": blocked}
+
+
 @frappe.whitelist(methods=["POST"])
 def correct_customer_payment(name, customer, amount, mode_of_payment, sales_order=None, reference_no=None, reference_date=None):
 	"""Reverse and replace a customer receipt in one transaction using its original posting date."""

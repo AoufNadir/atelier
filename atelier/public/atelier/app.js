@@ -1397,13 +1397,15 @@ const BoardPanel = {
           <span class="spacer"></span>
           <span class="od-sv" :class="sv" role="status">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'saved' ? '✓ حُفظ' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : '' }}</span>
           <span class="od-pop-host"><button type="button" class="cl-btn icon od-more" aria-label="خيارات البطاقة" :aria-expanded="hdPop === 'more'" @click.stop="hdPop = hdPop === 'more' ? null : 'more'"><Icon name="more" :size="16"/></button>
-            <div v-if="hdPop === 'more'" class="tm-pop od-pop" @click.stop>
-              <button v-if="!worker" type="button" class="tm-pop-row" @click="copyIt"><Icon name="file" :size="15"/>نسخ البطاقة</button>
-              <button v-if="!worker" type="button" class="tm-pop-row" @click="templateIt"><Icon name="grid" :size="15"/>حفظ كقالب</button>
-              <button v-if="!worker" type="button" class="tm-pop-row" @click="archiveIt"><Icon name="box" :size="15"/>أرشفة</button>
-              <button v-if="ed.can_delete" type="button" class="tm-pop-row tm3-danger" @click="deleteIt"><Icon name="trash" :size="15"/>حذف البطاقة</button>
-              <span v-else-if="!worker" class="m tm3-hint">لا تُحذف هذه البطاقة لأنها سُلِّمت أو قُبضت عليها دفعة. «أرشفة» تُخفيها من اللوحة، ويبقى ما دُفع وما بقي على العميل في حسابه.</span>
-              <button v-if="!ed.can_delete && state.boot.admin" type="button" class="tm-pop-row tm3-danger" @click="purgeIt"><Icon name="trash" :size="15"/>حذف الطلب المُنشأ بالخطأ</button></div></span>
+            <div v-if="hdPop === 'more'" class="tm-pop od-pop mx-pop" @click.stop>
+              <div v-if="!worker" class="mx-grp"><span class="mx-gh">البطاقة</span>
+                <button type="button" class="tm-pop-row mx-row" @click="copyIt"><Icon name="file" :size="15"/><span class="mx-t"><b>نسخ البطاقة</b><small>بطاقة جديدة بنفس البنود، بلا دفعات</small></span></button>
+                <button type="button" class="tm-pop-row mx-row" @click="templateIt"><Icon name="grid" :size="15"/><span class="mx-t"><b>حفظ كقالب</b></span></button>
+                <button type="button" class="tm-pop-row mx-row" @click="archiveIt"><Icon name="box" :size="15"/><span class="mx-t"><b>أرشفة</b><small>تختفي من اللوحة، ويبقى ما دُفع وما بقي على العميل</small></span></button></div>
+              <div v-if="ed.can_delete || !worker" class="mx-foot">
+                <button v-if="ed.can_delete" type="button" class="tm-pop-row mx-row tm3-danger" @click="deleteIt"><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف البطاقة</b></span></button>
+                <button v-else type="button" class="tm-pop-row mx-row tm3-danger" disabled><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف البطاقة</b><small>غير متاح: سُلِّمت أو قُبضت عليها دفعة. استعمل «أرشفة».</small></span></button>
+                <button v-if="!ed.can_delete && state.boot.admin" type="button" class="tm-pop-row mx-row tm3-danger" @click="purgeIt"><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف الطلب المُنشأ بالخطأ</b><small>للمدير فقط · يلغي الفاتورة وبون التسليم</small></span></button></div></div></span>
         </template>
         <template v-else>
           <img v-if="!editing" class="od-brand" src="/assets/atelier/atelier/icon.svg" alt="" width="36" height="36">
@@ -1559,16 +1561,19 @@ const BoardPanel = {
             <span class="m">المدفوع: {{ money(ed.paid) }}</span>
             <button v-if="state.boot.can.payment && !ed.price_pending && ed.grand_total - ed.paid > 0.005" type="button" class="cl-btn primary" data-g="card-pay" @click="payNow">استلمت دفعة</button>
                       <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn" :aria-expanded="hdPop === 'docs'" @click.stop="hdPop = hdPop === 'docs' ? null : 'docs'"><Icon name="file" :size="16"/>المستندات<Icon name="down" :size="14"/></button>
-            <div v-if="hdPop === 'docs'" class="tm-pop od-pop" @click.stop>
-              <button type="button" class="tm-pop-row" :disabled="unpriced > 0" @click="quoteDoc('devis')"><Icon name="file" :size="15"/>Devis — عرض سعر</button>
-              <button type="button" class="tm-pop-row" :disabled="unpriced > 0" @click="quoteDoc('proforma')"><Icon name="file" :size="15"/>Pro forma</button>
+            <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop" @click.stop>
+              <div class="mx-quick">
+                <button type="button" :disabled="unpriced > 0" @click="quoteDoc('devis')"><Icon name="file" :size="18"/>عرض سعر</button>
+                <button type="button" :disabled="unpriced > 0" @click="quoteDoc('proforma')"><Icon name="file" :size="18"/>Pro forma</button>
+                <a target="_blank" rel="noopener" :href="pdfUrl('Sales Order', ed.name, 'الورشة — عربي')" @click="hdPop = null"><Icon name="printer" :size="18"/>بون الطلب</a></div>
+              <span v-if="unpriced > 0" class="m tm3-hint hint">سعّر كل البنود لإصدار عرض السعر أو Pro forma.</span>
               <div class="tm-pop-lang"><span>لغة المستند</span><button type="button" :class="{on: !state.pdfLang}" @click="state.pdfLang = ''">حسب العميل</button><button type="button" :class="{on: state.pdfLang === 'ar'}" @click="state.pdfLang = 'ar'">العربية</button><button type="button" :class="{on: state.pdfLang === 'fr'}" @click="state.pdfLang = 'fr'">Français</button></div>
-              <a class="tm-pop-row" target="_blank" rel="noopener" :href="pdfUrl('Sales Order', ed.name, 'الورشة — عربي')" @click="hdPop = null"><Icon name="printer" :size="15"/>بون الطلب</a>
-              <button v-if="editing && state.boot.can.deliver && !ed.price_pending && !(ed.per_delivered >= 100)" type="button" class="tm-pop-row" @click="hdPop = null; state.sheet = {type: 'partial', order: ed.name, title: f.subject || ed.title}">تسليم جزء من الطلب</button>
-              <template v-if="state.boot.role === 'manager' && editing"><hr class="tm2-hr">
-                <button type="button" class="tm-pop-row" @click="hdPop = null; state.sheet = {type: 'return', order: ed.name, title: f.subject || ed.title}">إرجاع / فاتورة دائنة</button>
-                <button type="button" class="tm-pop-row tm3-danger" @click="hdPop = null; state.sheet = {type: 'cancel', order: ed.name, title: f.subject || ed.title}">إلغاء الطلب</button></template>
-              <span v-if="unpriced > 0" class="m tm3-hint hint">سعّر كل البنود لإصدار Devis أو Pro forma.</span></div></span>
+              <div v-if="editing && state.boot.can.deliver && !ed.price_pending && !(ed.per_delivered >= 100)" class="mx-grp"><span class="mx-gh">التسليم</span>
+                <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'partial', order: ed.name, title: f.subject || ed.title}"><Icon name="check" :size="15"/><span class="mx-t"><b>تسليم جزء من الطلب</b><small>يُصدر بون تسليم وفاتورة للجزء المسلَّم فقط</small></span></button></div>
+              <template v-if="state.boot.role === 'manager' && editing">
+                <div class="mx-grp"><span class="mx-gh">بعد التسليم</span>
+                  <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'return', order: ed.name, title: f.subject || ed.title}"><Icon name="back" :size="15"/><span class="mx-t"><b>إرجاع / فاتورة دائنة</b><small>يُنقص دين العميل بقيمة المُرجَع</small></span></button></div>
+                <div class="mx-foot"><button type="button" class="tm-pop-row mx-row tm3-danger" @click="hdPop = null; state.sheet = {type: 'cancel', order: ed.name, title: f.subject || ed.title}"><Icon name="x" :size="15"/><span class="mx-t"><b>إلغاء الطلب</b><small>تراجع العميل: تُعرض عليك قبل التأكيد كل الآثار</small></span></button></div></template></div></span>
             <button v-if="ed.materials_pending" type="button" class="cl-btn sm" @click="materials">خصم مواد الطلب من المخزون</button></div></section>
 
           <section v-else-if="state.boot.can.payment" class="od-card"><div class="od-ch"><span v-if="editing" class="r3-k">4</span><b>التسبيق</b></div><div class="od-pad">
@@ -3534,7 +3539,14 @@ const SimpleMoney = {
       if (panel.value) closePanel();
       state.sheet = { type: "payment", edit: m.voucher_no };
     };
-    const openCancelPayment = (item) => openPanel({ type: "cancel", item, reason: "", fromDetail: panel.value?.type === "detail" });
+    // the cancel form shows what will change (balances before → after) before anything is done
+    const openCancelPayment = async (item) => {
+      const fromDetail = panel.value?.type === "detail";
+      await openPanel({ type: "cancel", item, reason: "", effect: null, fromDetail });
+      try { const effect = await call("payment_cancel_effect", { name: item.voucher_no });
+        if (panel.value?.type === "cancel" && panel.value.item === item) panel.value = { ...panel.value, effect }; }
+      catch (e) { if (panel.value?.type === "cancel") panel.value = { ...panel.value, effect: { rows: [], error: e.message } }; }
+    };
     const backFromCancellation = () => panel.value.fromDetail ? showMove(panel.value.item) : closePanel();
     const cancelPayment = () => {
       const { item, reason } = panel.value;
@@ -3552,7 +3564,7 @@ const SimpleMoney = {
       days, dayLabel, signed, moveAmount, dateTime, exportMoves, moves, owed, owe, chequeTotal, catTotal, catShare, incomeChange,
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, panelTitle, openMovement, validMovement, saveMovement, cashFunds, openClose, expected, validCount, difference, diffText, saveClosing,
-      showMove, canCancel, canEditPayment, editPayment, openCancelPayment, backFromCancellation, cancelPayment, pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, go };
+      showMove, canCancel, canEditPayment, editPayment, openCancelPayment, backFromCancellation, fig, cancelPayment, pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, go };
   },
   template: `
   <div class="money-page">
@@ -3732,10 +3744,20 @@ const SimpleMoney = {
         </form>
         <form v-else-if="panel.type === 'cancel'" @submit.prevent="cancelPayment">
           <div class="f2-main">
-            <p class="money-form-help">تُعاد تسوية الفواتير المرتبطة ويُعكس أثر {{ money(Math.abs(panel.item.amount)) }} على الصندوق. تبقى الدفعة في السجل كملغاة.</p>
+            <div class="cx-head"><b>إلغاء دفعة {{ money(Math.abs(panel.item.amount)) }}</b>
+              <span v-if="panel.effect && !panel.effect.error">{{ [panel.effect.party, panel.effect.mode, date(panel.effect.date), panel.effect.by ? 'سجّلها ' + panel.effect.by : ''].filter(Boolean).join(' · ') }}</span></div>
+            <div class="cx-what">ماذا سيحدث</div>
+            <div v-if="!panel.effect" class="cx-load">جارٍ حساب الأثر…</div>
+            <div v-else-if="panel.effect.error" class="cx-load">{{ panel.effect.error }}</div>
+            <div v-else class="cx-ba">
+              <div v-for="r in panel.effect.rows" :key="r.label" class="cx-r"><span>{{ r.label }}</span>
+                <template v-if="r.doc"><s>{{ r.before > 0.005 ? 'باقٍ ' + fig(r.before) : 'مدفوعة' }}</s><i aria-hidden="true">←</i><b :class="{up: r.up}">{{ r.after > 0.005 ? 'باقٍ ' + fig(r.after) + ' دج' : 'مدفوعة' }}</b></template>
+                <template v-else><s class="num">{{ fig(r.before) }}</s><i aria-hidden="true">←</i><b class="num" :class="{up: r.up, bad: r.short}">{{ fig(r.after) }} دج</b></template></div></div>
+            <p class="money-form-help">تبقى الدفعة في السجل بعلامة «ملغاة»، ولا تُحذف.</p>
+            <div v-if="panel.effect && panel.effect.blocked" class="alert error">لا يمكن الإلغاء: {{ panel.effect.blocked }}</div>
             <label class="cl-fgroup"><span>سبب الإلغاء</span><input id="mn-cancel-reason" class="input" v-model="panel.reason" maxlength="140" required></label>
           </div>
-          <footer class="sh-foot btn-row"><button type="submit" class="cl-btn r3-dng" :disabled="busy || !panel.reason.trim()">تأكيد الإلغاء</button><button type="button" class="cl-btn" :disabled="busy" @click="backFromCancellation">رجوع</button></footer>
+          <footer class="sh-foot btn-row"><button type="submit" class="cl-btn r3-dng" :disabled="busy || !panel.reason.trim() || !!panel.effect?.blocked">تأكيد الإلغاء</button><button type="button" class="cl-btn" :disabled="busy" @click="backFromCancellation">رجوع</button></footer>
         </form>
         <template v-else-if="panel.type === 'detail'">
           <dl class="money-facts">

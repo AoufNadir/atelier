@@ -6059,3 +6059,41 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   .operations-bill .stk-bl td:last-child { justify-self: end; }
   .operations-bill .stk-bl [data-caption]::before { content: attr(data-caption); display: block; color: var(--ink-3); font-size: var(--fs-cap); }
 }
+
+/* ── MENUS & CANCEL EFFECT (2026-12-03): «…» and «المستندات» in groups, frequent documents as large buttons,
+   a disabled action says why in one line; the payment cancel form shows balances before → after. ───────── */
+.mx-pop { width: 300px; padding: 6px; display: flex; flex-direction: column; gap: 6px; max-height: 480px; }
+.od-docs .mx-pop { width: auto; }
+.mx-quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.mx-quick > button, .mx-quick > a { all: unset; box-sizing: border-box; cursor: pointer; height: 62px; border: 1px solid var(--line-strong); border-radius: 6px; background: #fff;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--ink-2); text-align: center; }
+.mx-quick > :hover { background: var(--sunken); }
+.mx-quick > :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.mx-quick svg { color: var(--primary); }
+.mx-quick > button:disabled { opacity: .45; cursor: not-allowed; background: #fff; }
+.mx-grp { background: var(--sunken); border-radius: 6px; padding: 4px; display: flex; flex-direction: column; }
+.mx-gh { font-size: 12px; font-weight: 800; color: var(--ink-3); padding: 2px 8px 2px; }
+.mx-pop .mx-row { min-height: 36px !important; height: auto !important; padding: 6px 8px !important; align-items: flex-start; }
+.mx-pop .mx-row > svg { margin-top: 2px; flex: none; }
+.mx-grp .mx-row:hover { background: #fff; }
+.mx-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.5; }
+.mx-t b { font-weight: 600; font-size: 13px; }
+.mx-t small { font-size: 12px; color: var(--ink-3); font-weight: 400; white-space: normal; }
+.mx-foot { border-top: 1px solid var(--line); padding-top: 4px; display: flex; flex-direction: column; }
+.mx-pop .mx-row:disabled { opacity: .6; cursor: not-allowed; }
+.mx-pop .mx-row:disabled:hover { background: transparent; }
+.mx-pop .tm-pop-lang { margin: 0; }
+
+.cx-head { display: flex; flex-direction: column; gap: 2px; }
+.cx-head b { font-size: 16px; font-weight: 800; color: var(--ink); }
+.cx-head span { font-size: 13px; color: var(--ink-3); }
+.cx-what { font-size: 12px; font-weight: 800; color: var(--ink-3); margin-top: 4px; }
+.cx-load { font-size: 13px; color: var(--ink-3); padding: 10px 0; }
+.cx-ba { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.cx-r { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px auto; gap: 10px; align-items: center; padding: 9px 12px; font-size: 13px; }
+.cx-r + .cx-r { border-top: 1px solid var(--line); }
+.cx-r > span { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-r s { color: var(--ink-4, #8A92A6); white-space: nowrap; }
+.cx-r i { font-style: normal; color: var(--ink-4, #8A92A6); text-align: center; }
+.cx-r b { font-weight: 800; white-space: nowrap; color: var(--ink); }
+.cx-r b.up { color: var(--danger, #C0174C); } .cx-r b.bad { color: var(--danger, #C0174C); }
