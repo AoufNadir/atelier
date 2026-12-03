@@ -1286,7 +1286,7 @@ const BoardPanel = {
       secOpen.files = true; onFiles({ target: { files: named } }); toast(editing.value ? "جارٍ رفع الصورة الملصقة" : "أُضيفت الصورة، تُرفع عند حفظ الطلب");
     };
     onMounted(() => document.addEventListener("paste", onPaste)); onBeforeUnmount(() => document.removeEventListener("paste", onPaste));
-    const delFile = async (x) => { if (!(await ask(`حذف «${x.file_name}»؟`))) return; try { ed.value = await call("delete_file", { name: props.edit, file: x.name }, true); state.rev++; } catch (e) { toast(e.message, "error"); } };
+    const delFile = async (x) => { if (!(await ask(`حذف «${x.file_name}»؟\nيُحذف من البطاقة نهائيًا. لا يمكن التراجع.`))) return; try { ed.value = await call("delete_file", { name: props.edit, file: x.name }, true); state.rev++; } catch (e) { toast(e.message, "error"); } };
     const cardSet = async (changes) => { try { ed.value = await call("update_card", { name: props.edit, changes: JSON.stringify(changes) }, true); state.rev++; } catch (e) { toast(e.message, "error"); } };
     // money, payments and the card's conversation
     watch(() => state.rev, async () => { if (props.edit && ready.value) { try { const d = await call("card", { name: props.edit }); ed.value = d; } catch { /* keep */ } } });
@@ -1300,7 +1300,7 @@ const BoardPanel = {
     watch(() => f.column, async (c, old) => { if (colRevert) { colRevert = false; return; } if (!(ready.value && c && old && c !== old)) return;
       const target = boardCols.value.find((x) => x.id === c);
       // delivering from the window (the way on a phone, where cards cannot be dragged): it issues the invoice, so ask first
-      if (target?.deliver && !(await ask(`تسليم «${f.subject || ed.value?.title || ""}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`))) { colRevert = true; f.column = old; return; }
+      if (target?.deliver && !(await ask(`تسليم «${f.subject || ed.value?.title || ""}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`, { rows: deliveryRows(ed.value?.grand_total, ed.value?.paid) }))) { colRevert = true; f.column = old; return; }
       if (!target?.deliver && ed.value?.per_delivered > 0) {
         if (state.boot.role !== "manager") { toast("إرجاع التسليم للإدارة فقط", "error"); colRevert = true; f.column = old; return; }
         if (!(await ask(`إرجاع «${f.subject || ed.value?.title || ""}» إلى «${target?.name}»؟\nتُلغى فاتورته وبون تسليمه (يبقيان ملغيين في السجل)، ويعود الطلب قيد العمل. ما دُفع مسبقًا يبقى على الطلب.`))) { colRevert = true; f.column = old; return; }
@@ -1335,7 +1335,7 @@ const BoardPanel = {
     const copyIt = async () => { hdPop.value = null; try { await flush(); const n = await cardActions.copy(props.edit); state.rev++; state.sheet = { type: "order", edit: n }; } catch (e) { toast(e.message, "error"); } };
     const archiveIt = async () => { hdPop.value = null; if (!(await ask("أرشفة هذه البطاقة؟ تجدها لاحقًا في «الأرشيف»."))) return; try { await cardActions.archive(props.edit); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
     const templateIt = async () => { hdPop.value = null; const t = await ask("حفظ قالب البطاقة", { input: "اسم القالب", value: f.subject || "", ok: "حفظ القالب" }); if (!t || !t.trim()) return; try { await flush(); await call("save_card_template", { name: props.edit, title: t.trim() }, true); toast(`حُفظ القالب «${t.trim()}»`); } catch (e) { toast(e.message, "error"); } };
-    const deleteIt = async () => { hdPop.value = null; if (!(await ask("حذف البطاقة نهائيًا؟ لا يمكن التراجع."))) return; try { await call("delete_card", { name: props.edit }, true); toast("حُذفت البطاقة"); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
+    const deleteIt = async () => { hdPop.value = null; if (!(await ask("حذف البطاقة نهائيًا؟\nتُحذف البطاقة ومهامها وتكلفتها. لا يمكن التراجع."))) return; try { await call("delete_card", { name: props.edit }, true); toast("حُذفت البطاقة"); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
     const closeHd = () => (hdPop.value = null);
     onMounted(() => document.addEventListener("click", closeHd)); onBeforeUnmount(() => { document.removeEventListener("click", closeHd); Object.values(timers).forEach(clearTimeout); });
     async function saveEdit() {
@@ -1376,7 +1376,7 @@ const BoardPanel = {
       f.lines.splice(0, f.lines.length, ...(ls.length ? ls : [newLine()]));
     };
     const clearTpl = () => { tplOn.value = null; f.checklist = []; f.subject = ""; f.lines.splice(0, f.lines.length, newLine()); };
-    const dropTpl = async (tp) => { if (!(await ask(`حذف القالب «${tp.title}»؟`))) return; try { tpls.value = await call("delete_card_template", { id: tp.id }, true); if (tplOn.value === tp.id) tplOn.value = null; } catch (e) { error.value = e.message; } };
+    const dropTpl = async (tp) => { if (!(await ask(`حذف القالب «${tp.title}»؟\nالبطاقات التي أُنشئت منه لا تتأثر.`))) return; try { tpls.value = await call("delete_card_template", { id: tp.id }, true); if (tplOn.value === tp.id) tplOn.value = null; } catch (e) { error.value = e.message; } };
     const addFrom = (it) => { const last = f.lines[f.lines.length - 1]; const l = last && !last.text.trim() ? last : (f.lines.push(newLine()), f.lines[f.lines.length - 1]); pick(l, it); };
     const initialOf = (t) => (String(t || "?").trim()[0] || "?").toUpperCase();
     const folderHint = () => setTimeout(() => toast("إن لم يُفتح المجلد فأداة «فتح المجلد» غير مثبتة على هذا الحاسوب — استعمل «نسخ المسار»"), 1500);
@@ -1986,7 +1986,7 @@ const Board = {
     // an empty work column can be removed; one with cards asks to move them first (nothing is lost on the way)
     const delCol = async (col) => { colMenu.value = null;
       if (col.items.length) { toast(`انقل بطاقات «${col.name}» (${col.items.length}) إلى عمود آخر أولًا، من «نقل كل البطاقات إلى…»`, "error"); return; }
-      if (!(await ask(`حذف العمود «${col.name}»؟`))) return;
+      if (!(await ask(`حذف العمود «${col.name}»؟\nالعمود فارغ، فلا تتأثر أي بطاقة.`))) return;
       try { await call("delete_board_column", { id: col.id, move_to: "" }, true); toast("حُذف العمود"); state.rev++; await load(); } catch (e) { toast(e.message, "error"); } };
     const hideCol = async (on, id) => { colMenu.value = null; more.value = false; await editCol(id, on ? { hidden: 1 } : { hidden: 0 }); };
     // drag a column by its title to change the order (manager)
@@ -2088,7 +2088,7 @@ const Board = {
       if (c.column !== col && cfg.value.columns.find((x) => x.id === col)?.deliver && state.boot.can.deliver === false) { toast("التسليم يُسجّله المدير. اطلب منه نقل الطلب إلى «" + cfg.value.columns.find((x) => x.id === col).name + "».", "error"); return; }
       const toCol0 = cfg.value.columns.find((x) => x.id === col);
       // delivering issues the delivery note and the invoice: asked before, never found out after
-      if (c.column !== col && toCol0?.deliver && !(await ask(`تسليم «${c.title}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`))) return;
+      if (c.column !== col && toCol0?.deliver && !(await ask(`تسليم «${c.title}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`, { rows: deliveryRows(c.grand_total, c.paid) }))) return;
       // a delivered card moved back to work: the delivery is undone (management only)
       if (c.column !== col && c.per_delivered > 0 && !toCol0?.deliver) {
         if (!s.data?.manager) { toast("إرجاع التسليم للإدارة فقط", "error"); return; }
@@ -2133,7 +2133,7 @@ const Board = {
     };
     const startCol = () => { addingCol.value = true; nextTick(() => document.getElementById("new-col")?.focus()); };
     const archivePaid = async (col) => {
-      if (!(await ask("أرشفة كل البطاقات المسلّمة والمدفوعة في هذا العمود؟"))) return;
+      if (!(await ask("أرشفة كل البطاقات المسلّمة والمدفوعة في هذا العمود؟\nتختفي من اللوحة، وتجدها في «الأرشيف»."))) return;
       try { const n = await call("archive_paid", { column: col }, true); toast(`أُرشفت ${n} بطاقة`); await load(); } catch (e) { toast(e.message, "error"); }
     };
     const paidCount = (col) => col.items.filter((c) => c.per_delivered >= 100 && c.paid >= c.grand_total - 0.005).length;
@@ -2626,7 +2626,7 @@ const SimpleCustomers = {
     const toggleDisabled = async () => { pmenu.value = false;
       try { await call("set_customer_disabled", { name: d.value.name, disabled: d.value.disabled ? 0 : 1 }, true); toast(d.value.disabled ? "أُعيد تفعيل العميل" : "أُوقف العميل"); await open(d.value.name, true); load(); } catch (e) { err.value = e.message; } };
     const doMerge = async () => { const target = everyone.value.find((c) => c.name === merging.value);
-      if (!target || !(await ask(`دمج «${d.value.customer_name}» في «${target.customer_name}»؟ لا يمكن التراجع.`))) return;
+      if (!target || !(await ask(`دمج «${d.value.customer_name}» في «${target.customer_name}»؟\nتنتقل كل طلباته وفواتيره ودفعاته وملفاته إلى «${target.customer_name}»، ويُحذف الاسم «${d.value.customer_name}».\nلا يمكن التراجع.`))) return;
       try { await call("merge_customers", { source: d.value.name, target: target.name }, true); toast("تم الدمج"); merging.value = null; await load(); open(target.name); } catch (e) { err.value = e.message; } };
     const exportOrders = () => { pmenu.value = false; csv(`طلبات ${d.value.customer_name}.csv`, ["الطلب", "الرقم", "التاريخ", "المبلغ", "دفع"],
       d.value.orders.map((o) => [o.atelier_subject || o.name, o.name, o.transaction_date, o.grand_total.toFixed(2), o.paid.toFixed(2)])); };
@@ -2779,7 +2779,7 @@ const SimpleCustomers = {
     const setKind = async (x, kind) => { try { await call("set_file_kind", { name: x.name, kind }, true); x.atelier_kind = kind; toast("تغيّر نوع الملف"); } catch (e) { toast(e.message, "error"); } };
     const fmenu = ref(null);
     const KIND_LABEL = Object.fromEntries(FILE_KINDS);
-    const delCustFile = async (x) => { fmenu.value = null; if (!(await ask(`حذف «${x.file_name}» نهائيًا؟`))) return;
+    const delCustFile = async (x) => { fmenu.value = null; if (!(await ask(`حذف «${x.file_name}» نهائيًا؟\nيُحذف من ملفات العميل. لا يمكن التراجع.`))) return;
       try { await call("delete_customer_file", { file: x.name }, true); toast("حُذف الملف"); await open(d.value.name, true); } catch (e) { toast(e.message, "error"); } };
     const fileSize = (b) => (!b ? "" : b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB");
     const viewFile = (x) => { if (isImg(x)) viewer.value = { list: [{ url: x.file_url, name: x.file_name, o: {} }], i: 0 }; else window.open(x.file_url, "_blank", "noopener"); };
@@ -2954,16 +2954,18 @@ const SimpleCustomers = {
             </div>
             <div class="cl-pop-host c4-profile-more">
               <button type="button" class="cl-btn icon" aria-label="مزيد من إجراءات العميل" :aria-expanded="pmenu" @click.stop="pmenu = !pmenu; stOpen = false; phOpen = false"><Icon name="more" :size="18"/></button>
-              <div v-if="pmenu" class="cl-pop cl-menu" @click.stop>
-                <button v-if="d.balance !== undefined" type="button" @click="pmenu = false; stOpen = true"><Icon name="file" :size="16"/>كشف الحساب (PDF)</button>
-                <a v-if="d.folder" :href="folderLink(d.folder)" class="cp-menu-a" @click="pmenu = false"><Icon name="file" :size="16"/>افتح مجلد العميل</a>
-                <button v-if="d.can_edit" type="button" @click="pmenu = false; state.sheet = {type: 'customer', name: d.name}"><Icon name="edit" :size="16"/>تعديل بيانات العميل</button>
-                <button v-if="d.can_edit" type="button" @click="pmenu = false; startNote()"><Icon name="pin" :size="16"/>{{ d.note ? 'تعديل الملاحظة الثابتة' : 'إضافة ملاحظة ثابتة' }}</button>
-                <button v-if="owesNow && waLink(d.mobile_no)" type="button" @click="pmenu = false; startRemind()"><Icon name="msg" :size="16"/>تذكير بالدفع</button>
-                <button type="button" @click="exportOrders"><Icon name="file" :size="16"/>تصدير أعماله (Excel)</button>
-                <button v-if="s.data && s.data.manager" type="button" @click="pmenu = false; merging = ''">دمج مع عميل آخر</button>
-                <button v-if="state.boot.role === 'manager'" type="button" @click="pmenu = false; state.sheet = {type: 'opening', party_type: 'Customer', party: d.name, title: d.customer_name || d.name}">دين سابق</button>
-                <button v-if="d.can_edit" type="button" @click="toggleDisabled">{{ d.disabled ? 'إعادة تفعيل العميل' : 'إيقاف العميل' }}</button></div>
+              <div v-if="pmenu" class="cl-pop cl-menu mx-pop" @click.stop>
+                <div class="mx-quick">
+                  <button v-if="owesNow && waLink(d.mobile_no)" type="button" @click="pmenu = false; startRemind()"><Icon name="msg" :size="18"/>تذكير بالدفع</button>
+                  <button v-if="d.can_edit" type="button" @click="pmenu = false; state.sheet = {type: 'customer', name: d.name}"><Icon name="edit" :size="18"/>تعديل البيانات</button></div>
+                <div class="mx-grp"><span class="mx-gh">الملف</span>
+                  <button v-if="d.can_edit" type="button" class="tm-pop-row mx-row" @click="pmenu = false; startNote()"><Icon name="pin" :size="15"/><span class="mx-t"><b>{{ d.note ? 'تعديل الملاحظة الثابتة' : 'إضافة ملاحظة ثابتة' }}</b><small>تظهر في كل طلب جديد لهذا العميل</small></span></button>
+                  <a v-if="d.folder" :href="folderLink(d.folder)" class="tm-pop-row mx-row" @click="pmenu = false"><Icon name="file" :size="15"/><span class="mx-t"><b>افتح مجلد العميل</b></span></a>
+                  <button type="button" class="tm-pop-row mx-row" @click="exportOrders"><Icon name="file" :size="15"/><span class="mx-t"><b>تصدير أعماله (Excel)</b></span></button></div>
+                <div v-if="state.boot.role === 'manager' || (s.data && s.data.manager)" class="mx-grp"><span class="mx-gh">الحساب</span>
+                  <button v-if="state.boot.role === 'manager'" type="button" class="tm-pop-row mx-row" @click="pmenu = false; state.sheet = {type: 'opening', party_type: 'Customer', party: d.name, title: d.customer_name || d.name}"><Icon name="wallet" :size="15"/><span class="mx-t"><b>دين سابق</b><small>دين من قبل استعمال البرنامج</small></span></button>
+                  <button v-if="s.data && s.data.manager" type="button" class="tm-pop-row mx-row" @click="pmenu = false; merging = ''"><Icon name="users" :size="15"/><span class="mx-t"><b>دمج مع عميل آخر</b><small>تنتقل كل أعماله ودفعاته، ولا تراجع</small></span></button></div>
+                <div v-if="d.can_edit" class="mx-foot"><button type="button" class="tm-pop-row mx-row" :class="{'tm3-danger': !d.disabled}" @click="toggleDisabled"><Icon name="x" :size="15"/><span class="mx-t"><b>{{ d.disabled ? 'إعادة تفعيل العميل' : 'إيقاف العميل' }}</b><small>{{ d.disabled ? 'يعود إلى القوائم واختيار العملاء' : 'يختفي من القوائم ومن اختيار العملاء، وتبقى أعماله' }}</small></span></button></div></div>
             </div>
           </div>
         </header>
@@ -4054,11 +4056,11 @@ const SuppliersPage = {
                   <button v-if="state.boot.can.expense" type="button" class="cl-btn sp-po-direct" @click="newPO"><Icon name="plus" :size="15"/>أمر شراء</button>
                   <div class="cl-pop-host c4-profile-more">
                     <button type="button" class="cl-btn icon" aria-label="خيارات المورد" :aria-expanded="menu === 'profile'" @click.stop="toggleMenu('profile')"><Icon name="more" :size="18"/></button>
-                    <div v-if="menu === 'profile'" class="cl-pop cl-menu" @click.stop>
+                    <div v-if="menu === 'profile'" class="cl-pop cl-menu mx-pop" @click.stop>
                       <button v-if="state.boot.can.expense" type="button" class="sp-po-menu" @click="closeMenus(); newPO()">أمر شراء</button>
                       <button v-if="d.can_edit" type="button" @click="edit"><Icon name="edit" :size="16"/>تعديل بيانات المورد</button>
-                      <button v-if="state.boot.role === 'manager'" type="button" @click="closeMenus(); state.sheet = {type: 'opening', party_type: 'Supplier', party: d.name, title: d.supplier_name || d.name}">دين سابق</button>
-                      <button v-if="d.can_edit" type="button" @click="toggleDisabled">{{ d.disabled ? 'إعادة تفعيل المورد' : 'إيقاف المورد' }}</button>
+                      <button v-if="state.boot.role === 'manager'" type="button" class="tm-pop-row mx-row" @click="closeMenus(); state.sheet = {type: 'opening', party_type: 'Supplier', party: d.name, title: d.supplier_name || d.name}"><Icon name="wallet" :size="16"/><span class="mx-t"><b>دين سابق</b><small>ما علينا له من قبل استعمال البرنامج</small></span></button>
+                      <div v-if="d.can_edit" class="mx-foot"><button type="button" class="tm-pop-row mx-row" :class="{'tm3-danger': !d.disabled}" @click="toggleDisabled"><Icon name="x" :size="16"/><span class="mx-t"><b>{{ d.disabled ? 'إعادة تفعيل المورد' : 'إيقاف المورد' }}</b><small>{{ d.disabled ? 'يعود إلى القوائم' : 'يختفي من القوائم ومن الشراء، وتبقى تعاملاته' }}</small></span></button></div>
                     </div>
                   </div>
                 </div>
@@ -4357,7 +4359,7 @@ const OpeningGroup = {
     const load = async () => { try { d.value = await call("opening_balances"); d.value.rows.forEach((r) => (r.input = "")); error.value = null; } catch (e) { error.value = e.message; } };
     const run = async (fn, msg) => { busy.value = true; try { await fn(); toast(msg); await load(); } catch (e) { toast(e.message, "error"); } finally { busy.value = false; } };
     const save = (r) => run(() => call("save_opening", { account: r.account, amount: cents(moneyValue(r.input)), posting_date: date.value }, true), "سُجّل الرصيد الافتتاحي");
-    const cancel = async (r) => { if ((await ask(`إلغاء الرصيد الافتتاحي لـ«${r.label}»؟`))) run(() => call("cancel_opening", { entry: r.entry }, true), "أُلغي الرصيد الافتتاحي"); };
+    const cancel = async (r) => { if ((await ask(`إلغاء الرصيد الافتتاحي لـ«${r.label}»؟\nيُلغى قيده، ويعود رصيد «${r.label}» كما كان قبله. يمكنك تسجيله من جديد.`))) run(() => call("cancel_opening", { entry: r.entry }, true), "أُلغي الرصيد الافتتاحي"); };
     load();
     return { moneyValue, d, date, busy, error, save, cancel, money };
   },
@@ -4476,7 +4478,7 @@ const ImportPanel = {
     const shown = computed(() => (res.value?.columns || []).slice(0, 5));
     const rows = computed(() => { const l = res.value?.rows || []; const order = { error: 0, exists: 1, new: 2 }; return [...l].sort((a, b) => order[a.status] - order[b.status]).slice(0, 300); });
     const cell = (v) => (v === null || v === undefined || v === "" ? "—" : v);
-    const run = async () => { if (!(await ask(`استيراد ${res.value.count.new} سطرًا؟`))) return; busy.value = true;
+    const run = async () => { if (!(await ask(`استيراد ${res.value.count.new} سطرًا؟\nتُضاف كسجلات جديدة، والسطور المكررة لا تُستورد.`))) return; busy.value = true;
       try { done.value = await call("import_run", { kind: kind.value, content: content.value }, true); toast(`استُورد ${done.value.imported} سطرًا`); res.value = null; }
       catch (x) { toast(x.message, "error"); } finally { busy.value = false; } };
     const errorsFile = async () => { try { const b64 = await call("import_errors", { kind: kind.value, content: content.value }, true);
@@ -5306,7 +5308,7 @@ const SettingsPage = {
     const newFund = reactive({ label: "", type: "Cash" }), newMode = reactive({ label: "", account: null });
     const refreshModes = async () => { await load(); state.boot.modes = (await call("boot")).modes; };
     const addFund = () => run("fund", async () => { await call("add_fund", { label: newFund.label, fund_type: newFund.type }, true); newFund.label = ""; await load(); }, "أُضيف الصندوق");
-    const removeFund = async (x) => { if ((await ask(`حذف «${x.account_name}»؟`))) run("fund", async () => { await call("remove_fund", { account: x.name }, true); await load(); }, "حُذف الصندوق"); };
+    const removeFund = async (x) => { if ((await ask(`حذف «${x.account_name}»؟\nيختفي من قائمة الصناديق. الحركات السابقة تبقى في السجل.`))) run("fund", async () => { await call("remove_fund", { account: x.name }, true); await load(); }, "حُذف الصندوق"); };
     const addMode = () => run("mode", async () => { await call("add_mode", { label: newMode.label, account: newMode.account }, true); newMode.label = ""; newMode.account = null; await refreshModes(); }, "أُضيفت الطريقة");
     const removeMode = async (m) => { if ((await ask(`حذف «${m.label}»؟ تبقى الدفعات السابقة كما هي.`))) run("mode", async () => { await call("remove_mode", { value: m.value }, true); await refreshModes(); }, "حُذفت الطريقة"); };
     const setMode = (m) => run("mode", async () => { await call("set_mode_account", { mode: m.value, account: m.account, label: m.label }, true); await refreshModes(); }, "حُفظ");
@@ -6444,7 +6446,7 @@ const CalcPage = {
       c.value.id = r.id; s.data.saved = [r, ...s.data.saved.filter((x) => x.id !== r.id)];
     }, "حُفظ الحساب");
     const open = (x) => run("open", async () => { const r = await call("get_calc", { id: x.id }); c.value = { ...blank(), ...r.data, id: r.id, margins: { ...r.data.margins } }; list.value = false; });
-    const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟`))) run("drop", async () => { await call("delete_calc", { id: x.id }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); }); };
+    const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟\nيُحذف هذا الحساب المحفوظ فقط، ولا يمس أي طلب.`))) run("drop", async () => { await call("delete_calc", { id: x.id }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); }); };
     const fresh = () => { c.value = blank(); err.value = null; };
     // order / devis
     const sheet = ref(null), customers = ref([]);
@@ -7079,12 +7081,20 @@ const StockPage = {
 
 // ------------------------------------------------------------------ in-app confirmation (instead of the browser's grey box)
 // ask("title\nbody") → Promise<boolean>. The button says the act itself (حذف، سلّم الآن، أرجعه…).
+// figures shown before delivering: what the invoice will carry and what stays on the customer
+const deliveryRows = (total, paid) => (!(+total > 0) ? [] : [
+  { label: "قيمة الفاتورة", value: money(+total) },
+  { label: "دُفع حتى الآن", value: money(+paid || 0) },
+  { label: "يبقى على العميل", value: money(Math.max(0, +total - (+paid || 0))), cls: +total - (+paid || 0) > 0.005 ? "bad" : "ok" }]);
 function ask(text, opts = {}) {
-  const [title, ...rest] = String(text).split("\n"); const first = title.trim().split(/\s+/)[0] || "";
+  // «حذف X؟ أثره.» on one line: the question is the title, what follows it is the consequence
+  let src = String(text); const q = src.indexOf("؟ ");
+  if (!src.includes("\n") && q > 0) src = src.slice(0, q + 1) + "\n" + src.slice(q + 2);
+  const [title, ...rest] = src.split("\n"); const first = title.trim().split(/\s+/)[0] || "";
   const ACTS = { "حذف": ["حذف", true], "تسليم": ["سلّم الآن", false], "إرجاع": ["أرجعه", true], "أرشفة": ["أرشف", false], "دمج": ["ادمج", true], "تجاهل": ["تجاهل", true],
     "رفض": ["ارفض", true], "إلغاء": ["ألغِه", true], "إقفال": ["أقفل السنة", true], "استيراد": ["استورد", false], "فتحت": ["نعم، فتحتها", false] };
   const [ok, danger] = ACTS[first] || ["تأكيد", false];
-  return new Promise((resolve) => { state.ask = { title: title.trim(), body: rest.join("\n").trim(), ok: opts.ok || ok, danger: opts.danger ?? danger, input: opts.input || "", value: opts.value || "", resolve }; });
+  return new Promise((resolve) => { state.ask = { title: title.trim(), body: rest.join("\n").trim(), ok: opts.ok || ok, danger: opts.danger ?? danger, input: opts.input || "", value: opts.value || "", rows: opts.rows || [], kind: first, resolve }; });
 }
 const AskLayer = {
   components: { Icon },
@@ -7112,9 +7122,11 @@ const AskLayer = {
   },
   template: `<dialog ref="box" class="form2 ask-dialog compact-dialog" :role="state.ask?.input ? 'dialog' : 'alertdialog'" aria-labelledby="ask-t" :aria-describedby="state.ask?.body ? 'ask-b' : null" @cancel.prevent="done(false)" @click.self="done(false)">
     <form v-if="state.ask" @submit.prevent="done(true)">
-      <div class="sh-head"><h2 id="ask-t">{{ state.ask.title }}</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="done(false)"><Icon name="x" :size="18"/></button></div>
-      <div v-if="state.ask.body || state.ask.input" class="dialog-message">
-        <p v-if="state.ask.body" id="ask-b" class="alert" :class="state.ask.danger ? 'warn' : 'info'">{{ state.ask.body }}</p>
+      <div class="sh-head ask-h"><span v-if="!state.ask.input" class="ask-ic" :class="state.ask.danger ? 'bad' : 'mute'" aria-hidden="true"><Icon :name="state.ask.kind === 'حذف' ? 'trash' : state.ask.danger ? 'alert' : state.ask.kind === 'أرشفة' ? 'box' : state.ask.kind === 'تسليم' ? 'check' : 'alert'" :size="18"/></span>
+        <h2 id="ask-t">{{ state.ask.title }}</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="done(false)"><Icon name="x" :size="18"/></button></div>
+      <div v-if="state.ask.body || state.ask.input || state.ask.rows.length" class="dialog-message">
+        <div v-if="state.ask.body" id="ask-b" class="ask-body"><p v-for="(l, i) in state.ask.body.split('\\n').filter(x => x.trim())" :key="i">{{ l }}</p></div>
+        <div v-if="state.ask.rows.length" class="ask-rows"><div v-for="r in state.ask.rows" :key="r.label"><span>{{ r.label }}</span><b :class="r.cls">{{ r.value }}</b></div></div>
         <label v-if="state.ask.input" class="field"><span>{{ state.ask.input }}</span><input class="input" v-model="answer" required maxlength="140"></label>
       </div>
       <div class="sh-foot btn-row"><button id="ask-ok" class="cl-btn" type="submit" :class="state.ask.danger ? 'r3-dng' : 'primary'" :disabled="!!state.ask.input && !answer.trim()">{{ state.ask.ok }}</button><button type="button" class="cl-btn" data-ask-back @click="done(false)">تراجع</button></div>

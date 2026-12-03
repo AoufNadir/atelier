@@ -6097,3 +6097,20 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .cx-r i { font-style: normal; color: var(--ink-4, #8A92A6); text-align: center; }
 .cx-r b { font-weight: 800; white-space: nowrap; color: var(--ink); }
 .cx-r b.up { color: var(--danger, #C0174C); } .cx-r b.bad { color: var(--danger, #C0174C); }
+
+/* confirm window: an icon for how serious it is, the consequence as plain lines, figures in a small table */
+.ask-dialog .ask-h { justify-content: flex-start !important; gap: 12px; align-items: flex-start; }
+.ask-dialog .ask-h h2 { flex: 1; min-width: 0; line-height: 1.5; padding-top: 4px; }
+.ask-ic { width: 36px; height: 36px; border-radius: 8px; display: grid; place-items: center; flex: none; }
+.ask-ic.bad { background: var(--danger-weak, #FDEEF3); color: var(--danger, #C0174C); }
+.ask-ic.mute { background: var(--sunken); color: var(--ink-2); }
+.ask-body p { margin: 0 0 4px; color: var(--ink-2); font-size: 14px; line-height: 1.7; }
+.ask-body p:last-child { margin-bottom: 0; }
+.ask-rows { margin-top: 12px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.ask-rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; font-size: 13px; }
+.ask-rows > div + div { border-top: 1px solid var(--line); }
+.ask-rows span { color: var(--ink-2); } .ask-rows b { font-weight: 800; white-space: nowrap; }
+.ask-rows b.bad { color: var(--danger, #C0174C); } .ask-rows b.ok { color: var(--success, #0F7B53); }
+.cl-menu.mx-pop { width: 300px; }
+.cl-menu.mx-pop > button:not(.mx-row), .cl-menu.mx-pop > a:not(.mx-row) { min-height: 36px; }
+.cl-menu .mx-row { display: flex; width: 100%; text-decoration: none; color: inherit; }
