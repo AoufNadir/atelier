@@ -1356,10 +1356,18 @@ def money3(offset=0):
 		a, b = inout(wstart, wend)
 		weeks.append({"from": str(wstart), "to": str(wend), "in": a, "out": b})
 	moves = frappe.db.sql(
-		"""select gle.voucher_type, gle.voucher_no, gle.posting_date, sum(gle.debit - gle.credit) amount, max(gle.owner) owner, max(gle.account) account
+		"""select gle.voucher_type, gle.voucher_no, gle.posting_date, sum(gle.debit - gle.credit) amount, max(gle.owner) owner, max(gle.account) account, max(gle.creation) created
 		from `tabGL Entry` gle where gle.is_cancelled=0 and gle.account in %s and gle.posting_date between %s and %s
 		group by gle.voucher_type, gle.voucher_no, gle.posting_date order by gle.posting_date desc, max(gle.creation) desc limit 200""",
 		(cash, start, end), as_dict=True)
+	if app_role() == "manager":
+		cancelled = frappe.db.sql("""select 'Payment Entry' voucher_type, name voucher_no, posting_date, owner, creation created,
+			case when payment_type='Receive' then base_received_amount else -base_paid_amount end amount,
+			case when payment_type='Receive' then paid_to else paid_from end account, 1 cancelled
+			from `tabPayment Entry` where company=%s and docstatus=2 and posting_date between %s and %s
+			and ((payment_type='Receive' and paid_to in %s) or (payment_type='Pay' and paid_from in %s))
+			order by posting_date desc, creation desc limit 200""", (company, start, end, cash, cash), as_dict=True)
+		moves = sorted(moves + cancelled, key=lambda m: (m.posting_date, m.created), reverse=True)[:200]
 	_transfer_amounts(moves, cash, accs)
 	for m in moves:
 		m.title = m.get("title") or _title(m)
@@ -1422,7 +1430,9 @@ def money3(offset=0):
 					where jea.parent=%s and acc.account_type='Cash'""", m.voucher_no)[0]
 				m.handover = {"received": flt(got), "closed": flt(closed), "diff": round(flt(got) - flt(closed), 2)}
 		if m.voucher_type == "Payment Entry":
-			m.ref = frappe.db.get_value("Payment Entry", m.voucher_no, "reference_no")
+			payment = frappe.db.get_value("Payment Entry", m.voucher_no, ["reference_no", "payment_type", "party_type"], as_dict=True) or {}
+			m.ref = payment.get("reference_no")
+			m.customer_receipt = payment.get("payment_type") == "Receive" and payment.get("party_type") == "Customer"
 			if m.ref == "—":
 				m.ref = None
 	payables = frappe.db.sql(

@@ -53,3 +53,25 @@ class TestCancelPayment(unittest.TestCase):
 		simple.transfer_funds(cash, bank, have)  # the box is emptied after the payment
 		with self.assertRaises(frappe.ValidationError):
 			returns.cancel_payment(pe, "خطأ")
+
+	def test_correction_replaces_payment_and_keeps_posting_date(self):
+		customer = _customer()
+		name = api.record_payment(customer, 500, "Cash")
+		original = frappe.get_doc("Payment Entry", name)
+		self.assertEqual(returns.customer_payment(name)["customer"]["name"], customer)
+		new = returns.correct_customer_payment(name, customer, 300, "Cash")
+		self.assertEqual(frappe.db.get_value("Payment Entry", name, "docstatus"), 2)
+		replacement = frappe.get_doc("Payment Entry", new)
+		self.assertEqual((replacement.docstatus, flt(replacement.paid_amount)), (1, 300))
+		self.assertEqual((replacement.posting_date, replacement.paid_to), (original.posting_date, original.paid_to))
+
+	def test_rejected_correction_does_not_cancel_original(self):
+		customer = _customer()
+		so = simple.quick_order({"customer": customer, "subject": "تصحيح دفعة", "lines": [{"text": "اختبار", "qty": 1, "rate": 1000}]})["sales_order"]
+		invoice = _deliver(so)
+		name = api.record_payment(customer, 500, "Cash", so)
+		outstanding = frappe.db.get_value("Sales Invoice", invoice, "outstanding_amount")
+		with self.assertRaises(frappe.ValidationError):
+			returns.correct_customer_payment(name, customer, 10000, "Cash", so)
+		self.assertEqual(frappe.db.get_value("Payment Entry", name, "docstatus"), 1)
+		self.assertEqual(frappe.db.get_value("Sales Invoice", invoice, "outstanding_amount"), outstanding)

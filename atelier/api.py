@@ -922,9 +922,9 @@ def _in_account(mode, company):
 	return acc
 
 
-def _receive(customer, amount, mode, sales_order=None, order_name=None):
+def _receive(customer, amount, mode, sales_order=None, order_name=None, *, posting_date=None, account=None):
 	company = _company()
-	account = _in_account(mode, company)
+	account = account or _in_account(mode, company)
 	if sales_order:
 		from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
@@ -940,7 +940,7 @@ def _receive(customer, amount, mode, sales_order=None, order_name=None):
 			"paid_amount": amount, "received_amount": amount,
 		})
 	pe.mode_of_payment = mode
-	pe.posting_date = nowdate()
+	pe.posting_date = posting_date or nowdate()
 	pe.reference_no = pe.reference_no or "—"
 	pe.reference_date = nowdate()
 	pe.remarks = _("تسبيق")
@@ -1024,11 +1024,14 @@ def lock_order(name):
 	frappe.db.commit()
 
 
-def _record_payment(customer, amount, mode_of_payment, sales_order=None):
+def _record_payment(customer, amount, mode_of_payment, sales_order=None, *, order_locked=False, posting_date=None, account=None):
 	if flt(amount) <= 0:
 		frappe.throw(_("المبلغ يجب أن يكون أكبر من صفر"))
-	lock_order(sales_order)
+	if not order_locked:
+		lock_order(sales_order)
 	so = frappe.get_doc("Sales Order", sales_order) if sales_order else None
+	if so and (so.customer != customer or so.company != _company() or so.docstatus == 2):
+		frappe.throw(_("اختر طلبًا صالحًا يخص هذا العميل"))
 	if so and so.docstatus == 1:
 		row = _order_rows({"name": so.name}, limit=1)
 		left = flt(so.grand_total) - flt(row[0].paid if row else 0)
@@ -1038,17 +1041,18 @@ def _record_payment(customer, amount, mode_of_payment, sales_order=None):
 		unpaid = [d for d in _order_docs(so) if d["doctype"] == "Sales Invoice" and flt(d["outstanding_amount"]) > 0]
 		if unpaid:
 			# an order delivered in parts has one invoice per delivery: the payment settles them oldest first
-			return _receive_invoices([d["name"] for d in unpaid], flt(amount), mode_of_payment)
-	return _receive(customer, flt(amount), mode_of_payment, so if so and so.docstatus == 1 else None)
+			return _receive_invoices([d["name"] for d in unpaid], amount, mode_of_payment, posting_date=posting_date, account=account)
+	return _receive(customer, amount, mode_of_payment, so if so and so.docstatus == 1 else None, sales_order,
+		posting_date=posting_date, account=account)
 
 
-def _receive_invoices(invoices, amount, mode):
+def _receive_invoices(invoices, amount, mode, *, posting_date=None, account=None):
 	"""One payment over several invoices of the same customer, oldest first; what is beyond them stays unallocated."""
 	if len(invoices) == 1:
-		return _receive_invoice(invoices[0], amount, mode)
+		return _receive_invoice(invoices[0], amount, mode, posting_date=posting_date, account=account)
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
-	pe = get_payment_entry("Sales Invoice", invoices[0], party_amount=amount, bank_account=_in_account(mode, _company()))
+	pe = get_payment_entry("Sales Invoice", invoices[0], party_amount=amount, bank_account=account or _in_account(mode, _company()))
 	pe.mode_of_payment = mode
 	pe.set("references", [])
 	left = flt(amount)
@@ -1063,7 +1067,7 @@ def _receive_invoices(invoices, amount, mode):
 	pe.paid_amount = pe.received_amount = flt(amount)
 	if hasattr(pe, "set_amounts"):
 		pe.set_amounts()
-	pe.posting_date = nowdate()
+	pe.posting_date = posting_date or nowdate()
 	pe.reference_no = pe.reference_no or "—"
 	pe.reference_date = nowdate()
 	pe.insert()
@@ -1071,12 +1075,12 @@ def _receive_invoices(invoices, amount, mode):
 	return pe.name
 
 
-def _receive_invoice(invoice, amount, mode):
+def _receive_invoice(invoice, amount, mode, *, posting_date=None, account=None):
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
-	pe = get_payment_entry("Sales Invoice", invoice, party_amount=amount, bank_account=_in_account(mode, _company()))
+	pe = get_payment_entry("Sales Invoice", invoice, party_amount=amount, bank_account=account or _in_account(mode, _company()))
 	pe.mode_of_payment = mode
-	pe.posting_date = nowdate()
+	pe.posting_date = posting_date or nowdate()
 	pe.reference_no = pe.reference_no or "—"
 	pe.reference_date = nowdate()
 	pe.insert()
@@ -1661,7 +1665,7 @@ from atelier.simple import save_list_item, delete_list_item  # noqa: E402, F401
 from atelier.simple import save_board_tag, delete_board_tag  # noqa: E402, F401
 from atelier.materials import services_overview  # noqa: E402, F401
 from atelier.printing import pdf  # noqa: E402, F401
-from atelier.returns import cancel_info, cancel_order, cancel_payment, return_info, create_return, purge_mistaken_order, undeliver_order
+from atelier.returns import cancel_info, cancel_order, cancel_payment, correct_customer_payment, customer_payment, return_info, create_return, purge_mistaken_order, undeliver_order
 from atelier.simple import partial_info, partial_deliver  # noqa: E402, F401
 from atelier.simple import morning  # noqa: E402, F401
 from atelier.yearend import year_status, close_year  # noqa: E402, F401

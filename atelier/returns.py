@@ -260,36 +260,125 @@ def create_return(name, qtys, refund_mode=None, reason=""):
 # imported last: atelier.api imports this module at its end, so the import must not run before our functions exist
 
 
-@frappe.whitelist(methods=["POST"])
-def cancel_payment(name, reason=""):
-	"""Undo a payment recorded by mistake (wrong amount, wrong customer, wrong box). The entry is cancelled, never
-	deleted: the invoices it paid are open again and the box gives the money back. Manager only, with a reason."""
-	_manager()
-	from atelier.simple import _log
+def _payment_source(pe):
+	orders = {pe.get("atelier_order")} if pe.get("atelier_order") else set()
+	orders.update(row.reference_name for row in pe.references if row.reference_doctype == "Sales Order")
+	invoices = list(dict.fromkeys(row.reference_name for row in pe.references if row.reference_doctype == "Sales Invoice"))
+	if invoices:
+		orders.update(filter(None, frappe.get_all("Sales Invoice Item", {"parent": ["in", invoices], "sales_order": ["is", "set"]}, pluck="sales_order")))
+	return orders, invoices
 
-	reason = (reason or "").strip()[:140]
-	if not reason:
-		frappe.throw(_("اكتب سبب الإلغاء"))
+
+def _active_payment(name, *, lock=False, order=None):
 	pe = frappe.get_doc("Payment Entry", name)
+	if pe.company != api._company():
+		frappe.throw(_("هذه الدفعة تخص شركة أخرى"), frappe.PermissionError)
+	if lock:
+		orders, _invoices = _payment_source(pe)
+		if order:
+			orders.add(order)
+		# lock_order refreshes the transaction. Acquire every order lock before the correction writes anything.
+		for linked in sorted(orders):
+			api.lock_order(linked)
+		status, clearance = frappe.db.get_value("Payment Entry", name, ["docstatus", "clearance_date"], for_update=True)
+		if status != 1:
+			frappe.throw(_("هذه الدفعة ملغاة من قبل"))
+		if pe.mode_of_payment == "Cheque" and clearance:
+			frappe.throw(_("هذا الصك حُصّل بالفعل. صحّحه من الحسابات."))
+		pe.reload()
 	if pe.docstatus != 1:
 		frappe.throw(_("هذه الدفعة ملغاة من قبل"))
 	frozen = frappe.db.get_value("Company", pe.company, "accounts_frozen_till_date") if frappe.db.has_column("Company", "accounts_frozen_till_date") else None
 	if frozen and getdate(pe.posting_date) <= getdate(frozen):
 		frappe.throw(_("هذه الدفعة في سنة مقفلة: صحّحها بقيد في السنة الجارية"))
-	order = pe.get("atelier_order")
-	if order:
-		api.lock_order(order)
+	if pe.mode_of_payment == "Cheque" and pe.clearance_date:
+		frappe.throw(_("هذا الصك حُصّل بالفعل. صحّحه من الحسابات."))
+	return pe
+
+
+def _customer_receipt(pe):
+	if pe.payment_type != "Receive" or pe.party_type != "Customer":
+		frappe.throw(_("هذا الإجراء مخصص للدفعات المقبوضة من العملاء"))
+	return pe
+
+
+@frappe.whitelist()
+def customer_payment(name):
+	"""Read the original values for the shared customer payment form."""
+	_manager()
+	pe = _customer_receipt(_active_payment(name))
+	orders, _invoices = _payment_source(pe)
+	order = next(iter(orders)) if len(orders) == 1 else None
+	return {"name": pe.name, "customer": {"name": pe.party, "customer_name": pe.party_name},
+		"amount": flt(pe.paid_amount), "mode": pe.mode_of_payment, "order": order,
+		"order_title": frappe.db.get_value("Sales Order", order, "atelier_subject") if order else None,
+		"reference_no": pe.reference_no if pe.reference_no != "—" else "", "reference_date": pe.reference_date}
+
+
+def _cancel_payment_doc(pe, reason, *, outgoing=None):
+	from atelier.simple import _log
+
+	orders, _invoices = _payment_source(pe)
 	if pe.payment_type == "Receive":
-		api.ensure_funds(pe.paid_to, pe.paid_amount)  # the money goes back out of the box it entered
+		api.ensure_funds(pe.paid_to, pe.paid_amount if outgoing is None else outgoing)
 	pe.flags.ignore_permissions = True
 	pe.cancel()
-	party = frappe.db.get_value(pe.party_type, pe.party, "customer_name" if pe.party_type == "Customer" else "supplier_name") if pe.party_type else ""
 	text = _("ألغى {0} دفعة {1} ({2}): {3}").format(frappe.utils.get_fullname(), frappe.format_value(pe.paid_amount, {"fieldtype": "Currency"}), pe.name, reason)
 	if pe.party_type and pe.party:
 		frappe.get_doc(pe.party_type, pe.party).add_comment("Comment", text)
-	if order:
+	for order in sorted(orders):
 		_log(order, text)
-	return {"cancelled": pe.name, "party": party}
+	return {"cancelled": pe.name, "party": pe.party_name}
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_payment(name, reason=""):
+	"""Reverse a mistaken payment while retaining its ledger history."""
+	_manager()
+	reason = (reason or "").strip()[:140]
+	if not reason:
+		frappe.throw(_("اكتب سبب الإلغاء"))
+	return _cancel_payment_doc(_active_payment(name, lock=True), reason)
+
+
+@frappe.whitelist(methods=["POST"])
+def correct_customer_payment(name, customer, amount, mode_of_payment, sales_order=None, reference_no=None, reference_date=None):
+	"""Reverse and replace a customer receipt in one transaction using its original posting date."""
+	_manager()
+	api._require_payment_mode(mode_of_payment)
+	amount = api._amount(amount)
+	if amount <= 0:
+		frappe.throw(_("المبلغ يجب أن يكون أكبر من صفر"))
+	if mode_of_payment == "Cheque" and (not (reference_no or "").strip() or not reference_date):
+		frappe.throw(_("أدخل رقم الصك وتاريخه"))
+	if not customer or not frappe.db.exists("Customer", customer):
+		frappe.throw(_("اختر العميل"))
+	pe = _customer_receipt(_active_payment(name, lock=True, order=sales_order))
+	orders, invoices = _payment_source(pe)
+	original_order = next(iter(orders)) if len(orders) == 1 else None
+	if (pe.party == customer and flt(pe.paid_amount) == amount and pe.mode_of_payment == mode_of_payment
+		and original_order == sales_order and (mode_of_payment != "Cheque" or (pe.reference_no == reference_no and getdate(pe.reference_date) == getdate(reference_date)))):
+		return pe.name
+	account = pe.paid_to if pe.mode_of_payment == mode_of_payment else api._in_account(mode_of_payment, pe.company)
+	outgoing = max(0, flt(pe.paid_amount) - amount) if account == pe.paid_to else flt(pe.paid_amount)
+	if pe.mode_of_payment == mode_of_payment and mode_of_payment != "Cheque" and pe.party == customer:
+		reference_no = reference_no or pe.reference_no
+		reference_date = reference_date or pe.reference_date
+	frappe.db.savepoint("atelier_correct_payment")
+	try:
+		_cancel_payment_doc(pe, _("استُبدلت بدفعة مصحّحة"), outgoing=outgoing)
+		options = {"posting_date": pe.posting_date, "account": account}
+		if not sales_order and not original_order and invoices and pe.party == customer:
+			new = api._receive_invoices(invoices, amount, mode_of_payment, **options)
+		else:
+			new = api._record_payment(customer, amount, mode_of_payment, sales_order, order_locked=True, **options)
+		api._with_ref(new, reference_no, reference_date)
+		frappe.get_doc("Payment Entry", new).add_comment("Comment", _("تصحيح للدفعة {0}").format(pe.name))
+		pe.add_comment("Comment", _("الدفعة المصحّحة: {0}").format(new))
+	except Exception:
+		frappe.db.rollback(save_point="atelier_correct_payment")
+		raise
+	return new
 
 
 @frappe.whitelist(methods=["POST"])
