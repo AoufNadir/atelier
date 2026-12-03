@@ -3086,27 +3086,6 @@ const CustomerSheet2 = {
   </div>`,
 };
 
-// seller cash boxes: the manager confirms each handover; money moves only then
-const HandoverCard = {
-  emits: ["done"],
-  setup(_, { emit }) {
-    const d = ref(null), busy = ref(null);
-    const load = async () => { try { d.value = await call("boxes"); } catch { d.value = null; } };
-    onMounted(load);
-    const act = async (h, ok) => { if (!ok && !(await ask(`رفض تسليم ${h.name}؟ يعود الصندوق إليه ليعيد العدّ.`))) return;
-      busy.value = h.id; try { await call(ok ? "confirm_handover" : "reject_handover", { id: h.id }, true); toast(ok ? `استلمت ${money(h.counted)} من ${h.name}` : "رُفض التسليم"); await load(); emit("done"); }
-      catch (e) { toast(e.message, "error"); } finally { busy.value = null; } };
-    const when = (at) => ago(String(at).replace(" ", "T"));
-    return { d, busy, act, when, money, num };
-  },
-  template: `
-  <section v-if="d && d.pending.length" class="mn-card hv-card"><div class="mn-card-h"><b>تسليمات بانتظار التأكيد ({{ d.pending.length }})</b></div>
-    <table class="cl-table hv-table"><thead><tr><th>البائع</th><th>متى</th><th class="n">المسجّل</th><th class="n">سلّم فعلًا</th><th>الفرق</th><th class="n"><span class="sr-only">إجراء</span></th></tr></thead><tbody>
-      <tr v-for="h in d.pending" :key="h.id"><td><b>{{ h.name }}</b><span class="m hv-sub">{{ h.count }} تحصيل</span></td><td>{{ when(h.at) }}</td><td class="n money">{{ money(h.recorded) }}</td><td class="n money"><b>{{ money(h.counted) }}</b></td>
-        <td><span v-if="Math.abs(h.diff) < 0.01" class="hv-pill ok">مطابق</span><span v-else class="hv-pill" :class="h.diff < 0 ? 'bad' : 'warn'">{{ h.diff > 0 ? '+' : '−' }}{{ money(Math.abs(h.diff)) }}<template v-if="h.reason"> · {{ h.reason }}</template></span></td>
-        <td class="n"><div class="btn-row"><button type="button" class="cl-btn sm primary" :disabled="busy === h.id" @click="act(h, true)">استلمت</button><button type="button" class="cl-btn sm" :disabled="busy === h.id" @click="act(h, false)">رفض</button></div></td></tr>
-    </tbody></table></section>`,
-};
 const BoxPage = {
   components: { Icon },
   setup() {
@@ -3152,211 +3131,393 @@ const BoxPage = {
   </div>`,
 };
 const SimpleMoney = {
-  components: { Icon, Avatar, HandoverCard },
+  components: { Icon },
   setup() {
     const offset = ref(0);
     const { s, load } = useLoad(() => call("money3", { offset: offset.value }));
-    onMounted(load);
+    const pending = ref([]);
+    const loadHandovers = async () => {
+      if (state.boot.role !== "manager") return;
+      try { pending.value = (await call("boxes")).pending; } catch { /* keep the current list on a refresh failure */ }
+    };
+    onMounted(() => { load(); loadHandovers(); });
     watch([() => state.rev, offset], load);
+
     const d = computed(() => s.data);
-    const month = computed(() => (d.value ? new Intl.DateTimeFormat("ar", { month: "long", year: "numeric" }).format(parseDate(d.value.month)) : ""));
-    const pct = (now, prev) => (prev > 0.005 ? Math.round(((now - prev) / prev) * 100) : null);
-    const kind = ref("all"), q = ref(""), fundSel = ref(null);
+    const monthFmt = new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { month: "long", year: "numeric" });
+    const month = computed(() => d.value ? monthFmt.format(parseDate(d.value.month)) : "");
+    const kind = ref("all"), q = ref(""), fundSel = ref(null), debtTab = ref("customers");
+    const mainKinds = [["all", "الكل"], ["in", "دخل"], ["out", "مصاريف"], ["transfer", "تحويلات"]];
+    const moreKinds = [["owner", "سحب شخصي / إيداع"], ["handover", "تسليم صناديق"]];
+    const otherKind = computed(() => moreKinds.some(([key]) => key === kind.value) ? kind.value : "");
+    const kindLabels = { in: "دخل", out: "مصروف", transfer: "تحويل", owner: "المالك", handover: "تسليم صندوق" };
+    const funds = computed(() => d.value?.funds || []);
+    const fundLabel = (key) => funds.value.find((f) => f.name === key)?.label || "";
+    const fundNote = (f) => f.type === "Cash"
+      ? (f.last_closing ? "آخر إغلاق " + ago(f.last_closing.at.replace(" ", "T")) : "نقدًا · لم يُغلق بعد")
+      : f.cheques ? f.cheques + " صك لم يُحصَّل" : "حساب بنكي";
     watch(offset, () => (fundSel.value = null));
-    const moves = computed(() => (d.value?.moves || []).filter((m) => (kind.value === "all" || m.kind === kind.value) && (!fundSel.value || m.account === fundSel.value)
-      && (!q.value || [m.title, m.category, m.order_title, m.by, m.ref].some((v) => String(v || "").includes(q.value.trim())))));
-    const days = computed(() => {
-      const out = [];
-      for (const m of moves.value) {
-        const k = String(m.posting_date); let g = out.find((x) => x.k === k);
-        if (!g) { g = { k, items: [], total: 0 }; out.push(g); }
-        g.items.push(m); if (m.kind !== "transfer" && m.kind !== "handover") g.total += m.amount;
-      }
-      return out;
+
+    const moves = computed(() => {
+      const search = q.value.trim().toLowerCase();
+      return (d.value?.moves || []).filter((m) =>
+        (kind.value === "all" || m.kind === kind.value) && (!fundSel.value || m.account === fundSel.value)
+        && (!search || [m.title, m.category, m.order_title, m.by, m.ref, m.fund, m.voucher_no].some((part) => String(part || "").toLowerCase().includes(search))));
     });
-    const dayFmt = new Intl.DateTimeFormat("ar", { weekday: "long", day: "numeric", month: "long" });
-    const dayLabel = (iso) => { const n = daysFromToday(iso); return (n === 0 ? "اليوم · " : n === -1 ? "أمس · " : "") + dayFmt.format(parseDate(iso)); };
-    const KINDS = [["all", "الكل"], ["in", "دخل"], ["out", "مصاريف"], ["owner", "سحب شخصي / إيداع"], ["transfer", "تحويلات"], ["handover", "تسليم صناديق"]];
-    const cancelPay = async (m) => {
-      const reason = prompt(`إلغاء دفعة ${fig(Math.abs(m.amount))} دج (${m.title})؟\nتعود فواتيرها مفتوحة ويخرج المبلغ من الصندوق. اكتب السبب:`);
-      if (reason === null) return; if (!reason.trim()) return toast("اكتب سبب الإلغاء", "error");
-      try { await call("cancel_payment", { name: m.voucher_no, reason }, true); toast("أُلغيت الدفعة"); await load(); } catch (e) { toast(e.message, "error"); } };
+    const days = computed(() => {
+      const groups = new Map();
+      for (const m of moves.value) {
+        const key = String(m.posting_date);
+        if (!groups.has(key)) groups.set(key, { key, items: [], total: 0 });
+        const group = groups.get(key);
+        group.items.push(m);
+        if (m.kind !== "transfer" && m.kind !== "handover") group.total += m.amount;
+      }
+      return [...groups.values()];
+    });
+    const dayFmt = new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { weekday: "long", day: "numeric", month: "long" });
+    const dayLabel = (iso) => {
+      const n = daysFromToday(iso);
+      return (n === 0 ? "اليوم · " : n === -1 ? "أمس · " : "") + dayFmt.format(parseDate(iso));
+    };
+    const signed = (value) => (cents(value) < 0 ? "−" : cents(value) > 0 ? "+" : "") + money(Math.abs(value));
+    const moveAmount = (m) => m.handover ? money(m.handover.received) : m.kind === "transfer" ? money(m.moved || Math.abs(m.amount)) : signed(m.amount);
+    const dateTime = (at) => ago(String(at).replace(" ", "T"));
     const exportMoves = () => {
       const rows = [["التاريخ", "البيان", "النوع", "الصندوق", "المبلغ", "سجّلها"], ...moves.value.map((m) => [m.posting_date, m.title, m.category, m.fund, m.amount.toFixed(2), m.by])];
-      const text = "\ufeff" + rows.map((r) => r.map((v) => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(",")).join("\n");
-      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })); a.download = "حركات المال " + month.value + ".csv"; a.click();
+      const csv = "\ufeff" + rows.map((r) => r.map((v) => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(",")).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      a.download = "حركات المال " + month.value + ".csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 0);
     };
-    const fundNote = (f) => (f.type === "Cash" ? (f.last_closing ? "آخر إغلاق " + ago(f.last_closing.at.replace(" ", "T")) : "لم يُغلق بعد") : f.cheques ? f.cheques + " صك لم يُحصَّل" : "حساب بنكي");
-    // end-of-day cash closing
-    const cashFunds = computed(() => (d.value?.funds || []).filter((f) => f.type === "Cash"));
-    const cl = ref(null), clBusy = ref(false);
-    const openClose = () => { const f = cashFunds.value[0]; if (f) cl.value = { account: f.name, counted: "", note: "" }; };
-    const clExpected = computed(() => (cl.value ? (d.value.funds.find((f) => f.name === cl.value.account)?.balance || 0) : 0));
-    const clDiff = computed(() => (cl.value && cl.value.counted !== "" ? Math.round((+cl.value.counted - clExpected.value) * 100) / 100 : null));
-    const doClose = async () => {
-      clBusy.value = true;
-      try { const r = await call("close_cash", { account: cl.value.account, counted: +cl.value.counted, note: cl.value.note }, true);
-        toast(Math.abs(r.diff) < 0.01 ? "أُغلق الصندوق: لا فرق" : `أُغلق الصندوق: ${r.diff > 0 ? "زيادة" : "نقص"} ${fig(Math.abs(r.diff))} دج سُجّل في الحسابات`); cl.value = null; await load(); }
-      catch (e) { toast(e.message, "error"); } finally { clBusy.value = false; }
-    };
-    // cheques waiting for the bank
-    const clearing = ref(null);
-    const clearCheque = async (c) => {
-      clearing.value = c.name;
-      try { await call("clear_cheque", { name: c.name }, true); toast(`حُصِّل صك ${c.reference_no || ""}`); await load(); }
-      catch (e) { toast(e.message, "error"); } finally { clearing.value = null; }
-    };
-    const chequeTotal = computed(() => (d.value?.cheques || []).reduce((a, c) => a + c.amount, 0));
-    const maxWeek = computed(() => Math.max(1, ...(d.value?.weeks || []).flatMap((w) => [w.in, w.out])));
-    const maxCat = computed(() => Math.max(1, ...(d.value?.categories || []).map((c) => c.amount)));
-    const catTotal = computed(() => (d.value?.categories || []).reduce((a, c) => a + c.amount, 0));
-    const owed = computed(() => (d.value?.debtors || []).reduce((a, x) => a + x.amount, 0));
-    const owe = computed(() => (d.value?.payables || []).reduce((a, x) => a + x.amount, 0));
-    const CAT_COLORS = ["#F59E0B", "#2563EB", "#9B87F5", "#5C5670", "#1597A6", "#C2410C", "#22A06B", "#E5484D"];
-    const fund = (type) => (d.value?.funds || []).filter((f) => f.type === type).reduce((a, f) => a + f.balance, 0);
+    const totalOf = (rows) => (rows || []).reduce((sum, row) => sum + row.amount, 0);
+    const owed = computed(() => totalOf(d.value?.debtors));
+    const owe = computed(() => totalOf(d.value?.payables));
+    const chequeTotal = computed(() => totalOf(d.value?.cheques));
+    const catTotal = computed(() => totalOf(d.value?.categories));
+    const catShare = (category) => catTotal.value > 0 ? Math.round(category.amount / catTotal.value * 100) : 0;
+    const incomeChange = computed(() => {
+      if (!(d.value?.prev_income > 0.005)) return "";
+      const current = parseDate(d.value.month);
+      const previous = new Intl.DateTimeFormat("ar-DZ", { month: "long" }).format(new Date(current.getFullYear(), current.getMonth() - 1, 1));
+      const pct = Math.round((d.value.income / d.value.prev_income - 1) * 100);
+      return pct === 0 ? "مثل " + previous : (pct > 0 ? "أكثر" : "أقل") + " بـ " + Math.abs(pct) + "% من " + previous;
+    });
     const pay = (c) => (state.sheet = { type: "payment", customer: c ? { name: c.customer, customer_name: c.customer_name } : null });
+    const paySupplier = (p) => (state.sheet = { type: "spay", invoice: p.name, outstanding: p.amount, supplier_name: p.supplier_name, ref: p.what });
     const remind = (c) => {
-      const l = waLink(c.mobile_no); if (!l) { toast("لا يوجد هاتف لهذا العميل", "error"); return; }
-      const text = `السلام عليكم ${c.customer_name}،\nنذكّركم بأن المبلغ المتبقي هو ${fig(c.amount)} دج.\nشكرًا لثقتكم — ${state.boot.company_label || ""}`;
-      window.open(l + "?text=" + encodeURIComponent(text), "_blank", "noopener");
+      const link = waLink(c.mobile_no);
+      if (!link) return;
+      const text = `السلام عليكم ${c.customer_name}،\nنذكّركم بأن المبلغ المتبقي هو ${money(c.amount)}.\nشكرًا لثقتكم — ${state.boot.company_label || ""}`;
+      window.open(link + "?text=" + encodeURIComponent(text), "_blank", "noopener");
     };
-    // transfer between funds
-    const tr = ref(null), trBusy = ref(false);
-    // «حركة»: transfer, personal withdrawal or owner deposit (an expense opens its own sheet)
-    const mvMenu = ref(false);
-    const closeMv = () => (mvMenu.value = false);
-    onMounted(() => document.addEventListener("click", closeMv)); onBeforeUnmount(() => document.removeEventListener("click", closeMv));
-    const MOVE_KINDS = [["transfer", "تحويل بين الصناديق", "من الصندوق إلى البنك مثلًا"], ["withdraw", "سحب شخصي", "مال أخذته لنفسك — ليس مصروفًا للشركة"], ["deposit", "إيداع من المالك", "مال وضعته من جيبك في الصندوق"]];
-    const openTransfer = (k = "transfer") => { mvMenu.value = false; const f = d.value.funds; tr.value = { kind: k, from: f[0]?.name, to: f[1]?.name || f[0]?.name, amount: "", note: "" }; };
-    const doTransfer = async () => {
-      trBusy.value = true; const t = tr.value;
-      try { if (t.kind === "transfer") { await call("transfer_funds", { from_account: t.from, to_account: t.to, amount: +t.amount, note: t.note }, true); toast("تم التحويل"); }
-        else { await call("owner_move", { kind: t.kind, account: t.kind === "withdraw" ? t.from : t.to, amount: parseAmount(t.amount), note: t.note }, true); toast(t.kind === "withdraw" ? "سُجّل السحب الشخصي" : "سُجّل الإيداع"); }
-        tr.value = null; await load(); }
-      catch (e) { toast(e.message, "error"); } finally { trBusy.value = false; }
+
+    const actionsOpen = ref(false), actionTrigger = ref(null), dialog = ref(null);
+    const panel = ref(null), busy = ref(false), problem = ref("");
+    const closeActions = () => (actionsOpen.value = false);
+    const keyPage = (e) => {
+      if (e.key === "Escape" && actionsOpen.value) {
+        closeActions();
+        actionTrigger.value?.focus();
+      }
     };
-    const prevName = computed(() => (d.value ? new Intl.DateTimeFormat("ar", { month: "long" }).format(new Date(parseDate(d.value.month).getFullYear(), parseDate(d.value.month).getMonth() - 1, 1)) : ""));
-    const change = (now, prev) => { const p = pct(now, prev); return p === null ? `لا أرقام لشهر ${prevName.value}` : p === 0 ? `مثل ${prevName.value}` : `${p > 0 ? "أكثر" : "أقل"} بـ ${Math.abs(p)}% من ${prevName.value}`; };
-    return { cancelPay, fundSel, days, dayLabel, KINDS, exportMoves, fundNote, cashFunds, cl, clBusy, openClose, clExpected, clDiff, doClose, clearing, clearCheque, chequeTotal, ago,
-      change, s, load, d, offset, month, pct, kind, q, moves, maxWeek, maxCat, catTotal, owed, owe, CAT_COLORS, fund, pay, remind, tr, trBusy, openTransfer, doTransfer, mvMenu, MOVE_KINDS, parseAmount,
-      waLink, money, fig, date, dueWord, daysFromToday, state, go, t };
+    onMounted(() => { document.addEventListener("click", closeActions); document.addEventListener("keydown", keyPage); });
+    onBeforeUnmount(() => { document.removeEventListener("click", closeActions); document.removeEventListener("keydown", keyPage); });
+    const openPanel = async (next) => {
+      closeActions();
+      problem.value = "";
+      panel.value = next;
+      await nextTick();
+      if (dialog.value && !dialog.value.open) dialog.value.showModal();
+      dialog.value?.querySelector(next.type === "cancel" ? "#mn-cancel-reason" : ".f2-x")?.focus();
+    };
+    const closePanel = () => {
+      if (busy.value) return;
+      const returnToMenu = panel.value?.type === "movement";
+      dialog.value?.close();
+      panel.value = null;
+      if (returnToMenu) actionTrigger.value?.focus();
+    };
+    const perform = async (method, args, success) => {
+      if (busy.value) return;
+      busy.value = true;
+      problem.value = "";
+      try {
+        const result = await call(method, args, true);
+        toast(typeof success === "function" ? success(result) : success);
+        busy.value = false;
+        closePanel();
+        if (method === "confirm_handover" || method === "reject_handover") await loadHandovers();
+        await load();
+      } catch (e) { problem.value = e.message; }
+      finally { busy.value = false; }
+    };
+
+    const movements = [["transfer", "تحويل بين الصناديق"], ["withdraw", "سحب شخصي"], ["deposit", "إيداع من المالك"]];
+    const panelTitles = { closing: "إغلاق الصندوق", detail: "تفاصيل الحركة", cancel: "إلغاء الدفعة", cheque: "تحصيل الصك", handover: "مراجعة تسليم الصندوق", reject: "رفض التسليم" };
+    const panelTitle = computed(() => panel.value?.type === "movement" ? movements.find(([key]) => key === panel.value.kind)?.[1] : panelTitles[panel.value?.type]);
+    const openMovement = (kind) => {
+      const first = funds.value[0]?.name;
+      const selected = fundSel.value || first;
+      openPanel({ type: "movement", kind, from: selected, to: kind === "deposit" ? selected : funds.value.find((f) => f.name !== selected)?.name || selected, amount: "", note: "" });
+    };
+    const validMovement = computed(() => {
+      const t = panel.value;
+      if (!t || !(parseAmount(t.amount) > 0)) return false;
+      return t.kind === "transfer" ? t.from && t.to && t.from !== t.to : t.kind === "withdraw" ? t.from : t.to;
+    });
+    const saveMovement = () => {
+      if (!validMovement.value) return;
+      const t = panel.value, amount = parseAmount(t.amount);
+      if (t.kind === "transfer") return perform("transfer_funds", { from_account: t.from, to_account: t.to, amount, note: t.note }, "تم التحويل");
+      return perform("owner_move", { kind: t.kind, account: t.kind === "withdraw" ? t.from : t.to, amount, note: t.note }, t.kind === "withdraw" ? "سُجّل السحب الشخصي" : "سُجّل الإيداع");
+    };
+
+    const cashFunds = computed(() => funds.value.filter((f) => f.type === "Cash"));
+    const openClose = () => {
+      const account = cashFunds.value.find((f) => f.name === fundSel.value) || cashFunds.value[0];
+      if (account) openPanel({ type: "closing", account: account.name, counted: "", note: "" });
+    };
+    const expected = computed(() => cashFunds.value.find((f) => f.name === panel.value?.account)?.balance ?? 0);
+    const validCount = computed(() => {
+      const value = panel.value?.counted?.trim();
+      return !!value && Number.isFinite(+value) && +value >= 0;
+    });
+    const difference = computed(() => validCount.value ? cents(+panel.value.counted - expected.value) : null);
+    const diffText = (value) => value == null ? "—" : cents(value) === 0 ? "مطابق" : (value < 0 ? "عجز " : "زيادة ") + money(Math.abs(value));
+    const saveClosing = () => {
+      if (!validCount.value) return;
+      const { account, counted, note } = panel.value;
+      return perform("close_cash", { account, counted: +counted, note }, (result) => "أُغلق الصندوق · " + diffText(result.diff));
+    };
+
+    const showMove = (item) => openPanel({ type: "detail", item });
+    const canCancel = (m) => state.boot.role === "manager" && m.voucher_type === "Payment Entry";
+    const cancelPayment = () => {
+      const { item, reason } = panel.value;
+      if (canCancel(item) && reason.trim()) return perform("cancel_payment", { name: item.voucher_no, reason: reason.trim() }, "أُلغيت الدفعة");
+    };
+    const handover = (item) => openPanel({ type: "handover", item });
+    const acceptHandover = () => {
+      const h = panel.value.item;
+      return perform("confirm_handover", { id: h.id }, `استلمت ${money(h.counted)} من ${h.name}`);
+    };
+    const rejectHandover = () => perform("reject_handover", { id: panel.value.item.id }, "رُفض التسليم");
+    const markCheque = () => perform("clear_cheque", { name: panel.value.item.name }, "سُجّل تحصيل الصك");
+
+    return { s, load, d, offset, month, kind, q, fundSel, debtTab, mainKinds, moreKinds, otherKind, kindLabels, funds, fundLabel, fundNote,
+      days, dayLabel, signed, moveAmount, dateTime, exportMoves, moves, owed, owe, chequeTotal, catTotal, catShare, incomeChange,
+      pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
+      movements, panelTitle, openMovement, validMovement, saveMovement, cashFunds, openClose, expected, validCount, difference, diffText, saveClosing,
+      showMove, canCancel, cancelPayment, pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, go };
   },
   template: `
-  <div class="cl mn">
-    <div class="cl-main">
-      <header class="cl-head">
-        <div class="cl-head-row">
-          <div class="ph-title"><h1>المال</h1><span class="ph-meta">للمدير فقط</span></div><span class="spacer"></span>
-          <div class="mn-month" role="group" aria-label="الشهر">
-            <button type="button" aria-label="الشهر السابق" @click="offset++"><Icon name="back" :size="16"/></button>
-            <button type="button" class="mn-month-l" :aria-pressed="offset === 0" @click="offset = 0">{{ month }}</button>
-            <button type="button" aria-label="الشهر التالي" :disabled="offset === 0" @click="offset > 0 && offset--"><Icon name="chev" :size="16"/></button></div>
-          <div v-if="d && state.boot.can.expense" class="cl-pop-host"><button type="button" class="cl-btn" data-g="money-move" :aria-expanded="mvMenu || !!tr" @click.stop="tr ? (tr = null) : (mvMenu = !mvMenu)">حركة ▾</button>
-            <div v-if="mvMenu" class="tm-pop mv-menu" @click.stop>
-              <button type="button" class="tm-pop-row" @click="mvMenu = false; state.sheet = {type: 'expense'}" title="كراء، كهرباء، أجور، نقل…"><b>مصروف</b></button>
-              <button v-for="k in MOVE_KINDS" :key="k[0]" type="button" class="tm-pop-row" :disabled="k[0] === 'transfer' && d.funds.length < 2" :title="k[2]" @click="openTransfer(k[0])"><b>{{ k[1] }}</b></button></div>
-            <div v-if="tr" class="overlay" @click.self="tr = null" role="dialog" aria-modal="true"><form class="sheet form2" @click.stop @submit.prevent="doTransfer">
-            <div class="sh-head"><div><h2>{{ tr.kind === 'transfer' ? 'تحويل بين الصناديق' : tr.kind === 'withdraw' ? 'سحب شخصي' : 'إيداع' }}</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="tr = null"><Icon name="x" :size="18"/></button></div>
-            <div class="f2-body solo"><div class="f2-main">
-              <div class="cl-fgroup"><span>النوع</span><div class="cal2-seg mv-seg" role="group" aria-label="نوع الحركة"><button v-for="k in MOVE_KINDS" :key="k[0]" type="button" :aria-pressed="tr.kind === k[0]" @click="tr.kind = k[0]">{{ k[0] === 'transfer' ? 'تحويل' : k[0] === 'withdraw' ? 'سحب شخصي' : 'إيداع' }}</button></div></div>
-              <div v-if="tr.kind !== 'deposit'" class="cl-fgroup"><span>من</span><div v-if="d.funds.length <= 4" class="pw-modes"><button v-for="f in d.funds" :key="f.name" type="button" :aria-pressed="tr.from === f.name" @click="tr.from = f.name">{{ f.label }}</button></div><select v-else class="input" v-model="tr.from"><option v-for="f in d.funds" :key="f.name" :value="f.name">{{ f.label }} — {{ fig(f.balance) }}</option></select></div>
-              <div v-if="tr.kind !== 'withdraw'" class="cl-fgroup"><span>إلى</span><div v-if="d.funds.length <= 4" class="pw-modes"><button v-for="f in d.funds" :key="f.name" type="button" :aria-pressed="tr.to === f.name" @click="tr.to = f.name">{{ f.label }}</button></div><select v-else class="input" v-model="tr.to"><option v-for="f in d.funds" :key="f.name" :value="f.name">{{ f.label }}</option></select></div>
-              <label class="cl-fgroup f2-amt"><span>المبلغ</span><input class="input num" inputmode="decimal" v-model="tr.amount" placeholder="0"></label>
-              <label class="cl-fgroup"><span>ملاحظة</span><input class="input" v-model="tr.note" :placeholder="tr.kind === 'withdraw' ? 'مثلًا: مصروف البيت' : ''"></label>
-            </div></div>
-            <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="trBusy || !(parseAmount(tr.amount) > 0) || (tr.kind === 'transfer' && tr.from === tr.to)">{{ tr.kind === 'transfer' ? 'تحويل' : tr.kind === 'withdraw' ? 'تسجيل السحب' : 'تسجيل الإيداع' }}</button><button type="button" class="cl-btn" @click="tr = null">إلغاء</button></div></form></div></div>
-          <button v-if="d && cashFunds.length" type="button" class="cl-btn" data-g="money-close" :aria-pressed="!!cl" @click="cl ? (cl = null) : openClose()"><Icon name="check" :size="16"/>إغلاق الصندوق</button>
-          <button v-if="state.boot.can.payment" type="button" class="cl-btn primary" data-g="money-in" @click="pay()"><Icon name="in" :size="16"/>تسجيل دخل</button>
-        </div>
-      </header>
-      <div v-if="s.loading && !s.data" class="ws-loading">جارٍ التحميل…</div>
-      <div v-else-if="s.error" class="alert error" style="margin:20px 28px">{{ s.error }}</div>
-      <template v-else-if="d">
-        <div class="mn-funds" role="group" aria-label="الصناديق">
-          <button type="button" class="mn-fund" data-g="money-funds" :aria-pressed="!fundSel" @click="fundSel = null"><span>كل الصناديق</span><b class="money">{{ money(d.cash_balance) }}</b><small>{{ d.funds.length }} {{ d.funds.length === 1 ? 'صندوق' : 'صناديق' }}</small></button>
-          <button v-for="f in d.funds" :key="f.name" type="button" class="mn-fund" :aria-pressed="fundSel === f.name" :title="'عرض حركات ' + f.label + ' فقط'" @click="fundSel = fundSel === f.name ? null : f.name">
-            <span>{{ f.label }}</span><b class="money">{{ fig(f.balance) }}</b><small :class="{warn: f.cheques}">{{ fundNote(f) }}</small></button>
-        </div>
-        <HandoverCard @done="load"/>
-        <div class="cl-stats mn-stats mn-stats3">
-          <div><span>دخل {{ offset ? 'الشهر' : 'هذا الشهر' }}</span><b class="money ok">{{ money(d.income) }}</b><small>{{ change(d.income, d.prev_income) }}</small></div>
-          <div><span>خرج من الصناديق {{ offset ? 'في الشهر' : 'هذا الشهر' }}</span><b class="money bad">{{ money(d.expenses) }}</b>
-            <small>مصاريف الشهر في الحسابات {{ fig(catTotal) }} (منها مواد مصروفة من المخزون)</small></div>
-          <div><span>الصافي في الصناديق</span><b class="money" :class="{bad: d.profit < 0}">{{ money(d.profit) }}</b><small>ما دخل ناقص ما خرج<template v-if="d.owner_out || d.owner_in"> · سحب شخصي {{ fig(d.owner_out || 0) }}<template v-if="d.owner_in"> · إيداع {{ fig(d.owner_in) }}</template> (خارج الربح)</template></small></div>
-        </div>
-
-        <div v-if="cl" class="overlay" @click.self="cl = null" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="doClose">
-          <div class="sh-head"><div><h2>إغلاق الصندوق</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="cl = null"><Icon name="x" :size="18"/></button></div>
-          <div class="f2-body"><div class="f2-main">
-            <div v-if="cashFunds.length > 1" class="cl-fgroup"><span>الصندوق</span><div v-if="cashFunds.length <= 4" class="pw-modes"><button v-for="f in cashFunds" :key="f.name" type="button" :aria-pressed="cl.account === f.name" @click.prevent="cl.account = f.name">{{ f.label }}</button></div><select v-else class="input" v-model="cl.account"><option v-for="f in cashFunds" :key="f.name" :value="f.name">{{ f.label }}</option></select></div>
-            <label class="cl-fgroup f2-amt"><span>المعدود فعلًا</span><input id="cl-count" class="input num" inputmode="decimal" v-model="cl.counted" placeholder="0" autocomplete="off"></label>
-            <label class="cl-fgroup"><span>ملاحظة</span><input class="input" v-model="cl.note" placeholder="سبب الفرق إن وُجد"></label>
+  <div class="money-page">
+    <header class="r3-ph money-head">
+      <div class="ph-title"><h1>المال</h1><span class="ph-meta">الصناديق والحركات</span></div>
+      <div class="mn-month" role="group" aria-label="الشهر">
+        <button type="button" aria-label="الشهر السابق" :disabled="s.loading" @click="offset++"><Icon name="back" :size="16"/></button>
+        <button type="button" class="mn-month-l" aria-label="العودة إلى الشهر الحالي" :disabled="s.loading" @click="offset = 0">{{ month || 'الشهر الحالي' }}</button>
+        <button type="button" aria-label="الشهر التالي" :disabled="s.loading || offset === 0" @click="offset--"><Icon name="chev" :size="16"/></button>
+      </div>
+      <div class="btn-row money-actions" role="group" aria-label="إجراءات المال">
+        <button v-if="state.boot.can.payment" type="button" class="cl-btn primary" data-g="money-in" @click="pay()">تسجيل دخل</button>
+        <button v-if="state.boot.can.expense" type="button" class="cl-btn" @click="state.sheet = {type: 'expense'}">مصروف</button>
+        <div v-if="d && !s.error && funds.length && state.boot.can.expense" class="cl-pop-host">
+          <button ref="actionTrigger" type="button" class="cl-btn" data-g="money-move" :aria-expanded="actionsOpen" aria-controls="mn-actions" @click.stop="actionsOpen = !actionsOpen">حركة أخرى <Icon name="down" :size="14"/></button>
+          <div v-show="actionsOpen" id="mn-actions" class="tm-pop money-menu" @click.stop>
+            <button v-for="[key, label] in movements" :key="key" type="button" class="tm-pop-row" :disabled="key === 'transfer' && funds.length < 2" @click="openMovement(key)">{{ label }}</button>
           </div>
-          <aside class="f2-side"><div><span class="k">يجب أن يكون فيه</span><span class="v">{{ money(clExpected) }}</span></div>
-            <div><span class="k">الفرق</span><span class="v" :class="clDiff === null ? '' : Math.abs(clDiff) < 0.01 ? 'ok' : 'bad'">{{ clDiff === null ? '—' : Math.abs(clDiff) < 0.01 ? 'مطابق' : (clDiff > 0 ? '+' : '−') + fig(Math.abs(clDiff)) + ' دج' }}</span></div></aside></div>
-          <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="clBusy || cl.counted === '' || !(+cl.counted >= 0)">{{ clBusy ? 'جارٍ…' : 'إغلاق الصندوق' }}</button><button type="button" class="cl-btn" @click="cl = null">إلغاء</button></div>
-        </form></div>
+        </div>
+      </div>
+    </header>
 
-        <div class="mn-grid">
-          <div class="mn-col">
-            <section class="mn-card"><div class="mn-card-h"><b>الحركات<template v-if="fundSel"> · {{ d.funds.find(f => f.name === fundSel)?.label }}</template></b>
-                <span class="row" style="gap:8px;flex-wrap:wrap"><span class="cl-seg"><button v-for="k in KINDS" :key="k[0]" type="button" :aria-pressed="kind === k[0]" @click="kind = k[0]">{{ k[1] }}</button></span>
-                  <label class="cl-search mn-search"><Icon name="search" :size="14"/><span class="sr-only">بحث في الحركات</span><input type="search" v-model="q" placeholder="بحث"></label>
-                  <button type="button" class="cl-btn sm" :disabled="!moves.length" @click="exportMoves"><Icon name="file" :size="14"/>Excel</button></span></div>
-              <div v-if="!moves.length" class="mn-empty">لا حركات<template v-if="fundSel || kind !== 'all' || q"> تطابق الاختيار</template>.</div>
-              <template v-for="g in days" :key="g.k">
-                <div class="mn-day"><span>{{ dayLabel(g.k) }}</span><span class="spacer"></span><b :class="g.total >= 0 ? 'ok' : 'bad'">{{ g.total >= 0 ? '+' : '−' }}{{ fig(Math.abs(g.total)) }}</b></div>
-                <div v-for="m in g.items" :key="m.voucher_no" class="mn-mv">
-                  <span class="mn-ic" :class="m.kind" aria-hidden="true">{{ m.kind === 'in' ? '↓' : m.kind === 'out' ? '↑' : m.kind === 'owner' ? (m.amount < 0 ? '↑' : '↓') : '⇄' }}</span>
-                  <div style="min-width:0"><span class="cl-name">{{ m.title }}<Icon v-if="m.files" name="file" :size="13" class="mn-clip"/></span>
-                    <span class="muted mn-sub">{{ m.category }}<template v-if="m.handover"> · استلم المدير {{ fig(m.handover.received) }} · أُغلق {{ fig(m.handover.closed) }}<template v-if="Math.abs(m.handover.diff) > 0.005"> · {{ m.handover.diff < 0 ? 'عجز' : 'زيادة' }} {{ fig(Math.abs(m.handover.diff)) }}</template></template><template v-if="m.ref"> · مرجع {{ m.ref }}</template><template v-if="m.order"> · <a :href="'/atelier/?card=' + m.order" @click.prevent="go('/?card=' + encodeURIComponent(m.order))">{{ m.order_title || m.order }}</a></template> · {{ [m.fund, m.by].filter(Boolean).join(' · ') }}</span></div>
-                  <span class="mn-amt" :class="m.kind">{{ m.kind === 'transfer' || m.kind === 'handover' ? '' : m.amount >= 0 ? '+' : '−' }}{{ fig(m.handover ? m.handover.received : m.kind === 'transfer' && m.moved ? m.moved : Math.abs(m.amount)) }}</span>
-                  <button v-if="m.voucher_type === 'Payment Entry' && state.boot.role === 'manager'" type="button" class="mn-undo" title="إلغاء هذه الدفعة" @click="cancelPay(m)">إلغاء</button>
+    <div v-if="s.loading && !d" class="money-body" role="status"><p class="money-empty">جارٍ التحميل…</p></div>
+    <div v-else-if="s.error" class="money-body"><div class="alert error" role="alert">{{ s.error }}</div><div><button type="button" class="cl-btn" @click="load">إعادة المحاولة</button></div></div>
+    <div v-else-if="d" class="money-body" :aria-busy="s.loading">
+      <section class="money-card" aria-labelledby="mn-funds-title">
+        <div class="money-card-head">
+          <h2 id="mn-funds-title">أرصدة الصناديق اليوم</h2>
+          <button v-if="cashFunds.length" type="button" class="cl-btn sm" data-g="money-close" @click="openClose">إغلاق الصندوق</button>
+        </div>
+        <div class="money-fund-grid" :class="{'few-funds': funds.length <= 2}" role="group" aria-label="الصندوق المعروض">
+          <button type="button" class="money-stat" data-g="money-funds" :aria-pressed="!fundSel" @click="fundSel = null">
+            <span>كل الصناديق</span><b>{{ money(d.cash_balance) }}</b><small>{{ funds.length }} {{ funds.length === 1 ? 'صندوق' : 'صناديق' }}</small>
+          </button>
+          <button v-for="f in funds" :key="f.name" type="button" class="money-stat" :aria-pressed="fundSel === f.name" @click="fundSel = fundSel === f.name ? null : f.name">
+            <span>{{ f.label }}</span><b>{{ money(f.balance) }}</b><small :class="{warn: f.cheques}">{{ fundNote(f) }}</small>
+          </button>
+        </div>
+      </section>
+      <section class="money-card" aria-labelledby="mn-summary-title">
+        <div class="money-card-head"><h2 id="mn-summary-title">ملخص الشهر</h2><small>{{ month }}</small></div>
+        <div class="money-summary">
+          <div class="money-stat"><span>دخل الصناديق</span><b class="ok">{{ money(d.income) }}</b><small v-if="incomeChange">{{ incomeChange }}</small></div>
+          <div class="money-stat"><span>خرج من الصناديق</span><b class="bad">{{ money(d.expenses) }}</b><small>مصاريف الحسابات {{ money(catTotal) }}<template v-if="catTotal > 0"> · تشمل المواد المصروفة</template></small></div>
+          <div class="money-stat"><span>الصافي في الصناديق</span><b :class="{bad: d.profit < 0}">{{ money(d.profit) }}</b><small v-if="d.owner_out || d.owner_in"><template v-if="d.owner_out">سحب المالك {{ money(d.owner_out) }}</template><template v-if="d.owner_out && d.owner_in"> · </template><template v-if="d.owner_in">إيداع المالك {{ money(d.owner_in) }}</template></small></div>
+        </div>
+      </section>
+      <section v-if="pending.length" class="money-card" aria-labelledby="mn-handover-title">
+        <div class="money-card-head"><h2 id="mn-handover-title">تسليمات بانتظار التأكيد</h2><small>{{ pending.length }}</small></div>
+        <div v-for="h in pending" :key="h.id" class="money-line">
+          <div><b>{{ h.name }}</b><small>{{ dateTime(h.at) }} · {{ h.count }} تحصيل</small></div>
+          <b class="money-value">{{ money(h.counted) }}</b>
+          <button type="button" class="cl-btn sm" :aria-label="'مراجعة تسليم ' + h.name" @click="handover(h)">مراجعة</button>
+        </div>
+      </section>
+
+      <div class="money-content">
+        <section class="money-card money-ledger" aria-labelledby="mn-ledger-title">
+          <div class="money-card-head">
+            <h2 id="mn-ledger-title">الحركات</h2>
+            <small aria-live="polite">{{ fundSel ? fundLabel(fundSel) : 'كل الصناديق' }} · {{ moves.length }}</small>
+          </div>
+          <div class="money-tools" role="group" aria-label="تصفية الحركات">
+            <div class="money-tabs" role="group" aria-label="الأنواع الأساسية">
+              <button v-for="[key, label] in mainKinds" :key="key" type="button" :aria-pressed="kind === key" @click="kind = key">{{ label }}</button>
+            </div>
+            <select class="input money-other" aria-label="أنواع الحركات الأخرى" :value="otherKind" @change="kind = $event.target.value || 'all'">
+              <option value="">أنواع أخرى</option><option v-for="[key, label] in moreKinds" :key="key" :value="key">{{ label }}</option>
+            </select>
+            <label class="cl-search money-search"><Icon name="search" :size="14"/><span class="sr-only">بحث في الحركات</span><input type="search" v-model="q" placeholder="البيان أو المرجع"></label>
+            <button type="button" class="cl-btn sm money-export" :disabled="!moves.length" @click="exportMoves">Excel</button>
+          </div>
+          <p v-if="!moves.length" class="money-empty">لا حركات<template v-if="fundSel || kind !== 'all' || q.trim()"> تطابق الاختيار</template>.</p>
+          <table v-else class="money-table" role="table" aria-labelledby="mn-ledger-title">
+            <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">البيان</th><th scope="col" role="columnheader">النوع</th><th scope="col" role="columnheader" class="money-fund-col">الصندوق</th><th scope="col" role="columnheader" class="money-value">المبلغ</th></tr></thead>
+            <tbody v-for="day in days" :key="day.key" role="rowgroup">
+              <tr class="money-day" role="row"><th scope="rowgroup" role="rowheader" colspan="4"><div><span>{{ dayLabel(day.key) }}</span><b :class="{ok: day.total > 0, bad: day.total < 0}">{{ signed(day.total) }}</b></div></th></tr>
+              <tr v-for="m in day.items" :key="m.voucher_type + ':' + m.voucher_no" class="money-entry" role="row">
+                <th scope="row" role="rowheader">
+                  <button type="button" class="money-link" @click="showMove(m)">{{ m.title }}<Icon v-if="m.files" name="file" :size="13"/></button>
+                  <small>{{ m.category }} · <bdi>{{ m.ref || m.voucher_no }}</bdi><span v-if="m.fund" class="money-mobile-fund"> · {{ m.fund }}</span><template v-if="m.order"> · <a :href="'/atelier/?card=' + encodeURIComponent(m.order)" @click.prevent="go('/?card=' + encodeURIComponent(m.order))">{{ m.order_title || m.order }}</a></template></small>
+                </th>
+                <td role="cell"><span class="money-tag" :class="m.kind">{{ kindLabels[m.kind] || m.category }}</span></td>
+                <td role="cell" class="money-fund-col">{{ m.fund || '—' }}</td>
+                <td role="cell" class="money-value" :class="{ok: m.kind === 'in', bad: m.kind === 'out'}"><b>{{ moveAmount(m) }}</b></td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <aside class="money-aside" aria-label="المستحقات ومتابعة الصناديق">
+          <section class="money-card" aria-labelledby="mn-debts-title">
+            <div class="money-card-head"><h2 id="mn-debts-title">المستحقات</h2><b class="money-value" :class="debtTab === 'customers' ? 'bad' : 'warn'">{{ money(debtTab === 'customers' ? owed : owe) }}</b></div>
+            <div class="money-tabs money-debt-tabs" role="group" aria-label="نوع المستحقات">
+              <button type="button" :aria-pressed="debtTab === 'customers'" @click="debtTab = 'customers'">لنا عند العملاء</button>
+              <button type="button" :aria-pressed="debtTab === 'suppliers'" @click="debtTab = 'suppliers'">علينا للموردين</button>
+            </div>
+            <template v-if="debtTab === 'customers'">
+              <div v-if="!d.debtors.length" class="money-empty">لا أحد عليه دين.</div>
+              <div v-for="c in d.debtors" :key="c.customer" class="money-line">
+                <div><b>{{ c.customer_name }}</b><small :class="{bad: c.late}">{{ c.late ? 'متأخر ' + c.late + ' يومًا' : c.invoices > 0.005 ? 'فواتير مفتوحة' : 'طلبات لم تُفوتر' }}<template v-if="c.invoices > 0.005 && c.unbilled > 0.005"> · طلبات {{ money(c.unbilled) }}</template></small></div>
+                <b class="money-value bad">{{ money(c.amount) }}</b>
+                <div v-if="state.boot.can.payment || waLink(c.mobile_no)" class="btn-row">
+                  <button v-if="state.boot.can.payment" type="button" class="cl-btn sm" :aria-label="'قبض من ' + c.customer_name" @click="pay(c)">قبض</button>
+                  <button v-if="waLink(c.mobile_no)" type="button" class="cl-btn sm icon" :aria-label="'تذكير ' + c.customer_name + ' بواتساب'" title="تذكير بواتساب" @click="remind(c)"><Icon name="msg" :size="14"/></button>
                 </div>
-              </template>
-            </section>
-          </div>
-          <div class="mn-col">
-            <section v-if="d.cheques.length" class="mn-card"><div class="mn-card-h"><b>شيكات لم تُحصَّل</b><b v-if="d.cheques.length" class="warn">{{ money(chequeTotal) }}</b></div>
-              <div v-if="!d.cheques.length" class="mn-empty">لا شيكات تنتظر البنك. سجّل الصك من «تسجيل دخل» بطريقة «صك».</div>
-              <div v-for="c in d.cheques" :key="c.name" class="mn-line">
-                <div class="mn-who" style="cursor:default"><span class="cl-name">{{ c.party_name }}</span>
-                  <span class="muted">صك {{ c.reference_no || '—' }} · {{ date(c.reference_date || c.posting_date) }}</span></div>
-                <b>{{ fig(c.amount) }}</b>
-                <button type="button" class="cl-btn sm" :disabled="clearing === c.name" @click="clearCheque(c)">{{ clearing === c.name ? '…' : 'حُصِّل' }}</button></div>
-            </section>
-            <section class="mn-card"><div class="mn-card-h"><b>لنا عند العملاء</b><b class="bad">{{ money(owed) }}</b></div>
-              <div v-if="owed > 0.005" class="mn-ages">
-                <div><span class="muted">حتى 30 يومًا</span><b>{{ fig(d.ages.a) }}</b></div>
-                <div><span class="muted">31–60 يومًا</span><b class="warn">{{ fig(d.ages.b) }}</b></div>
-                <div><span class="muted">أكثر من 60</span><b class="bad">{{ fig(d.ages.c) }}</b></div></div>
-              <div v-if="!d.debtors.length" class="mn-empty">لا أحد عليه دين.</div>
-              <div v-for="c in d.debtors" :key="c.customer" class="mn-line">
-                <button type="button" class="mn-who" :title="'تسجيل دفعة من ' + c.customer_name" @click="pay(c)"><span class="cl-name">{{ c.customer_name }}</span><span class="muted" :class="{bad: c.late}">{{ c.late ? 'متأخر ' + c.late + ' يومًا' : c.invoices > 0.005 ? 'لم يحن موعده' : 'طلبات لم تُفوتر' }}<template v-if="c.invoices > 0.005 && c.unbilled > 0.005"> · فواتير {{ fig(c.invoices) }} + طلبات {{ fig(c.unbilled) }}</template></span></button>
-                <b class="bad">{{ fig(c.amount) }}</b>
-                <button v-if="waLink(c.mobile_no)" type="button" class="cl-btn sm" :aria-label="'تذكير ' + c.customer_name + ' بواتساب'" @click="remind(c)">تذكير</button></div>
-              <div class="mn-foot muted">اضغط على الاسم لتسجيل دفعة.</div></section>
-            <section class="mn-card"><div class="mn-card-h"><b>علينا للموردين</b><b class="warn">{{ money(owe) }}</b></div>
-              <div v-if="!d.payables.length" class="mn-empty">لا ديون للموردين.</div>
-              <div v-for="p in d.payables" :key="p.name" class="mn-line">
-                <div class="mn-who" style="cursor:default"><span class="cl-name">{{ p.supplier_name }}</span>
-                  <span class="muted" style="white-space:normal">{{ p.what }}<template v-if="p.due_date"> · <span :class="{bad: daysFromToday(p.due_date) < 0}">{{ daysFromToday(p.due_date) < 0 ? 'متأخر ' + -daysFromToday(p.due_date) + ' يومًا' : 'يستحق ' + dueWord(p.due_date) }}</span></template></span></div>
-                <b>{{ fig(p.amount) }}</b>
-                <button v-if="state.boot.can.payment" type="button" class="cl-btn sm" @click="state.sheet = {type: 'spay', invoice: p.name, outstanding: p.amount, supplier_name: p.supplier_name, ref: p.what}">دفع</button></div>
-            </section>
-            <section class="mn-card"><div class="mn-card-h"><b>أين يذهب المال</b><span class="muted">{{ month }}</span></div>
-              <div v-if="!d.categories.length" class="mn-empty">لا مصاريف مسجّلة هذا الشهر.</div>
-              <div v-for="c in d.categories" :key="c.name" class="mn-cat">
-                <div class="row" style="justify-content:space-between;gap:8px"><span class="ellipsis">{{ c.name }}</span><span><b>{{ fig(c.amount) }}</b> <span class="muted">{{ Math.round(c.amount / catTotal * 100) }}%</span></span></div>
-                <div class="mn-catbar"><span :style="{width: (c.amount / maxCat * 100) + '%'}"></span></div></div></section>
-            <section v-if="d.closings.length" class="mn-card"><div class="mn-card-h"><b>آخر إغلاقات الصندوق</b></div>
-              <div v-for="(c, i) in d.closings" :key="i" class="mn-line">
-                <div class="mn-who" style="cursor:default"><span class="cl-name">{{ c.label }}</span><span class="muted">{{ c.at }} · {{ c.by }}<template v-if="c.note"> · {{ c.note }}</template></span></div>
-                <b :class="Math.abs(c.diff) < 0.01 ? 'ok' : 'bad'">{{ Math.abs(c.diff) < 0.01 ? 'مطابق' : (c.diff > 0 ? '+' : '−') + fig(Math.abs(c.diff)) }}</b></div></section>
-          </div>
-        </div>
-      </template>
+              </div>
+              <details v-if="owed > 0.005 && d.ages" class="money-age"><summary>أعمار الفواتير</summary>
+                <dl><div><dt>حتى 30 يومًا</dt><dd>{{ money(d.ages.a || 0) }}</dd></div><div><dt>31–60 يومًا</dt><dd>{{ money(d.ages.b || 0) }}</dd></div><div><dt>أكثر من 60</dt><dd>{{ money(d.ages.c || 0) }}</dd></div></dl>
+              </details>
+            </template>
+            <template v-else>
+              <div v-if="!d.payables.length" class="money-empty">لا ديون للموردين.</div>
+              <div v-for="p in d.payables" :key="p.name" class="money-line">
+                <div><b>{{ p.supplier_name }}</b><small>{{ p.what }}<template v-if="p.due_date"> · <span :class="{bad: daysFromToday(p.due_date) < 0}">{{ daysFromToday(p.due_date) < 0 ? 'متأخر ' + -daysFromToday(p.due_date) + ' يومًا' : 'يستحق ' + dueWord(p.due_date) }}</span></template></small></div>
+                <b class="money-value warn">{{ money(p.amount) }}</b>
+                <button v-if="state.boot.can.payment" type="button" class="cl-btn sm" :aria-label="'دفع ' + p.name" @click="paySupplier(p)">دفع</button>
+              </div>
+            </template>
+          </section>
+
+          <details v-if="d.cheques.length" class="money-card money-fold">
+            <summary class="money-card-head"><span>شيكات لم تُحصَّل</span><small><b class="warn">{{ money(chequeTotal) }}</b><Icon name="down" :size="14"/></small></summary>
+            <div v-for="c in d.cheques" :key="c.name" class="money-line">
+              <div><b>{{ c.party_name }}</b><small>صك <bdi>{{ c.reference_no || '—' }}</bdi> · {{ date(c.reference_date || c.posting_date) }}</small></div>
+              <b class="money-value">{{ money(c.amount) }}</b><button type="button" class="cl-btn sm" :aria-label="'تحصيل صك ' + (c.reference_no || c.name)" @click="openPanel({type: 'cheque', item: c})">حُصِّل</button>
+            </div>
+          </details>
+          <details class="money-card money-fold">
+            <summary class="money-card-head"><span>المصاريف حسب النوع</span><small><span>{{ month }}</span><Icon name="down" :size="14"/></small></summary>
+            <p v-if="!d.categories.length" class="money-empty">لا مصاريف مسجّلة هذا الشهر.</p>
+            <div v-for="c in d.categories" :key="c.name" class="money-category">
+              <div><b>{{ c.name }}</b><span>{{ money(c.amount) }} · <bdi>{{ catShare(c) }}%</bdi></span></div>
+              <progress :aria-label="c.name" :value="catShare(c)" max="100">{{ catShare(c) }}%</progress>
+            </div>
+          </details>
+          <details v-if="d.closings.length" class="money-card money-fold">
+            <summary class="money-card-head"><span>آخر إغلاقات الصندوق</span><small><Icon name="down" :size="14"/></small></summary>
+            <div v-for="(c, i) in d.closings" :key="i" class="money-line">
+              <div><b>{{ c.label }}</b><small>{{ c.at }} · {{ c.by }}<template v-if="c.note"> · {{ c.note }}</template></small></div>
+              <b class="money-value" :class="Math.abs(c.diff) < 0.01 ? 'ok' : 'bad'">{{ diffText(c.diff) }}</b>
+            </div>
+          </details>
+        </aside>
+      </div>
     </div>
+
+    <dialog ref="dialog" class="money-dialog form2" aria-labelledby="mn-dialog-title" @cancel.prevent="closePanel" @click.self="closePanel">
+      <template v-if="panel">
+        <header class="sh-head">
+          <h2 id="mn-dialog-title">{{ panelTitle }}</h2>
+          <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="closePanel"><Icon name="x" :size="18"/></button>
+        </header>
+        <div v-if="problem" class="alert error money-dialog-error" role="alert">{{ problem }}</div>
+        <form v-if="panel.type === 'movement'" @submit.prevent="saveMovement">
+          <div class="f2-body solo"><div class="f2-main">
+            <label class="cl-fgroup"><span>نوع الحركة</span><select class="input" v-model="panel.kind"><option v-for="[key, label] in movements" :key="key" :value="key" :disabled="key === 'transfer' && funds.length < 2">{{ label }}</option></select></label>
+            <label v-if="panel.kind !== 'deposit'" class="cl-fgroup"><span>من</span><select class="input" v-model="panel.from"><option v-for="f in funds" :key="f.name" :value="f.name">{{ f.label }} · {{ money(f.balance) }}</option></select></label>
+            <label v-if="panel.kind !== 'withdraw'" class="cl-fgroup"><span>إلى</span><select class="input" v-model="panel.to"><option v-for="f in funds" :key="f.name" :value="f.name">{{ f.label }} · {{ money(f.balance) }}</option></select></label>
+            <label class="cl-fgroup f2-amt"><span>المبلغ</span><input class="input num" inputmode="decimal" v-model="panel.amount" placeholder="0"></label>
+            <p v-if="panel.kind === 'transfer' && panel.from === panel.to" class="money-form-help">اختر صندوقين مختلفين.</p>
+            <label class="cl-fgroup"><span>ملاحظة</span><input class="input" v-model="panel.note"></label>
+          </div></div>
+          <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !validMovement">{{ panel.kind === 'transfer' ? 'تحويل' : panel.kind === 'withdraw' ? 'تسجيل السحب' : 'تسجيل الإيداع' }}</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button></footer>
+        </form>
+        <form v-else-if="panel.type === 'closing'" @submit.prevent="saveClosing">
+          <div class="f2-body"><div class="f2-main">
+            <label class="cl-fgroup"><span>الصندوق</span><select v-if="cashFunds.length > 1" class="input" v-model="panel.account"><option v-for="f in cashFunds" :key="f.name" :value="f.name">{{ f.label }}</option></select><b v-else>{{ fundLabel(panel.account) }}</b></label>
+            <label class="cl-fgroup f2-amt"><span>المعدود فعلًا</span><input class="input num" inputmode="decimal" v-model="panel.counted" placeholder="0" autocomplete="off"></label>
+            <label class="cl-fgroup"><span>ملاحظة</span><input class="input" v-model="panel.note" placeholder="سبب الفرق إن وُجد"></label>
+          </div>
+          <aside class="f2-side"><div><span class="k">الرصيد المسجّل</span><span class="v">{{ money(expected) }}</span></div>
+            <div aria-live="polite"><span class="k">الفرق</span><span class="v" :class="difference === null ? '' : difference === 0 ? 'ok' : 'bad'">{{ diffText(difference) }}</span></div></aside></div>
+          <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !validCount">إغلاق الصندوق</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button></footer>
+        </form>
+        <form v-else-if="panel.type === 'cancel'" @submit.prevent="cancelPayment">
+          <div class="f2-main">
+            <p class="money-form-help">تعود الفواتير مفتوحة ويُخصم مبلغ {{ money(Math.abs(panel.item.amount)) }} من الصندوق.</p>
+            <label class="cl-fgroup"><span>سبب الإلغاء</span><input id="mn-cancel-reason" class="input" v-model="panel.reason" required></label>
+          </div>
+          <footer class="sh-foot btn-row"><button type="submit" class="cl-btn r3-dng" :disabled="busy || !panel.reason.trim()">تأكيد الإلغاء</button><button type="button" class="cl-btn" :disabled="busy" @click="openPanel({type: 'detail', item: panel.item})">رجوع</button></footer>
+        </form>
+        <template v-else-if="panel.type === 'detail'">
+          <dl class="money-facts">
+            <div><dt>البيان</dt><dd>{{ panel.item.title }}</dd></div><div><dt>النوع</dt><dd>{{ panel.item.category }}</dd></div>
+            <div><dt>المبلغ</dt><dd>{{ moveAmount(panel.item) }}</dd></div><div><dt>التاريخ</dt><dd>{{ date(panel.item.posting_date) }}</dd></div>
+            <div><dt>المستند</dt><dd><bdi>{{ panel.item.voucher_no }}</bdi></dd></div><div v-if="panel.item.ref"><dt>المرجع</dt><dd><bdi>{{ panel.item.ref }}</bdi></dd></div>
+            <div v-if="panel.item.fund"><dt>الصندوق</dt><dd>{{ panel.item.fund }}</dd></div><div v-if="panel.item.by"><dt>سجّلها</dt><dd>{{ panel.item.by }}</dd></div>
+            <div v-if="panel.item.files"><dt>المرفقات</dt><dd>{{ panel.item.files }}</dd></div>
+            <div v-if="panel.item.order"><dt>الطلب</dt><dd><a :href="'/atelier/?card=' + encodeURIComponent(panel.item.order)" @click.prevent="go('/?card=' + encodeURIComponent(panel.item.order)); closePanel()">{{ panel.item.order_title || panel.item.order }}</a></dd></div>
+            <template v-if="panel.item.handover"><div><dt>استلم المدير</dt><dd>{{ money(panel.item.handover.received) }}</dd></div><div><dt>أُغلق</dt><dd>{{ money(panel.item.handover.closed) }}</dd></div><div><dt>الفرق</dt><dd>{{ diffText(panel.item.handover.diff) }}</dd></div></template>
+          </dl>
+          <footer class="sh-foot btn-row"><button v-if="canCancel(panel.item)" type="button" class="cl-btn r3-dng" @click="openPanel({type: 'cancel', item: panel.item, reason: ''})">إلغاء الدفعة</button><button type="button" class="cl-btn" @click="closePanel">إغلاق</button></footer>
+        </template>
+        <template v-else-if="panel.type === 'cheque'">
+          <dl class="money-facts"><div><dt>العميل</dt><dd>{{ panel.item.party_name }}</dd></div><div><dt>رقم الصك</dt><dd><bdi>{{ panel.item.reference_no || '—' }}</bdi></dd></div><div><dt>التاريخ</dt><dd>{{ date(panel.item.reference_date || panel.item.posting_date) }}</dd></div><div><dt>المبلغ</dt><dd>{{ money(panel.item.amount) }}</dd></div></dl>
+          <footer class="sh-foot btn-row"><button type="button" class="cl-btn primary" :disabled="busy" @click="markCheque">تأكيد التحصيل</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button></footer>
+        </template>
+        <template v-else>
+          <dl class="money-facts"><div><dt>البائع</dt><dd>{{ panel.item.name }}</dd></div><div><dt>المسجّل</dt><dd>{{ money(panel.item.recorded) }}</dd></div><div><dt>سلّم فعلًا</dt><dd>{{ money(panel.item.counted) }}</dd></div><div><dt>الفرق</dt><dd>{{ diffText(panel.item.diff) }}</dd></div><div v-if="panel.item.reason"><dt>السبب</dt><dd>{{ panel.item.reason }}</dd></div></dl>
+          <p v-if="panel.type === 'reject'" class="money-form-help money-reject-note">يعود الصندوق إلى البائع ليعيد العدّ.</p>
+          <footer v-if="panel.type === 'reject'" class="sh-foot btn-row"><button type="button" class="cl-btn r3-dng" :disabled="busy" @click="rejectHandover">تأكيد الرفض</button><button type="button" class="cl-btn" :disabled="busy" @click="handover(panel.item)">رجوع</button></footer>
+          <footer v-else class="sh-foot btn-row"><button type="button" class="cl-btn primary" :disabled="busy" @click="acceptHandover">استلمت</button><button type="button" class="cl-btn" :disabled="busy" @click="openPanel({type: 'reject', item: panel.item})">رفض</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إغلاق</button></footer>
+        </template>
+      </template>
+    </dialog>
   </div>`,
 };
 // ------------------------------------------------------------------ suppliers
@@ -5469,6 +5630,7 @@ const ExpenseSheet = {
           catch (e) { uploadWarn.value = t("e_receipt_failed", e.message || t("error_net")); }
         }
         toast(t("e_done", done.value.name));
+        state.rev++;
       } catch (e) { error.value = e.message; }
       saving.value = false;
     }
@@ -6697,7 +6859,7 @@ const App = {
     <div class="main">
       <div v-if="state.boot.is_demo && route.name!=='home'" class="demo-banner" role="note"><Icon name="alert" :size="15"/>{{ t('demo_banner') }}</div>
       <div v-if="!state.online" class="alert warn" role="status" style="border-radius:0"><Icon name="wifi" :size="16"/>{{ t('offline') }}</div>
-      <header v-if="!['today', 'customer', 'customers', 'supplier', 'suppliers'].includes(route.name)" class="topbar" :class="{'own-header': true, 'no-bar': ['home', 'orders', 'order-new', 'order'].includes(route.name)}">
+      <header v-if="!['today', 'customer', 'customers', 'supplier', 'suppliers', 'money'].includes(route.name)" class="topbar" :class="{'own-header': true, 'no-bar': ['home', 'orders', 'order-new', 'order'].includes(route.name)}">
         <button type="button" v-if="route.name!=='home'" class="cl-btn icon ghost mobile-only" :aria-label="t('back')" @click="back"><Icon name="back"/></button>
         <span v-if="route.name!=='home'" class="title mobile-only ellipsis">{{ t(titles[route.name] || 'app_name') }}</span>
         <nav class="crumbs desktop-only" aria-label="المسار"><span class="crumb-root">{{ t('crumb_root') }}</span><Icon name="chev" :size="14"/><span>{{ route.name==='home' ? t('crumb_today') : t(titles[route.name] || 'app_name') }}</span></nav>
