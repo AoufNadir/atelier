@@ -49,6 +49,22 @@ class TestIllogicalInputs(unittest.TestCase):
 	def test_negative_payment_refused(self):
 		self.refused(api.record_payment, _customer(), -500, "Cash")
 
+	def test_payment_requires_an_enabled_method(self):
+		customer = _customer()
+		before = frappe.db.count("Payment Entry", {"party": customer})
+		self.refused(api.record_payment, customer, 500, "")
+		self.refused(api.record_payment, customer, 500, "Unknown payment method")
+		frappe.db.set_value("Mode of Payment", "Cash", "enabled", 0)
+		self.refused(api.record_payment, customer, 500, "Cash")
+		self.assertEqual(frappe.db.count("Payment Entry", {"party": customer}), before)
+
+	def test_customer_form_requires_identity_and_contact(self):
+		name = "Strict Customer " + frappe.generate_hash(length=8)
+		self.refused(simple.save_customer2, {"customer_name": name, "mobile_no": "", "customer_type": ""})
+		self.assertEqual(set(frappe.local.response["errors"]), {"mobile_no", "customer_type"})
+		self.assertFalse(frappe.db.exists("Customer", {"customer_name": name}))
+		self.assertEqual(api._customer_identity_errors(name, "٠٥٥٥ ١٢ ٣٤ ٥٦", "Company"), {})
+
 	def test_transfer_more_than_the_box_holds_refused(self):
 		cash = self._cash()
 		bank = frappe.db.get_value("Account", {"company": api._company(), "account_type": "Bank", "is_group": 0}, "name")

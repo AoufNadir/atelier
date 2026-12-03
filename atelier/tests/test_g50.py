@@ -37,11 +37,11 @@ class TestG50(unittest.TestCase):
 		self.assertAlmostEqual(d["deductible"] - before["deductible"], 190, places=2)
 		self.assertAlmostEqual(d["due"], d["collected"] - d["deductible"], places=2)
 		with self.assertRaises(frappe.ValidationError):
-			tva.pay_g50(d["month"])  # the month is not over
+			tva.pay_g50(d["month"], "Cash")  # the month is not over
 		api.record_payment(_customer(), 20000, "Cash")  # money in the box to pay with
 		frappe.flags.atelier_today = add_days(get_last_day(nowdate()), 1)
-		res = tva.pay_g50(d["month"])
+		res = tva.pay_g50(d["month"], "Cash")
 		self.assertTrue(res["paid"])
 		self.assertAlmostEqual(flt(frappe.db.get_value("Journal Entry", res["journal"], "total_credit")), d["collected"], places=2)
 		with self.assertRaises(frappe.ValidationError):
-			tva.pay_g50(d["month"])  # never twice
+			tva.pay_g50(d["month"], "Cash")  # never twice

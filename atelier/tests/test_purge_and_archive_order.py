@@ -13,7 +13,7 @@ class TestPurgeAndArchiveOrder(unittest.TestCase):
 		frappe.db.savepoint("purge_t")
 		from atelier import api
 
-		self.cust = api.save_customer({"customer_name": "Purge Test ZZ", "customer_type": "Company"})
+		self.cust = api.save_customer({"customer_name": "Purge Test ZZ", "mobile_no": "0555123456", "customer_type": "Company"})
 
 	def tearDown(self):
 		frappe.db.rollback(save_point="purge_t")
@@ -65,7 +65,7 @@ class TestUndeliver(unittest.TestCase):
 		frappe.db.savepoint("undel_t")
 		from atelier import api
 
-		self.cust = api.save_customer({"customer_name": "Undeliver Test ZZ", "customer_type": "Company"})
+		self.cust = api.save_customer({"customer_name": "Undeliver Test ZZ", "mobile_no": "0555123456", "customer_type": "Company"})
 		self.cfg = simple.get_config()
 		self.work = next(c["id"] for c in self.cfg["columns"] if not c.get("deliver"))
 

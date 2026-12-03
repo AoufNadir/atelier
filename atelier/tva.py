@@ -62,7 +62,7 @@ def g50(month=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def pay_g50(month, mode_of_payment="Cash"):
+def pay_g50(month, mode_of_payment=None):
 	"""Clear the month's collected TVA against the recoverable TVA and pay the difference from a fund."""
 	_manager()
 	from atelier import api, materials
@@ -77,6 +77,7 @@ def pay_g50(month, mode_of_payment="Cash"):
 		frappe.throw(_("يُسدَّد تصريح الشهر بعد نهايته"))
 	if d["due"] <= 0.005:
 		frappe.throw(_("لا شيء للدفع هذا الشهر: TVA القابلة للخصم تساوي أو تفوق المحصّلة"))
+	api._require_payment_mode(mode_of_payment)
 	cash = api._cash_account(mode_of_payment, company)
 	api.ensure_funds(cash, d["due"])
 	cc = frappe.db.get_value("Company", company, "cost_center")

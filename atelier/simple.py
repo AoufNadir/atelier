@@ -88,7 +88,7 @@ def _order_lines(d):
 			frappe.throw(_("خدمة غير صالحة"))
 		rate = row.get("rate")
 		line = {"item_code": code or _general_item(), "qty": flt(row.get("qty")) or 1, "description": text,
-			"rate": None if rate in (None, "") else flt(rate)}
+			"rate": None if rate in (None, "") else api._amount(rate)}
 		line.update(_measure(row, line["qty"]))
 		if row.get("material"):  # optional: which stock material this line will use, and how many fit on a sheet
 			if not frappe.db.has_column("Sales Order Item", "atelier_material"):
@@ -174,13 +174,11 @@ def quick_order(data):
 	"""One short form: customer, what, price, advance, due date, who works on it, tags."""
 	d = frappe.parse_json(data)
 	lines = _order_lines(d)
-	mode = d.get("mode") or "Cash"
-	if flt(d.get("advance")) > 0 and mode not in [m[0] for m in api.all_modes()]:
-		frappe.throw(_("طريقة الدفع غير صالحة"))
+	mode = d.get("mode")
 	res = api.create_order(json.dumps({
 		"customer": d.get("customer"), "new_customer": d.get("new_customer") or {},
 		"subject": (d.get("subject") or "").strip()[:120] or _order_subject(lines), "delivery_date": d.get("delivery_date"), "no_steps": 1, "items": lines,
-		"advance": {"amount": flt(d.get("advance")), "mode_of_payment": mode},
+		"advance": {"amount": d.get("advance"), "mode_of_payment": mode},
 	}, ensure_ascii=False))
 	so = res["sales_order"]
 	_apply_customer_note(so)
@@ -1442,7 +1440,7 @@ def money3(offset=0):
 		"payers": cint(one("""select count(distinct party) from `tabPayment Entry` where docstatus=1 and payment_type='Receive'
 			and party_type='Customer' and posting_date between %s and %s""", start, end)),
 		"weeks": weeks, "moves": moves, "categories": cats, "debtors": debtors, "payables": payables,
-		"modes": [{"value": v, "label": l} for v, l in api.all_modes() if frappe.db.exists("Mode of Payment", v)],
+		"modes": [{"value": v, "label": l} for v, l in api._enabled_payment_modes()],
 	}
 
 
@@ -1608,23 +1606,25 @@ def transfer_funds(from_account, to_account, amount, note=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def pay_supplier(invoice, mode_of_payment="Cash", amount=None):
+def pay_supplier(invoice, mode_of_payment=None, amount=None):
 	"""Pay what is left on a supplier invoice, or only part of it (amount)."""
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
 	if not frappe.has_permission("Payment Entry", "create"):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+	api._require_payment_mode(mode_of_payment)
 	pe = get_payment_entry("Purchase Invoice", invoice, bank_account=api._cash_account(mode_of_payment, api._company()))
 	pe.mode_of_payment = mode_of_payment
 	if amount not in (None, ""):
-		if flt(amount) <= 0:
+		amount = api._amount(amount)
+		if amount <= 0:
 			frappe.throw(_("المبلغ يجب أن يكون أكبر من صفر"))
-		if flt(amount) > flt(pe.paid_amount) + 0.005:
+		if amount > flt(pe.paid_amount) + 0.005:
 			frappe.throw(_("المبلغ أكبر من الباقي للمورد ({0})").format(frappe.format_value(pe.paid_amount, {"fieldtype": "Currency"})))
-	if amount not in (None, "") and flt(amount) < flt(pe.paid_amount):
-		pe.paid_amount = pe.received_amount = flt(amount)
+	if amount not in (None, "") and amount < flt(pe.paid_amount):
+		pe.paid_amount = pe.received_amount = amount
 		for r in pe.references:
-			r.allocated_amount = min(flt(amount), flt(r.outstanding_amount))
+			r.allocated_amount = min(amount, flt(r.outstanding_amount))
 		if hasattr(pe, "set_amounts"):
 			pe.set_amounts()
 	api.ensure_funds(pe.paid_from, pe.paid_amount)

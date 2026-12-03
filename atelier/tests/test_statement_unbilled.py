@@ -10,7 +10,7 @@ class TestStatementUnbilled(unittest.TestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		frappe.db.savepoint("st_t")
-		self.cust = api.save_customer({"customer_name": "Statement Test ZZ", "customer_type": "Company"})
+		self.cust = api.save_customer({"customer_name": "Statement Test ZZ", "mobile_no": "0555123456", "customer_type": "Company"})
 
 	def tearDown(self):
 		frappe.db.rollback(save_point="st_t")

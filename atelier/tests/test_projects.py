@@ -28,7 +28,7 @@ class TestProjects(unittest.TestCase):
 		frappe.db.set_default("atelier_start_date", str(nowdate()))  # everything before today is from before the program
 		self.addCleanup(frappe.db.set_default, "atelier_start_date", None)
 		res = projects.save_past_works(json.dumps([
-			{"customer": "عميل سابق اختبار", "title": "هوية بصرية", "amount": 45000, "paid": 0, "state": "done", "date": old, "image": "/files/x.png"},
+			{"customer": "عميل سابق اختبار", "phone": "0555123456", "customer_type": "Individual", "title": "هوية بصرية", "amount": 45000, "paid": 0, "state": "done", "date": old, "image": "/files/x.png"},
 			{"customer": "عميل سابق اختبار", "title": "شعار", "amount": 18000, "paid": 18000, "state": "done", "date": old},
 			{"customer": "عميل سابق اختبار", "title": "مطوية", "amount": 7000, "paid": 3000, "mode": projects.OLD_MODE, "state": "active"},
 			{"customer": "عميل سابق اختبار", "title": "لافتة", "amount": 12000, "paid": 0, "state": "waiting"},
@@ -61,7 +61,7 @@ class TestProjects(unittest.TestCase):
 		before = frappe.db.count("Past Work")
 		with self.assertRaises(frappe.ValidationError):
 			projects.save_past_works(json.dumps([
-				{"customer": "عميل سابق ب", "title": "أ", "amount": 100, "state": "done"},
+				{"customer": "عميل سابق ب", "phone": "0555123456", "customer_type": "Individual", "title": "أ", "amount": 100, "state": "done"},
 				{"customer": "عميل سابق ب", "title": "ب", "amount": 100, "paid": 500, "state": "done"}], ensure_ascii=False))
 		self.assertEqual(frappe.db.count("Past Work"), before)
 
@@ -71,7 +71,7 @@ class TestProjects(unittest.TestCase):
 		self.assertTrue(cols)
 		self.assertTrue(data["stages"]["waiting"])
 		target = cols[-1]["id"]
-		cid = api.save_customer({"customer_name": "عميل موجود للأعمال السابقة", "customer_type": "Individual"})
+		cid = api.save_customer({"customer_name": "عميل موجود للأعمال السابقة", "mobile_no": "0555123456", "customer_type": "Individual"})
 		res = projects.save_past_works(json.dumps([
 			{"customer": "اسم مختلف", "customer_id": cid, "title": "كتيّب", "amount": 5000, "state": "active", "column": target},
 			{"customer": "عميل موجود للأعمال السابقة", "title": "ختم", "amount": 1000, "state": "active", "column": "عمود-غير-موجود"}], ensure_ascii=False))
@@ -89,7 +89,7 @@ class TestProjects(unittest.TestCase):
 			mode = api.all_modes()[0][0]
 			day = str(add_days(nowdate(), -3))
 			res = projects.save_past_works(json.dumps([
-				{"customer": "عميل مشروع منجز", "title": "مطوية بعد البداية", "amount": 6500, "paid": 3000, "mode": mode, "state": "done", "date": day},
+				{"customer": "عميل مشروع منجز", "phone": "0555123456", "customer_type": "Individual", "title": "مطوية بعد البداية", "amount": 6500, "paid": 3000, "mode": mode, "state": "done", "date": day},
 				{"customer": "عميل مشروع منجز", "title": "شعار قبل البداية", "amount": 9000, "paid": 4000, "state": "done", "date": str(add_days(nowdate(), -60))},
 				{"customer": "عميل مشروع منجز", "title": "جارٍ مدفوع الآن", "amount": 5000, "paid": 1000, "mode": mode, "state": "active"},
 				{"customer": "عميل مشروع منجز", "title": "جارٍ مدفوع سابقًا", "amount": 4000, "paid": 500, "mode": projects.OLD_MODE, "state": "active"},

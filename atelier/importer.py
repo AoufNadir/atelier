@@ -284,8 +284,8 @@ def _add_customer(r):
 	from atelier import api
 
 	company = cstr(r.get("type")) in ("مؤسسة", "Company")
-	name = api.save_customer({"customer_name": r["name"], "mobile_no": r["phone"], "customer_type": "Company" if company else "Individual",
-		"tax_id": cstr(r.get("tax_id")), "email_id": cstr(r.get("email")), "address": cstr(r.get("address")), "notes": cstr(r.get("note"))})
+	name = api._save_customer({"customer_name": r["name"], "mobile_no": cstr(r["phone"]), "customer_type": "Company" if company else "Individual",
+		"tax_id": cstr(r.get("tax_id")), "email_id": cstr(r.get("email")), "address": cstr(r.get("address")), "notes": cstr(r.get("note"))}, historical_import=True)
 	extra = {}
 	if r.get("rc") and frappe.db.has_column("Customer", "atelier_rc"):
 		extra["atelier_rc"] = cstr(r["rc"])

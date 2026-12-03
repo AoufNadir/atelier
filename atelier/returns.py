@@ -36,8 +36,7 @@ def _refund(customer, amount, mode, remark):
 	amount = flt(amount)
 	if amount <= 0:
 		return None
-	if mode not in [m[0] for m in api.all_modes()]:
-		frappe.throw(_("طريقة الدفع غير صالحة"))
+	api._require_payment_mode(mode)
 	api.ensure_funds(api._cash_account(mode, company), amount)
 	pe = frappe.get_doc({"doctype": "Payment Entry", "payment_type": "Pay", "company": company, "posting_date": nowdate(),
 		"party_type": "Customer", "party": customer, "mode_of_payment": mode,
@@ -52,8 +51,7 @@ def _refund(customer, amount, mode, remark):
 def _refund_against(invoice, amount, mode, remark):
 	"""Pay back a negative outstanding with a journal: the customer's account against that invoice, out of the
 	fund of the payment method. The invoice closes to zero (a Payment Entry refuses negative allocations here)."""
-	if mode not in [m[0] for m in api.all_modes()]:
-		frappe.throw(_("طريقة الدفع غير صالحة"))
+	api._require_payment_mode(mode)
 	si = frappe.get_doc("Sales Invoice", invoice)
 	amount = flt(amount)
 	api.ensure_funds(api._cash_account(mode, si.company), amount)
@@ -114,7 +112,7 @@ def cancel_info(name):
 	so = frappe.get_doc("Sales Order", name)
 	return {"name": so.name, "title": so.get("atelier_subject") or so.name, "customer": so.customer, "customer_name": so.customer_name,
 		"total": flt(so.grand_total), "paid": _paid_on(so.name), "delivered": flt(so.per_delivered) > 0, "billed": flt(so.per_billed) > 0,
-		"modes": [{"value": v, "label": l} for v, l in api.all_modes()]}
+		"modes": [{"value": v, "label": l} for v, l in api._enabled_payment_modes()]}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -130,6 +128,8 @@ def cancel_order(name, refund_mode=None, reason=""):
 	if flt(so.per_delivered) > 0 or flt(so.per_billed) > 0:
 		frappe.throw(_("سُلِّم أو فُوتر هذا الطلب: استعمل «إرجاع / فاتورة دائنة» بدل الإلغاء"))
 	paid = _paid_on(so.name)
+	if refund_mode and paid > 0:
+		api._require_payment_mode(refund_mode)
 	reason = (reason or "").strip()[:140]
 	if so.docstatus == 1:
 		# the advance stays on the customer (unallocated) instead of blocking the cancellation
@@ -174,7 +174,7 @@ def return_info(name):
 		notes = flt(frappe.db.sql("""select sum(outstanding_amount) from `tabSales Invoice` where docstatus=1 and is_return=1 and return_against=%s""", inv)[0][0])
 		outstanding += flt(si.outstanding_amount) + notes
 	return {"invoice": ", ".join(invoices), "invoices": invoices, "customer": first.customer, "customer_name": first.customer_name,
-		"outstanding": outstanding, "lines": lines, "modes": [{"value": v, "label": l} for v, l in api.all_modes()]}
+		"outstanding": outstanding, "lines": lines, "modes": [{"value": v, "label": l} for v, l in api._enabled_payment_modes()]}
 
 
 def _invoices_of(so_name):
@@ -197,6 +197,8 @@ def create_return(name, qtys, refund_mode=None, reason=""):
 	from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
 	from atelier.simple import _log
 
+	if refund_mode:
+		api._require_payment_mode(refund_mode)
 	api.lock_order(name)  # two returns at once must not both pass the «left to return» check
 	qtys = {k: flt(v) for k, v in (frappe.parse_json(qtys) or {}).items() if flt(v) > 0}
 	if not qtys:

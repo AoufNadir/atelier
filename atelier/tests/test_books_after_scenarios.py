@@ -49,7 +49,7 @@ class TestBooksAfterScenarios(unittest.TestCase):
 		supplier = frappe.db.get_value("Supplier", {}, "name") or frappe.get_doc({"doctype": "Supplier", "supplier_name": "مورد اختبار",
 			"supplier_group": frappe.db.get_value("Supplier Group", {"is_group": 0})}).insert().name
 		item = materials.add_material("ورق اختبار الدفاتر", "Nos")
-		bill = materials.purchase_bill(supplier, json.dumps([{"item_code": item, "qty": 100, "rate": 10}]), paid=400)
+		bill = materials.purchase_bill(supplier, json.dumps([{"item_code": item, "qty": 100, "rate": 10}]), paid=400, mode="Cash")
 		simple.pay_supplier(bill["invoice"], "Cash")
 		materials.stock_issue(item, 30, so, "اختبار")
 		# an expense, a transfer, a cash count short by 200

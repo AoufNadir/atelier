@@ -2,6 +2,8 @@
 every write creates standard ERPNext documents (no parallel accounting)."""
 
 import json
+import math
+import re
 
 import frappe
 from frappe import _
@@ -22,6 +24,18 @@ def _company():
 
 def _can(doctype, ptype="read"):
 	return frappe.has_permission(doctype, ptype)
+
+
+def _amount(value, *, optional=False):
+	if optional and value in (None, ""):
+		return 0.0
+	try:
+		result = float(value)
+	except (TypeError, ValueError, OverflowError):
+		frappe.throw(_("أدخل مبلغًا صحيحًا"))
+	if not math.isfinite(result):
+		frappe.throw(_("أدخل مبلغًا صحيحًا"))
+	return result
 
 
 def _tva_rate_on():
@@ -165,7 +179,7 @@ def boot():
 		"tour_pending": _tour_pending(),
 		"lists": simple_lists(),
 		**production.boot_info(),
-		"modes": [{"value": v, "label": l} for v, l in all_modes() if frappe.db.exists("Mode of Payment", v)],
+		"modes": [{"value": v, "label": l} for v, l in _enabled_payment_modes()],
 		"can": {
 			"order": _can("Sales Order", "create") and not worker,
 			"customer": _can("Customer", "create") and not worker,
@@ -520,21 +534,40 @@ def customer_profile(name):
 		"address": address, "city": city, "notes": doc.customer_details or ""}
 
 
+_PHONE_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+
+
+def _customer_identity_errors(name, phone, kind):
+	errors = {}
+	if not isinstance(name, str) or not name.strip():
+		errors["customer_name"] = _("اكتب اسم العميل")
+	number = phone.strip().translate(_PHONE_DIGITS) if isinstance(phone, str) else ""
+	digits = re.sub(r"[^0-9]", "", number).removeprefix("00")
+	if not re.fullmatch(r"\+?[0-9 ()-]+", number) or not 8 <= len(digits) <= 15:
+		errors["mobile_no"] = _("أدخل رقم هاتف صالحًا للتواصل")
+	if kind not in ("Individual", "Company"):
+		errors["customer_type"] = _("اختر نوع العميل")
+	return errors
+
+
 @frappe.whitelist(methods=["POST"])
 def save_customer(data):
+	return _save_customer(frappe.parse_json(data))
+
+
+def _save_customer(data, *, historical_import=False):
 	"""Create or edit a customer. Phone/email live on the primary Contact, the address on the primary Address,
 	as in ERPNext itself, so Desk, print formats and documents stay consistent."""
-	data = frappe.parse_json(data)
-	errors = {}
-	if not (data.get("customer_name") or "").strip():
-		errors["customer_name"] = _("اكتب اسم العميل")
+	errors = _customer_identity_errors(data.get("customer_name"), data.get("mobile_no"), data.get("customer_type"))
+	if historical_import:
+		errors.pop("mobile_no", None)
 	email = (data.get("email_id") or "").strip()
 	if email and not frappe.utils.validate_email_address(email):
 		errors["email_id"] = _("البريد الإلكتروني غير صالح")
 	if errors:
 		frappe.local.response["errors"] = errors
 		frappe.throw(_("راجع الحقول المشار إليها"), title=_("بيانات ناقصة"))
-	phone = (data.get("mobile_no") or "").strip()
+	phone = (data.get("mobile_no") or "").strip().translate(_PHONE_DIGITS)
 	if data.get("name"):
 		doc = frappe.get_doc("Customer", data["name"])
 		doc.check_permission("write")
@@ -543,7 +576,7 @@ def save_customer(data):
 			frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 		doc = frappe.new_doc("Customer")
 	doc.customer_name = data["customer_name"].strip()
-	doc.customer_type = "Company" if data.get("customer_type") == "Company" else "Individual"
+	doc.customer_type = data["customer_type"]
 	doc.default_price_list = _price_list(doc.customer_type)
 	if doc.is_new() or data.get("relation"):
 		doc.customer_group = _group(data.get("relation"))
@@ -730,8 +763,8 @@ def create_order(data):
 
 	customer = data.get("customer")
 	new_customer = data.get("new_customer") or {}
-	if not customer and not (new_customer.get("name") or "").strip():
-		errors["customer"] = _("اختر عميلًا أو أدخل اسم عميل جديد")
+	if not customer:
+		errors.update(_customer_identity_errors(new_customer.get("name"), new_customer.get("phone"), new_customer.get("type")))
 	if not (data.get("subject") or "").strip():
 		errors["subject"] = _("اكتب موضوع الطلب")
 	if data.get("delivery_date") and getdate(data["delivery_date"]) < getdate(nowdate()):
@@ -742,24 +775,21 @@ def create_order(data):
 	for idx, i in enumerate(items):
 		if flt(i.get("qty")) <= 0:
 			errors[f"items.{idx}.qty"] = _("الكمية يجب أن تكون أكبر من صفر")
-		if i.get("rate") not in (None, "") and flt(i["rate"]) < 0:
+		if _amount(i.get("rate"), optional=True) < 0:
 			errors[f"items.{idx}.rate"] = _("السعر لا يكون سالبًا")
 	advance = data.get("advance") or {}
-	if flt(advance.get("amount")) < 0:
+	advance_amount = _amount(advance.get("amount"), optional=True)
+	if advance_amount < 0:
 		errors["advance"] = _("مبلغ التسبيق لا يكون سالبًا")
-	if flt(advance.get("amount")) > 0 and not advance.get("mode_of_payment"):
-		errors["advance_mode"] = _("اختر طريقة الدفع")
+	if advance_amount > 0 and not _payment_mode_enabled(advance.get("mode_of_payment")):
+		errors["advance_mode"] = _("اختر طريقة دفع مفعّلة")
 	if errors:
 		frappe.local.response["errors"] = errors
 		frappe.throw(_("راجع الحقول المشار إليها"), title=_("بيانات ناقصة"))
 
 	if not customer:
-		customer = frappe.get_doc({
-			"doctype": "Customer", "customer_name": new_customer["name"].strip(), "customer_group": _group("final"),
-			"customer_type": "Company" if new_customer.get("type") == "Company" else "Individual",
-			"default_price_list": _price_list(new_customer.get("type")),
-			"mobile_no": (new_customer.get("phone") or "").strip() or None,
-		}).insert().name
+		customer = _save_customer({"customer_name": new_customer["name"], "relation": "final",
+			"customer_type": new_customer["type"], "mobile_no": new_customer["phone"]})
 
 	subject = data["subject"].strip()
 	# the same job for the same customer again (a repeat order) is normal: number the project name, never refuse
@@ -815,11 +845,11 @@ def create_order(data):
 		}).insert().name
 
 	payment = None
-	if so.docstatus == 1 and flt(advance.get("amount")) > flt(so.grand_total) + 0.005:
+	if so.docstatus == 1 and advance_amount > flt(so.grand_total) + 0.005:
 		frappe.throw(_("التسبيق ({0}) أكبر من مبلغ الطلب ({1})").format(
-			frappe.format_value(flt(advance["amount"]), {"fieldtype": "Currency"}), frappe.format_value(flt(so.grand_total), {"fieldtype": "Currency"})))
-	if flt(advance.get("amount")) > 0:
-		payment = _as_cashier(lambda: _receive(customer, flt(advance["amount"]), advance["mode_of_payment"], so if so.docstatus == 1 else None, so.name))
+			frappe.format_value(advance_amount, {"fieldtype": "Currency"}), frappe.format_value(flt(so.grand_total), {"fieldtype": "Currency"})))
+	if advance_amount > 0:
+		payment = _as_cashier(lambda: _receive(customer, advance_amount, advance["mode_of_payment"], so if so.docstatus == 1 else None, so.name))
 
 	return {"customer": customer, "project": project, "sales_order": so.name, "submitted": so.docstatus == 1,
 		"price_pending": price_pending, "estimate": estimate, "payment": payment}
@@ -848,6 +878,19 @@ def all_modes():
 	"""The workshop's payment methods: the built-in list until it customizes them."""
 	stored = _stored_list("atelier_modes")
 	return [(m["value"], m["label"]) for m in stored] if stored else list(MODES)
+
+
+def _enabled_payment_modes():
+	return [(v, label) for v, label in all_modes() if frappe.db.get_value("Mode of Payment", v, "enabled")]
+
+
+def _payment_mode_enabled(mode):
+	return isinstance(mode, str) and mode in dict(_enabled_payment_modes())
+
+
+def _require_payment_mode(mode):
+	if not _payment_mode_enabled(mode):
+		frappe.throw(_("اختر طريقة دفع مفعّلة"))
 
 
 def mode_funds(company):
@@ -913,6 +956,10 @@ def record_payment(customer, amount, mode_of_payment, sales_order=None, referenc
 	"""Sales staff take payments without the accounting role that would also show them the books."""
 	from atelier.simple import app_role
 
+	_require_payment_mode(mode_of_payment)
+	amount = _amount(amount)
+	if mode_of_payment == "Cheque" and (not (reference_no or "").strip() or not reference_date):
+		frappe.throw(_("أدخل رقم الصك وتاريخه"))
 	if _can("Payment Entry", "create"):
 		return _with_ref(_record_payment(customer, amount, mode_of_payment, sales_order), reference_no, reference_date)
 	if app_role() != "sales":
@@ -1209,7 +1256,8 @@ def record_expense(account, amount, mode_of_payment, description, sales_order=No
 	"""One Journal Entry: debit the expense (tagged with the order's project), credit cash/bank."""
 	if not _can("Journal Entry", "create"):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
-	amount = flt(amount)
+	_require_payment_mode(mode_of_payment)
+	amount = _amount(amount)
 	if amount <= 0:
 		frappe.throw(_("المبلغ يجب أن يكون أكبر من صفر"))
 	if not (description or "").strip():

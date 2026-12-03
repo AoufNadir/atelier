@@ -29,7 +29,7 @@ class TestBoardColumn(unittest.TestCase):
 		self.assertTrue(any(c["id"] == col["id"] and c["name"] == "مراجعة" for c in cfg["columns"]))
 		from atelier import api
 
-		cust = api.save_customer({"customer_name": "عميل اختبار الأعمدة", "customer_type": "Individual"})
+		cust = api.save_customer({"customer_name": "عميل اختبار الأعمدة", "mobile_no": "0555123456", "customer_type": "Individual"})
 		so = simple.quick_order(json.dumps({"customer": cust, "subject": "عمود للحذف", "lines": [{"text": "x", "qty": 1, "rate": 100}],
 			"advance": 0, "column": col["id"], "status": []}, ensure_ascii=False))["sales_order"]
 		target = next(c["id"] for c in cfg["columns"] if not c.get("deliver") and c["id"] != col["id"])

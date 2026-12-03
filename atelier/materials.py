@@ -888,10 +888,18 @@ def deductible_tva_account(company):
 		frappe.db.get_value("Account", {"company": company, "account_type": "Tax", "root_type": "Asset", "is_group": 0})
 
 
-def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode="Cash", due_date=None, tva_rate=0):
+@frappe.whitelist(methods=["POST"])
+def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=0):
 	"""One supplier invoice with several materials, each in its roll / ream / unit; «دفعت الآن» pays it in full,
 	in part or not at all (the rest stays owed to the supplier)."""
 	_need("Purchase Invoice")
+	if paid in (None, ""):
+		frappe.throw(_("أدخل المبلغ المدفوع أو اختر الشراء الآجل"))
+	pay = api._amount(paid)
+	if pay < 0:
+		frappe.throw(_("المبلغ المدفوع لا يكون سالبًا"))
+	if pay > 0:
+		api._require_payment_mode(mode)
 	if not supplier or not frappe.db.exists("Supplier", supplier):
 		frappe.throw(_("اختر المورد"))
 	company, store = api._company(), store_for(api._company())
@@ -933,15 +941,16 @@ def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, m
 		inv.append("taxes", {"category": "Total", "add_deduct_tax": "Add", "charge_type": "On Net Total", "account_head": acc,
 			"rate": rate, "description": f"TVA {rate:g}%", "cost_center": frappe.db.get_value("Company", company, "cost_center")})
 	inv.insert()
+	if pay > flt(inv.grand_total) + 0.005:
+		frappe.throw(_("المبلغ المدفوع أكبر من قيمة الفاتورة"))
 	inv.submit()
 	for code, n in packs:
 		_bump_closed(code, n)
-	pay = flt(paid) if paid not in (None, "") else flt(inv.grand_total)
 	payment = None
 	if pay > 0.005:
 		from atelier.simple import pay_supplier
 
-		payment = pay_supplier(inv.name, mode or "Cash", min(pay, flt(inv.grand_total)))
+		payment = pay_supplier(inv.name, mode, min(pay, flt(inv.grand_total)))
 	return {"invoice": inv.name, "total": flt(inv.grand_total), "paid": min(pay, flt(inv.grand_total)), "owed": round(max(0, flt(inv.grand_total) - pay), 2), "payment": payment}
 
 

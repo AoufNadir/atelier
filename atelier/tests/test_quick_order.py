@@ -11,7 +11,7 @@ class TestQuickOrder(unittest.TestCase):
 		frappe.set_user("Administrator")
 		from atelier import api
 
-		self.cust = api.save_customer({"customer_name": "Quick Order Client ZZ", "customer_type": "Company"})
+		self.cust = api.save_customer({"customer_name": "Quick Order Client ZZ", "mobile_no": "0555123456", "customer_type": "Company"})
 
 	def tearDown(self):
 		frappe.delete_doc("Customer", self.cust, force=1, ignore_permissions=True)

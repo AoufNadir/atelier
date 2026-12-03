@@ -14,7 +14,7 @@ class TestPriceBackToLater(unittest.TestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		frappe.db.savepoint("later_t")
-		self.cust = api.save_customer({"customer_name": "Later Test ZZ", "customer_type": "Company"})
+		self.cust = api.save_customer({"customer_name": "Later Test ZZ", "mobile_no": "0555123456", "customer_type": "Company"})
 
 	def tearDown(self):
 		frappe.db.rollback(save_point="later_t")

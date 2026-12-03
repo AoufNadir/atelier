@@ -37,7 +37,7 @@ class TestArchiveImport(unittest.TestCase):
 		self.root = os.path.join(self.dir, "images")
 		from atelier import api
 
-		self.cust = api.save_customer({"customer_name": "Archive Test Client ZZ", "customer_type": "Company"})
+		self.cust = api.save_customer({"customer_name": "Archive Test Client ZZ", "mobile_no": "0555123456", "customer_type": "Company"})
 		files = {"08-Aout/Salah Hamdi/Job A/cover.png": _png("red"), "08-Aout/Salah Hamdi/Job A/v1.png": _png("green"),
 			"08-Aout/Salah Hamdi/Job A/old.png": _webp(), "08-Aout/Salah Hamdi/Job A/work.svg": SVG,
 			"09-Sep/Salah Hamdi/Job B/cover.png": _png("black")}

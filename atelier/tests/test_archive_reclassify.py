@@ -14,7 +14,7 @@ class TestArchiveReclassify(unittest.TestCase):
 		frappe.db.savepoint("arc_re")
 		from atelier import api
 
-		self.cust = api.save_customer({"customer_name": "Archive Reclass ZZ", "customer_type": "Company"})
+		self.cust = api.save_customer({"customer_name": "Archive Reclass ZZ", "mobile_no": "0555123456", "customer_type": "Company"})
 		self.pw = frappe.get_doc({"doctype": "Past Work", "customer": self.cust, "title": "ملف مطوي — تجربة", "work_date": "2026-10-17",
 			"last_work_date": "2026-10-18", "amount": 0, "paid": 0, "is_archive": 1, "external_id": "nasaq-archive-2026-test-reclass",
 			"description": "وصف العمل", "archive_files": "{}"}).insert(ignore_permissions=True)

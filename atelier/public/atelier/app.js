@@ -123,13 +123,68 @@ function revealActive() {
   const r = el.getBoundingClientRect();
   if (r.top < 64 || r.bottom > bottom - 8) window.scrollBy({ top: r.top - (bottom - r.height) / 2, behavior: "instant" });
 }
-document.addEventListener("focusin", (e) => { if (e.target instanceof HTMLElement) setTimeout(revealActive, 300); });
-// Numeric fields are text + decimal keypad (browsers localise type=number to Arabic-Indic digits).
+document.addEventListener("focusin", ({ target }) => {
+  if (!(target instanceof HTMLElement)) return;
+  if (target.matches("input[data-amount]")) target.title = "يمكن كتابة عملية حسابية مثل (100 + 50) × 2";
+  setTimeout(revealActive, 300);
+});
+// Quantities use the decimal keypad. Amount fields use the text keyboard for arithmetic operators.
 // While typing: Arabic-Indic digits → 0-9, «٫» → «.», spaces dropped; commas and a leading minus are kept, because
 // «4,0…» may still become «4,000» (thousands) or stay «4,05» (decimal). On leaving the field the value is read once
 // with parseAmount and written back plainly (4,000 → 4000 · 100,50 → 100.5), so «-» reaches the checks instead of vanishing.
-const digitsOnly = (v) => v.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0)
-  .replace(/٫/g, ".").replace(/[\s\u00a0\u202f٬]/g, "");
+const latinDigits = (v) => v.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
+const digitsOnly = (v) => latinDigits(v).replace(/٫/g, ".").replace(/[\s\u00a0\u202f٬]/g, "");
+const phoneDigits = (phone) => latinDigits(String(phone || "")).replace(/\D/g, "").replace(/^00/, "");
+const validPhone = (phone) => /^\+?[0-9 ()-]+$/.test(latinDigits(phone.trim())) && /^\d{8,15}$/.test(phoneDigits(phone));
+const validCustomerType = (kind) => kind === "Individual" || kind === "Company";
+const validMode = (mode) => (state.boot.modes || []).some((m) => m.value === mode);
+
+function readAmount(value) {
+  const max = Number.MAX_SAFE_INTEGER / 100;
+  if (typeof value === "number") return Math.abs(value) <= max ? value : NaN;
+  const raw = latinDigits(String(value ?? "").trim()).replace(/٫/g, ".").replace(/٬/g, ",")
+    .replace(/[×xX]/g, "*").replace(/÷/g, "/").replace(/−/g, "-");
+  if (!raw) return null;
+  if (raw.length > 256) return NaN;
+
+  const tokens = raw.match(/\d+(?:[ \u00a0\u202f](?=\d{3}(?!\d))\d{3})*(?:[.,]\d+)*|[.,]\d+|[^\s]/g);
+  let index = 0;
+  function factor() {
+    const token = tokens[index++];
+    if (token === "+" || token === "-") return (token === "-" ? -1 : 1) * factor();
+    if (token === "(") {
+      const value = expression();
+      return tokens[index++] === ")" ? value : NaN;
+    }
+    if (!token) return NaN;
+    const number = token.replace(/[ \u00a0\u202f]/g, "");
+    if (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(number)) return Number(number);
+    if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(number)) return Number(number.replace(/,/g, ""));
+    if (/^\d*,\d+$/.test(number)) return Number(number.replace(",", "."));
+    if (/^\d{1,3}(?:,\d{3})+,\d{1,2}$/.test(number)) return Number(number.replace(/,(?=.*,)/g, "").replace(",", "."));
+    return NaN;
+  }
+  function product() {
+    let value = factor();
+    while (tokens[index] === "*" || tokens[index] === "/") {
+      const op = tokens[index++], right = factor();
+      value = !Number.isFinite(right) || (op === "/" && right === 0) ? NaN : op === "*" ? value * right : value / right;
+      if (!Number.isFinite(value)) return NaN;
+    }
+    return value;
+  }
+  function expression() {
+    let value = product();
+    while (tokens[index] === "+" || tokens[index] === "-") {
+      const op = tokens[index++], right = product();
+      value = op === "+" ? value + right : value - right;
+    }
+    return value;
+  }
+  const result = expression();
+  return index === tokens.length && Math.abs(result) <= max ? result : NaN;
+}
+const moneyValue = (value) => readAmount(value) ?? 0;
 document.addEventListener("input", (e) => {
   const el = e.target;
   if (!(el instanceof HTMLInputElement) || el.inputMode !== "decimal") return;
@@ -428,7 +483,7 @@ let lineSeq = 0;
 const blankItem = () => ({ key: ++lineSeq, item_code: "", description: "", qty: 1, rate: "", noPrice: false, open: false, touched: false, autoPending: false });
 const blankForm = () => ({
   mode: "pick", customer: null, newCustomer: { name: "", phone: "", type: "Individual" }, subject: "", delivery_date: addDays(todayISO(), 3),
-  items: [blankItem()], costs: [], waste: 0, advance: { amount: "", mode: "Cash" },
+  items: [blankItem()], costs: [], waste: 0, advance: { amount: "", mode: "" },
 });
 
 
@@ -520,7 +575,7 @@ const deskLink = () => undefined;
 const PaymentSheet = {
   props: ["opts"], components: { Icon, CustomerPicker },
   setup(props) {
-    const f = reactive({ customer: props.opts.customer || null, amount: "", mode: "Cash", order: props.opts.order || "", ref: "", refDate: todayISO() });
+    const f = reactive({ customer: props.opts.customer || null, amount: "", mode: "", order: props.opts.order || "", ref: "", refDate: "" });
     const orders = ref([]), saving = ref(false), error = ref(null), attempted = ref(false), done = ref(null);
     const loadOrders = async () => {
       orders.value = [];
@@ -528,18 +583,20 @@ const PaymentSheet = {
       try { orders.value = (await call("customer", { name: f.customer.name })).orders.filter((o) => o.docstatus === 1 && (o.per_billed < 100 || o.paid < o.grand_total - 0.005)); } catch { /* optional */ }
     };
     watch(() => f.customer, loadOrders, { immediate: true });
-    const errs = computed(() => ({ customer: !f.customer ? t("err_pick_customer") : null, amount: !(+f.amount > 0) ? t("err_amount") : null,
-      ref: f.mode === "Cheque" && !f.ref.trim() ? "اكتب رقم الصك" : null }));
+    const errs = computed(() => ({ customer: !f.customer ? t("err_pick_customer") : null, amount: !(moneyValue(f.amount) >= 0.005) ? t("err_amount") : null,
+      mode: validMode(f.mode) ? null : "اختر طريقة الدفع",
+      ref: f.mode === "Cheque" && !f.ref.trim() ? "اكتب رقم الصك" : null,
+      refDate: f.mode === "Cheque" && !f.refDate ? "اختر تاريخ الصك" : null }));
     const close = () => (props.opts?.sub ? (state.subsheet = null) : (state.sheet = null));
     const onKey = (e) => { if (e.key === "Escape") close(); };
     onMounted(() => { window.addEventListener("keydown", onKey); setTimeout(() => document.querySelector(".sheet input")?.focus(), 50); });
     onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     async function save() {
       attempted.value = true; error.value = null;
-      if (errs.value.customer || errs.value.amount || errs.value.ref) return;
+      if (saving.value || Object.values(errs.value).some(Boolean)) return;
       saving.value = true;
       try {
-        done.value = await call("record_payment", { customer: f.customer.name, amount: +f.amount, mode_of_payment: f.mode, sales_order: f.order || null,
+        done.value = await call("record_payment", { customer: f.customer.name, amount: cents(moneyValue(f.amount)), mode_of_payment: f.mode, sales_order: f.order || null,
           ...(f.mode === "Cheque" ? { reference_no: f.ref.trim(), reference_date: f.refDate } : {}) }, true);
         toast(t("p_done", done.value));
         state.rev++;  // pages showing this customer or order reload
@@ -547,13 +604,8 @@ const PaymentSheet = {
       saving.value = false;
     }
     const owesNow = computed(() => orders.value.reduce((a, o) => a + Math.max(0, o.grand_total - (o.paid || 0)), 0));
-    // the amount starts at what is owed (the order's remainder when one is picked); typing replaces it
-    let auto = true;
-    watch(() => [owesNow.value, f.order], () => { if (!auto) return; const o = orders.value.find((x) => x.name === f.order);
-      const v = o ? Math.max(0, o.grand_total - (o.paid || 0)) : owesNow.value; f.amount = v > 0.005 ? String(+v.toFixed(2)) : ""; });
-    const typed = () => (auto = false);
-    const after = computed(() => Math.max(0, owesNow.value - (parseAmount(f.amount) || 0)));
-    return { owesNow, after, typed, f, orders, saving, error, attempted, errs, save, close, done, t, money, state };
+    const after = computed(() => Math.max(0, owesNow.value - (moneyValue(f.amount) || 0)));
+    return { owesNow, after, f, orders, saving, error, attempted, errs, save, close, done, t, money, state };
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="pay-h">
@@ -572,14 +624,15 @@ const PaymentSheet = {
           <span v-if="attempted && errs.customer" class="error-text">{{ errs.customer }}</span>
           <div v-if="owesNow > 0.005" class="sh-note bad">عليه {{ money(owesNow) }} على {{ orders.length }} {{ orders.length === 1 ? 'طلب' : 'طلبات' }}</div></div>
         <div class="field f2-amt"><label for="p-a">المبلغ</label>
-          <input id="p-a" class="input num" :class="{invalid: attempted && errs.amount}" type="text" inputmode="decimal" autocomplete="off" v-model="f.amount" placeholder="0" enterkeyhint="done" @input="typed">
+          <input data-amount inputmode="text" id="p-a" class="input num" :class="{invalid: attempted && errs.amount}" type="text" autocomplete="off" v-model="f.amount" placeholder="0">
           <span v-if="attempted && errs.amount" class="error-text">{{ errs.amount }}</span></div>
-        <div class="field"><span class="label">الطريقة</span>
-          <div class="seg" role="group" :aria-label="t('p_mode')"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="f.mode===m.value" @click="f.mode=m.value">{{ m.label }}</button></div></div>
+        <div class="field"><span class="label req">طريقة الدفع</span>
+          <div class="stk-modes payment-methods" role="group" aria-label="طريقة الدفع" :aria-invalid="attempted && !!errs.mode"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="f.mode===m.value" @click="f.mode=m.value">{{ m.label }}</button></div>
+          <span v-if="attempted && errs.mode" class="error-text">{{ errs.mode }}</span></div>
         <div v-if="f.mode === 'Cheque'" class="row" style="gap:10px">
           <div class="field" style="flex:1"><label for="p-ref" class="req">رقم الصك</label><input id="p-ref" class="input num" :class="{invalid: attempted && errs.ref}" v-model="f.ref" autocomplete="off">
             <span v-if="attempted && errs.ref" class="error-text">{{ errs.ref }}</span></div>
-          <div class="field" style="flex:1"><label for="p-rd">تاريخ الصك</label><input id="p-rd" class="input" type="date" v-model="f.refDate"></div></div>
+          <div class="field" style="flex:1"><label for="p-rd">تاريخ الصك</label><input id="p-rd" class="input" type="date" v-model="f.refDate" required :aria-invalid="attempted && !!errs.refDate"><span v-if="attempted && errs.refDate" class="error-text">{{ errs.refDate }}</span></div></div>
         <div class="field"><label for="p-o">على طلب</label>
           <select id="p-o" class="input" v-model="f.order"><option value="">كل الطلبات المفتوحة</option>
             <option v-for="o in orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + money(o.grand_total - o.paid) }}</option></select></div>
@@ -622,7 +675,7 @@ const ServicesPage = {
     const cur = computed(() => (s.data?.items || []).find((i) => i.item_code === sel.value) || null);
     const tone = (i) => (i.margin === null ? "na" : i.margin < 0 ? "bad" : i.margin < (s.data?.target || 30) ? "w" : "ok");
     const mgText = (i) => (i.margin !== null ? Math.round(i.margin) + "%" : i.is_stock_item ? "مادة" : i.cost === null ? "بلا وصفة" : "—");
-    const setPrice = async (i, kind, v) => { const key = kind === "Company" ? "price_company" : "price_individual"; const val = String(v).trim() === "" ? "" : parseAmount(v);
+    const setPrice = async (i, kind, v) => { const key = kind === "Company" ? "price_company" : "price_individual"; const val = readAmount(v) ?? "";
       if (val !== "" && (Number.isNaN(val) || val < 0)) return toast("سعر غير صحيح", "error"); if ((val === "" ? null : val) === i[key]) return;
       busy.value = i.item_code + kind; try { i[key] = await call("set_price", { item_code: i.item_code, kind, rate: val }, true);
         // new orders read prices from boot: keep it in step so the next order suggests the new price
@@ -652,8 +705,8 @@ const ServicesPage = {
             <tr class="sv-sec"><td colspan="6"><b>{{ g[0] }}</b><span class="m">{{ g[1].length }} {{ g[1].length === 1 ? 'خدمة' : 'خدمات' }}</span></td></tr>
             <tr v-for="i in g[1]" :key="i.item_code" class="sv-row" :class="{sel: sel === i.item_code}" tabindex="0" @click="sel = i.item_code" @keydown.enter="sel = i.item_code">
               <td><b class="sv-nm">{{ i.item_name }}</b><span class="m sv-sub">{{ uom(i.stock_uom) }} · {{ i.parts.length ? 'وصفة: ' + i.parts.filter(p => !p.estimate).map(p => p.label).join(' + ') : i.is_stock_item ? 'مادة من المخزون' : 'بلا وصفة' }}</span></td>
-              <td class="n" @click.stop><input v-if="s.data.can_edit" class="input sv-price" inputmode="decimal" :value="i.price_individual ?? ''" :disabled="busy === i.item_code + 'Individual'" placeholder="—" :aria-label="'سعر الأفراد ' + i.item_name" @change="setPrice(i, 'Individual', $event.target.value)"><span v-else>{{ i.price_individual != null ? money(i.price_individual) : '—' }}</span></td>
-              <td class="n" @click.stop><input v-if="s.data.can_edit" class="input sv-price" inputmode="decimal" :value="i.price_company ?? ''" :disabled="busy === i.item_code + 'Company'" placeholder="—" :aria-label="'سعر المؤسسات ' + i.item_name" @change="setPrice(i, 'Company', $event.target.value)"><span v-else>{{ i.price_company != null ? money(i.price_company) : '—' }}</span></td>
+              <td class="n" @click.stop><input data-amount inputmode="text" v-if="s.data.can_edit" class="input sv-price" :value="i.price_individual ?? ''" :disabled="busy === i.item_code + 'Individual'" placeholder="—" :aria-label="'سعر الأفراد ' + i.item_name" @change="setPrice(i, 'Individual', $event.target.value)"><span v-else>{{ i.price_individual != null ? money(i.price_individual) : '—' }}</span></td>
+              <td class="n" @click.stop><input data-amount inputmode="text" v-if="s.data.can_edit" class="input sv-price" :value="i.price_company ?? ''" :disabled="busy === i.item_code + 'Company'" placeholder="—" :aria-label="'سعر المؤسسات ' + i.item_name" @change="setPrice(i, 'Company', $event.target.value)"><span v-else>{{ i.price_company != null ? money(i.price_company) : '—' }}</span></td>
               <td class="n">{{ i.cost !== null ? money(i.cost) : '—' }}</td>
               <td class="n"><span class="sv-mg" :class="tone(i)">{{ mgText(i) }}</span></td>
               <td class="n"><template v-if="i.sales">{{ i.sales.orders }} {{ i.sales.orders === 1 ? 'طلب' : 'طلبات' }} · <span class="money">{{ money(i.sales.amount) }}</span></template><span v-else class="m">—</span></td></tr>
@@ -701,7 +754,7 @@ const PricesPage = {
     // Saved on leaving the field; empty = no price for that type (orders show "priced later").
     async function save(row, key, kind, ev) {
       const raw = ev.target.value.trim(), old = row[key];
-      const value = raw === "" ? null : +raw;
+      const value = readAmount(raw);
       if (value !== null && (Number.isNaN(value) || value < 0)) { failed[row.item_code + key] = t("pr_err_value"); return; }
       if (value === old || (value === null && (old === null || old === undefined))) return;
       saving[row.item_code + key] = true; delete failed[row.item_code + key];
@@ -741,7 +794,7 @@ const PricesPage = {
           <span v-else-if="col.k==='atelier_category'" class="muted">{{ row.atelier_category || '—' }}</span>
           <span v-else-if="col.k==='stock_uom'" class="muted">{{ uom(row.stock_uom) }}</span>
           <span v-else class="price-cell">
-            <input v-if="s.data.can_edit" class="input num" type="text" inputmode="decimal" autocomplete="off" :value="row[col.k] ?? ''"
+            <input data-amount inputmode="text" v-if="s.data.can_edit" class="input num" type="text" autocomplete="off" :value="row[col.k] ?? ''"
               :placeholder="t('price_pending')" :aria-label="col.label + ' — ' + row.item_name" :class="{invalid: failed[row.item_code+col.k]}"
               @change="save(row, col.k, col.k==='price_company' ? 'Company' : 'Individual', $event)" @keydown.enter="$event.target.blur()">
             <span v-else-if="row[col.k]!==null && row[col.k]!==undefined" class="money">{{ money(row[col.k]) }}</span>
@@ -766,7 +819,7 @@ const ItemSheet = {
     const saving = ref(false), error = ref(null), attempted = ref(false);
     const errs = computed(() => ({
       item_name: !f.item_name.trim() ? t("it_err_name") : null,
-      price: [f.price_individual, f.price_company].some((v) => v !== "" && !(+v >= 0)) ? t("pr_err_value") : null,
+      price: [f.price_individual, f.price_company].some((v) => !(moneyValue(v) >= 0)) ? t("pr_err_value") : null,
     }));
     const close = () => (props.opts?.sub ? (state.subsheet = null) : (state.sheet = null));
     onMounted(() => setTimeout(() => document.getElementById("is-name")?.focus(), 50));
@@ -775,7 +828,7 @@ const ItemSheet = {
       if (errs.value.item_name || errs.value.price) return;
       saving.value = true;
       try {
-        const item = await call("create_item", { data: JSON.stringify(f) }, true);
+        const item = await call("create_item", { data: JSON.stringify({ ...f, price_individual: readAmount(f.price_individual), price_company: readAmount(f.price_company) }) }, true);
         state.boot.items.push(item); state.boot.items.sort((a, b) => a.item_name.localeCompare(b.item_name, "ar"));
         toast(t("it_created", item.item_name)); const sub = props.opts?.sub; close(); if (!sub) state.rev++;
       } catch (e) { error.value = e.message; }
@@ -801,9 +854,9 @@ const ItemSheet = {
         <ListPicker v-model="f.category" :list="state.boot.lists.categories || []" list-key="categories" noun="تصنيف" title="تصنيفات الأعمال" empty-label="بلا تصنيف"/></div>
       <div class="grid-2">
         <div class="field"><label for="is-pi">سعر الأفراد</label>
-          <input id="is-pi" class="input num" type="text" inputmode="decimal" autocomplete="off" v-model="f.price_individual" :placeholder="t('it_price_ph')"></div>
+          <input data-amount inputmode="text" id="is-pi" class="input num" type="text" autocomplete="off" v-model="f.price_individual" :placeholder="t('it_price_ph')"></div>
         <div class="field"><label for="is-pc">سعر المؤسسات</label>
-          <input id="is-pc" class="input num" type="text" inputmode="decimal" autocomplete="off" v-model="f.price_company" :placeholder="t('it_price_ph')"></div>
+          <input data-amount inputmode="text" id="is-pc" class="input num" type="text" autocomplete="off" v-model="f.price_company" :placeholder="t('it_price_ph')"></div>
       </div>
       <span v-if="attempted && errs.price" class="error-text">{{ errs.price }}</span>
       <div class="field"><label for="is-desc">الوصف</label>
@@ -828,7 +881,7 @@ const dueWord = (iso) => {
 };
 const isoIn = (days) => { const d = parseDate(todayISO()); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const avatarStyle = (name) => ({ background: name ? thumbTone(name) : "#C9C3D8", color: name && !darkTone(thumbTone(name)) ? "#2B2B2B" : "#fff" });
-const waLink = (phone) => { const d = String(phone || "").replace(/\D/g, ""); return d ? "https://wa.me/" + (d.startsWith("0") ? "213" + d.slice(1) : d) : null; };
+const waLink = (phone) => { const d = phoneDigits(phone); return d ? "https://wa.me/" + (d.startsWith("0") ? "213" + d.slice(1) : d) : null; };
 
 const Avatar = {
   props: ["name", "size"],
@@ -893,7 +946,7 @@ const loadMats = async () => { if (matState.list || matState.loading) return; ma
 const BoardPanel = {
   props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill"], emits: ["close", "saved", "move"], components: { Icon, Avatar, CustomerField, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
-    const f = reactive({ from_archive: null, customer: props.preset || null, phone: "", type: "Individual", subject: "", lines: [newLine()], advance: "", due: isoIn(0), assignee: "", tags: [], column: null, mode: "Cash", description: "", checklist: [], cover_color: "", coverIdx: -1 });
+    const f = reactive({ from_archive: null, customer: props.preset || null, phone: "", type: "", subject: "", lines: [newLine()], advance: "", due: "", assignee: "", tags: [], column: null, mode: "", description: "", checklist: [], cover_color: "", coverIdx: -1 });
     // opened from any page: the board settings come with it, or are fetched once
     const cfg = ref(null);
     onMounted(async () => { if (props.mode === "new" && !props.columns) { try { cfg.value = (await call("board2")).config; } catch { /* columns stay empty */ } } });
@@ -914,8 +967,6 @@ const BoardPanel = {
     const colAd = columnAdapter((c) => (tagCfg.value = c));
     const colOff = (x) => x.deliver && ed.value && x.id !== ed.value.column && (!state.boot.can.deliver || ed.value.price_pending);
     const startColumns = computed(() => boardCols.value.filter((c) => !c.deliver));
-    // a new order never lands in a column by default: the person chooses (only one column → that one)
-    watch(startColumns, (v) => { if (!f.column && v.length === 1) f.column = v[0].id; }, { immediate: true });
     const miss = reactive({ column: false, status: false });
     const colName = computed(() => startColumns.value.find((c) => c.id === f.column)?.name || "");
     f.status = []; f.labels = [];
@@ -928,11 +979,15 @@ const BoardPanel = {
     const dueChips = computed(() => (state.boot?.lists?.due || []).map((c) => [c.label, c.days]));
     const saving = ref(false), error = ref(null), newName = ref(""), credit = ref(null);
     // a new order is a draft kept in this browser until it is saved: a misclick, a closed tab or a power cut lose nothing
-    const DRAFT = "atelier.orderDraft", draftNote = ref(""), otherDraft = ref(null);
+    const DRAFT = "atelier.orderDraft", DRAFT_VERSION = 2, draftNote = ref(""), otherDraft = ref(null);
     const draftKeys = ["customer", "phone", "type", "subject", "lines", "advance", "due", "assignee", "tags", "column", "mode", "description", "checklist", "cover_color", "status", "labels"];
     const hasContent = () => !!(f.customer || newName.value || f.subject.trim() || f.description.trim() || f.checklist.length || f.lines.some((l) => l.text.trim()));
     const draftPick = (o) => Object.fromEntries(draftKeys.map((k) => [k, o[k]]));
-    const applyDraft = (d) => { Object.assign(f, JSON.parse(JSON.stringify(d.f))); if (d.newName) newName.value = d.newName; if (d.f.customer) pickCust.value = false;
+    const applyDraft = (d) => {
+      Object.assign(f, JSON.parse(JSON.stringify(d.f)));
+      // Older drafts may contain the payment method or customer type automatically chosen by the form.
+      if (d.version !== DRAFT_VERSION) { f.type = ""; f.mode = ""; }
+      if (d.newName) newName.value = d.newName; if (d.f.customer) pickCust.value = false;
       nextTick(() => { const el = document.getElementById("qo-customer"); if (el && !f.customer && d.newName) el.value = d.newName; }); draftNote.value = "استُعيدت مسودة لم تُحفظ"; };
     const dropDraft = () => store.del(DRAFT);
     // the customer's type (it picks the price list) and phone come from the server, whatever page opened the form
@@ -952,7 +1007,7 @@ const BoardPanel = {
     const onCustomerInput = () => { newName.value = document.getElementById("qo-customer")?.value?.trim() || ""; };
     // a line is a known service (its price follows the customer's type) or free text
     const customerType = computed(() => f.customer?.customer_type || f.type);
-    const priceOf = (it) => { const v = customerType.value === "Company" ? it.price_company : it.price_individual; return v === null || v === undefined ? "" : v; };
+    const priceOf = (it) => { if (!validCustomerType(customerType.value)) return ""; const v = customerType.value === "Company" ? it.price_company : it.price_individual; return v === null || v === undefined ? "" : v; };
     // free text; the price list only suggests (unit, price for this customer type, category)
     const lineInput = (l) => {
       l.focus = true;
@@ -991,10 +1046,10 @@ const BoardPanel = {
     const measure = (l) => { const c = calcOf(l), q = +l.qty || 0;
       return c === "area" ? (+l.width || 0) * (+l.height || 0) * q : c === "length" ? (+l.length || 0) * q : q; };
     const nf = (v) => new Intl.NumberFormat("ar-DZ", { maximumFractionDigits: 2 }).format(v);
-    const lineTotal = (l) => (l.rate === "" || !(measure(l) > 0) ? null : measure(l) * (+l.rate || 0));
+    const lineTotal = (l) => { const rate = readAmount(l.rate); return rate !== null && rate >= 0 && measure(l) > 0 ? measure(l) * rate : null; };
     const lineCalc = (l) => { const c = calcOf(l), m = measure(l); if (!(m > 0)) return "";
       const head = c === "area" ? `${nf(+l.width)}×${nf(+l.height)} ${sym(l)} × ${nf(+l.qty)} قطعة = ${nf(m)} ${l.unit}` : c === "length" ? `${nf(+l.length)} ${sym(l)} × ${nf(+l.qty)} قطعة = ${nf(m)} ${l.unit}` : `${nf(m)} ${l.unit}`;
-      return l.rate === "" ? head + " · السعر لاحقًا" : `${head} × ${fig(+l.rate)} دج`; };
+      return lineTotal(l) === null ? head + " · السعر لاحقًا" : `${head} × ${fig(moneyValue(l.rate))} دج`; };
     const addToList = (l) => { const key = customerType.value === "Company" ? "price_company" : "price_individual";
       state.subsheet = { type: "item", sub: 1, prefill: { item_name: l.text.trim(), uom: l.unit, category: l.category, [key]: l.rate } }; };
     watch(customerType, () => f.lines.forEach((l) => { if (l.auto) { const it = state.boot.items.find((x) => x.item_code === l.item_code); if (it) { l.rate = priceOf(it); l.auto = l.rate !== ""; } } }));
@@ -1004,26 +1059,29 @@ const BoardPanel = {
     const total = computed(() => (filled.value.length && filled.value.every((l) => lineTotal(l) !== null) ? filled.value.reduce((sum, l) => sum + lineTotal(l), 0) : null));
     async function save(openAfter) {
       error.value = null; onCustomerInput();
+      if (saving.value) return;
       if (!f.customer && !newName.value) return (error.value = "اكتب اسم العميل");
+      if (!f.customer && !validCustomerType(f.type)) return (error.value = "اختر نوع العميل");
+      if (!f.customer && !validPhone(f.phone)) return (error.value = "أدخل رقم هاتف صالحًا للتواصل");
       if (!filled.value.length) return (error.value = "اكتب ماذا يريد العميل");
-      miss.column = startColumns.value.length > 1 && !f.column; miss.status = boardStatuses.value.length > 0 && !f.status.length;
+      miss.column = startColumns.value.length > 0 && !f.column; miss.status = boardStatuses.value.length > 0 && !f.status.length;
       if (miss.column || miss.status) { nextTick(() => document.querySelector(".od-miss")?.scrollIntoView({ block: "center", behavior: "smooth" }));
         return (error.value = miss.column && miss.status ? "اختر العمود والحالة قبل الحفظ" : miss.column ? "اختر العمود الذي يبدأ فيه الطلب" : "اختر حالة واحدة على الأقل"); }
       if (filled.value.some((l) => !(+l.qty > 0))) return (error.value = "الكمية غير صحيحة");
-      if (filled.value.some((l) => l.rate !== "" && l.rate !== null && l.rate !== undefined && +parseAmount(l.rate) < 0)) return (error.value = "السعر لا يكون سالبًا");
-      if (total.value !== null && +f.advance > gross.value + 0.005) return (error.value = `التسبيق أكبر من مبلغ الطلب (${money(gross.value)})`);
       const noSize = filled.value.find((l) => (calcOf(l) === "area" && !(+l.width > 0 && +l.height > 0)) || (calcOf(l) === "length" && !(+l.length > 0)));
       if (noSize) return (error.value = `اكتب ${calcOf(noSize) === "area" ? "العرض والارتفاع" : "الطول"} للبند «${noSize.text.trim()}»`);
-      if (filled.value.some((l) => l.rate !== "" && !(+l.rate >= 0))) return (error.value = "السعر غير صحيح");
-      if (f.advance !== "" && !(+f.advance >= 0)) return (error.value = "التسبيق غير صحيح");
-      if (total.value !== null && +f.advance > total.value) return (error.value = "التسبيق أكبر من المجموع");
+      if (invalidLineRate.value) return (error.value = "السعر غير صحيح");
+      if (!(moneyValue(f.advance) >= 0)) return (error.value = "التسبيق غير صحيح");
+      const advance = cents(moneyValue(f.advance));
+      if (total.value !== null && advance > cents(gross.value)) return (error.value = `التسبيق أكبر من مبلغ الطلب (${money(gross.value)})`);
+      if (advance > 0 && !validMode(f.mode)) return (error.value = "اختر طريقة دفع التسبيق");
       saving.value = true;
       try {
         const res = await call("quick_order", { data: JSON.stringify({
           customer: f.customer?.name || null, subject: f.subject.trim(), new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, type: f.type },
-          lines: filled.value.map((l) => ({ text: l.text.trim(), item_code: l.item_code, qty: +l.qty, rate: l.rate === "" ? null : +l.rate,
+          lines: filled.value.map((l) => ({ text: l.text.trim(), item_code: l.item_code, qty: +l.qty, rate: readAmount(l.rate),
             unit: l.unit, width: +l.width || 0, height: +l.height || 0, length: +l.length || 0, pieces: +l.qty, category: l.category || null, material: l.material || null, per: +l.per || 1 })),
-          from_archive: f.from_archive || null, status: f.status, labels: f.labels, checklist: (f.checklist || []).map((c) => c.text), description: f.description || "", advance: +f.advance || 0, mode: f.mode, delivery_date: f.due, assignee: f.assignee, tags: f.tags, column: f.column,
+          from_archive: f.from_archive || null, status: f.status, labels: f.labels, checklist: (f.checklist || []).map((c) => c.text), description: f.description || "", advance, mode: advance > 0 ? f.mode : null, delivery_date: f.due, assignee: f.assignee, tags: f.tags, column: f.column,
         }) }, true);
         let coverUrl = "";
         if (res?.sales_order && queued.value.length) {
@@ -1040,7 +1098,7 @@ const BoardPanel = {
     const price = ref(""), busy = ref(false);
     const act = async (fn, msg) => { busy.value = true; error.value = null; try { await fn(); if (msg) toast(msg); emit("saved", o.value.name); } catch (e) { error.value = e.message; } finally { busy.value = false; } };
     const setAssignee = (p) => act(() => call("update_order", { name: o.value.name, assignee: o.value.assignee === p ? "" : p }, true));
-    const setPrice = () => (+price.value > 0 ? act(() => call("update_order", { name: o.value.name, price: +price.value }, true), "حُفظ السعر") : (error.value = "أدخل السعر"));
+    const setPrice = () => (moneyValue(price.value) > 0 ? act(() => call("update_order", { name: o.value.name, price: moneyValue(price.value) }, true), "حُفظ السعر") : (error.value = "أدخل السعر"));
     const toggleTag = (tg) => { const l = [...(o.value.tags || [])]; toggle(l, tg); act(() => call("set_tags", { name: o.value.name, tags: JSON.stringify(l) }, true)); };
     const pay = () => (state.sheet = { type: "payment", customer: { name: o.value.customer, customer_name: o.value.customer_name }, order: o.value.name });
     const next = computed(() => COLS[COLS.findIndex((c) => c[0] === o.value.column) + 1]);
@@ -1092,7 +1150,7 @@ const BoardPanel = {
     });
     watch(() => [JSON.stringify(draftPick(f)), newName.value], () => {
       if (props.edit) return;
-      if (hasContent()) store.set(DRAFT, { f: draftPick(f), newName: newName.value, at: Date.now() });
+      if (hasContent()) store.set(DRAFT, { version: DRAFT_VERSION, f: draftPick(f), newName: newName.value, at: Date.now() });
     });
     const useOtherDraft = () => { applyDraft(otherDraft.value); otherDraft.value = null; };
     const cancelNew = async () => { if (hasContent() && !(await ask("تجاهل هذا الطلب؟ ستُحذف المسودة المحفوظة."))) return; dropDraft(); emit("close"); };
@@ -1100,14 +1158,15 @@ const BoardPanel = {
     // an opened card saves itself: details right after a change, lines once every line is complete
     const sv = ref(""), svMsg = ref(""), ready = ref(false), timers = {};
     const later = (k, fn, ms) => { clearTimeout(timers[k]); timers[k] = setTimeout(fn, ms); };
+    const invalidLineRate = computed(() => filled.value.some((l) => !(moneyValue(l.rate) >= 0)));
     const linesPayload = () => JSON.stringify(filled.value.map((l) => ({ text: l.text.trim(), item_code: l.item_code, qty: +l.qty,
-      rate: l.rate === "" ? null : +l.rate, unit: l.unit, width: +l.width || 0, height: +l.height || 0, length: +l.length || 0, pieces: +l.qty, category: l.category || null, material: l.material || null, per: +l.per || 1 })));
+      rate: readAmount(l.rate), unit: l.unit, width: +l.width || 0, height: +l.height || 0, length: +l.length || 0, pieces: +l.qty, category: l.category || null, material: l.material || null, per: +l.per || 1 })));
     let lastLines = "";
     const run = async (fn) => { sv.value = "saving"; try { await fn(); sv.value = "saved"; svMsg.value = ""; state.rev++; } catch (e) { sv.value = "error"; svMsg.value = e.message; } };
     const saveMeta = () => run(() => call("update_card", { name: props.edit, changes: JSON.stringify({ title: f.subject.trim() || props.edit, status: f.status, labels: f.labels, members: members.value, description: f.description, checklist: f.checklist, due_time: f.due ? f.due_time || "" : "", due: f.due || null }) }, true));
     const saveLinesNow = () => {
       if (ro.value || !ready.value) return;
-      const bad = !filled.value.length ? "أبقِ بندًا واحدًا على الأقل" : filled.value.some((l) => !(+l.qty > 0)) ? "الكمية غير صحيحة"
+      const bad = !filled.value.length ? "أبقِ بندًا واحدًا على الأقل" : invalidLineRate.value ? "السعر غير صحيح" : filled.value.some((l) => !(+l.qty > 0)) ? "الكمية غير صحيحة"
         : (() => { const x = filled.value.find((l) => (calcOf(l) === "area" && !(+l.width > 0 && +l.height > 0)) || (calcOf(l) === "length" && !(+l.length > 0))); return x ? `أكمل مقاس البند «${x.text.trim()}»` : ""; })() || "";
       if (bad) { sv.value = "pending"; svMsg.value = bad; return; }
       const p = linesPayload(); if (p === lastLines) return;
@@ -1159,7 +1218,7 @@ const BoardPanel = {
     const addComment = async () => { if (!comment.value.trim()) return; try { ed.value = await call("add_comment", { name: props.edit, text: comment.value }, true); comment.value = ""; } catch (e) { toast(e.message, "error"); } };
     const materials = () => offerMaterials(props.edit);
     const copyPath = async () => { try { await navigator.clipboard.writeText(ed.value.folder); toast("نُسخ مسار المجلد"); } catch { /* selectable */ } };
-    watch(() => linesPayload(), () => { if (ready.value) later("lines", saveLinesNow, 900); });
+    watch(() => [linesPayload(), invalidLineRate.value], () => { if (ready.value) later("lines", saveLinesNow, 900); });
     let colRevert = false;
     watch(() => f.column, async (c, old) => { if (colRevert) { colRevert = false; return; } if (!(ready.value && c && old && c !== old)) return;
       const target = boardCols.value.find((x) => x.id === c);
@@ -1205,6 +1264,7 @@ const BoardPanel = {
     async function saveEdit() {
       error.value = null; const d = ed.value; if (!d) return;
       if (!filled.value.length) return (error.value = "أبقِ بندًا واحدًا على الأقل");
+      if (invalidLineRate.value) return (error.value = "السعر غير صحيح");
       if (filled.value.some((l) => !(+l.qty > 0))) return (error.value = "الكمية غير صحيحة");
       const noSize = filled.value.find((l) => (calcOf(l) === "area" && !(+l.width > 0 && +l.height > 0)) || (calcOf(l) === "length" && !(+l.length > 0)));
       if (noSize) return (error.value = `اكتب ${calcOf(noSize) === "area" ? "العرض والارتفاع" : "الطول"} للبند «${noSize.text.trim()}»`);
@@ -1214,7 +1274,7 @@ const BoardPanel = {
         changes.due = f.due || null;
         await call("update_card", { name: d.name, changes: JSON.stringify(changes) }, true);
         if (!locked.value) await call("update_lines", { name: d.name, lines: JSON.stringify(filled.value.map((l) => ({ text: l.text.trim(), item_code: l.item_code, qty: +l.qty,
-          rate: l.rate === "" ? null : +l.rate, unit: l.unit, width: +l.width || 0, height: +l.height || 0, length: +l.length || 0, pieces: +l.qty, category: l.category || null, material: l.material || null, per: +l.per || 1 }))) }, true);
+          rate: readAmount(l.rate), unit: l.unit, width: +l.width || 0, height: +l.height || 0, length: +l.length || 0, pieces: +l.qty, category: l.category || null, material: l.material || null, per: +l.per || 1 }))) }, true);
         if (f.column && f.column !== d.column) await call("move_card", { name: d.name, column: f.column }, true);
         toast("حُفظت التعديلات"); emit("saved", d.name);
       } catch (e) { error.value = e.message; } finally { saving.value = false; }
@@ -1224,7 +1284,8 @@ const BoardPanel = {
     const taxRate = computed(() => (+state.boot.tva_rate > 0 && !credit.value?.tva_exempt ? +state.boot.tva_rate : 0));
     const tax = computed(() => Math.round(priced.value * taxRate.value) / 100);
     const gross = computed(() => priced.value + tax.value);
-    const remain = computed(() => gross.value - (editing.value ? paid.value : (+f.advance || 0)));
+    const advanceValue = computed(() => cents(moneyValue(f.advance)));
+    const remain = computed(() => gross.value - (editing.value ? paid.value : advanceValue.value));
     const popular = computed(() => (state.boot.items || []).filter((it) => it.item_code !== "SRV-GENERAL").slice(0, 3));
     const tpls = ref([]), tplOn = ref(null);
     onMounted(async () => { if (props.mode === "new") { try { tpls.value = await call("card_templates"); } catch { /* none */ } } });
@@ -1242,7 +1303,7 @@ const BoardPanel = {
     const addFrom = (it) => { const last = f.lines[f.lines.length - 1]; const l = last && !last.text.trim() ? last : (f.lines.push(newLine()), f.lines[f.lines.length - 1]); pick(l, it); };
     const initialOf = (t) => (String(t || "?").trim()[0] || "?").toUpperCase();
     const folderHint = () => setTimeout(() => toast("إن لم يُفتح المجلد فأداة «فتح المجلد» غير مثبتة على هذا الحاسوب — استعمل «نسخ المسار»"), 1500);
-    return { recent, purgeIt, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { recent, purgeIt, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
@@ -1293,7 +1354,7 @@ const BoardPanel = {
             <div v-else class="f"><label for="qo-customer" :class="{'sr-only': !editing}">العميل</label><CustomerField v-model="f.customer" @input="onCustomerInput"/>
               <div v-if="!editing && !f.customer && !newName && recent.length" class="r3-recent"><span class="m">الأخيرون:</span><button v-for="c in recent" :key="c.name" type="button" class="r3-chip" @click="f.customer = c; pickCust = false">{{ c.customer_name }}</button></div>
               <div v-if="!f.customer && newName" class="bd-newc"><span class="m hint">سيُنشأ عميل جديد عند الحفظ</span><div class="bd-newc-row">
-                <input class="input" v-model="f.phone" inputmode="tel" dir="ltr" placeholder="الهاتف (اختياري)" aria-label="هاتف العميل الجديد">
+                <input class="input" v-model="f.phone" type="tel" dir="ltr" placeholder="الهاتف (مطلوب)" aria-label="هاتف العميل الجديد" required>
                 <div class="seg" role="group" aria-label="نوع العميل"><button type="button" :aria-pressed="f.type==='Individual'" @click="f.type='Individual'">فرد</button><button type="button" :aria-pressed="f.type==='Company'" @click="f.type='Company'">مؤسسة</button></div></div></div></div>
             <div v-if="credit && credit.note" class="sh-note warn">ملاحظة العميل: {{ credit.note }}</div>
             <div v-if="credit && credit.limit && (credit.over || credit.owes + (total || 0) > credit.limit)" class="sc2-alert" role="alert">سقف دين هذا العميل {{ fig(credit.limit) }} دج: عليه الآن {{ fig(credit.owes) }}<template v-if="total"> ومع هذا الطلب {{ fig(credit.owes + total) }}</template>، أي تجاوز بـ {{ fig(credit.owes + (total || 0) - credit.limit) }} دج.</div>
@@ -1322,7 +1383,7 @@ const BoardPanel = {
                     <div v-if="calcOf(l) === 'area'" class="lb-size"><input class="input lb-in num" :class="{miss: !(+l.width > 0)}" inputmode="decimal" v-model="l.width" placeholder="العرض" :aria-label="'العرض ' + (i + 1)"><span>×</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" placeholder="الارتفاع" :aria-label="'الارتفاع ' + (i + 1)"></div>
                     <div v-else-if="calcOf(l) === 'length'" class="lb-size"><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" placeholder="الطول" :aria-label="'الطول ' + (i + 1)"></div></div>
                   <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" inputmode="decimal" v-model="l.qty"></label>
-                  <label v-if="!worker" class="lb-c"><span>سعر الوحدة</span><input class="input lb-in num" inputmode="decimal" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا"></label>
+                  <label v-if="!worker" class="lb-c"><span>سعر الوحدة</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا"></label>
                   <div v-if="!worker && ((editing && l.text.trim()) || lineTotal(l) !== null || (l.rate !== '' && calcOf(l) !== 'count' && l.text.trim()))" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
                 </div>
                 <div v-if="!worker && ((lineCalc(l) && (editing || calcOf(l) !== 'count' || l.rate !== '')) || (l.text.trim() && !l.item_code && state.boot.can.prices))" class="lb-calc"><span v-if="editing || calcOf(l) !== 'count' || l.rate !== ''">{{ lineCalc(l) }}</span>
@@ -1349,7 +1410,7 @@ const BoardPanel = {
               <div v-if="unpriced - noSize > 0"><span>بنود بلا سعر</span><span>{{ unpriced - noSize }}</span></div>
               <div v-if="noSize"><span>بنود ينقصها المقاس أو الكمية</span><span class="warn">{{ noSize }}</span></div>
               <div v-if="editing && paid > 0.005"><span>المدفوع</span><span class="num od-ok">− {{ money(paid) }}</span></div>
-              <div v-else-if="!editing && +f.advance > 0"><span>التسبيق</span><span class="num od-ok">− {{ money(+f.advance) }}</span></div>
+              <div v-else-if="!editing && advanceValue > 0"><span>التسبيق</span><span class="num od-ok">− {{ money(advanceValue) }}</span></div>
               <div class="od-g-row"><span>الباقي على العميل</span><span class="num">{{ money(Math.max(0, remain)) }}</span></div></div></div>
           </section>
 
@@ -1402,8 +1463,8 @@ const BoardPanel = {
             <div v-if="unpriced - noSize > 0" class="r3-sl"><span>بنود بلا سعر</span><b>{{ unpriced - noSize }}</b></div>
             <div v-if="noSize" class="r3-sl warn"><span>ينقصها المقاس أو الكمية</span><b>{{ noSize }}</b></div>
             <div class="r3-sl"><span>التسليم</span><b>{{ f.due ? dueWord(f.due) : 'بلا موعد' }}</b></div>
-            <div v-if="+f.advance > 0" class="r3-sl"><span>التسبيق</span><b class="num">− {{ money(+f.advance) }}</b></div>
-            <template v-if="filled.length > unpriced || +f.advance > 0">
+            <div v-if="advanceValue > 0" class="r3-sl"><span>التسبيق</span><b class="num">− {{ money(advanceValue) }}</b></div>
+            <template v-if="filled.length > unpriced || advanceValue > 0">
               <div class="r3-tot"><span>الإجمالي</span><b class="num">{{ money(gross) }}</b></div>
               <div class="r3-sl"><span>الباقي بعد التسبيق</span><b class="num">{{ money(Math.max(0, remain)) }}</b></div></template></div></section>
           <section class="od-card"><div class="od-ch"><Icon name="calendar" :size="18"/><b>التسليم</b></div><div class="od-pad">
@@ -1412,7 +1473,7 @@ const BoardPanel = {
             <div class="od-due"><input type="date" class="input" v-model="f.due" :min="editing ? null : isoIn(0)" aria-label="تاريخ التسليم"><input v-if="editing" type="time" class="input od-time" v-model="f.due_time" aria-label="الساعة"></div>
             <span v-if="editing && f.due && daysFromToday(f.due) < 0 && !(ed && ed.per_delivered >= 100)" class="od-late">متأخر {{ -daysFromToday(f.due) }} {{ -daysFromToday(f.due) <= 10 ? 'أيام' : 'يومًا' }}</span>
             <div v-if="editing && ed" class="cl-fgroup"><span>العمود</span><ListPicker v-model="f.column" :list="boardCols" value-key="id" noun="عمود" :adapter="colAd" :is-disabled="colOff" move-note="طلباته تنتقل إلى"/></div>
-            <div v-if="startColumns.length > 1 && !editing" class="cl-fgroup" :class="{'od-miss': miss.column && !f.column}"><span>يبدأ في عمود <b class="od-req">*</b></span><ListPicker id="qo-column" v-model="f.column" :list="startColumns" value-key="id" noun="عمود" placeholder="اختر العمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
+            <div v-if="startColumns.length && !editing" class="cl-fgroup" :class="{'od-miss': miss.column && !f.column}"><span>يبدأ في عمود <b class="od-req">*</b></span><ListPicker id="qo-column" v-model="f.column" :list="startColumns" value-key="id" noun="عمود" placeholder="اختر العمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
               <em v-if="miss.column && !f.column" class="od-misstxt">اختر العمود الذي يبدأ فيه الطلب</em></div></div></section>
           <section v-if="editing && ed && !worker" class="od-card"><div class="od-ch"><Icon name="wallet" :size="18"/><b>المال</b><span class="m od-r">{{ ed.price_pending ? 'السعر غير محدد' : 'المجموع ' + money(ed.grand_total) }}</span></div><div class="od-pad">
             <div v-if="ed.price_pending" class="od-money"><span class="m">يُحدد المستحق بعد تسعير كل البنود</span><b>بلا سعر</b></div>
@@ -1434,8 +1495,8 @@ const BoardPanel = {
             <button v-if="ed.materials_pending" type="button" class="cl-btn sm" @click="materials">خصم مواد الطلب من المخزون</button></div></section>
 
           <section v-else-if="state.boot.can.payment" class="od-card"><div class="od-ch"><span v-if="editing" class="r3-k">4</span><b>التسبيق</b></div><div class="od-pad">
-            <div class="unit-wrap"><input id="qo-adv" class="input num" inputmode="decimal" v-model="f.advance" placeholder="0" aria-label="التسبيق"><span class="u">دج</span></div>
-            <div v-if="+f.advance > 0" class="bd-chips"><button v-for="m in state.boot.modes" :key="m.value" type="button" class="bd-chip" :aria-pressed="f.mode === m.value" @click="f.mode = m.value">{{ m.label }}</button></div></div></section>
+            <div class="unit-wrap"><input data-amount inputmode="text" id="qo-adv" class="input num" v-model="f.advance" placeholder="0" aria-label="التسبيق"><span class="u">دج</span></div>
+            <div v-if="advanceValue > 0" class="bd-chips"><button v-for="m in state.boot.modes" :key="m.value" type="button" class="bd-chip" :aria-pressed="f.mode === m.value" @click="f.mode = m.value">{{ m.label }}</button></div></div></section>
           <section class="od-card"><div class="od-ch"><Icon name="users" :size="18"/><b>من يعمل عليه؟</b></div><div class="od-pad">
             <template v-if="editing"><button v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="members.includes(p)" @click="flipMember(p)"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="members.includes(p)" class="tm-tick">✓</span></button></template>
             <button v-else v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="f.assignee === p" @click="f.assignee = f.assignee === p ? '' : p"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="f.assignee === p" class="tm-tick">✓</span></button>
@@ -1481,7 +1542,7 @@ const BoardPanel = {
         <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="$emit('close')"><Icon name="x"/></button></div>
       <div class="bd-tags"><button v-for="q in QUICK_TAGS" :key="q[0]" type="button" class="qtag" :class="['tg-' + q[1], {on: (o.tags||[]).includes(q[0])}]" :aria-pressed="(o.tags||[]).includes(q[0])" :disabled="busy" @click="toggleTag(q[0])">{{ (o.tags||[]).includes(q[0]) ? '✓ ' : '' }}{{ q[0] }}</button></div>
       <div v-if="o.price_pending" class="bd-box warn"><label for="op-price" class="strong">لم يُحدَّد السعر بعد</label>
-        <div class="row" style="gap:8px"><div class="unit-wrap" style="flex:1"><input id="op-price" class="input num" inputmode="decimal" v-model="price" placeholder="0"><span class="u">دج</span></div><button type="button" class="cl-btn primary" :disabled="busy" @click="setPrice">حفظ</button></div></div>
+        <div class="row" style="gap:8px"><div class="unit-wrap" style="flex:1"><input data-amount inputmode="text" id="op-price" class="input num" v-model="price" placeholder="0"><span class="u">دج</span></div><button type="button" class="cl-btn primary" :disabled="busy" @click="setPrice">حفظ</button></div></div>
       <div v-else class="bd-sums">
         <div><span class="m">السعر</span><span class="money strong">{{ money(o.grand_total) }}</span></div>
         <div><span class="m">دفع</span><span class="money">{{ money(o.paid) }}</span></div>
@@ -1606,7 +1667,7 @@ const CostSection = {
     const costTypes = computed(() => state.boot.lists.cost_types);
     const typeOptions = (l) => (costTypes.value.some((c) => c.value === l.cost_type) ? costTypes.value : [...costTypes.value, { value: l.cost_type, label: l.cost_type }]);
     const isMaterial = (l) => l.cost_type === "Matière" || costTypes.value.some((c) => c.value === l.cost_type && c.material);
-    const amount = (l) => (+l.qty || 0) * (+l.rate || 0) * (isMaterial(l) ? 1 + (+d.value.waste_percent || 0) / 100 : 1);
+    const amount = (l) => (+l.qty || 0) * (moneyValue(l.rate) || 0) * (isMaterial(l) ? 1 + (+d.value.waste_percent || 0) / 100 : 1);
     const total = computed(() => d.value.lines.reduce((sum, l) => sum + amount(l), 0));
     const unit = computed(() => (+d.value.qty ? total.value / +d.value.qty : 0));
     const missing = computed(() => d.value.lines.filter((l) => l.description.trim() && (l.rate === "" || l.rate === null)).length);
@@ -1615,7 +1676,12 @@ const CostSection = {
     const suggested = computed(() => { const m = +target.value; return m >= 0 && m < 100 && total.value ? Math.ceil(total.value / (1 - m / 100)) : null; });
     const save = async () => {
       busy.value = true; error.value = null;
-      try { d.value = await call("save_card_cost", { name: props.name, data: JSON.stringify({ qty: d.value.qty, waste_percent: d.value.waste_percent, lines: d.value.lines }) }, true); toast("حُفظت التكلفة"); }
+      try {
+        if (d.value.lines.some((l) => !(moneyValue(l.rate) >= 0))) throw new Error("سعر غير صحيح");
+        const lines = d.value.lines.map((l) => ({ ...l, rate: readAmount(l.rate) }));
+        d.value = await call("save_card_cost", { name: props.name, data: JSON.stringify({ qty: d.value.qty, waste_percent: d.value.waste_percent, lines }) }, true);
+        toast("حُفظت التكلفة");
+      }
       catch (e) { error.value = e.message; } finally { busy.value = false; }
     };
     load();
@@ -1630,7 +1696,7 @@ const CostSection = {
           <ListPicker v-model="l.cost_type" :list="typeOptions(l)" list-key="cost_types" value-key="value" label-key="label" noun="نوع" title="أنواع التكلفة"/>
           <input class="input" v-model="l.description" aria-label="البند" placeholder="البند، مثل: ورق 350غ">
           <input class="input num" inputmode="decimal" v-model="l.qty" aria-label="الكمية" placeholder="الكمية">
-          <input class="input num" inputmode="decimal" v-model="l.rate" aria-label="سعر الوحدة" placeholder="السعر">
+          <input data-amount inputmode="text" class="input num" v-model="l.rate" aria-label="سعر الوحدة" placeholder="السعر">
           <button type="button" class="cl-btn icon ghost" :aria-label="'حذف ' + (l.description || 'البند')" @click="d.lines.splice(i, 1)">×</button>
         </div>
         <div class="cost-opts"><label><span class="m">الكمية المنتجة</span><input class="input num" inputmode="decimal" v-model="d.qty"></label>
@@ -2992,7 +3058,7 @@ const CustomerSheet2 = {
   props: ["opts"], components: { Icon, Avatar },
   setup(props) {
     const editing = !!props.opts.name;
-    const f = reactive({ name: props.opts.name || null, customer_name: "", customer_type: "Individual", mobile_no: "", email_id: "", address: "", city: "",
+    const f = reactive({ name: props.opts.name || null, customer_name: "", customer_type: "", mobile_no: "", email_id: "", address: "", city: "",
       nif: "", rc: "", nis: "", ai: "", contacts: [], credit_limit: "", tags: [], note: "", tva_exempt: 0, doc_lang: "ar" });
     const tags = ref([]), ready = ref(!editing), saving = ref(false), error = ref(null), attempted = ref(false);
     onMounted(async () => {
@@ -3010,8 +3076,10 @@ const CustomerSheet2 = {
     });
     const company = computed(() => f.customer_type === "Company");
     const errs = computed(() => ({ name: !f.customer_name.trim() ? "اكتب اسم العميل" : null,
+      phone: validPhone(f.mobile_no) ? null : "أدخل رقم هاتف صالحًا للتواصل",
+      type: validCustomerType(f.customer_type) ? null : "اختر نوع العميل",
       email: f.email_id && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email_id) ? "البريد غير صالح" : null,
-      limit: f.credit_limit !== "" && !(+f.credit_limit >= 0) ? "السقف غير صحيح" : null }));
+      limit: !(moneyValue(f.credit_limit) >= 0) ? "السقف غير صحيح" : null }));
     const toggleTag = (id) => { const i = f.tags.indexOf(id); if (i >= 0) f.tags.splice(i, 1); else f.tags.push(id); };
     // the manager adds, renames, recolours or removes a customer tag here (same list as the customers page)
     const canTag = computed(() => state.boot.role === "manager"), tagMode = ref(false), tagEd = ref(null), tagBusy = ref(false);
@@ -3028,10 +3096,10 @@ const CustomerSheet2 = {
     onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     async function save() {
       attempted.value = true; error.value = null;
-      if (errs.value.name || errs.value.email || errs.value.limit) return;
+      if (saving.value || Object.values(errs.value).some(Boolean)) return;
       saving.value = true;
       try {
-        const name = await call("save_customer2", { data: JSON.stringify({ ...f, credit_limit: f.credit_limit === "" ? 0 : +f.credit_limit,
+        const name = await call("save_customer2", { data: JSON.stringify({ ...f, credit_limit: moneyValue(f.credit_limit),
           contact_person: f.contacts[0]?.name || "" }) }, true);
         toast(editing ? "حُفظ العميل" : "أُضيف العميل"); close(); state.rev++;
         if (!editing) go("/customers?c=" + encodeURIComponent(name));
@@ -3042,14 +3110,16 @@ const CustomerSheet2 = {
   },
   template: `
   <div class="overlay tm-overlay" @click.self="close">
-    <form class="tm cs2" role="dialog" aria-modal="true" :aria-label="editing ? 'تعديل العميل' : 'عميل جديد'" novalidate @submit.prevent="save">
+    <form class="tm cs2 customer-editor" role="dialog" aria-modal="true" :aria-label="editing ? 'تعديل العميل' : 'عميل جديد'" novalidate @submit.prevent="save">
       <div class="cs2-head"><b>{{ editing ? 'تعديل العميل' : 'عميل جديد' }}</b><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
       <div v-if="!ready" class="tm-loading">جارٍ التحميل…</div>
       <div v-else class="cs2-body">
-        <div class="cs2-f cs2-typef"><span class="m">النوع</span><div class="cl-seg cs2-type" role="group" aria-label="نوع العميل"><button type="button" :aria-pressed="!company" @click="f.customer_type = 'Individual'">فرد</button><button type="button" :aria-pressed="company" @click="f.customer_type = 'Company'">مؤسسة</button></div></div>
-        <section class="cs2-sec"><b>المعلومات</b>
-          <div class="cs2-row"><label class="cs2-f grow2"><span class="m">{{ company ? 'اسم المؤسسة' : 'الاسم' }}</span><input id="c2-name" class="input" v-model="f.customer_name" :aria-invalid="attempted && !!errs.name"><span v-if="attempted && errs.name" class="err">{{ errs.name }}</span></label>
-            <label class="cs2-f"><span class="m">الهاتف</span><input class="input" v-model="f.mobile_no" inputmode="tel" dir="ltr"></label></div>
+        <section class="cs2-sec"><div class="customer-editor-heading"><b>بيانات العميل</b>
+          <label class="customer-editor-type"><span>نوع العميل <em aria-hidden="true">*</em></span><select class="input" v-model="f.customer_type" required :aria-invalid="attempted && !!errs.type">
+            <option value="" disabled>اختر النوع</option><option value="Individual">فرد</option><option value="Company">مؤسسة</option></select></label></div>
+          <span v-if="attempted && errs.type" class="err">{{ errs.type }}</span>
+          <div class="cs2-row customer-identity"><label class="cs2-f grow2"><span>{{ company ? 'اسم المؤسسة' : 'الاسم' }} <em aria-hidden="true">*</em></span><input id="c2-name" class="input" v-model="f.customer_name" required :aria-invalid="attempted && !!errs.name"><span v-if="attempted && errs.name" class="err">{{ errs.name }}</span></label>
+            <label class="cs2-f"><span>الهاتف <em aria-hidden="true">*</em></span><input class="input" v-model="f.mobile_no" type="tel" dir="ltr" required :aria-invalid="attempted && !!errs.phone"><span v-if="attempted && errs.phone" class="err">{{ errs.phone }}</span></label></div>
           <div class="cs2-row"><label class="cs2-f"><span class="m">البريد</span><input class="input" v-model="f.email_id" type="email" dir="ltr" :aria-invalid="attempted && !!errs.email"><span v-if="attempted && errs.email" class="err">{{ errs.email }}</span></label>
             <label class="cs2-f grow2"><span class="m">العنوان</span><input class="input" v-model="f.address"></label>
             <label class="cs2-f"><span class="m">المدينة</span><input class="input" v-model="f.city"></label></div>
@@ -3067,7 +3137,7 @@ const CustomerSheet2 = {
           <button type="button" class="tm-pop-add" style="border:0;padding:2px 0" @click="f.contacts.push({name: '', role: '', phone: ''})">+ إضافة شخص</button>
         </section>
         <section class="cs2-sec"><b>للفريق</b>
-          <div class="cs2-row"><label class="cs2-f"><span class="m">سقف الدين</span><div class="unit-wrap"><input class="input num" v-model="f.credit_limit" inputmode="decimal" placeholder="بلا سقف"><span class="u">دج</span></div><span v-if="attempted && errs.limit" class="err">{{ errs.limit }}</span></label>
+          <div class="cs2-row"><label class="cs2-f"><span class="m">سقف الدين</span><div class="unit-wrap"><input data-amount inputmode="text" class="input num" v-model="f.credit_limit" placeholder="بلا سقف"><span class="u">دج</span></div><span v-if="attempted && errs.limit" class="err">{{ errs.limit }}</span></label>
             <div v-if="tags.length || canTag" class="cs2-f grow2"><span class="m">التصنيف</span><div class="bd-chips">
               <template v-for="tg in tags" :key="tg.id"><button type="button" class="tl tl-btn" :class="{on: f.tags.includes(tg.id)}" :aria-pressed="f.tags.includes(tg.id)" @click="toggleTag(tg.id)"><i :style="{background: tg.color}"></i>{{ tg.name }}</button>
                 <template v-if="canTag"><button type="button" class="lp-ed" :aria-label="'تعديل ' + tg.name" title="تعديل" @click="editCTag(tg)"><Icon name="edit" :size="13"/></button><button type="button" class="lp-ed lp-rm" :aria-label="'حذف ' + tg.name" title="حذف" @click="editCTag(tg); saveCTag(true)"><Icon name="trash" :size="13"/></button></template></template>
@@ -3076,7 +3146,9 @@ const CustomerSheet2 = {
                 <div class="lp-sw" role="group" aria-label="اللون"><button v-for="c in BOARD_COLORS" :key="c" type="button" :aria-pressed="tagEd.color === c" :aria-label="c" :style="{background: c}" @click="tagEd.color = c"></button></div>
                 <div class="btn-row lp-btns"><button v-if="tagEd.id" type="button" class="cl-btn sm lp-del" :disabled="tagBusy" @click="saveCTag(true)">حذف</button><span class="spacer"></span><button type="button" class="cl-btn sm" @click="tagEd = null">إلغاء</button><button type="button" class="cl-btn sm primary" :disabled="tagBusy || !tagEd.name.trim()" @click="saveCTag(false)">حفظ</button></div></div></div></div>
           <label class="cs2-f"><span class="m">ملاحظة ثابتة</span><textarea class="input" v-model="f.note" rows="2"></textarea></label>
-          <div class="bs-deliver" style="gap:8px"><span>لغة الوثائق</span><div class="seg" role="group" aria-label="لغة وثائق العميل"><button type="button" :aria-pressed="f.doc_lang !== 'fr'" @click="f.doc_lang = 'ar'">العربية</button><button type="button" :aria-pressed="f.doc_lang === 'fr'" @click="f.doc_lang = 'fr'">Français</button></div></div>
+        </section>
+        <section class="cs2-sec"><b>الفوترة والضرائب</b>
+          <div class="bs-deliver" style="gap:8px"><span>لغة طباعة المستندات</span><div class="seg" role="group" aria-label="لغة وثائق العميل"><button type="button" :aria-pressed="f.doc_lang !== 'fr'" @click="f.doc_lang = 'ar'">العربية</button><button type="button" :aria-pressed="f.doc_lang === 'fr'" @click="f.doc_lang = 'fr'">Français</button></div></div>
           <label class="bs-deliver"><input type="checkbox" :checked="!!f.tva_exempt" @change="f.tva_exempt = $event.target.checked ? 1 : 0">معفى من TVA</label>
         </section>
         <div v-if="error" class="alert error" role="alert">{{ error }}</div>
@@ -3092,11 +3164,13 @@ const BoxPage = {
     const { s, load } = useLoad(() => call("my_box"));
     onMounted(load); watch(() => state.rev, load);
     const ho = ref(null);
-    const open = () => (ho.value = { counted: s.data ? +(+s.data.balance).toFixed(2) : "", reason: "", busy: false, err: null });
-    const counted = computed(() => parseAmount(ho.value?.counted ?? "") || 0);
-    const diff = computed(() => (s.data && ho.value ? Math.round((counted.value - s.data.balance) * 100) / 100 : 0));
-    const send = async () => { const h = ho.value; h.busy = true; h.err = null;
-      try { await call("hand_over", { counted: counted.value, reason: h.reason }, true); toast("أُرسل التسليم إلى المدير"); ho.value = null; await load(); }
+    const open = () => (ho.value = { counted: "", reason: "", busy: false, err: null });
+    const counted = computed(() => readAmount(ho.value?.counted));
+    const diff = computed(() => (s.data && counted.value !== null && counted.value >= 0 ? cents(counted.value - s.data.balance) : null));
+    const send = async () => { const h = ho.value;
+      if (h.busy || counted.value === null || !(counted.value >= 0)) return;
+      h.busy = true; h.err = null;
+      try { await call("hand_over", { counted: cents(counted.value), reason: h.reason }, true); toast("أُرسل التسليم إلى المدير"); ho.value = null; await load(); }
       catch (e) { h.err = e.message; } finally { if (ho.value) ho.value.busy = false; } };
     const when = (at) => ago(String(at).replace(" ", "T"));
     return { s, ho, open, counted, diff, send, when, money, date };
@@ -3121,12 +3195,12 @@ const BoxPage = {
       <div class="sh-head"><div><h2>تسليم الصندوق</h2><span class="muted">إلى المدير</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="ho = null"><Icon name="x" :size="18"/></button></div>
       <div class="f2-body"><div class="f2-main">
         <div v-if="ho.err" class="alert error">{{ ho.err }}</div>
-        <div class="field f2-amt"><label for="bx-c">في يدك فعلًا</label><input id="bx-c" class="input num" inputmode="decimal" v-model="ho.counted"></div>
+        <div class="field f2-amt"><label for="bx-c">في يدك فعلًا</label><input data-amount inputmode="text" id="bx-c" class="input num" v-model="ho.counted"></div>
         <div v-if="Math.abs(diff) >= 0.01" class="field"><label for="bx-r">سبب الفرق</label><input id="bx-r" class="input" v-model="ho.reason" placeholder="مثلًا: أرجعت الباقي لزبون"></div>
       </div>
       <aside class="f2-side"><div><span class="k">المسجّل</span><span class="v">{{ money(s.data.balance) }}</span></div><div><span class="k">تحصيلات</span><span class="v sm">{{ s.data.collections.length }}</span></div>
-        <div><span class="k">{{ Math.abs(diff) < 0.01 ? 'الفرق' : diff < 0 ? 'ينقص' : 'يزيد' }}</span><span class="v" :class="Math.abs(diff) < 0.01 ? 'ok' : 'bad'">{{ Math.abs(diff) < 0.01 ? 'مطابق' : money(Math.abs(diff)) }}</span></div></aside></div>
-      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="ho.busy || counted < 0">إرسال للمدير</button><button type="button" class="cl-btn" @click="ho = null">إلغاء</button></div>
+        <div><span class="k">{{ Math.abs(diff) < 0.01 ? 'الفرق' : diff < 0 ? 'ينقص' : 'يزيد' }}</span><span v-if="diff === null" class="v">—</span><span v-else class="v" :class="Math.abs(diff) < 0.01 ? 'ok' : 'bad'">{{ Math.abs(diff) < 0.01 ? 'مطابق' : money(Math.abs(diff)) }}</span></div></aside></div>
+      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="ho.busy || counted === null || !(counted >= 0)">إرسال للمدير</button><button type="button" class="cl-btn" @click="ho = null">إلغاء</button></div>
     </form></div>
   </div>`,
 };
@@ -3259,38 +3333,38 @@ const SimpleMoney = {
     const panelTitles = { closing: "إغلاق الصندوق", detail: "تفاصيل الحركة", cancel: "إلغاء الدفعة", cheque: "تحصيل الصك", handover: "مراجعة تسليم الصندوق", reject: "رفض التسليم" };
     const panelTitle = computed(() => panel.value?.type === "movement" ? movements.find(([key]) => key === panel.value.kind)?.[1] : panelTitles[panel.value?.type]);
     const openMovement = (kind) => {
-      const first = funds.value[0]?.name;
-      const selected = fundSel.value || first;
-      openPanel({ type: "movement", kind, from: selected, to: kind === "deposit" ? selected : funds.value.find((f) => f.name !== selected)?.name || selected, amount: "", note: "" });
+      const selected = fundSel.value || "";
+      openPanel({ type: "movement", kind, from: kind === "deposit" ? "" : selected, to: kind === "deposit" ? selected : "", amount: "", note: "" });
     };
     const validMovement = computed(() => {
       const t = panel.value;
-      if (!t || !(parseAmount(t.amount) > 0)) return false;
+      if (!t || !(moneyValue(t.amount) >= 0.005)) return false;
       return t.kind === "transfer" ? t.from && t.to && t.from !== t.to : t.kind === "withdraw" ? t.from : t.to;
     });
     const saveMovement = () => {
       if (!validMovement.value) return;
-      const t = panel.value, amount = parseAmount(t.amount);
+      const t = panel.value, amount = cents(moneyValue(t.amount));
       if (t.kind === "transfer") return perform("transfer_funds", { from_account: t.from, to_account: t.to, amount, note: t.note }, "تم التحويل");
       return perform("owner_move", { kind: t.kind, account: t.kind === "withdraw" ? t.from : t.to, amount, note: t.note }, t.kind === "withdraw" ? "سُجّل السحب الشخصي" : "سُجّل الإيداع");
     };
 
     const cashFunds = computed(() => funds.value.filter((f) => f.type === "Cash"));
     const openClose = () => {
-      const account = cashFunds.value.find((f) => f.name === fundSel.value) || cashFunds.value[0];
-      if (account) openPanel({ type: "closing", account: account.name, counted: "", note: "" });
+      if (!cashFunds.value.length) return;
+      const account = cashFunds.value.find((f) => f.name === fundSel.value);
+      openPanel({ type: "closing", account: account?.name || "", counted: "", note: "" });
     };
-    const expected = computed(() => cashFunds.value.find((f) => f.name === panel.value?.account)?.balance ?? 0);
+    const expected = computed(() => cashFunds.value.find((f) => f.name === panel.value?.account)?.balance ?? null);
     const validCount = computed(() => {
-      const value = panel.value?.counted?.trim();
-      return !!value && Number.isFinite(+value) && +value >= 0;
+      const value = readAmount(panel.value?.counted);
+      return expected.value !== null && value !== null && value >= 0;
     });
-    const difference = computed(() => validCount.value ? cents(+panel.value.counted - expected.value) : null);
+    const difference = computed(() => validCount.value ? cents(moneyValue(panel.value.counted) - expected.value) : null);
     const diffText = (value) => value == null ? "—" : cents(value) === 0 ? "مطابق" : (value < 0 ? "عجز " : "زيادة ") + money(Math.abs(value));
     const saveClosing = () => {
       if (!validCount.value) return;
       const { account, counted, note } = panel.value;
-      return perform("close_cash", { account, counted: +counted, note }, (result) => "أُغلق الصندوق · " + diffText(result.diff));
+      return perform("close_cash", { account, counted: cents(moneyValue(counted)), note }, (result) => "أُغلق الصندوق · " + diffText(result.diff));
     };
 
     const showMove = (item) => openPanel({ type: "detail", item });
@@ -3469,18 +3543,18 @@ const SimpleMoney = {
         <form v-if="panel.type === 'movement'" @submit.prevent="saveMovement">
           <div class="f2-body solo"><div class="f2-main">
             <label class="cl-fgroup"><span>نوع الحركة</span><select class="input" v-model="panel.kind"><option v-for="[key, label] in movements" :key="key" :value="key" :disabled="key === 'transfer' && funds.length < 2">{{ label }}</option></select></label>
-            <label v-if="panel.kind !== 'deposit'" class="cl-fgroup"><span>من</span><select class="input" v-model="panel.from"><option v-for="f in funds" :key="f.name" :value="f.name">{{ f.label }} · {{ money(f.balance) }}</option></select></label>
-            <label v-if="panel.kind !== 'withdraw'" class="cl-fgroup"><span>إلى</span><select class="input" v-model="panel.to"><option v-for="f in funds" :key="f.name" :value="f.name">{{ f.label }} · {{ money(f.balance) }}</option></select></label>
-            <label class="cl-fgroup f2-amt"><span>المبلغ</span><input class="input num" inputmode="decimal" v-model="panel.amount" placeholder="0"></label>
-            <p v-if="panel.kind === 'transfer' && panel.from === panel.to" class="money-form-help">اختر صندوقين مختلفين.</p>
+            <label v-if="panel.kind !== 'deposit'" class="cl-fgroup"><span>من</span><select class="input" v-model="panel.from" required><option value="" disabled>اختر الصندوق</option><option v-for="f in funds" :key="f.name" :value="f.name">{{ f.label }} · {{ money(f.balance) }}</option></select></label>
+            <label v-if="panel.kind !== 'withdraw'" class="cl-fgroup"><span>إلى</span><select class="input" v-model="panel.to" required><option value="" disabled>اختر الصندوق</option><option v-for="f in funds" :key="f.name" :value="f.name">{{ f.label }} · {{ money(f.balance) }}</option></select></label>
+            <label class="cl-fgroup f2-amt"><span>المبلغ</span><input data-amount inputmode="text" class="input num" v-model="panel.amount" placeholder="0"></label>
+            <p v-if="panel.kind === 'transfer' && panel.from && panel.from === panel.to" class="money-form-help">اختر صندوقين مختلفين.</p>
             <label class="cl-fgroup"><span>ملاحظة</span><input class="input" v-model="panel.note"></label>
           </div></div>
           <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !validMovement">{{ panel.kind === 'transfer' ? 'تحويل' : panel.kind === 'withdraw' ? 'تسجيل السحب' : 'تسجيل الإيداع' }}</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button></footer>
         </form>
         <form v-else-if="panel.type === 'closing'" @submit.prevent="saveClosing">
           <div class="f2-body"><div class="f2-main">
-            <label class="cl-fgroup"><span>الصندوق</span><select v-if="cashFunds.length > 1" class="input" v-model="panel.account"><option v-for="f in cashFunds" :key="f.name" :value="f.name">{{ f.label }}</option></select><b v-else>{{ fundLabel(panel.account) }}</b></label>
-            <label class="cl-fgroup f2-amt"><span>المعدود فعلًا</span><input class="input num" inputmode="decimal" v-model="panel.counted" placeholder="0" autocomplete="off"></label>
+            <label class="cl-fgroup"><span>الصندوق</span><select class="input" v-model="panel.account" required><option value="" disabled>اختر الصندوق</option><option v-for="f in cashFunds" :key="f.name" :value="f.name">{{ f.label }}</option></select></label>
+            <label class="cl-fgroup f2-amt"><span>المعدود فعلًا</span><input data-amount inputmode="text" class="input num" v-model="panel.counted" placeholder="0" autocomplete="off"></label>
             <label class="cl-fgroup"><span>ملاحظة</span><input class="input" v-model="panel.note" placeholder="سبب الفرق إن وُجد"></label>
           </div>
           <aside class="f2-side"><div><span class="k">الرصيد المسجّل</span><span class="v">{{ money(expected) }}</span></div>
@@ -3624,7 +3698,7 @@ const SuppliersPage = {
     const newPO = () => { form.value = { kind: "po", description: "", amount: "", order: "", schedule_date: "" }; };
     const savePO = () => run("po", async () => {
       const name = d.value.name, f = form.value;
-      await call("create_purchase_order", { supplier: name, description: f.description, amount: +f.amount, order: f.order || null, schedule_date: f.schedule_date || null }, true);
+      await call("create_purchase_order", { supplier: name, description: f.description, amount: cents(moneyValue(f.amount)), order: f.order || null, schedule_date: f.schedule_date || null }, true);
       if (sel.value === name) {
         if (form.value === f) { form.value = null; hf.value = "po"; }
         await open(name, true);
@@ -3634,7 +3708,7 @@ const SuppliersPage = {
     const newInvoice = (po) => { form.value = { kind: "inv", description: po ? po.what : "", amount: po ? po.grand_total : "", account: d.value.accounts[0]?.name || "", order: "", bill_no: "", due_date: "", purchase_order: po ? po.name : null }; };
     const saveInvoice = () => run("inv", async () => {
       const name = d.value.name, f = form.value;
-      await call("create_supplier_invoice", { supplier: name, description: f.description, amount: +f.amount, account: f.account || null, order: f.order || null, bill_no: f.bill_no, due_date: f.due_date || null, purchase_order: f.purchase_order }, true);
+      await call("create_supplier_invoice", { supplier: name, description: f.description, amount: cents(moneyValue(f.amount)), account: f.account || null, order: f.order || null, bill_no: f.bill_no, due_date: f.due_date || null, purchase_order: f.purchase_order }, true);
       if (sel.value === name) {
         if (form.value === f) { form.value = null; hf.value = "open"; }
         await open(name, true);
@@ -3689,7 +3763,7 @@ const SuppliersPage = {
       nextTick(() => { if (editor.value && !editor.value.open) editor.value.showModal(); });
     });
     if (sel.value) open(sel.value);
-    return { s, load, sel, d, err, busy, q, filter, sup, menu, form, hf, FILTERS, historyFilters, title, directory, directorySearch, editor, closeEditor,
+    return { moneyValue, s, load, sel, d, err, busy, q, filter, sup, menu, form, hf, FILTERS, historyFilters, title, directory, directorySearch, editor, closeEditor,
       closeMenus, toggleMenu, selectFilter, selectSupply, filterOverview, supplierUrl, moveFocus, open, closeSupplier, lastWord, all, kpi, change,
       supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO,
       newInvoice, saveInvoice, payInvoice, toggleDisabled, history, openPOs, openInvoices, oldest, overdue, nextDue, initials,
@@ -3882,23 +3956,23 @@ const SuppliersPage = {
       <form v-else-if="form.kind === 'po'" class="cp-form sp-form-active" @submit.prevent="savePO">
         <div class="cp-form-grid">
           <label class="cl-fgroup"><span>ما نطلبه *</span><input class="input" v-model="form.description" autofocus placeholder="مثلًا: طباعة أوفست 5000 مطوية"></label>
-          <label class="cl-fgroup"><span>المبلغ *</span><div class="unit-wrap"><input class="input num" v-model="form.amount" inputmode="decimal"><span class="u">دج</span></div></label>
+          <label class="cl-fgroup"><span>المبلغ *</span><div class="unit-wrap"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="u">دج</span></div></label>
           <label class="cl-fgroup"><span>موعد الاستلام</span><input class="input" type="date" v-model="form.schedule_date"></label>
           <label class="cl-fgroup"><span>لأي طلب (تُحسب في ربحه)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label></div>
-        <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'po' || !form.description.trim() || !(+form.amount > 0)">إرسال أمر الشراء</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
+        <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'po' || !form.description.trim() || !(moneyValue(form.amount) >= 0.005)">إرسال أمر الشراء</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
       </form>
       <form v-else class="cp-form sp-form-active" @submit.prevent="saveInvoice">
         <div class="cp-form-grid">
           <template v-if="!form.purchase_order">
             <label class="cl-fgroup"><span>البيان *</span><input class="input" v-model="form.description" autofocus></label>
-            <label class="cl-fgroup"><span>المبلغ *</span><div class="unit-wrap"><input class="input num" v-model="form.amount" inputmode="decimal"><span class="u">دج</span></div></label>
+            <label class="cl-fgroup"><span>المبلغ *</span><div class="unit-wrap"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="u">دج</span></div></label>
             <label class="cl-fgroup"><span>النوع</span><select class="input" v-model="form.account"><option v-for="a in d.accounts" :key="a.name" :value="a.name">{{ a.account_name }}</option></select></label>
             <label class="cl-fgroup"><span>لأي طلب (اختياري)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
           </template>
           <span v-else class="muted">{{ form.description }} · {{ money(form.amount) }}</span>
           <label class="cl-fgroup"><span>رقم فاتورة المورد</span><input class="input" v-model="form.bill_no" dir="ltr" :autofocus="!!form.purchase_order"></label>
           <label class="cl-fgroup"><span>تاريخ الاستحقاق</span><input class="input" type="date" v-model="form.due_date"></label></div>
-        <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'inv' || (!form.purchase_order && (!form.description.trim() || !(+form.amount > 0)))">تسجيل الفاتورة</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
+        <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'inv' || (!form.purchase_order && (!form.description.trim() || !(moneyValue(form.amount) >= 0.005)))">تسجيل الفاتورة</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
       </form>
     </dialog>
   </div>`,
@@ -4091,10 +4165,10 @@ const OpeningGroup = {
     const d = ref(null), date = ref(isoIn(0)), busy = ref(false), error = ref(null);
     const load = async () => { try { d.value = await call("opening_balances"); d.value.rows.forEach((r) => (r.input = "")); error.value = null; } catch (e) { error.value = e.message; } };
     const run = async (fn, msg) => { busy.value = true; try { await fn(); toast(msg); await load(); } catch (e) { toast(e.message, "error"); } finally { busy.value = false; } };
-    const save = (r) => run(() => call("save_opening", { account: r.account, amount: r.input, posting_date: date.value }, true), "سُجّل الرصيد الافتتاحي");
+    const save = (r) => run(() => call("save_opening", { account: r.account, amount: cents(moneyValue(r.input)), posting_date: date.value }, true), "سُجّل الرصيد الافتتاحي");
     const cancel = async (r) => { if ((await ask(`إلغاء الرصيد الافتتاحي لـ«${r.label}»؟`))) run(() => call("cancel_opening", { entry: r.entry }, true), "أُلغي الرصيد الافتتاحي"); };
     load();
-    return { d, date, busy, error, save, cancel, money };
+    return { moneyValue, d, date, busy, error, save, cancel, money };
   },
   template: `
   <div class="st2-grp"><div class="st2-lbl"><b>الرصيد الافتتاحي</b><span>المال الموجود عند بداية العمل. يظهر في الأرصدة ولا يُحسب دخلًا.</span></div>
@@ -4102,7 +4176,7 @@ const OpeningGroup = {
       <template v-if="d"><label class="st2-line"><span style="min-width:110px">تاريخ البداية</span><input class="input" type="date" v-model="date"></label>
         <div v-for="r in d.rows" :key="r.account" class="st2-line"><span style="min-width:110px">{{ r.label }}</span>
           <template v-if="r.entry"><b class="money">{{ money(r.amount) }}</b><span class="muted">{{ r.date }}</span><button type="button" class="cl-btn sm" :disabled="busy" @click="cancel(r)">إلغاء</button></template>
-          <template v-else><input class="input" type="number" min="0" step="0.01" v-model="r.input" :aria-label="'رصيد ' + r.label" placeholder="0"><button type="button" class="cl-btn sm" :disabled="busy || !(+r.input > 0)" @click="save(r)">تسجيل</button></template></div>
+          <template v-else><input data-amount inputmode="text" class="input" v-model="r.input" :aria-label="'رصيد ' + r.label" placeholder="0"><button type="button" class="cl-btn sm" :disabled="busy || !(moneyValue(r.input) >= 0.005)" @click="save(r)">تسجيل</button></template></div>
         <span class="muted">يُسجَّل مقابل حساب «{{ d.counter }}» (11).</span></template></div></div>`,
 };
 
@@ -4252,8 +4326,11 @@ const SetupPanel = {
     const moveBy = (n) => { const l = d.value.steps; cur.value = l[Math.min(l.length - 1, Math.max(0, idx.value + n))].key; };
     const skip = async () => { d.value = await call("setup_skip", { step: cur.value, skip: 1 }, true); moveBy(1); };
     const hide = async () => { d.value = await call("setup_hide", { hidden: d.value.hidden ? 0 : 1 }, true); state.boot.setup_pending = false; toast(d.value.hidden ? "أُخفي المعالج، ويبقى هنا في الإعدادات" : "سيظهر المعالج عند الدخول"); };
-    const addService = async () => { busy.value = true;
-      try { await call("create_item", { data: JSON.stringify({ ...svc, kind: "service", price_individual: svc.price_individual === "" ? null : parseAmount(svc.price_individual), price_company: svc.price_company === "" ? null : parseAmount(svc.price_company) }) }, true);
+    const addService = async () => {
+      const individual = readAmount(svc.price_individual), company = readAmount(svc.price_company);
+      if ([individual, company].some((price) => price !== null && !(price >= 0))) return toast("سعر غير صحيح", "error");
+      busy.value = true;
+      try { await call("create_item", { data: JSON.stringify({ ...svc, kind: "service", price_individual: individual, price_company: company }) }, true);
         added.value++; toast("أُضيفت الخدمة"); Object.assign(svc, { item_name: "", price_individual: "", price_company: "" }); await load(); }
       catch (e) { toast(e.message, "error"); } finally { busy.value = false; } };
     const LABEL = { profile: "فتح بيانات المطبعة", docs: "فتح الوثائق والضريبة", funds: "فتح الدفع والصناديق", import: "فتح الاستيراد من Excel", team: "فتح الفريق والحسابات", columns: "فتح أعمدة اللوحة" };
@@ -4279,8 +4356,8 @@ const SetupPanel = {
           <p class="m">ما تبيعه المطبعة وسعره للأفراد والمؤسسات. يكفي ما تبيعه كثيرًا؛ الباقي يُضاف لاحقًا من قائمة الأسعار.</p>
           <div class="sw-f"><label>اسم الخدمة<input class="input" v-model="svc.item_name" placeholder="بطاقات زيارة"></label>
             <label>الوحدة<ListPicker v-model="svc.uom" :list="units" list-key="units" noun="وحدة" with-calc/></label>
-            <label>سعر الأفراد<input class="input" dir="ltr" inputmode="decimal" v-model="svc.price_individual"></label>
-            <label>سعر المؤسسات<input class="input" dir="ltr" inputmode="decimal" v-model="svc.price_company"></label></div>
+            <label>سعر الأفراد<input data-amount inputmode="text" class="input" dir="ltr" v-model="svc.price_individual"></label>
+            <label>سعر المؤسسات<input data-amount inputmode="text" class="input" dir="ltr" v-model="svc.price_company"></label></div>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="cl-btn" :disabled="busy || !svc.item_name.trim()" @click="addService">إضافة الخدمة</button><span class="m">أضيف الآن: {{ added }}</span></div>
           <p class="alert warn" style="margin-top:12px">عندك قائمة جاهزة؟ «استيراد من Excel» ينقلها دفعة واحدة مع الأسماء الفرنسية.</p>
         </template>
@@ -4456,14 +4533,14 @@ const PastWorksSheet = {
   props: ["stages", "start"], emits: ["close", "saved", "start-saved"], components: { Icon, PastCustomer, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     let rowId = 0;
-    const blank = () => ({ id: ++rowId, customer: "", cid: "", title: "", amount: "", paid: "", mode: "", pick: "", date: "", due: "", image: "", uploading: false, fileName: "" });
+    const blank = () => ({ id: ++rowId, customer: "", cid: "", phone: "", customer_type: "", title: "", amount: "", paid: "", mode: "", pick: "", date: "", due: "", image: "", uploading: false, fileName: "" });
     // the program's first day decides: delivered before it = archive with an old debt; from it on = a real sale
     const startDay = ref(props.start || todayISO()), startEd = ref(null), startBusy = ref(false), heading = ref(null), addButton = ref(null);
     onMounted(() => heading.value?.focus());
     const old = (r) => st(r) === "done" && !!r.date && r.date < startDay.value;
     const MODES = computed(() => [...(state.boot.modes || []).map((m) => [m.value, m.label])]);
     const modesOf = (r) => (st(r) === "done" ? MODES.value : [...MODES.value, ["__old", "سابقًا"]]);
-    const needMode = (r) => (parseAmount(r.paid) || 0) > 0 && !!st(r) && !old(r);
+    const needMode = (r) => (moneyValue(r.paid) || 0) > 0 && !!st(r) && !old(r);
     const saveStart = async () => {
       if (startBusy.value || !startEd.value) return;
       startBusy.value = true;
@@ -4486,12 +4563,11 @@ const PastWorksSheet = {
       else rows.value.splice(i, 1);
       nextTick(() => addButton.value?.focus());
     };
-    const over = (r) => (parseAmount(r.paid) || 0) > (parseAmount(r.amount) || 0) + 0.005 && (parseAmount(r.amount) || 0) > 0;
+    const over = (r) => (moneyValue(r.paid) || 0) > (moneyValue(r.amount) || 0) + 0.005 && (moneyValue(r.amount) || 0) > 0;
     // one short result line: what the customer still owes on this job
-    const what = (r) => { const a = parseAmount(r.amount) || 0, p = parseAmount(r.paid) || 0;
+    const what = (r) => { const a = moneyValue(r.amount) || 0, p = moneyValue(r.paid) || 0;
       if (over(r) || !st(r) || !a) return "";
       return a - p > 0.005 ? (old(r) ? "دين سابق " : "الباقي ") + money(a - p) : "مدفوع"; };
-    watch(() => rows.value.map((r) => needMode(r)), () => { for (const r of rows.value) if (needMode(r) && !r.mode) r.mode = MODES.value[0]?.[0] || ""; });
     const upload = async (r, e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; r.uploading = true;
       try { const fd = new FormData(); fd.append("file", f, f.name); fd.append("is_private", "0"); fd.append("folder", "Home");
         const res = await fetch("/api/method/upload_file", { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.csrf_token } });
@@ -4501,7 +4577,7 @@ const PastWorksSheet = {
       }
       catch (x) { toast(x.message || "تعذّر رفع الصورة", "error"); } finally { r.uploading = false; } };
     const filled = computed(() => rows.value.filter((r) => r.customer.trim() || r.title.trim()));
-    const sum = computed(() => { const f = filled.value, A = (r) => parseAmount(r.amount) || 0, P = (r) => parseAmount(r.paid) || 0;
+    const sum = computed(() => { const f = filled.value, A = (r) => moneyValue(r.amount) || 0, P = (r) => moneyValue(r.paid) || 0;
       const sales = f.filter((r) => st(r) === "done" && !old(r));
       return { n: f.length, sale: sales.reduce((a, r) => a + A(r), 0), got: sales.reduce((a, r) => a + P(r), 0),
         debts: f.filter(old).reduce((a, r) => a + Math.max(0, A(r) - P(r)), 0), live: f.filter((r) => st(r) === "active" || st(r) === "waiting").length }; });
@@ -4509,15 +4585,19 @@ const PastWorksSheet = {
       if (busy.value || startBusy.value || rows.value.some((r) => r.uploading)) return;
       const bad = filled.value.findIndex((r) => !r.customer.trim() || !r.title.trim() || !r.pick);
       if (bad >= 0) return toast(`السطر ${bad + 1}: اكتب العميل والعمل واختر أين هو`, "error");
+      const missingIdentity = filled.value.findIndex((r) => !r.cid && (!validPhone(r.phone) || !validCustomerType(r.customer_type)));
+      if (missingIdentity >= 0) return toast(`السطر ${missingIdentity + 1}: اختر نوع العميل الجديد وأدخل هاتفه`, "error");
+      const invalidAmount = filled.value.findIndex((r) => !(moneyValue(r.amount) >= 0 && moneyValue(r.paid) >= 0));
+      if (invalidAmount >= 0) return toast(`السطر ${invalidAmount + 1}: راجع السعر والمقبوض`, "error");
       const big = filled.value.findIndex(over);
       if (big >= 0) return toast(`السطر ${big + 1}: المقبوض أكبر من السعر`, "error");
-      const np = filled.value.findIndex((r) => st(r) === "done" && !old(r) && !(parseAmount(r.amount) > 0));
+      const np = filled.value.findIndex((r) => st(r) === "done" && !old(r) && !(moneyValue(r.amount) > 0));
       if (np >= 0) return toast(`السطر ${np + 1}: اكتب السعر`, "error");
-      const nm = filled.value.findIndex((r) => needMode(r) && !r.mode);
+      const nm = filled.value.findIndex((r) => needMode(r) && !modesOf(r).some(([value]) => value === r.mode));
       if (nm >= 0) return toast(`السطر ${nm + 1}: اختر طريقة الدفع`, "error");
       busy.value = true;
-      try { const res = await call("save_past_works", { rows: JSON.stringify(filled.value.map((r) => ({ customer: r.customer.trim(), customer_id: r.cid || null, title: r.title.trim(),
-          amount: parseAmount(r.amount) || 0, paid: parseAmount(r.paid) || 0, mode: needMode(r) ? r.mode : null, state: st(r), column: st(r) === "active" ? r.pick : null,
+      try { const res = await call("save_past_works", { rows: JSON.stringify(filled.value.map((r) => ({ customer: r.customer.trim(), customer_id: r.cid || null, phone: r.phone, customer_type: r.customer_type, title: r.title.trim(),
+          amount: moneyValue(r.amount) || 0, paid: moneyValue(r.paid) || 0, mode: needMode(r) ? r.mode : null, state: st(r), column: st(r) === "active" ? r.pick : null,
           date: st(r) === "done" ? r.date || null : null, due: st(r) !== "done" ? r.due || null : null, image: r.image }))) }, true);
         toast(`حُفظ ${res.saved} عمل`); emit("saved"); emit("close"); }
       catch (x) { toast(x.message, "error"); } finally { busy.value = false; } };
@@ -4537,14 +4617,18 @@ const PastWorksSheet = {
             <button type="button" class="cl-btn icon ghost sm" :aria-label="'حذف السطر ' + (i + 1)" :disabled="busy || r.uploading" @click="removeRow(i)"><Icon name="x" :size="15"/></button></header>
           <div class="pw-fields">
             <div class="pw-field"><label :for="'pw-customer-' + r.id">العميل</label><PastCustomer :row="r" :input-id="'pw-customer-' + r.id"/></div>
+            <template v-if="r.customer.trim() && !r.cid">
+              <label class="pw-field"><span>نوع العميل الجديد *</span><select class="input" v-model="r.customer_type" required><option value="" disabled>اختر النوع</option><option value="Individual">فرد</option><option value="Company">مؤسسة</option></select></label>
+              <label class="pw-field"><span>هاتف العميل الجديد *</span><input class="input" v-model="r.phone" type="tel" dir="ltr" required></label>
+            </template>
             <label class="pw-field"><span>اسم العمل</span><input class="input" name="title" v-model="r.title" placeholder="مثلًا: شعار، مطوية…"></label>
             <div class="pw-field" role="group" aria-label="الحالة"><span>الحالة</span>
               <ListPicker v-model="r.pick" :list="cols" value-key="id" noun="عمود" placeholder="اختر الحالة" :fixed="FIXED"
                 :fixed-end="fixedEnd" list-title="قيد الإنجاز، في عمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/></div>
             <label v-if="st(r) === 'done'" class="pw-field"><span>تاريخ التسليم</span><input class="input" type="date" name="date" v-model="r.date"></label>
             <label v-else-if="st(r)" class="pw-field"><span>موعد التسليم</span><input class="input" type="date" name="due" v-model="r.due"></label>
-            <label class="pw-field"><span>السعر</span><input class="input num" name="amount" v-model="r.amount" inputmode="decimal" placeholder="0"></label>
-            <label class="pw-field"><span>المقبوض</span><input class="input num" name="paid" :class="{invalid: over(r)}" v-model="r.paid" inputmode="decimal" placeholder="0" :aria-invalid="over(r) || null">
+            <label class="pw-field"><span>السعر</span><input data-amount inputmode="text" class="input num" name="amount" v-model="r.amount" placeholder="0"></label>
+            <label class="pw-field"><span>المقبوض</span><input data-amount inputmode="text" class="input num" name="paid" :class="{invalid: over(r)}" v-model="r.paid" placeholder="0" :aria-invalid="over(r) || null">
               <span v-if="over(r)" class="pj-what bad">المقبوض أكبر من السعر</span></label>
             <div v-if="needMode(r)" class="pw-field"><span>طريقة الدفع</span>
               <div class="pw-modes" role="group" aria-label="طريقة الدفع"><button v-for="m in modesOf(r)" :key="m[0]" type="button" :aria-pressed="r.mode === m[0]" @click="r.mode = m[0]">{{ m[1] }}</button></div></div>
@@ -4710,13 +4794,16 @@ const ProjectsPage = {
         ? [{ name: "cover", file_name: "صورة الغلاف", file_url: cover, cover: true }, ...list] : list;
     });
     const startDebt = () => { debt.value = { amount: "", paid: "", busy: false, error: null }; nextTick(() => workHeading.value?.focus()); };
-    const debtLeft = computed(() => cents((+debt.value?.amount || 0) - (+debt.value?.paid || 0)));
+    const debtLeft = computed(() => (() => {
+      const amount = moneyValue(debt.value?.amount), paid = moneyValue(debt.value?.paid);
+      return amount > 0 && paid >= 0 ? cents(amount - paid) : null;
+    })());
     const saveDebt = async () => {
       const draft = debt.value;
       if (!draft || draft.busy || debtLeft.value <= 0.005) return;
       draft.error = null; draft.busy = true;
       try {
-        await call("reclassify_archive", { name: work.value.data.id, state: "owed", amount: +draft.amount, paid: +draft.paid || 0,
+        await call("reclassify_archive", { name: work.value.data.id, state: "owed", amount: cents(moneyValue(draft.amount)), paid: cents(moneyValue(draft.paid)),
           column: s.data?.stages?.columns?.[0]?.id || null }, true);
         toast("سُجّل الدين على العميل");
         draft.busy = false; closeWork(); state.rev++;
@@ -4866,8 +4953,8 @@ const ProjectsPage = {
           <figure v-if="image" class="aw-image"><img :src="image.file_url" :alt="image.file_name"><figcaption>{{ image.file_name }}</figcaption></figure>
           <form v-else-if="debt" id="aw-debt" class="aw-re" @submit.prevent="saveDebt">
             <p class="m">يُسجّل الباقي دينًا سابقًا على العميل بتاريخ العمل.</p>
-            <div class="aw-re-f"><label class="f"><span class="lbl">السعر</span><input class="input num" type="number" min="0.01" step="any" inputmode="decimal" v-model="debt.amount" required></label>
-              <label class="f"><span class="lbl">دُفع سابقًا</span><input class="input num" type="number" min="0" step="any" inputmode="decimal" v-model="debt.paid" placeholder="0"></label></div>
+            <div class="aw-re-f"><label class="f"><span class="lbl">السعر</span><input data-amount inputmode="text" class="input num" v-model="debt.amount" required></label>
+              <label class="f"><span class="lbl">دُفع سابقًا</span><input data-amount inputmode="text" class="input num" v-model="debt.paid" placeholder="0"></label></div>
             <div class="aw-debt-total"><span>الدين السابق</span><b class="bad">{{ debt.amount ? money(Math.max(0, debtLeft)) : '—' }}</b></div>
             <p v-if="debt.error" class="alert error" role="alert">{{ debt.error }}</p>
             <p v-else-if="debt.amount && debtLeft <= 0.005" class="alert error" role="alert">يجب أن يبقى جزء من السعر لتسجيل دين سابق.</p>
@@ -5389,11 +5476,11 @@ const ProfitReport = {
 const TvaReport = {
   components: { Icon },
   setup() {
-    const d = ref(null), err = ref(null), month = ref(""), paying = ref(false), mode = ref((state.boot.modes || [])[0]?.value || "Cash"), busy = ref(false);
+    const d = ref(null), err = ref(null), month = ref(""), paying = ref(false), mode = ref(""), busy = ref(false);
     const load = async () => { err.value = null; try { d.value = await call("g50", month.value ? { month: month.value } : {}); if (!month.value) month.value = d.value.month; } catch (e) { err.value = e.message; } };
     onMounted(load); watch(month, (v, o) => { if (o) load(); });
     const monthName = (m) => new Date(m + "-01").toLocaleDateString("ar-DZ-u-nu-latn", { month: "long", year: "numeric" });
-    const pay = async () => { busy.value = true; try { d.value = await call("pay_g50", { month: month.value, mode_of_payment: mode.value }, true); paying.value = false; toast("سُجّل تسديد TVA"); }
+    const pay = async () => { if (busy.value || !validMode(mode.value)) return; busy.value = true; try { d.value = await call("pay_g50", { month: month.value, mode_of_payment: mode.value }, true); paying.value = false; toast("سُجّل تسديد TVA"); }
       catch (e) { toast(e.message, "error"); } finally { busy.value = false; } };
     const label = (l) => (l.kind === "return" ? `المرتجعات ${l.rate}%` : `المبيعات ${l.rate}%`);
     const csv = () => { const rows = [["البند", "رقم الأعمال خارج الرسم", "TVA"], ...d.value.lines.map((l) => [label(l), l.net, l.tax]), ["مبيعات معفاة", d.value.exempt, 0],
@@ -5419,8 +5506,8 @@ const TvaReport = {
         <tr class="yp-tot"><td>المبلغ للتصريح</td><td></td><td class="n">{{ money(d.due) }}</td></tr></tbody></table>
       <p v-if="d.paid" class="alert info" style="margin-top:10px">صُرّح بهذا الشهر وسُدّد — {{ d.paid }}</p>
       <div v-else-if="paying" class="tv-pay"><span>يخرج {{ money(d.due) }} من:</span><div class="seg" role="group" aria-label="الطريقة"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></div>
-        <div class="btn-row"><button type="button" class="cl-btn" @click="paying = false">رجوع</button><button type="button" class="cl-btn primary" :disabled="busy" @click="pay">تسجيل التسديد</button></div></div>
-      <div class="btn-row" style="justify-content:flex-end;margin-top:12px"><button type="button" class="cl-btn" @click="csv">Excel</button><button v-if="!d.paid && d.due > 0.005 && !paying" type="button" class="cl-btn primary" @click="paying = true">سدّدتُ G50…</button></div>
+        <div class="btn-row"><button type="button" class="cl-btn" @click="paying = false">رجوع</button><button type="button" class="cl-btn primary" :disabled="busy || !mode" @click="pay">تسجيل التسديد</button></div></div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:12px"><button type="button" class="cl-btn" @click="csv">Excel</button><button v-if="!d.paid && d.due > 0.005 && !paying" type="button" class="cl-btn primary" @click="mode = ''; paying = true">سدّدتُ G50…</button></div>
     </template>
   </section>`,
 };
@@ -5584,7 +5671,7 @@ async function uploadPrivate(file, doctype, docname) {
 const ExpenseSheet = {
   props: ["opts"], components: { Icon },
   setup(props) {
-    const f = reactive({ account: "", amount: "", mode: "Cash", description: "", order: props.opts.order || "", date: todayISO() });
+    const f = reactive({ account: "", amount: "", mode: "", description: "", order: props.opts.order || "", date: todayISO() });
     const receipt = ref(null), receiptError = ref(null), uploadWarn = ref(null), fileInput = ref(null);
     const onFile = (e) => {
       const file = e.target.files?.[0]; receiptError.value = null;
@@ -5609,7 +5696,8 @@ const ExpenseSheet = {
     const chosen = computed(() => (opts.value?.accounts || []).find((a) => a.name === f.account));
     const pick = (a) => { f.account = a.name; q.value = ""; };
     const errs = computed(() => ({
-      account: !f.account ? t("e_err_account") : null, amount: !(+f.amount > 0) ? t("err_amount") : null,
+      account: !f.account ? t("e_err_account") : null, amount: !(moneyValue(f.amount) >= 0.005) ? t("err_amount") : null,
+      mode: validMode(f.mode) ? null : "اختر طريقة الدفع",
       description: !f.description.trim() ? t("e_err_desc") : null,
     }));
     const close = () => (state.sheet = null);
@@ -5618,11 +5706,12 @@ const ExpenseSheet = {
     onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     async function save() {
       attempted.value = true; error.value = null;
-      const first = ["account", "amount", "description"].find((k) => errs.value[k]);
-      if (first) { document.getElementById({ account: "e-q", amount: "e-a", description: "e-d" }[first])?.focus(); return; }
+      if (saving.value) return;
+      const first = ["account", "amount", "mode", "description"].find((k) => errs.value[k]);
+      if (first) { document.getElementById({ account: "e-q", amount: "e-a", mode: "e-mode", description: "e-d" }[first])?.focus(); return; }
       saving.value = true;
       try {
-        done.value = await call("record_expense", { account: f.account, amount: +f.amount, mode_of_payment: f.mode, description: f.description,
+        done.value = await call("record_expense", { account: f.account, amount: cents(moneyValue(f.amount)), mode_of_payment: f.mode, description: f.description,
           sales_order: f.order || null, posting_date: f.date }, true);
         if (receipt.value) {
           // The expense is already booked; a failed upload must not hide that.
@@ -5634,7 +5723,7 @@ const ExpenseSheet = {
       } catch (e) { error.value = e.message; }
       saving.value = false;
     }
-    const again = () => { Object.assign(f, { account: "", amount: "", description: "", order: "" }); dropReceipt(); uploadWarn.value = null; done.value = null; attempted.value = false; };
+    const again = () => { Object.assign(f, { account: "", amount: "", mode: "", description: "", order: "" }); dropReceipt(); uploadWarn.value = null; done.value = null; attempted.value = false; };
     return { receipt, receiptError, uploadWarn, fileInput, onFile, dropReceipt, fileSize, f, opts, loadError, saving, error, attempted, errs, save, close, done, again, q, frequent, matches, chosen, pick, label, t, money, state, date, dfw, parseDate };
   },
   template: `
@@ -5653,7 +5742,7 @@ const ExpenseSheet = {
         <div class="f2-body solo"><div class="f2-main">
         <div v-if="error" class="alert error" role="alert"><Icon name="alert" :size="16"/><span>{{ error }}</span></div>
         <div class="field f2-amt"><label for="e-a">المبلغ</label>
-          <input id="e-a" class="input num" :class="{invalid: attempted && errs.amount}" type="text" inputmode="decimal" autocomplete="off" v-model="f.amount" placeholder="0" enterkeyhint="next">
+          <input data-amount inputmode="text" id="e-a" class="input num" :class="{invalid: attempted && errs.amount}" type="text" autocomplete="off" v-model="f.amount" placeholder="0" enterkeyhint="next">
           <span v-if="attempted && errs.amount" class="error-text">{{ errs.amount }}</span></div>
         <div class="field"><label for="e-d">البيان</label>
           <input id="e-d" class="input" :class="{invalid: attempted && errs.description}" type="text" v-model="f.description" :placeholder="t('e_desc_ph')" enterkeyhint="next">
@@ -5664,7 +5753,7 @@ const ExpenseSheet = {
             <optgroup label="كل الأنواع"><option v-for="a in opts.accounts" :key="a.name" :value="a.name">{{ a.account_name }}</option></optgroup></select>
           <span v-if="attempted && errs.account" class="error-text">{{ errs.account }}</span></div>
         <div class="field"><span class="label">من</span>
-          <div class="seg" role="group" :aria-label="t('e_paid_from')"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="f.mode===m.value" @click="f.mode=m.value">{{ m.label }}</button></div></div>
+          <div id="e-mode" class="stk-modes payment-methods" role="group" aria-label="طريقة الدفع" tabindex="-1" :aria-invalid="attempted && !!errs.mode"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="f.mode===m.value" @click="f.mode=m.value">{{ m.label }}</button></div><span v-if="attempted && errs.mode" class="error-text">{{ errs.mode }}</span></div>
         <div class="field"><label for="e-o">على طلب</label>
           <select id="e-o" class="input" v-model="f.order"><option value="">{{ t('e_order_none') }}</option>
             <option v-for="o in opts.orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select>
@@ -5719,32 +5808,68 @@ function offerPayment(c) {
   if (left > 0.005) showSheet({ type: "collect", order: c.name, title: c.title, customer: c.customer, customer_name: c.customer_name, total: +c.grand_total, paid: +c.paid || 0 });
 }
 const CollectSheet = {
-  props: ["opts"],
+  props: ["opts"], components: { Icon },
   setup(props) {
-    const o = props.opts, left = +(o.total - o.paid).toFixed(2), amount = ref(Number.isFinite(left) ? left : ""), mode = ref((state.boot.modes || [])[0]?.value || "Cash"), busy = ref(false), err = ref(null);
-    const got = computed(() => Math.min(left, parseAmount(amount.value) || 0));
-    const close = () => (state.sheet = null);
-    const save = async () => { if (!(got.value > 0)) return close(); busy.value = true; err.value = null;
-      try { await call("record_payment", { customer: o.customer, amount: got.value, mode_of_payment: mode.value, sales_order: o.order }, true);
-        toast(left - got.value > 0.005 ? `سُجّل التحصيل — يبقى على العميل ${money(left - got.value)}` : "سُجّل التحصيل — خالص"); state.rev++; close(); }
-      catch (e) { err.value = e.message; } finally { busy.value = false; } };
-    // delivered without money: nothing is recorded, the invoice stays owed on the customer
-    const owed = () => { toast(`على الحساب: ${money(left)} على ${o.customer_name}`); state.rev++; close(); };
-    return { owed, o, left, amount, mode, got, busy, err, close, save, money, state, modeLabel: (v) => (state.boot.modes || []).find((m) => m.value === v)?.label || v };
+    const o = props.opts, left = cents(o.total - o.paid), amount = ref(""), mode = ref("");
+    const busy = ref(false), err = ref(null), attempted = ref(false), amountInput = ref(null);
+    const cheque = reactive({ number: "", date: "" });
+    const typed = computed(() => readAmount(amount.value));
+    const got = computed(() => cents(typed.value));
+    const debtOnly = computed(() => typed.value === 0);
+    const problem = computed(() => {
+      if (typed.value === null) return "اكتب المبلغ المستلم";
+      if (!Number.isFinite(typed.value) || typed.value < 0 || (!debtOnly.value && got.value === 0)) return "أدخل مبلغًا صحيحًا";
+      if (got.value > left) return "المبلغ أكبر من باقي الطلب";
+      return null;
+    });
+    const remaining = computed(() => problem.value ? left : cents(left - got.value));
+    const canChooseMethod = computed(() => !problem.value && got.value > 0);
+    const close = () => { if (!busy.value) state.sheet = null; };
+    onMounted(() => amountInput.value?.focus());
+    const save = async () => {
+      if (busy.value || debtOnly.value) return;
+      attempted.value = true;
+      err.value = problem.value || (!state.boot.modes.length ? "لا توجد طريقة دفع مفعّلة" : !validMode(mode.value) ? "اختر طريقة الدفع" : null);
+      if (!err.value && mode.value === "Cheque" && (!cheque.number.trim() || !cheque.date)) err.value = "أدخل رقم الصك وتاريخه";
+      if (err.value) return;
+      const paid = got.value, balance = remaining.value;
+      busy.value = true;
+      try {
+        await call("record_payment", { customer: o.customer, amount: paid, mode_of_payment: mode.value, sales_order: o.order,
+          ...(mode.value === "Cheque" ? { reference_no: cheque.number.trim(), reference_date: cheque.date } : {}) }, true);
+        toast(balance > 0 ? `سُجّل التحصيل — يبقى على العميل ${money(balance)}` : "سُجّل التحصيل — خالص");
+        state.rev++;
+        state.sheet = null;
+      } catch (e) { err.value = e.message; } finally { busy.value = false; }
+    };
+    // Delivery already happened. Keeping debt makes no payment entry.
+    const owed = () => { if (!busy.value) { toast(`يبقى على ${o.customer_name} ${money(left)} دينًا`); close(); } };
+    return { o, left, amount, amountInput, mode, cheque, debtOnly, remaining, canChooseMethod, busy, err,
+      attempted, problem, close, save, owed, money, state };
   },
-  components: { Icon },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="save">
-    <div class="sh-head"><div><h2>استلمت الباقي؟</h2><span class="muted">{{ o.title }} · {{ o.customer_name }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
-    <div class="f2-body"><div class="f2-main">
-      <div v-if="err" class="alert error">{{ err }}</div>
-      <div class="field f2-amt"><label for="co-a">استلمت الآن</label><input id="co-a" class="input num" inputmode="decimal" v-model="amount" placeholder="0"></div>
-      <div class="field"><span class="label">الطريقة</span><div class="stk-modes"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></div></div>
-    </div>
-    <aside class="f2-side"><div><span class="k">مجموع الطلب</span><span class="v">{{ money(o.total) }}</span></div><div><span class="k">دُفع من قبل</span><span class="v sm">{{ money(o.paid) }}</span></div>
-      <div><span class="k">الباقي</span><span class="v bad">{{ money(left) }}</span></div><div><span class="k">يبقى بعد هذا</span><span class="v" :class="left - got > 0.005 ? 'bad' : 'ok'">{{ money(Math.max(0, left - got)) }}</span></div></aside></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy">{{ got > 0 ? 'تسجيل التحصيل' : 'تسليم بلا دفع' }}</button><button type="button" class="cl-btn" :disabled="busy" @click="owed"  title="لم يُستلم شيء: يبقى المبلغ دينًا على العميل">على الحساب</button></div>
-  </form></div>`,
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="co-h" @keydown.esc.stop="close">
+    <form class="sheet form2 collection-sheet" novalidate @submit.prevent="save">
+      <div class="sh-head"><div><h2 id="co-h">تحصيل باقي الطلب</h2><span class="muted">{{ o.title }} · {{ o.customer_name }}</span></div>
+        <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
+      <div v-if="err" class="alert error" role="alert">{{ err }}</div>
+      <div class="f2-body"><div class="f2-main">
+        <div class="field f2-amt"><label for="co-a">المبلغ المستلم</label><input data-amount inputmode="text" id="co-a" ref="amountInput" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="attempted && !!problem"></div>
+        <div class="field"><span class="label">طريقة الدفع</span>
+          <div class="stk-modes payment-methods" role="group" aria-label="طريقة الدفع"><button v-for="m in state.boot.modes" :key="m.value" type="button" :disabled="busy || !canChooseMethod" :aria-pressed="canChooseMethod && mode === m.value" @click="mode = m.value">{{ m.label }}</button></div></div>
+        <div v-if="canChooseMethod && mode === 'Cheque'" class="collection-cheque">
+          <label class="field">رقم الصك<input class="input" v-model="cheque.number" required></label>
+          <label class="field">تاريخ الصك<input class="input" type="date" v-model="cheque.date" required></label></div>
+      </div>
+      <dl class="f2-side collection-summary" aria-label="ملخص الطلب">
+        <div><dt>مجموع الطلب</dt><dd>{{ money(o.total) }}</dd></div>
+        <div><dt>دُفع من قبل</dt><dd>{{ money(o.paid) }}</dd></div>
+        <div><dt>الباقي الآن</dt><dd>{{ money(left) }}</dd></div>
+        <div class="collection-remaining" :class="remaining > 0 ? 'bad' : 'ok'"><dt>الباقي بعد التحصيل</dt><dd aria-live="polite">{{ money(remaining) }}</dd></div></dl></div>
+      <div class="sh-foot"><button v-if="!debtOnly" type="submit" class="cl-btn primary" :disabled="busy">تسجيل التحصيل</button>
+        <button type="button" class="cl-btn" :class="{primary: debtOnly}" :disabled="busy" @click="owed">إبقاء كامل الباقي دينًا</button></div>
+    </form>
+  </div>`,
 };
 // cancelling an order / returning a delivered one (manager): never a deletion, always the reversing document
 const OpeningSheet = {
@@ -5755,14 +5880,14 @@ const OpeningSheet = {
     const load = async () => { try { d.value = await call("opening_info", { party_type: props.opts.party_type, party: props.opts.party }); } catch (e) { err.value = e.message; } };
     onMounted(load);
     const close = () => (state.sheet = null);
-    const save = async () => { busy.value = true; err.value = null;
-      try { const r = await call("add_opening", { party_type: props.opts.party_type, party: props.opts.party, amount: parseAmount(amount.value), date: date.value, remark: remark.value }, true);
+    const save = async () => { if (busy.value || !(moneyValue(amount.value) >= 0.005)) return; busy.value = true; err.value = null;
+      try { const r = await call("add_opening", { party_type: props.opts.party_type, party: props.opts.party, amount: cents(moneyValue(amount.value)), date: date.value, remark: remark.value }, true);
         d.value = r; amount.value = ""; remark.value = ""; toast(`سُجّل الدين السابق — ${r.journal}`); state.rev++; }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
     const reverse = async () => { busy.value = true; err.value = null;
       try { const r = await call("reverse_opening", { journal: undo.value, reason: why.value }, true); d.value = r; undo.value = null; why.value = ""; toast(`صُحّح بقيد عكسي — ${r.journal}`); state.rev++; }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
-    return { cust, d, err, busy, amount, date, remark, undo, why, close, save, reverse, money, maxDate: todayISO(), parseAmount };
+    return { cust, d, err, busy, amount, date, remark, undo, why, close, save, reverse, money, maxDate: todayISO(), moneyValue };
   },
   components: { Icon },
   template: `
@@ -5770,7 +5895,7 @@ const OpeningSheet = {
     <div class="sh-head"><div><h2>دين سابق</h2><span class="muted">{{ opts.title }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body"><div class="f2-main">
       <div v-if="err" class="alert error">{{ err }}</div>
-      <div class="field f2-amt"><label for="op-a">المبلغ</label><input id="op-a" class="input num" inputmode="decimal" v-model="amount" placeholder="0" required></div>
+      <div class="field f2-amt"><label for="op-a">المبلغ</label><input data-amount inputmode="text" id="op-a" class="input num" v-model="amount" placeholder="0" required></div>
       <div class="field"><label for="op-d">بتاريخ</label><input id="op-d" class="input" type="date" v-model="date" :max="maxDate"></div>
       <div class="field"><label for="op-r">ملاحظة</label><input id="op-r" class="input" v-model="remark" maxlength="120" :placeholder="cust ? 'مثلًا: فواتير 2025' : 'مثلًا: بضاعة 2025'"></div>
       <template v-if="d && d.entries.length"><div class="f2-sec">المسجّل سابقًا</div>
@@ -5781,8 +5906,8 @@ const OpeningSheet = {
           <div class="btn-row" style="margin-top:6px"><button type="button" class="cl-btn danger" :disabled="busy" @click="reverse">تسجيل القيد العكسي</button><button type="button" class="cl-btn" @click="undo = null">إلغاء</button></div></div></template>
     </div>
     <aside class="f2-side"><div><span class="k">{{ cust ? 'دين سابق عليه' : 'دين سابق علينا' }}</span><span class="v" :class="{bad: d && d.total > 0.005}">{{ money(d ? d.total : 0) }}</span></div>
-      <div v-if="parseAmount(amount) > 0"><span class="k">بعد هذا</span><span class="v">{{ money((d ? d.total : 0) + parseAmount(amount)) }}</span></div></aside></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !(parseAmount(amount) > 0)">تسجيل الدين السابق</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+      <div v-if="moneyValue(amount) > 0"><span class="k">بعد هذا</span><span class="v">{{ money((d ? d.total : 0) + moneyValue(amount)) }}</span></div></aside></div>
+    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !(moneyValue(amount) > 0)">تسجيل الدين السابق</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
 const PartialSheet = {
@@ -5823,14 +5948,15 @@ const PartialSheet = {
 const CancelSheet = {
   props: ["opts"], components: { Icon },
   setup(props) {
-    const d = ref(null), err = ref(null), busy = ref(false), keep = ref(true), mode = ref((state.boot.modes || [])[0]?.value || "Cash"), reason = ref("");
+    const d = ref(null), err = ref(null), busy = ref(false), keep = ref(null), mode = ref(""), reason = ref("");
     onMounted(async () => { try { d.value = await call("cancel_info", { name: props.opts.order }); } catch (e) { err.value = e.message; } });
     const close = () => (state.sheet = null);
-    const save = async () => { busy.value = true; err.value = null;
-      try { const r = await call("cancel_order", { name: props.opts.order, refund_mode: keep.value ? null : mode.value, reason: reason.value }, true);
+    const confirmReady = computed(() => d.value && (d.value.paid <= 0.005 || keep.value === true || (keep.value === false && validMode(mode.value))));
+    const save = async () => { if (busy.value || !confirmReady.value || d.value.delivered || d.value.billed) return; busy.value = true; err.value = null;
+      try { const r = await call("cancel_order", { name: props.opts.order, refund_mode: keep.value === false ? mode.value : null, reason: reason.value }, true);
         toast(r.refund ? "أُلغي الطلب ورُدّ المبلغ" : r.credit > 0 ? `أُلغي الطلب — بقي ${money(r.credit)} رصيدًا للعميل` : "أُلغي الطلب"); state.rev++; close(); }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
-    return { d, err, busy, keep, mode, reason, close, save, money, state };
+    return { d, err, busy, keep, mode, reason, confirmReady, close, save, money, state };
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="save"><div class="sh-head"><div><h2>إلغاء الطلب</h2><span class="muted">{{ opts.title }}<template v-if="d"> · {{ d.customer_name }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
@@ -5840,30 +5966,31 @@ const CancelSheet = {
       <div class="stk-res"><div><span>مبلغ الطلب</span><b>{{ money(d.total) }}</b></div><div><span>دفع العميل</span><b>{{ money(d.paid) }}</b></div><div><span>بعد الإلغاء</span><b>لا دين</b></div></div>
       <template v-if="d.paid > 0.005"><b class="rt-q">ماذا تفعل بالـ {{ money(d.paid) }} التي دفعها؟</b>
         <label class="rt-opt" :class="{on: keep}"><input type="radio" :value="true" v-model="keep"><span><b>تبقى رصيدًا له عندنا</b><small>تُخصم تلقائيًا من فاتورته القادمة.</small></span></label>
-        <label class="rt-opt" :class="{on: !keep}"><input type="radio" :value="false" v-model="keep"><span><b>رددتها له</b><small>تخرج من الصندوق الآن.</small>
-          <span v-if="!keep" class="stk-modes"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></span></span></label></template>
+        <label class="rt-opt" :class="{on: keep === false}"><input type="radio" :value="false" v-model="keep"><span><b>رددتها له</b><small>تخرج من الصندوق الآن.</small>
+          <span v-if="keep === false" class="stk-modes"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></span></span></label></template>
       <div class="field"><label for="cx-r">السبب</label><input id="cx-r" class="input" v-model="reason" placeholder="مثلًا: ألغى العميل"></div></template>
     <p v-else-if="d" class="alert warn">سُلِّم أو فُوتر هذا الطلب: استعمل «إرجاع / فاتورة دائنة» بدل الإلغاء.</p>
     </div></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn danger" :disabled="busy || !d || d.delivered || d.billed">إلغاء الطلب</button><button type="button" class="cl-btn" @click="close">تراجع</button></div>
+    <div class="sh-foot"><button type="submit" class="cl-btn danger" :disabled="busy || !confirmReady || d.delivered || d.billed">إلغاء الطلب</button><button type="button" class="cl-btn" @click="close">تراجع</button></div>
   </form></div>`,
 };
 const ReturnSheet = {
   props: ["opts"], components: { Icon },
   setup(props) {
-    const d = ref(null), err = ref(null), busy = ref(false), keep = ref(true), mode = ref((state.boot.modes || [])[0]?.value || "Cash"), reason = ref("");
+    const d = ref(null), err = ref(null), busy = ref(false), keep = ref(null), mode = ref(""), reason = ref("");
     onMounted(async () => { try { d.value = await call("return_info", { name: props.opts.order }); d.value.lines.forEach((l) => (l.back = l.left)); } catch (e) { err.value = e.message; } });
     const amount = computed(() => (d.value?.lines || []).reduce((a, l) => a + Math.min(l.left, Math.max(0, parseAmount(l.back))) * l.rate, 0));
     const after = computed(() => (d.value ? d.value.outstanding - amount.value : 0));
     const frac = computed(() => (d.value?.lines || []).some((l) => l.whole && !Number.isInteger(parseAmount(l.back) || 0)));
     const bad = computed(() => frac.value || (d.value?.lines || []).some((l) => parseAmount(l.back) > l.left + 1e-9 || parseAmount(l.back) < 0));
     const close = () => (state.sheet = null);
-    const save = async () => { busy.value = true; err.value = null;
+    const confirmReady = computed(() => d.value && amount.value > 0 && !bad.value && (after.value >= -0.005 || keep.value === true || (keep.value === false && validMode(mode.value))));
+    const save = async () => { if (busy.value || !confirmReady.value) return; busy.value = true; err.value = null;
       try { const qtys = Object.fromEntries(d.value.lines.filter((l) => parseAmount(l.back) > 0).map((l) => [l.row, parseAmount(l.back)]));
-        const r = await call("create_return", { name: props.opts.order, qtys: JSON.stringify(qtys), refund_mode: keep.value ? null : mode.value, reason: reason.value }, true);
+        const r = await call("create_return", { name: props.opts.order, qtys: JSON.stringify(qtys), refund_mode: after.value < -0.005 && keep.value === false ? mode.value : null, reason: reason.value }, true);
         toast(`سُجّل الإرجاع ${money(r.amount)}` + (r.refund ? " ورُدّ المبلغ" : r.credit > 0 ? ` — له ${money(r.credit)} رصيدًا` : "")); state.rev++; close(); }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
-    return { d, err, busy, keep, mode, reason, amount, after, bad, frac, close, save, money, num, state, parseAmount };
+    return { d, err, busy, keep, mode, reason, amount, after, confirmReady, frac, close, save, money, num, state, parseAmount };
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="save"><div class="sh-head"><div><h2>إرجاع</h2><span class="muted">{{ opts.title }}<template v-if="d"> · {{ d.customer_name }} · فاتورة {{ d.invoice }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
@@ -5877,27 +6004,27 @@ const ReturnSheet = {
         <div><span>{{ after < 0 ? 'صار له' : 'يبقى عليه' }}</span><b :class="after < 0 ? 'ok' : ''">{{ money(Math.abs(after)) }}</b></div></div>
       <template v-if="after < -0.005"><b class="rt-q">الـ {{ money(-after) }} الزائدة له:</b>
         <label class="rt-opt" :class="{on: keep}"><input type="radio" :value="true" v-model="keep"><span><b>تبقى رصيدًا له عندنا</b><small>تُخصم من طلبه القادم.</small></span></label>
-        <label class="rt-opt" :class="{on: !keep}"><input type="radio" :value="false" v-model="keep"><span><b>رددتها له</b>
-          <span v-if="!keep" class="stk-modes"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></span></span></label></template>
+        <label class="rt-opt" :class="{on: keep === false}"><input type="radio" :value="false" v-model="keep"><span><b>رددتها له</b>
+          <span v-if="keep === false" class="stk-modes"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></span></span></label></template>
       <div class="field"><label for="rt-r">السبب</label><input id="rt-r" class="input" v-model="reason" placeholder="مثلًا: خطأ في الطباعة"></div></template>
     <p v-if="frac" class="err" role="alert">هذه الوحدة لا تقبل الكسور: اكتب عددًا صحيحًا.</p>
     </div></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !d || !(amount > 0) || bad">تسجيل الإرجاع</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !confirmReady">تسجيل الإرجاع</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
-// paying a supplier: the whole remainder by default, any part of it if typed
+// The amount for a supplier must be positive and cannot exceed the invoice balance.
 const SupplierPaySheet = {
   props: ["opts"],
   setup(props) {
-    const o = props.opts, left = +(+o.outstanding).toFixed(2), amount = ref(Number.isFinite(left) ? left : ""), busy = ref(false), err = ref(null);
-    const modes = state.boot.modes || [], mode = ref(modes.length === 1 ? modes[0].value : "");
+    const o = props.opts, left = +(+o.outstanding).toFixed(2), amount = ref(""), busy = ref(false), err = ref(null);
+    const modes = state.boot.modes || [], mode = ref("");
     // never change the typed amount silently: zero, negative or more than owed is refused with a reason
-    const typed = computed(() => parseAmount(amount.value));
-    const problem = computed(() => (String(amount.value).trim() === "" ? "اكتب المبلغ" : !(typed.value > 0) ? "المبلغ يجب أن يكون أكبر من صفر"
-      : typed.value > left + 0.005 ? `المبلغ أكبر من الباقي للمورد (${money(left)})` : null));
-    const out = computed(() => (problem.value ? 0 : typed.value));
+    const typed = computed(() => readAmount(amount.value));
+    const problem = computed(() => (String(amount.value).trim() === "" ? "اكتب المبلغ" : !(typed.value >= 0.005) ? "المبلغ يجب أن يكون أكبر من صفر"
+      : cents(typed.value) > left ? `المبلغ أكبر من الباقي للمورد (${money(left)})` : null));
+    const out = computed(() => (problem.value ? 0 : cents(typed.value)));
     const close = () => (state.sheet = null);
-    const save = async () => { if (busy.value || problem.value || !mode.value) return; busy.value = true; err.value = null;
+    const save = async () => { if (busy.value || problem.value || !validMode(mode.value)) return; busy.value = true; err.value = null;
       const paid = out.value;
       try { await call("pay_supplier", { invoice: o.invoice, mode_of_payment: mode.value, amount: paid }, true);
         toast(left - paid > 0.005 ? `سُجّل الدفع — يبقى للمورد ${money(left - paid)}` : "سُجّل الدفع — خالص");
@@ -5912,7 +6039,7 @@ const SupplierPaySheet = {
     <div class="sh-head"><div><h2 id="spay-title">دفع للمورد</h2><span class="muted">{{ o.supplier_name }}<template v-if="o.ref"> · {{ o.ref }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body"><div class="f2-main">
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-      <div class="field f2-amt"><label for="sp-a">المبلغ</label><input id="sp-a" class="input num" inputmode="decimal" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="!!problem" :aria-describedby="problem ? 'sp-problem' : null"><span v-if="problem" id="sp-problem" class="error-text">{{ problem }}</span></div>
+      <div class="field f2-amt"><label for="sp-a">المبلغ</label><input data-amount inputmode="text" id="sp-a" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="!!problem" :aria-describedby="problem ? 'sp-problem' : null"><span v-if="problem" id="sp-problem" class="error-text">{{ problem }}</span></div>
       <div class="field"><label for="sp-mode">طريقة الدفع</label><select id="sp-mode" class="input" v-model="mode" :disabled="busy || !modes.length" required>
         <option value="" disabled>{{ modes.length ? 'اختر الطريقة' : 'لا توجد طرق دفع مفعّلة' }}</option>
         <option v-for="m in modes" :key="m.value" :value="m.value">{{ m.label }}</option></select></div>
@@ -5950,10 +6077,11 @@ const OutsourceSheet = {
     const amount = ref(""), supplier = ref(""), note = ref(""), list = ref([]), busy = ref(false), err = ref(null);
     onMounted(async () => { try { list.value = await call("supplier_names"); } catch { /* optional */ } });
     const close = () => (state.sheet = null);
-    const save = async () => { busy.value = true; err.value = null;
-      try { await call("outsource_cost", { order: props.opts.order, amount: parseAmount(amount.value), supplier: supplier.value, note: note.value }, true); toast("سُجّلت تكلفة المورد على الطلب"); state.rev++; close(); }
+    const save = async () => { if (busy.value || !(moneyValue(amount.value) >= 0.005)) return;
+      busy.value = true; err.value = null;
+      try { await call("outsource_cost", { order: props.opts.order, amount: cents(moneyValue(amount.value)), supplier: supplier.value, note: note.value }, true); toast("سُجّلت تكلفة المورد على الطلب"); state.rev++; close(); }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
-    return { parseAmount, amount, supplier, note, list, busy, err, close, save, opts: props.opts };
+    return { moneyValue, amount, supplier, note, list, busy, err, close, save, opts: props.opts };
   },
   components: { Icon },
   template: `
@@ -5962,10 +6090,10 @@ const OutsourceSheet = {
     <div class="f2-body solo"><div class="f2-main">
       <div v-if="err" class="alert error">{{ err }}</div>
       <div class="field"><label for="os-s">المورد</label><select id="os-s" class="input" v-model="supplier"><option value="">—</option><option v-for="x in list" :key="x.name" :value="x.name">{{ x.supplier_name }}</option></select></div>
-      <div class="field f2-amt"><label for="os-a">التكلفة المقدّرة</label><input id="os-a" class="input num" inputmode="decimal" v-model="amount" placeholder="0"></div>
+      <div class="field f2-amt"><label for="os-a">التكلفة المقدّرة</label><input data-amount inputmode="text" id="os-a" class="input num" v-model="amount" placeholder="0"></div>
       <div class="field"><label for="os-n">ملاحظة</label><input id="os-n" class="input" v-model="note" placeholder="مثلًا: طباعة أوفست 1000 نسخة"></div>
     </div></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !(parseAmount(amount) > 0)">تسجيل التكلفة</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !(moneyValue(amount) >= 0.005)">تسجيل التكلفة</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
 const MaterialsSheet = {
@@ -6059,7 +6187,7 @@ const CalcPage = {
       ? { cost_type: "Matière", description: "", item: "", qty: units.value || 1, rate: "", source: "stock" }
       : { cost_type: (types.value.find((t) => !t.material) || types.value[0] || {}).value || "Autre", description: "", qty: 1, rate: "", source: "manual" });
     const pickMaterial = (l) => { const m = (s.data?.materials || []).find((x) => x.item_code === l.item); if (m) { l.description = m.item_name; l.uom = m.stock_uom; l.rate = m.rate ?? ""; } };
-    const amount = (l) => num(l.qty) * num(l.rate) * (isMat(l.cost_type) ? 1 + num(c.value.waste_percent) / 100 : 1);
+    const amount = (l) => num(l.qty) * (moneyValue(l.rate) || 0) * (isMat(l.cost_type) ? 1 + num(c.value.waste_percent) / 100 : 1);
     const missing = computed(() => c.value.lines.filter((l) => l.description && (l.rate === "" || l.rate === null)).length);
     const matTotal = computed(() => c.value.lines.filter((l) => isMat(l.cost_type)).reduce((a, l) => a + amount(l), 0));
     const total = computed(() => c.value.lines.reduce((a, l) => a + amount(l), 0));
@@ -6072,7 +6200,11 @@ const CalcPage = {
     const PRESETS = [20, 30, 40, 50, 60];
     const busy = ref(null), err = ref(null);
     const run = async (key, fn, msg) => { busy.value = key; err.value = null; try { const r = await fn(); if (msg) toast(msg); return r; } catch (e) { err.value = e.message; } finally { busy.value = null; } };
-    const payload = () => JSON.stringify({ ...c.value, lines: c.value.lines.filter((l) => l.description) });
+    const payload = () => {
+      const lines = c.value.lines.filter((l) => l.description).map((l) => ({ ...l, rate: readAmount(l.rate) }));
+      if (lines.some((l) => l.rate !== null && !(l.rate >= 0))) throw new Error("راجع أسعار الوحدات");
+      return JSON.stringify({ ...c.value, lines });
+    };
     const saveMargins = () => run("margins", async () => { s.data.margins = await call("save_margins", { data: JSON.stringify(c.value.margins) }, true); }, "حُفظت الهوامش كقيمة افتراضية");
     const savePrice = (k) => run("price" + k, async () => {
       const r = await call("set_price", { item_code: c.value.item_code, kind: k, rate: suggest(k) }, true);
@@ -6100,13 +6232,13 @@ const CalcPage = {
       const f = sheet.value, win = f.kind === "devis" ? window.open("about:blank", "_blank") : null;
       busy.value = "order"; err.value = null;
       try {
-        const so = await call("calc_order", { data: payload(), customer: f.customer || null, rate: f.rate }, true);
+        const so = await call("calc_order", { data: payload(), customer: f.customer || null, rate: moneyValue(f.rate) }, true);
         if (f.kind === "devis") { const q = await call("card_quote", { order: so, kind: "devis" }, true); if (win) win.location = pdfUrl("Quotation", q, "الورشة — عربي"); }
         sheet.value = null; toast(f.kind === "devis" ? "أُنشئ الطلب وعرض السعر" : "أُنشئ الطلب"); go("/order/" + so);
       } catch (e) { if (win) win.close(); err.value = e.message; } finally { busy.value = null; }
     };
     return { go, s, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
-      KINDS, PRESETS, busy, err, saveMargins, savePrice, list, save, open, drop, fresh, sheet, customers, startOrder, pickCustomer, submitOrder, money, num, uom, state };
+      KINDS, PRESETS, busy, err, saveMargins, savePrice, list, save, open, drop, fresh, sheet, customers, startOrder, pickCustomer, submitOrder, money, moneyValue, num, uom, state };
   },
   template: `
   <div class="page tb cb calc">
@@ -6140,7 +6272,7 @@ const CalcPage = {
                 <span class="muted">{{ l.source === 'recipe' ? 'من الوصفة · ' + l.per + ' لكل ' + unitName : l.source === 'stock' ? 'من المخزون' : 'أُضيف يدويًا' }}<template v-if="l.item && l.rate !== '' && l.rate !== null"> · سعر المخزون</template></span></div>
               <ListPicker class="calc-l-type" v-model="l.cost_type" :list="types" list-key="cost_types" value-key="value" label-key="label" noun="نوع" title="أنواع التكلفة" :disabled="l.source !== 'manual'"/>
               <label class="unit-wrap calc-l-n"><input class="input num" v-model="l.qty" inputmode="decimal" aria-label="الكمية"><span class="u">{{ l.uom ? uom(l.uom) : '' }}</span></label>
-              <label class="unit-wrap calc-l-n"><input class="input num" v-model="l.rate" inputmode="decimal" aria-label="سعر الوحدة" :class="{'calc-miss': l.rate === '' || l.rate === null}" placeholder="السعر"><span class="u">دج</span></label>
+              <label class="unit-wrap calc-l-n"><input data-amount inputmode="text" class="input num" v-model="l.rate" aria-label="سعر الوحدة" :class="{'calc-miss': l.rate === '' || l.rate === null}" placeholder="السعر"><span class="u">دج</span></label>
               <b class="money calc-l-amt">{{ money(amount(l)) }}</b>
               <button type="button" class="cl-btn sm ghost" :aria-label="'حذف ' + (l.description || 'البند')" @click="c.lines.splice(i, 1)"><Icon name="x" :size="14"/></button></div>
             <div v-if="!c.lines.length" class="muted">اختر خدمة لتُقترح موادها، أو أضف بنودًا.</div>
@@ -6170,8 +6302,8 @@ const CalcPage = {
     <div v-if="sheet" class="overlay" @click.self="sheet = null" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="submitOrder"><div class="sh-head"><div><h2>{{ sheet.kind === 'devis' ? 'إنشاء عرض سعر' : 'إنشاء طلب' }}</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null"><Icon name="x" :size="18"/></button></div>
       <div v-if="err" class="alert error">{{ err }}</div>
       <div class="field"><label for="calc-cust">العميل</label><select id="calc-cust" class="input" v-model="sheet.customer" @change="pickCustomer"><option value="">زبون نقدي</option><option v-for="x in customers" :key="x.name" :value="x.name">{{ x.customer_name }}</option></select></div>
-      <div class="field"><label for="calc-rate">السعر لكل {{ unitName }} (دج)</label><input id="calc-rate" class="input num" v-model="sheet.rate" inputmode="decimal"><span class="muted">مقترح حسب نوع العميل. المجموع: {{ money(num(sheet.rate) * units) }}</span></div>
-      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy === 'order' || !(num(sheet.rate) > 0)">{{ busy === 'order' ? 'جارٍ…' : 'إنشاء' }}</button><button type="button" class="cl-btn" @click="sheet = null">إلغاء</button></div>
+      <div class="field"><label for="calc-rate">السعر لكل {{ unitName }} (دج)</label><input data-amount inputmode="text" id="calc-rate" class="input num" v-model="sheet.rate"><span class="muted">مقترح حسب نوع العميل. المجموع: {{ money(moneyValue(sheet.rate) * units) }}</span></div>
+      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy === 'order' || !(moneyValue(sheet.rate) > 0)">{{ busy === 'order' ? 'جارٍ…' : 'إنشاء' }}</button><button type="button" class="cl-btn" @click="sheet = null">إلغاء</button></div>
     </form></div>
   </div>`,
 };
@@ -6328,22 +6460,28 @@ const StockPage = {
     const bill = ref(null);
     const packOf = (i) => { const c = i?.cfg || {}, w = wayOf(i); return (w === "roll" || w === "count") && c.pack_qty > 0 ? { name: w === "roll" ? "لفّة" : c.pack || "رزمة", qty: c.pack_qty } : null; };
     const newBill = (item) => { rowMenu.value = null; loadSuppliers();
-      bill.value = { supplier: "", bill_no: "", date: todayISO(), mode: (state.boot.modes || [])[0]?.value || "Cash", paid: "", paidTouched: false, due: "", busy: false, err: null, tva: 0,
+      bill.value = { supplier: "", bill_no: "", date: todayISO(), mode: "", paid: "", due: "", busy: false, err: null, tva: 0,
         lines: [{ item_code: item?.item_code || "", n: "", price: "" }] }; };
     const billItem = (l) => (s.data?.items || []).find((i) => i.item_code === l.item_code);
     const billUnit = (l) => { const i = billItem(l); return i ? (packOf(i)?.name || uom(i.uom)) : ""; };
     // the supplier's invoice: prices before tax, then its TVA (recoverable, booked apart from the material's cost)
-    const billNet = computed(() => (bill.value?.lines || []).reduce((a, l) => a + (+String(l.n).replace(",", ".") || 0) * (parseAmount(l.price) || 0), 0));
+    const billNet = computed(() => (bill.value?.lines || []).reduce((a, l) => a + (+String(l.n).replace(",", ".") || 0) * (moneyValue(l.price) || 0), 0));
     const billTax = computed(() => Math.round(billNet.value * (+bill.value?.tva || 0)) / 100);
     const billTotal = computed(() => billNet.value + billTax.value);
-    watch(billTotal, (t) => { if (bill.value && !bill.value.paidTouched) bill.value.paid = t ? +t.toFixed(2) : ""; });
-    const billPaid = computed(() => Math.min(billTotal.value, parseAmount(bill.value?.paid ?? "") || 0));
+    const billPaid = computed(() => readAmount(bill.value?.paid));
+    const setBillDebt = () => { bill.value.paid = "0"; bill.value.mode = ""; };
     const modeLabel = (v) => (state.boot.modes || []).find((m) => m.value === v)?.label || v;
-    const saveBill = async () => { const b = bill.value; b.busy = true; b.err = null;
+    const saveBill = async () => { const b = bill.value; if (b.busy) return; b.busy = true; b.err = null;
       try { const lines = b.lines.filter((l) => l.item_code && +l.n > 0).map((l) => { const i = billItem(l), p = packOf(i);
-          return { item_code: l.item_code, qty: +String(l.n).replace(",", "."), rate: parseAmount(l.price), uom: p ? p.name : null }; });
-        if (!b.supplier) throw new Error("اختر المورد"); if (!lines.length) throw new Error("أضف مادة واحدة على الأقل");
-        const r = await call("purchase_bill", { supplier: b.supplier, lines: JSON.stringify(lines), bill_no: b.bill_no, posting_date: b.date, paid: billPaid.value, mode: b.mode, due_date: r0(b), tva_rate: +b.tva || 0 }, true);
+          return { item_code: l.item_code, qty: +String(l.n).replace(",", "."), rate: moneyValue(l.price), uom: p ? p.name : null }; });
+        if (!b.supplier) throw new Error("اختر المورد");
+        if (!lines.length) throw new Error("أضف مادة واحدة على الأقل");
+        if (lines.some((l) => !(l.rate > 0))) throw new Error("أدخل سعرًا صالحًا لكل مادة");
+        const amount = billPaid.value;
+        if (amount === null) throw new Error("أدخل المبلغ المدفوع أو اختر آجل");
+        if (!(amount >= 0) || (amount > 0 && amount < 0.005) || cents(amount) > cents(billTotal.value)) throw new Error("المبلغ المدفوع غير صالح");
+        if (amount > 0 && !validMode(b.mode)) throw new Error("اختر طريقة الدفع");
+        const r = await call("purchase_bill", { supplier: b.supplier, lines: JSON.stringify(lines), bill_no: b.bill_no, posting_date: b.date, paid: cents(amount), mode: amount > 0 ? b.mode : null, due_date: r0(b), tva_rate: +b.tva || 0 }, true);
         toast(r.owed > 0.005 ? `سُجّل الشراء — يبقى دين ${money(r.owed)}` : "سُجّل الشراء ودُفع"); bill.value = null; await load(); if (selItem.value) pick(selItem.value); }
       catch (e) { b.err = e.message; } finally { if (bill.value) bill.value.busy = false; } };
     const r0 = (b) => (billTotal.value - billPaid.value > 0.005 && b.due ? b.due : null);
@@ -6427,7 +6565,7 @@ const StockPage = {
     const unitWord = computed(() => { const u = sheet.value?.item ? uom(sheet.value.item.uom) : ""; return /m²|m2|م2/i.test(u) ? "م²" : u; });
     const per = computed(() => (pack.value && sheet.value?.by !== "unit" ? pack.value.qty : 1));
     const buyWord = computed(() => (pack.value && sheet.value?.by !== "unit" ? pack.value.name : unitWord.value));
-    const conv = computed(() => { const f = sheet.value; if (!f) return null; const n = n2(f.n), price = n2(f.price);
+    const conv = computed(() => { const f = sheet.value; if (!f) return null; const n = n2(f.n), price = moneyValue(f.price);
       return { stockQty: +(n * per.value).toFixed(4), total: n * price, stockRate: n ? price / per.value : 0 }; });
     // counting: a roll by the length left on it; packs + loose sheets
     const counted = computed(() => { const f = sheet.value; if (!f?.item || f.kind !== "count") return null; const c = f.item.cfg || {}, w = wayOf(f.item);
@@ -6436,7 +6574,7 @@ const StockPage = {
     // a new material may arrive with stock already in the workshop: quantity + what it cost, never one without the other
     const opening = computed(() => { const f = sheet.value; if (!f) return { n: 0 };
       const per = f.way === "roll" ? rollArea.value || 0 : f.way === "count" && n2(f.pack_qty) > 0 ? n2(f.pack_qty) : 1;
-      const n = n2(f.open_n), price = n2(f.open_price);
+      const n = n2(f.open_n), price = moneyValue(f.open_price);
       return { n, price, per, qty: +(n * per).toFixed(4), word: f.way === "roll" ? "لفّة" : f.way === "bottle" ? "قارورة" : f.pack && n2(f.pack_qty) > 0 ? f.pack : f.uom }; });
     const rollArea = computed(() => { const f = sheet.value; return f && n2(f.width) > 0 && n2(f.length) > 0 ? +(n2(f.width) * n2(f.length)).toFixed(3) : 0; });
     const submit = async () => {
@@ -6461,10 +6599,12 @@ const StockPage = {
         if (f.kind === "buy") { if (!(c.stockQty > 0)) throw new Error("اكتب العدد"); if (!(c.total > 0)) throw new Error("اكتب السعر");
           // by the roll / ream: sent in that unit so the value stays exact (2 × 500 = 1,000.00, not 150 × 6.67)
           const byPack = pack.value && f.by !== "unit";
-          await call("stock_purchase", byPack ? { item_code: code, qty: n2(f.n), rate: n2(f.price), uom: pack.value.name, supplier: f.supplier, bill_no: f.bill }
-            : { item_code: code, qty: c.stockQty, rate: n2(f.price), supplier: f.supplier, bill_no: f.bill }, true); }
+          await call("stock_purchase", byPack ? { item_code: code, qty: n2(f.n), rate: moneyValue(f.price), uom: pack.value.name, supplier: f.supplier, bill_no: f.bill }
+            : { item_code: code, qty: c.stockQty, rate: moneyValue(f.price), supplier: f.supplier, bill_no: f.bill }, true); }
         if (f.kind === "issue") await call("stock_issue", { item_code: code, qty: n2(f.qty), sales_order: f.order, note: f.note }, true);
-        if (f.kind === "count") { await call("stock_count", { item_code: code, qty: counted.value, rate: f.rate }, true);
+        if (f.kind === "count") {
+          if (!(moneyValue(f.rate) >= 0)) throw new Error("سعر غير صحيح");
+          await call("stock_count", { item_code: code, qty: counted.value, rate: readAmount(f.rate) }, true);
           if (pack.value) await call("set_closed_packs", { item_code: code, n: n2(f.closed) }, true); }
         sheet.value = null; toast("تم الحفظ"); await load(); if (sel.value && code === sel.value) pick(f.item);
       } catch (e) { err.value = e.message; } finally { busy.value = false; }
@@ -6474,7 +6614,7 @@ const StockPage = {
       try { await call("remove_material", { item_code: i.item_code }, true); toast("حُذفت المادة"); await load(); } catch (e) { toast(e.message, "error"); }
     };
     const MOVE = { "Purchase Invoice": "شراء", "Stock Entry": "صرف", "Stock Reconciliation": "جرد" };
-    return { parseAmount, countUnits, packNames, sColor, sections, secOf, secValue, groups, folded, tabWay, state, tone, bill, packOf, newBill, billItem, billUnit, billTotal, billNet, billTax, billPaid, modeLabel, saveBill, quickSupplierBill, closedOf, staleClosed, openLeft, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, uom, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { moneyValue, setBillDebt, countUnits, packNames, sColor, sections, secOf, secValue, groups, folded, tabWay, state, tone, bill, packOf, newBill, billItem, billUnit, billTotal, billNet, billTax, billPaid, modeLabel, saveBill, quickSupplierBill, closedOf, staleClosed, openLeft, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, uom, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb">
@@ -6533,8 +6673,9 @@ const StockPage = {
       </aside></div>
 
     </div>
-    <div v-if="bill" class="overlay" @click.self="bill = null" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="saveBill"><div class="sh-head"><h2>شراء من مورد</h2><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="bill = null"><Icon name="x" :size="18"/></button></div>
-      <div v-if="bill.err" class="alert error">{{ bill.err }}</div>
+    <Teleport to="body">
+    <div v-if="bill" class="overlay" @click.self="!bill.busy && (bill = null)" @keydown.esc.stop="!bill.busy && (bill = null)" role="dialog" aria-modal="true" aria-labelledby="stock-bill-title"><form class="sheet form2" @submit.prevent="saveBill"><div class="sh-head"><h2 id="stock-bill-title">شراء من مورد</h2><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="bill.busy" @click="bill = null"><Icon name="x" :size="18"/></button></div>
+      <div v-if="bill.err" class="alert error" role="alert">{{ bill.err }}</div>
       <div class="stk-g3"><div class="field"><label for="bl-s">المورد</label><select id="bl-s" class="input" v-model="bill.supplier"><option value="" disabled>{{ suppliers.length ? 'اختر المورد' : 'لا موردين بعد' }}</option><option v-for="x in suppliers" :key="x.name" :value="x.name">{{ x.supplier_name }}</option></select>
           <button type="button" class="cl-link" style="align-self:flex-start;font-size:12px" @click="quickSupplierBill">+ مورد جديد</button></div>
         <div class="field"><label for="bl-n">رقم فاتورته</label><input id="bl-n" class="input" v-model="bill.bill_no" dir="ltr"></div>
@@ -6542,20 +6683,22 @@ const StockPage = {
       <table class="stk-bl"><thead><tr><th>المادة</th><th>العدد</th><th>سعر الواحدة</th><th class="n">المجموع</th><th></th></tr></thead><tbody>
         <tr v-for="(l, k) in bill.lines" :key="k"><td><select class="input" v-model="l.item_code" aria-label="المادة"><option value="" disabled>اختر المادة</option><option v-for="i in s.data.items" :key="i.item_code" :value="i.item_code">{{ i.item_name }}</option></select></td>
           <td><div class="stk-suf"><input class="input" inputmode="decimal" v-model="l.n" aria-label="العدد"><em>{{ billUnit(l) }}</em></div></td>
-          <td><div class="stk-suf"><input class="input" inputmode="decimal" v-model="l.price" aria-label="سعر الواحدة"><em>دج</em></div></td>
-          <td class="n"><b>{{ money((+l.n || 0) * (parseAmount(l.price) || 0)) }}</b></td>
+          <td><div class="stk-suf"><input data-amount inputmode="text" class="input" v-model="l.price" aria-label="سعر الواحدة"><em>دج</em></div></td>
+          <td class="n"><b>{{ money((+l.n || 0) * (moneyValue(l.price) || 0)) }}</b></td>
           <td><button v-if="bill.lines.length > 1" type="button" class="cl-btn icon sm" aria-label="حذف السطر" @click="bill.lines.splice(k, 1)">×</button></td></tr></tbody></table>
       <button type="button" class="cl-link" style="align-self:flex-start" @click="bill.lines.push({item_code: '', n: '', price: ''})">+ مادة أخرى</button>
       <div class="stk-bltax"><span>TVA على الفاتورة</span><div class="seg" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="+bill.tva === t" @click="bill.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
       <template v-if="+bill.tva"><div class="stk-bltot sub"><span>خارج الرسم</span><b>{{ money(billNet) }}</b></div><div class="stk-bltot sub"><span>TVA {{ bill.tva }}% (قابلة للخصم)</span><b>{{ money(billTax) }}</b></div></template>
       <div class="stk-bltot"><span>{{ +bill.tva ? 'المجموع مع الرسم' : 'المجموع' }}</span><b>{{ money(billTotal) }}</b></div>
-      <div class="stk-pay"><div class="stk-g3"><div class="field"><label for="bl-p">دفعت الآن</label><div class="stk-suf"><input id="bl-p" class="input" inputmode="decimal" v-model="bill.paid" @input="bill.paidTouched = true"><em>دج</em></div></div>
-          <div class="field stk-span2"><label>الطريقة</label><div class="stk-modes"><button type="button" :aria-pressed="!(billPaid > 0)" @click="bill.paid = 0; bill.paidTouched = true">آجل</button><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="billPaid > 0 && bill.mode === m.value" @click="bill.mode = m.value; if (!(billPaid > 0)) { bill.paid = +billTotal.toFixed(2); bill.paidTouched = false; }">{{ m.label }}</button></div></div></div>
-        <p class="stk-payres"><template v-if="billPaid > 0">يخرج <b>{{ money(billPaid) }}</b> ({{ modeLabel(bill.mode) }})</template><template v-else>لا يخرج شيء الآن</template>
-          <template v-if="billTotal - billPaid > 0.005"> · يبقى دين للمورد <b class="warn">{{ money(billTotal - billPaid) }}</b></template><template v-else-if="billTotal"> · لا يبقى دين</template></p>
-        <div v-if="billTotal - billPaid > 0.005" class="field" style="max-width:220px"><label for="bl-due">يُدفع قبل (اختياري)</label><input id="bl-due" class="input" type="date" v-model="bill.due"></div></div>
-      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="bill.busy || !billTotal">تسجيل الشراء</button><button type="button" class="cl-btn" @click="bill = null">إلغاء</button></div>
+      <div class="stk-pay"><div class="stk-g3"><div class="field"><label for="bl-p">دفعت الآن</label><div class="stk-suf"><input data-amount inputmode="text" id="bl-p" class="input" v-model="bill.paid"><em>دج</em></div></div>
+          <div class="field stk-span2"><label>الطريقة</label><div class="stk-modes"><button type="button" :aria-pressed="billPaid === 0" @click="setBillDebt">آجل</button><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="billPaid > 0 && bill.mode === m.value" :disabled="!(billPaid > 0)" @click="bill.mode = m.value">{{ m.label }}</button></div></div></div>
+        <p class="stk-payres"><template v-if="billPaid > 0">يخرج <b>{{ money(billPaid) }}</b><template v-if="bill.mode"> ({{ modeLabel(bill.mode) }})</template></template><template v-else-if="billPaid === 0">لا يخرج شيء الآن</template>
+          <template v-if="billPaid !== null && billTotal - billPaid > 0.005"> · يبقى دين للمورد <b class="warn">{{ money(billTotal - billPaid) }}</b></template><template v-else-if="billPaid > 0 && billPaid === billTotal"> · لا يبقى دين</template></p>
+        <div v-if="billPaid !== null && billTotal - billPaid > 0.005" class="field" style="max-width:220px"><label for="bl-due">يُدفع قبل (اختياري)</label><input id="bl-due" class="input" type="date" v-model="bill.due"></div></div>
+      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="bill.busy || !billTotal">تسجيل الشراء</button><button type="button" class="cl-btn" :disabled="bill.busy" @click="bill = null">إلغاء</button></div>
     </form></div>
+    </Teleport>
+
     <div v-if="closing" class="overlay" @click.self="closing = null" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="confirmClose"><div class="sh-head"><div><h2>انتهت {{ closing.d ? closing.d.pack : '' }} — {{ closing.item.item_name }}</h2>
         <span v-if="closing.d" class="muted">من {{ date(closing.d.since) }} إلى اليوم. فتحت الجديدة؟ هذه نتيجة المنتهية:</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="closing = null"><Icon name="x" :size="18"/></button></div>
       <div v-if="closing.err" class="alert error">{{ closing.err }}</div>
@@ -6596,14 +6739,14 @@ const StockPage = {
         <div v-if="sheet.kind === 'add'" class="stk-have"><b class="stk-have-t">عندي الآن <span class="m">(اختياري)</span></b>
           <div class="stk-g3">
             <div class="field"><label for="st-on">العدد</label><div class="stk-suf"><input id="st-on" class="input" inputmode="decimal" v-model="sheet.open_n" placeholder="0"><em>{{ unitName }}</em></div></div>
-            <div class="field"><label for="st-op">سعر ال{{ unitName }}</label><div class="stk-suf"><input id="st-op" class="input" inputmode="decimal" v-model="sheet.open_price" :disabled="!opening.n"><em>دج</em></div></div>
+            <div class="field"><label for="st-op">سعر ال{{ unitName }}</label><div class="stk-suf"><input data-amount inputmode="text" id="st-op" class="input" v-model="sheet.open_price" :disabled="!opening.n"><em>دج</em></div></div>
             <div class="field"><label>القيمة</label><div class="stk-ro">{{ opening.n && opening.price ? money(opening.n * opening.price) : '—' }}</div></div></div></div>
       </template>
       <template v-else-if="sheet.kind === 'buy'">
         <div v-if="wayOf(sheet.item) === 'roll' && !pack" class="alert warn stk-fix">لم يُحدَّد عرض اللفّة وطولها لهذه المادة. <button type="button" class="cl-link" @click="open('edit', sheet.item)">أكملها الآن</button> لتشتري باللفّة.</div>
         <div v-if="pack" class="cal2-seg stk-by" role="group" aria-label="الشراء بـ"><button type="button" :aria-pressed="sheet.by !== 'unit'" @click="sheet.by = 'pack'">ب{{ pack.name === 'لفّة' ? 'اللفّة' : 'ال' + pack.name }} ({{ num(pack.qty) }} {{ unitWord }})</button><button type="button" :aria-pressed="sheet.by === 'unit'" @click="sheet.by = 'unit'">ب{{ unitWord === 'م²' ? 'المتر المربع' : 'ال' + unitWord }}</button></div>
         <div class="stk-row2"><div class="field"><label for="st-n">عدد {{ plural(buyWord) }}</label><input id="st-n" class="input" inputmode="decimal" v-model="sheet.n"></div>
-          <div class="field"><label for="st-p">سعر {{ buyWord === 'م²' ? 'المتر المربع' : buyWord === 'لفّة' ? 'اللفّة' : 'ال' + buyWord }} (دج)</label><input id="st-p" class="input" inputmode="decimal" v-model="sheet.price"></div></div>
+          <div class="field"><label for="st-p">سعر {{ buyWord === 'م²' ? 'المتر المربع' : buyWord === 'لفّة' ? 'اللفّة' : 'ال' + buyWord }} (دج)</label><input data-amount inputmode="text" id="st-p" class="input" v-model="sheet.price"></div></div>
         <div v-if="conv && conv.stockQty" class="stk-calc">يُضاف <b>{{ num(conv.stockQty) }} {{ unitWord }}</b><template v-if="per !== 1"> ({{ num(+sheet.n || 0) }} × {{ num(per) }})</template><template v-if="conv.total"><template v-if="per !== 1"> · سعر {{ unitWord }} <b>{{ money(conv.stockRate) }}</b></template> · المجموع <b>{{ money(conv.total) }}</b></template></div>
         <div class="field"><label for="st-sup">المورد</label><select id="st-sup" class="input" v-model="sheet.supplier"><option value="" disabled>{{ suppliers.length ? 'اختر المورد' : 'لا موردين بعد' }}</option><option v-for="x in suppliers" :key="x.name" :value="x.name">{{ x.supplier_name }}</option></select>
           <button type="button" class="cl-link" style="align-self:flex-start" @click="quickSupplier">+ مورد جديد</button></div>
@@ -6615,7 +6758,7 @@ const StockPage = {
           <div class="stk-calc">الرصيد يصبح <b>≈ {{ qn(sheet.item, counted) }} {{ unitWord }}</b> · كان {{ qn(sheet.item, sheet.item.qty) }}<span class="hint"> — لا تقِس ولا تعدّ: المغلقة فقط، والمفتوحة بالتقدير.</span></div></template>
         <div v-else class="field"><label for="st-qty">{{ sheet.kind === 'count' ? 'الكمية الموجودة الآن' : 'الكمية' }} ({{ unitWord }})</label><input id="st-qty" class="input" inputmode="decimal" v-model="sheet.qty">
           <span class="m">{{ sheet.kind === 'count' ? 'كان ' + num(sheet.item.qty) : 'المتوفر ' + num(sheet.item.qty) }}</span></div>
-        <div v-if="sheet.kind === 'count' && !sheet.item.has_moves" class="field"><label for="st-rate">سعر {{ unitWord === 'م²' ? 'المتر المربع' : 'ال' + unitWord }} (دج)<span class="hint"> — مطلوب للرصيد الأول فقط</span></label><input id="st-rate" class="input" inputmode="decimal" v-model="sheet.rate"></div>
+        <div v-if="sheet.kind === 'count' && !sheet.item.has_moves" class="field"><label for="st-rate">سعر {{ unitWord === 'م²' ? 'المتر المربع' : 'ال' + unitWord }} (دج)<span class="hint"> — مطلوب للرصيد الأول فقط</span></label><input data-amount inputmode="text" id="st-rate" class="input" v-model="sheet.rate"></div>
         <template v-if="sheet.kind === 'issue'"><div class="field"><label for="st-order">الطلب (اختياري)</label><select id="st-order" class="input" v-model="sheet.order"><option value="">بدون طلب</option><option v-for="o in orders" :key="o.name" :value="o.name">{{ o.title || o.name }}</option></select></div>
           <div class="field"><label for="st-note">ملاحظة</label><input id="st-note" class="input" v-model="sheet.note" placeholder="مثلًا: تجربة، تلف"></div></template></template>
       <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn" @click="sheet = null">إلغاء</button></div>
