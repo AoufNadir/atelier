@@ -3943,6 +3943,7 @@ main#main>*{animation:r2fade 140ms ease both}
 @media (max-width: 760px) {
   .home-today { --home-inset: var(--s3); }
   .home-today .home-head h1 { font-size: var(--fs-figure); }
+  .home-grid { padding-block-end: calc(var(--bottom-nav-h) + var(--s6) + var(--safe-b)); }
 }
 @container home-today (max-width: 760px) {
   .home-grid { grid-template-columns: minmax(0, 1fr); }
