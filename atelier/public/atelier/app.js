@@ -2701,7 +2701,7 @@ const SimpleCustomers = {
       account, remaining, showNote, chips, gGroup, gSort, groupOf, gGroups, gallery2, specOf, unitOf, coverOf, picking, picked, togglePick, startShare, makeShare, endShare, shareBox, fk, fq, fsel, verOpen, FILE_KINDS, kindOf, verOf, kindCount, fileGroups, shownGroups, setKind, fmenu, KIND_LABEL, delCustFile, fileSize, viewFile, allFiles, extOf, jf, jobChips, stOpen, logAll, filesAll, closeCustomer, jq, hview, openYears, viewer, jobs, imagesOf, thumbOf, years, yearOpen, stOf, payWord, gallery, showImages, openCard, initial, finalName, openCount, folderLink, inkOn };
   },
   template: `
-  <div class="cl r3-cl customers-page" :class="{'has-sel': sel}">
+  <div class="cl r3-cl party-page customers-page" :class="{'has-sel': sel}">
     <div class="cl-main">
       <header class="cl-head ph2">
         <div class="cl-head-row">
@@ -3366,10 +3366,9 @@ const SuppliersPage = {
     const { s, load } = useLoad(() => call("suppliers2"));
     onMounted(load);
     const sel = ref(props.openId || state.query.get("s") || null), d = ref(null), err = ref(null), busy = ref(null);
-    const q = ref(""), filter = ref("all"), sup = ref(""), menu = ref(null), form = ref(null), hf = ref("all");
-    const title = ref(null), directory = ref(null), directorySearch = ref(null);
+    const q = ref(""), filter = ref("all"), sup = ref(""), menu = ref(null), form = ref(null), hf = ref("open");
+    const title = ref(null), directory = ref(null), directorySearch = ref(null), editor = ref(null);
     const FILTERS = [["all", "الموردون النشطون"], ["owe", "علينا لهم"], ["late", "متأخر الدفع"], ["off", "الموقوفون"]];
-    const HISTORY_FILTERS = [["all", "الكل"], ["open", "غير مدفوعة"], ["po", "أوامر شراء"], ["payments", "الدفعات"]];
     const closeMenus = () => { menu.value = null; };
     const toggleMenu = (key) => { menu.value = menu.value === key ? null : key; };
     onMounted(() => window.addEventListener("click", closeMenus));
@@ -3392,7 +3391,7 @@ const SuppliersPage = {
       sel.value = name;
       err.value = null;
       if (!keep) {
-        d.value = null; form.value = null; hf.value = "all"; closeMenus();
+        d.value = null; form.value = null; hf.value = "open"; closeMenus();
         window.scrollTo(0, 0);
       }
       try {
@@ -3404,7 +3403,7 @@ const SuppliersPage = {
         if (id === request) err.value = e.message;
       }
     }
-    watch(() => state.rev, () => { load(); if (sel.value && sel.value !== "__new") open(sel.value, true); });
+    watch(() => state.rev, () => { load(); if (sel.value) open(sel.value, true); });
     const closeSupplier = () => {
       const previous = sel.value;
       ++request; sel.value = null; d.value = null; err.value = null; form.value = null; closeMenus();
@@ -3451,8 +3450,7 @@ const SuppliersPage = {
       finally { busy.value = null; }
     };
     const newSupplier = () => {
-      ++request; closeMenus(); window.scrollTo(0, 0); sel.value = "__new"; err.value = null;
-      d.value = { name: null };
+      closeMenus();
       form.value = { kind: "edit", name: null, supplier_name: "", supplies: "", phone: "", email: "", address: "", tax_id: "", rc: "", note: "" };
     };
     const edit = () => { closeMenus(); form.value = { kind: "edit", name: d.value.name, supplier_name: d.value.supplier_name, supplies: d.value.supplies, phone: d.value.phone, email: d.value.email, address: d.value.address, tax_id: d.value.tax_id, rc: d.value.rc, note: d.value.note }; };
@@ -3477,7 +3475,7 @@ const SuppliersPage = {
       const name = d.value.name, f = form.value;
       await call("create_supplier_invoice", { supplier: name, description: f.description, amount: +f.amount, account: f.account || null, order: f.order || null, bill_no: f.bill_no, due_date: f.due_date || null, purchase_order: f.purchase_order }, true);
       if (sel.value === name) {
-        if (form.value === f) { form.value = null; hf.value = "all"; }
+        if (form.value === f) { form.value = null; hf.value = "open"; }
         await open(name, true);
       }
       await load();
@@ -3501,7 +3499,8 @@ const SuppliersPage = {
       const po = (d.value.orders || []).filter((o) => o.per_billed < 100).map((o) => ({ key: o.name, kind: "po", date: o.transaction_date, what: o.what || o.name, ref: o.name,
         order: o.order_name, order_title: o.order_title, amount: o.grand_total, left: null, due: o.schedule_date, src: o }));
       return [...inv, ...po].filter((x) => hf.value === "all" || (hf.value === "open" ? x.kind === "inv" && x.left > 0.005 : x.kind === "po"))
-        .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+        .sort((a, b) => hf.value === "open" ? (a.due || "9999").localeCompare(b.due || "9999") || String(b.date).localeCompare(String(a.date))
+          : String(b.date).localeCompare(String(a.date)));
     });
     const openPOs = computed(() => (d.value?.orders || []).filter((o) => o.per_billed < 100).length);
     const openInvoices = computed(() => (d.value?.invoices || []).filter((i) => i.outstanding_amount > 0.005));
@@ -3510,33 +3509,47 @@ const SuppliersPage = {
     const oldest = computed(() => openByDue.value[0]);
     const overdue = computed(() => openInvoices.value.filter((i) => i.late).reduce((sum, i) => sum + (+i.outstanding_amount || 0), 0));
     const nextDue = computed(() => openByDue.value.find((i) => i.due_date && !i.late));
+    const historyFilters = computed(() => [
+      ["open", "الفواتير المفتوحة", openInvoices.value.length],
+      ["po", "أوامر الشراء", openPOs.value],
+      ["payments", "الدفعات", d.value?.payments?.length || 0],
+      ["all", "الكل", null],
+    ]);
     const initials = (name) => String(name || "?").trim().charAt(0).toUpperCase();
+    const closeEditor = () => {
+      if (busy.value) return;
+      editor.value?.close();
+      form.value = null;
+      err.value = null;
+    };
     watch(form, (value) => {
-      if (value) nextTick(() => document.querySelector(".supplier-page .sp-form-active input")?.focus());
+      if (!value) return;
+      err.value = null;
+      nextTick(() => { if (editor.value && !editor.value.open) editor.value.showModal(); });
     });
     if (sel.value) open(sel.value);
-    return { s, load, sel, d, err, busy, q, filter, sup, menu, form, hf, FILTERS, HISTORY_FILTERS, title, directory, directorySearch,
+    return { s, load, sel, d, err, busy, q, filter, sup, menu, form, hf, FILTERS, historyFilters, title, directory, directorySearch, editor, closeEditor,
       closeMenus, toggleMenu, selectFilter, selectSupply, filterOverview, supplierUrl, moveFocus, open, closeSupplier, lastWord, all, kpi, change,
       supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO,
       newInvoice, saveInvoice, payInvoice, toggleDisabled, history, openPOs, openInvoices, oldest, overdue, nextDue, initials,
       waLink, money, fig, date, dueWord, state, go };
   },
   template: `
-  <div class="cl r3-cl supplier-page" :class="{'has-sel': sel}">
+  <div class="cl r3-cl party-page supplier-page" :class="{'has-sel': sel}">
     <div class="cl-main">
       <header class="cl-head ph2"><div class="cl-head-row">
-        <div class="ph-title"><h1>الموردون</h1><div v-if="s.data" class="r3-meta"><b>{{ shown.length }}</b> مورد<template v-if="kpi.owe > 0.005"> · <span class="bad">علينا {{ money(kpi.owe) }}</span></template></div></div>
-        <span class="spacer"></span>
-        <div class="btn-row" role="group" aria-label="إجراءات الموردين">
+        <div class="ph-title"><h1>الموردون</h1><div v-if="s.data" class="r3-meta"><b>{{ kpi.total }}</b> {{ kpi.total >= 3 && kpi.total <= 10 ? 'موردين' : 'مورد' }}<template v-if="kpi.owe > 0.005"> · <span class="bad">علينا {{ money(kpi.owe) }}</span></template></div></div>
+        <div class="btn-row c4-page-actions" role="group" aria-label="إجراءات الموردين">
+          <button type="button" class="cl-btn primary" @click="newSupplier"><Icon name="plus" :size="16"/>مورد جديد</button>
           <div class="cl-pop-host"><button type="button" class="cl-btn icon" aria-label="المزيد" :aria-expanded="menu === 'list'" @click.stop="toggleMenu('list')"><Icon name="more" :size="18"/></button>
             <div v-if="menu === 'list'" class="cl-pop cl-menu" @click.stop><button type="button" @click="exportList"><Icon name="file" :size="16"/>تصدير القائمة (Excel)</button>
               <button type="button" @click="selectFilter('off')">الموردون الموقوفون</button></div></div>
-          <button type="button" class="cl-btn primary" @click="newSupplier"><Icon name="plus" :size="16"/>مورد جديد</button>
         </div>
       </div></header>
       <div class="r3-md">
-        <aside class="r3-ml" aria-label="قائمة الموردين">
+        <aside class="r3-ml" aria-labelledby="supplier-directory">
           <div class="c4-directory-tools">
+            <h2 id="supplier-directory">دليل الموردين</h2>
             <div class="btn-row">
               <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">ابحث عن مورد</span><input ref="directorySearch" type="search" v-model="q" name="supplier" placeholder="الاسم أو المادة أو الهاتف…"></label>
               <div class="cl-pop-host"><button type="button" class="cl-btn icon" aria-label="تصفية الموردين" :class="{on: filter !== 'all' || sup}" :aria-expanded="menu === 'filters'" @click.stop="toggleMenu('filters')"><Icon name="filter" :size="16"/></button>
@@ -3549,6 +3562,7 @@ const SuppliersPage = {
             <div class="c4-seg" role="group" aria-label="عرض الموردين">
               <button type="button" :aria-pressed="filter === 'all' && !sup" @click="selectFilter('all')">الكل {{ kpi.total }}</button>
               <button type="button" :aria-pressed="filter === 'owe'" @click="selectFilter('owe')">علينا لهم {{ owedCount }}</button>
+              <button type="button" :aria-pressed="filter === 'late'" @click="selectFilter('late')">متأخر {{ kpi.lateN }}</button>
             </div>
             <button v-if="selectedFilter" type="button" class="cl-chip sp-filter-chip" :aria-label="'إلغاء: ' + selectedFilter" @click="selectFilter('all')">{{ selectedFilter }}<Icon name="x" :size="13"/></button>
           </div>
@@ -3574,13 +3588,14 @@ const SuppliersPage = {
             <div class="cp-card cp-sc c4-ovc"><h3>مشتريات هذا الشهر</h3><b class="sp-summary-num">{{ money(kpi.month) }}</b><div class="muted">{{ change(kpi.month, s.data.prev_month) }}</div></div>
           </section>
           <div v-else-if="sel" class="cp">
+            <button v-if="d" type="button" class="cl-btn c4-directory-back" aria-label="العودة إلى الموردين" @click="closeSupplier"><Icon name="back" :size="16"/>دليل الموردين</button>
             <div v-if="!d" class="cp-card cp-pad">
               <div class="btn-row"><button type="button" class="cl-btn" @click="closeSupplier"><Icon name="back" :size="15"/>العودة إلى الموردين</button></div>
               <div v-if="err" role="alert">{{ err }} <button type="button" class="cl-link" @click="open(sel, false, true)">إعادة المحاولة</button></div>
               <span v-else class="muted" role="status">جارٍ التحميل…</span>
             </div>
             <template v-else>
-              <header v-if="d.name" class="cp-card cp-head">
+              <header class="cp-card cp-head">
                 <div class="c4-banner sp-banner">
                   <div class="c4-identity">
                     <button type="button" class="cl-btn icon ghost cp-back" aria-label="العودة إلى الموردين" @click="closeSupplier"><Icon name="back" :size="16"/></button>
@@ -3622,53 +3637,12 @@ const SuppliersPage = {
                   </div>
                 </div>
               </header>
-              <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-        <form v-if="form && form.kind === 'edit'" class="cp-card sp-form form2i sp-form-active" @submit.prevent="saveSupplier">
-          <div class="sp-fh"><b>{{ form.name ? 'تعديل المورد' : 'مورد جديد' }}</b></div>
-          <div class="sp-sec"><span class="sp-st">الأساسي</span><div class="sp-grid">
-            <label class="cl-fgroup sp-wide"><span>الاسم</span><input class="input" v-model="form.supplier_name" required placeholder="مثلًا: ADS"></label>
-            <label class="cl-fgroup sp-wide"><span>ما نشتريه منه</span><input class="input" v-model="form.supplies" placeholder="باش، أوتوكولون، حبر…"></label></div></div>
-          <div class="sp-sec"><span class="sp-st">الاتصال</span><div class="sp-grid">
-            <label class="cl-fgroup"><span>الهاتف</span><input class="input" v-model="form.phone" dir="ltr" inputmode="tel" placeholder="0555 00 00 00"></label>
-            <label class="cl-fgroup"><span>البريد</span><input class="input" v-model="form.email" dir="ltr" type="email"></label>
-            <label class="cl-fgroup sp-wide"><span>العنوان</span><input class="input" v-model="form.address"></label></div></div>
-          <div class="sp-sec"><span class="sp-st">البيانات القانونية</span><div class="sp-grid">
-            <label class="cl-fgroup"><span>NIF</span><input class="input" v-model="form.tax_id" dir="ltr"></label>
-            <label class="cl-fgroup"><span>RC</span><input class="input" v-model="form.rc" dir="ltr"></label></div></div>
-          <div class="sp-sec"><span class="sp-st">ملاحظة</span><div class="sp-grid"><label class="cl-fgroup sp-wide"><span class="sr-only">ملاحظة</span><textarea class="input" rows="2" v-model="form.note" placeholder="شروط الدفع، أوقات التوصيل…"></textarea></label></div></div>
-          <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'save' || !form.supplier_name.trim()">حفظ المورد</button><button type="button" class="cl-btn" @click="form = null; if (!d.name) closeSupplier()">إلغاء</button></div>
-        </form>
-
-        <template v-if="d.name">
-          <form v-if="form && form.kind === 'po'" class="cp-card cp-pad cp-form sp-form-active" @submit.prevent="savePO">
-            <b>أمر شراء جديد</b>
-            <div class="cp-form-grid">
-              <label class="cl-fgroup"><span>ما نطلبه *</span><input class="input" v-model="form.description" placeholder="مثلًا: طباعة أوفست 5000 مطوية"></label>
-              <label class="cl-fgroup"><span>المبلغ *</span><div class="unit-wrap"><input class="input num" v-model="form.amount" inputmode="decimal"><span class="u">دج</span></div></label>
-              <label class="cl-fgroup"><span>موعد الاستلام</span><input class="input" type="date" v-model="form.schedule_date"></label>
-              <label class="cl-fgroup"><span>لأي طلب (تُحسب في ربحه)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label></div>
-            <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'po' || !form.description.trim() || !(+form.amount > 0)">إرسال أمر الشراء</button><button type="button" class="cl-btn" @click="form = null">إلغاء</button></div>
-          </form>
-          <form v-if="form && form.kind === 'inv'" class="cp-card cp-pad cp-form sp-form-active" @submit.prevent="saveInvoice">
-            <b>فاتورة مورد{{ form.purchase_order ? ' — من أمر الشراء ' + form.purchase_order : '' }}</b>
-            <div class="cp-form-grid">
-              <template v-if="!form.purchase_order">
-                <label class="cl-fgroup"><span>البيان *</span><input class="input" v-model="form.description"></label>
-                <label class="cl-fgroup"><span>المبلغ *</span><div class="unit-wrap"><input class="input num" v-model="form.amount" inputmode="decimal"><span class="u">دج</span></div></label>
-                <label class="cl-fgroup"><span>النوع</span><select class="input" v-model="form.account"><option v-for="a in d.accounts" :key="a.name" :value="a.name">{{ a.account_name }}</option></select></label>
-                <label class="cl-fgroup"><span>لأي طلب (اختياري)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
-              </template>
-              <span v-else class="muted">{{ form.description }} · {{ money(form.amount) }}</span>
-              <label class="cl-fgroup"><span>رقم فاتورة المورد</span><input class="input" v-model="form.bill_no" dir="ltr"></label>
-              <label class="cl-fgroup"><span>تاريخ الاستحقاق</span><input class="input" type="date" v-model="form.due_date"></label></div>
-            <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'inv' || (!form.purchase_order && (!form.description.trim() || !(+form.amount > 0)))">تسجيل الفاتورة</button><button type="button" class="cl-btn" @click="form = null">إلغاء</button></div>
-          </form>
-
+              <div v-if="err && !form" class="alert error" role="alert">{{ err }}</div>
           <div class="cp-2col">
             <div class="cp-main">
               <section class="cp-card cp-hist sp-record" aria-label="التعاملات">
                 <div class="cp-hist-head"><h2>التعاملات</h2><div class="c4-seg" role="group" aria-label="عرض التعاملات">
-                  <button v-for="[key, text] in HISTORY_FILTERS" :key="key" type="button" :aria-pressed="hf === key" @click="hf = key">{{ text }}</button>
+                  <button v-for="[key, text, count] in historyFilters" :key="key" type="button" :aria-label="count === null ? text : text + ' ' + count" :aria-pressed="hf === key" @click="hf = key">{{ text }}<span v-if="count !== null" class="sp-tab-count">{{ count }}</span></button>
                 </div></div>
                 <div v-if="hf === 'payments'" class="cp-tbl-wrap">
                   <div v-if="!d.payments.length" class="muted cp-pad">لا دفعات مسجّلة لهذا المورد.</div>
@@ -3679,26 +3653,26 @@ const SuppliersPage = {
                       <td data-label="المبلغ">{{ money(p.paid_amount || p.amount || 0) }}</td></tr></tbody>
                   </table>
                 </div>
-                <div v-else-if="!history.length" class="muted cp-pad">{{ hf === 'all' ? 'لا تعامل بعد. سجّل أمر شراء أو فاتورة مورد.' : hf === 'open' ? 'لا فواتير غير مدفوعة.' : 'لا أوامر شراء مفتوحة.' }}</div>
+                <div v-else-if="!history.length" class="muted cp-pad">{{ hf === 'all' ? 'لا تعامل بعد. سجّل أمر شراء أو فاتورة مورد.' : hf === 'open' ? 'لا فواتير مفتوحة.' : 'لا أوامر شراء مفتوحة.' }}</div>
                 <div v-else class="cp-tbl-wrap"><table class="cl-table cp-tbl c4-tbl sp-tbl" aria-label="فواتير المورد وأوامر الشراء">
                   <colgroup><col class="sp-label-col"><col class="sp-state-col"><col class="sp-date-col"><col class="sp-money-col"><col class="sp-money-col"><col class="sp-action-col"></colgroup>
-                  <thead><tr><th scope="col">البيان</th><th scope="col">الحالة</th><th scope="col">الموعد</th><th scope="col">المبلغ</th><th scope="col">الباقي</th><th scope="col"><span class="sr-only">إجراء</span></th></tr></thead>
+                  <thead><tr><th scope="col">البيان</th><th scope="col">الحالة</th><th scope="col">{{ hf === 'open' ? 'الاستحقاق' : hf === 'po' ? 'موعد الاستلام' : 'الموعد' }}</th><th scope="col">المبلغ</th><th scope="col">الباقي</th><th scope="col"><span class="sr-only">إجراء</span></th></tr></thead>
                   <tbody><tr v-for="x in history" :key="x.kind + x.key" class="sp-activity">
                     <th scope="row"><b>{{ x.what }}</b><span class="cl-sub">{{ x.kind === 'inv' ? 'فاتورة' : 'أمر شراء' }} <bdi>{{ x.ref || x.key }}</bdi> · {{ date(x.date) }}</span>
                       <a v-if="x.order" :href="'/atelier/?card=' + encodeURIComponent(x.order)" @click.exact.prevent="go('/?card=' + encodeURIComponent(x.order))" class="cp-final">{{ x.order_title || x.order }}</a></th>
-                    <td><span class="sp-state" :class="x.kind === 'po' ? 'warn' : x.left <= 0.005 ? 'ok' : x.late ? 'bad' : 'warn'">{{ x.kind === 'po' ? (x.src.per_billed > 0 ? 'مفوتر جزئيًا' : 'بانتظار الفاتورة') : x.left <= 0.005 ? 'مدفوعة' : x.late ? 'متأخرة ' + x.late + ' يومًا' : 'مفتوحة' }}</span></td>
+                    <td><span class="sp-state" :class="x.kind === 'po' ? 'warn' : x.left <= 0.005 ? 'ok' : x.late ? 'bad' : 'current'">{{ x.kind === 'po' ? (x.src.per_billed > 0 ? 'مفوتر جزئيًا' : 'بانتظار الفاتورة') : x.left <= 0.005 ? 'مدفوعة' : x.late ? 'متأخرة ' + x.late + ' يومًا' : 'مفتوحة' }}</span></td>
                     <td :data-label="x.kind === 'po' ? 'موعد الاستلام' : 'الاستحقاق'"><template v-if="x.due && (x.kind === 'po' || x.left > 0.005)"><span v-if="x.kind === 'po'" class="sp-receive muted">استلام </span>{{ date(x.due) }}</template><span v-else class="muted">—</span></td>
                     <td data-label="المبلغ"><bdi>{{ fig(x.amount) }}</bdi></td>
                     <td data-label="الباقي"><bdi v-if="x.left > 0.005" class="bad">{{ fig(x.left) }}</bdi><span v-else-if="x.kind === 'inv'" class="ok">مدفوع</span><span v-else class="muted">—</span></td>
-                    <td v-if="x.kind === 'inv' && x.left > 0.005 && state.boot.can.payment" class="sp-action"><button type="button" class="cl-btn sm" @click="payInvoice(x.src)">دفع</button></td>
+                    <td v-if="x.kind === 'inv' && x.left > 0.005 && state.boot.can.payment" class="sp-action"><button type="button" class="cl-btn sm" :aria-label="'دفع فاتورة ' + (x.ref || x.key)" @click="payInvoice(x.src)">دفع</button></td>
                     <td v-else-if="x.kind === 'po'" class="sp-action"><button type="button" class="cl-btn sm" @click="newInvoice(x.src)">سجّل فاتورته</button></td>
                     <td v-else class="sp-action sp-action-empty"></td>
                   </tr></tbody></table></div>
               </section>
             </div>
             <aside class="cp-side">
-              <div class="cp-card c4-info">
-                <section class="cp-sc"><h3>البيانات<button v-if="d.can_edit" type="button" class="cl-link" @click="edit">تعديل</button></h3>
+              <div class="c4-info">
+                <section class="cp-card cp-sc"><h3>بيانات المورد<button v-if="d.can_edit" type="button" class="cl-link" @click="edit">تعديل</button></h3>
                   <div v-if="d.supplies" class="cp-kv"><span>المشتريات</span><b>{{ d.supplies }}</b></div>
                   <div v-if="d.email" class="cp-kv"><span>البريد</span><b dir="ltr">{{ d.email }}</b></div>
                   <div v-if="d.address" class="cp-kv"><span>العنوان</span><b>{{ d.address }}</b></div>
@@ -3708,22 +3682,64 @@ const SuppliersPage = {
                   <div v-if="d.note" class="cp-kv"><span>ملاحظة</span><b>{{ d.note }}</b></div>
                   <div v-if="!d.supplies && !d.email && !d.address && !d.tax_id && !d.rc && !d.note && !selectedRow?.last" class="muted cp-small">لا بيانات إضافية.</div>
                 </section>
-                <section class="cp-sc"><h3>هذا العام</h3>
+                <section class="cp-card cp-sc"><h3>هذا العام</h3>
                   <div class="cp-kv"><span>اشترينا</span><b>{{ money(d.year_bought || 0) }}</b></div>
                   <div class="cp-kv"><span>دفعنا</span><b>{{ money(d.year_paid || 0) }}</b></div>
                   <div class="cp-kv"><span>أوامر مفتوحة</span><b>{{ openPOs }}</b></div></section>
-                <section class="cp-sc"><h3>ما اشتريناه منه</h3>
+                <section class="cp-card cp-sc"><h3>ما اشتريناه منه</h3>
                   <div v-for="x in d.items.slice(0, 8)" :key="x.what" class="cp-kv"><span>{{ x.what }}</span><b>{{ money(x.amount) }}</b></div>
                   <div v-if="!d.items.length" class="muted cp-small">لا مشتريات مفوترة بعد.</div></section>
               </div>
             </aside>
           </div>
-        </template>
             </template>
           </div>
         </div>
       </div>
     </div>
+    <dialog v-if="form" ref="editor" class="sp-editor" :class="{compact: form.kind !== 'edit'}" aria-labelledby="sp-editor-title" @cancel.prevent="closeEditor" @click.self="closeEditor">
+      <header class="sp-fh">
+        <h2 id="sp-editor-title">{{ form.kind === 'edit' ? (form.name ? 'تعديل المورد' : 'مورد جديد') : form.kind === 'po' ? 'أمر شراء جديد' : 'فاتورة مورد' }}</h2>
+        <button type="button" class="cl-btn icon ghost" :disabled="!!busy" aria-label="إغلاق" @click="closeEditor"><Icon name="x" :size="18"/></button>
+      </header>
+      <div v-if="err" class="alert error" role="alert">{{ err }}</div>
+      <form v-if="form.kind === 'edit'" class="sp-form form2i sp-form-active" @submit.prevent="saveSupplier">
+        <div class="sp-sec"><span class="sp-st">الأساسي</span><div class="sp-grid">
+          <label class="cl-fgroup sp-wide"><span>الاسم</span><input class="input" v-model="form.supplier_name" required autofocus placeholder="مثلًا: ADS"></label>
+          <label class="cl-fgroup sp-wide"><span>ما نشتريه منه</span><input class="input" v-model="form.supplies" placeholder="باش، أوتوكولون، حبر…"></label></div></div>
+        <div class="sp-sec"><span class="sp-st">الاتصال</span><div class="sp-grid">
+          <label class="cl-fgroup"><span>الهاتف</span><input class="input" v-model="form.phone" dir="ltr" inputmode="tel" placeholder="0555 00 00 00"></label>
+          <label class="cl-fgroup"><span>البريد</span><input class="input" v-model="form.email" dir="ltr" type="email"></label>
+          <label class="cl-fgroup sp-wide"><span>العنوان</span><input class="input" v-model="form.address"></label></div></div>
+        <div class="sp-sec"><span class="sp-st">البيانات القانونية</span><div class="sp-grid">
+          <label class="cl-fgroup"><span>NIF</span><input class="input" v-model="form.tax_id" dir="ltr"></label>
+          <label class="cl-fgroup"><span>RC</span><input class="input" v-model="form.rc" dir="ltr"></label></div></div>
+        <div class="sp-sec"><span class="sp-st">ملاحظة</span><div class="sp-grid"><label class="cl-fgroup sp-wide"><span class="sr-only">ملاحظة</span><textarea class="input" rows="2" v-model="form.note" placeholder="شروط الدفع، أوقات التوصيل…"></textarea></label></div></div>
+        <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'save' || !form.supplier_name.trim()">حفظ المورد</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
+      </form>
+
+      <form v-else-if="form.kind === 'po'" class="cp-form sp-form-active" @submit.prevent="savePO">
+        <div class="cp-form-grid">
+          <label class="cl-fgroup"><span>ما نطلبه *</span><input class="input" v-model="form.description" autofocus placeholder="مثلًا: طباعة أوفست 5000 مطوية"></label>
+          <label class="cl-fgroup"><span>المبلغ *</span><div class="unit-wrap"><input class="input num" v-model="form.amount" inputmode="decimal"><span class="u">دج</span></div></label>
+          <label class="cl-fgroup"><span>موعد الاستلام</span><input class="input" type="date" v-model="form.schedule_date"></label>
+          <label class="cl-fgroup"><span>لأي طلب (تُحسب في ربحه)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label></div>
+        <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'po' || !form.description.trim() || !(+form.amount > 0)">إرسال أمر الشراء</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
+      </form>
+      <form v-else class="cp-form sp-form-active" @submit.prevent="saveInvoice">
+        <div class="cp-form-grid">
+          <template v-if="!form.purchase_order">
+            <label class="cl-fgroup"><span>البيان *</span><input class="input" v-model="form.description" autofocus></label>
+            <label class="cl-fgroup"><span>المبلغ *</span><div class="unit-wrap"><input class="input num" v-model="form.amount" inputmode="decimal"><span class="u">دج</span></div></label>
+            <label class="cl-fgroup"><span>النوع</span><select class="input" v-model="form.account"><option v-for="a in d.accounts" :key="a.name" :value="a.name">{{ a.account_name }}</option></select></label>
+            <label class="cl-fgroup"><span>لأي طلب (اختياري)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
+          </template>
+          <span v-else class="muted">{{ form.description }} · {{ money(form.amount) }}</span>
+          <label class="cl-fgroup"><span>رقم فاتورة المورد</span><input class="input" v-model="form.bill_no" dir="ltr" :autofocus="!!form.purchase_order"></label>
+          <label class="cl-fgroup"><span>تاريخ الاستحقاق</span><input class="input" type="date" v-model="form.due_date"></label></div>
+        <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'inv' || (!form.purchase_order && (!form.description.trim() || !(+form.amount > 0)))">تسجيل الفاتورة</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
+      </form>
+    </dialog>
   </div>`,
 };
 
@@ -5730,7 +5746,7 @@ const SupplierPaySheet = {
   },
   components: { Icon },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="spay-title"><form class="sheet form2" @submit.prevent="save">
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="spay-title"><form class="sheet form2 sp-pay-sheet" @submit.prevent="save">
     <div class="sh-head"><div><h2 id="spay-title">دفع للمورد</h2><span class="muted">{{ o.supplier_name }}<template v-if="o.ref"> · {{ o.ref }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body"><div class="f2-main">
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
@@ -6681,7 +6697,7 @@ const App = {
     <div class="main">
       <div v-if="state.boot.is_demo && route.name!=='home'" class="demo-banner" role="note"><Icon name="alert" :size="15"/>{{ t('demo_banner') }}</div>
       <div v-if="!state.online" class="alert warn" role="status" style="border-radius:0"><Icon name="wifi" :size="16"/>{{ t('offline') }}</div>
-      <header v-if="!['today', 'customer', 'customers'].includes(route.name)" class="topbar" :class="{'own-header': true, 'no-bar': ['home', 'orders', 'order-new', 'order'].includes(route.name)}">
+      <header v-if="!['today', 'customer', 'customers', 'supplier', 'suppliers'].includes(route.name)" class="topbar" :class="{'own-header': true, 'no-bar': ['home', 'orders', 'order-new', 'order'].includes(route.name)}">
         <button type="button" v-if="route.name!=='home'" class="cl-btn icon ghost mobile-only" :aria-label="t('back')" @click="back"><Icon name="back"/></button>
         <span v-if="route.name!=='home'" class="title mobile-only ellipsis">{{ t(titles[route.name] || 'app_name') }}</span>
         <nav class="crumbs desktop-only" aria-label="المسار"><span class="crumb-root">{{ t('crumb_root') }}</span><Icon name="chev" :size="14"/><span>{{ route.name==='home' ? t('crumb_today') : t(titles[route.name] || 'app_name') }}</span></nav>
