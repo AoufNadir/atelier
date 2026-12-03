@@ -2391,7 +2391,8 @@ const SimpleCustomers = {
     onMounted(load);
     const sel = ref(props.openId || state.query.get("c") || null), d = ref(null), err = ref(null), tab = ref("orders");
     watch(() => state.rev, () => { load(); if (sel.value) open(sel.value, true); });
-    const q = ref("");
+    const q = ref(""), directoryHeading = ref(null), profileHeading = ref(null);
+    let profileRequest = 0;
     // filters: applied values and the draft edited in the filter panel
     const EMPTY = { type: "all", status: "all", tag: "", sort: "last" };
     const f = reactive({ ...EMPTY }), draft = reactive({ ...EMPTY }), fopen = ref(false), more = ref(false);
@@ -2429,11 +2430,29 @@ const SimpleCustomers = {
     const quick = (k) => { Object.assign(f, { ...EMPTY, status: k }); };
     if (state.query.get("f") === "debt") quick("debt");
     async function open(name, keep) {
-      sel.value = name; err.value = null; if (!keep) { tab.value = "log"; d.value = null; logOpen.value = false; logText.value = ""; jq.value = ""; hview.value = "list"; Object.keys(openYears).forEach((k) => delete openYears[k]); window.scrollTo(0, 0); }
-      try { d.value = await call("customer2", { name });
+      const request = ++profileRequest;
+      sel.value = name;
+      err.value = null;
+      if (!keep) {
+        tab.value = "log"; d.value = null; logOpen.value = false; logText.value = ""; logAll.value = false;
+        jq.value = ""; hview.value = "list"; fq.value = ""; fsel.value = null; endShare(); closeMenus();
+        merging.value = null; editNote.value = false; remind.value = null;
+        Object.keys(openYears).forEach((k) => delete openYears[k]);
+        window.scrollTo(0, 0);
+      }
+      try {
+        const profile = await call("customer2", { name });
+        if (request !== profileRequest) return;
+        d.value = profile;
         // the works open on what is under way; a customer with nothing under way opens on all of them
-        if (!keep) { jf.value = (d.value.orders || []).some(isOpenJob) ? "open" : "all"; jobLimit.value = 20; }
-      } catch (e) { err.value = e.message; }
+        if (!keep) {
+          jf.value = (profile.orders || []).some(isOpenJob) ? "open" : "all";
+          jobLimit.value = 20;
+          nextTick(() => profileHeading.value?.focus({ preventScroll: true }));
+        }
+      } catch (e) {
+        if (request === profileRequest) err.value = e.message;
+      }
     }
     const bal = (v) => (v > 0.005 ? { text: money(v), cls: "bad" } : v < -0.005 ? { text: "له " + money(-v), cls: "ok" } : { text: "خالص", cls: "" });
     const lastWord = (iso) => { if (!iso) return "—"; const n = -daysFromToday(iso); return n <= 0 ? "اليوم" : n === 1 ? "أمس" : n === 2 ? "منذ يومين" : n < 11 ? `منذ ${n} أيام` : date(iso); };
@@ -2513,7 +2532,15 @@ const SimpleCustomers = {
       const i = pv.value ? list.findIndex((c) => c.name === pv.value.name) : -1, n = Math.max(0, Math.min(list.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
       peek(list[n]); nextTick(() => document.querySelector(`[data-cs="${CSS.escape(list[n].name)}"]`)?.scrollIntoView({ block: "nearest" })); };
     onMounted(() => window.addEventListener("keydown", onKeys)); onBeforeUnmount(() => window.removeEventListener("keydown", onKeys));
-    const closeCustomer = () => { sel.value = null; d.value = null; nextTick(() => window.scrollTo(0, 0)); };
+    const closeCustomer = () => {
+      profileRequest++;
+      sel.value = null;
+      d.value = null;
+      nextTick(() => {
+        window.scrollTo(0, 0);
+        directoryHeading.value?.focus({ preventScroll: true });
+      });
+    };
     // the customer's work, by year then month
     const jq = ref(""), hview = ref("list"), openYears = reactive({}), viewer = ref(null), jf = ref("all"), stOpen = ref(false), logAll = ref(false), filesAll = ref(false);
     const isOpenJob = (o) => (o.per_delivered || 0) < 100 && !o.archived && o.status !== "Closed";
@@ -2541,8 +2568,8 @@ const SimpleCustomers = {
     const payWord = (o) => (o.price_pending ? { t: "بلا سعر", c: "warn" } : o.grand_total - o.paid > 0.005 ? { t: "باقي " + money(o.grand_total - o.paid), c: "bad" } : { t: "مدفوع", c: "ok" });
     const gallery = computed(() => jobs.value.flatMap((o) => { const im = imagesOf(o); return im.length ? im.map((x) => ({ url: x.file_url, name: x.file_name, o })) : [{ url: null, name: "", o }]; }));
     const showImages = (o, url) => { const list = gallery.value.filter((g) => g.url); const i = list.findIndex((g) => (url ? g.url === url : g.o.name === o.name));
-      if (i >= 0) viewer.value = { list, i }; else go("/?card=" + encodeURIComponent(o.name)); };
-    const openCard = (o) => go("/?card=" + encodeURIComponent(o.name));
+      if (i >= 0) viewer.value = { list, i }; else openCard(o); };
+    const openCard = (o) => (state.sheet = { type: "order", edit: o.name });
     // gallery for the salesperson: delivered work, what it was and what it cost
     const gGroup = ref("all"), gSort = ref("new");
     const groupOf = (o) => (o.lines || [])[0]?.group || "أخرى";
@@ -2623,10 +2650,9 @@ const SimpleCustomers = {
     const openCount = computed(() => (d.value?.orders || []).filter((o) => (o.per_delivered || 0) < 100 && !o.archived && o.status !== "Closed").length);
     // profile layout (2026-12): one balance sentence whose parts filter the works; search, months and the
     // «most ordered» box appear only when the customer has enough work to need them
-    const JOB_SEG = computed(() => [["open", "جارية"], ["done", "مسلّمة"], ["all", "الكل"]].map(([k, t]) => ({ k, t, n: (d.value?.orders || []).filter(JF[k]).length })));
+    const JOB_SEG = computed(() => [["all", "الكل"], ["open", "جارية"], ["done", "مسلّمة"]].map(([k, t]) => ({ k, t, n: (d.value?.orders || []).filter(JF[k]).length })));
     const JF_WORD = { unpaid: "غير المدفوعة", unbilled: "التي لم تُفوتر" };
     const showFrom = (k) => { jf.value = k; hview.value = "list"; jobLimit.value = 200; nextTick(() => document.querySelector(".cp-hist")?.scrollIntoView({ behavior: "smooth", block: "start" })); };
-    const needSearch = computed(() => (d.value?.orders || []).length > 10);
     const groups = computed(() => {
       const all = jobs.value;
       if (all.length <= 12) return [{ key: "all", label: "", items: all.slice(0, jobLimit.value), n: all.length }];
@@ -2666,7 +2692,7 @@ const SimpleCustomers = {
     const ageBar = computed(() => { const tot = ageing.value.reduce((a, r) => a + r[2], 0) || 1;
       return ageing.value.map((r, i) => ({ k: r[0], t: r[1], v: r[2], w: (r[2] / tot) * 100, c: ["#94A3B8", "#F59E0B", "#EA580C", "#C0174C"][i] })); });
     if (sel.value) open(sel.value);
-    return { phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, needSearch, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar,
+    return { phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
       s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
       doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, ST_PERIODS, setPeriod, stPeriod, statementUrl, sendStatement, STATE_DOT,
@@ -2675,26 +2701,28 @@ const SimpleCustomers = {
       account, remaining, showNote, chips, gGroup, gSort, groupOf, gGroups, gallery2, specOf, unitOf, coverOf, picking, picked, togglePick, startShare, makeShare, endShare, shareBox, fk, fq, fsel, verOpen, FILE_KINDS, kindOf, verOf, kindCount, fileGroups, shownGroups, setKind, fmenu, KIND_LABEL, delCustFile, fileSize, viewFile, allFiles, extOf, jf, jobChips, stOpen, logAll, filesAll, closeCustomer, jq, hview, openYears, viewer, jobs, imagesOf, thumbOf, years, yearOpen, stOf, payWord, gallery, showImages, openCard, initial, finalName, openCount, folderLink, inkOn };
   },
   template: `
-  <div class="cl r3-cl" :class="{'has-sel': sel}">
+  <div class="cl r3-cl customers-page" :class="{'has-sel': sel}">
     <div class="cl-main">
       <header class="cl-head ph2">
         <div class="cl-head-row">
           <div class="ph-title"><h1>العملاء</h1><div class="r3-meta" v-if="s.data"><b>{{ rows.length }}</b> {{ rows.length === 1 ? 'عميل' : 'عملاء' }}<template v-if="kpi.debtN"> · <span class="bad">{{ kpi.debtN }} عليهم {{ money(kpi.debt) }}</span></template></div></div>
-          <span class="spacer"></span>
-          <div class="cl-pop-host">
-            <button type="button" class="cl-btn icon" aria-label="المزيد" :aria-expanded="more" @click.stop="more = !more; fopen = false"><Icon name="more" :size="18"/></button>
-            <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="exportList"><Icon name="file" :size="16"/>تصدير القائمة (Excel)</button></div>
+          <div class="btn-row c4-page-actions">
+            <button v-if="state.boot.can.customer" type="button" class="cl-btn primary" @click="state.sheet = {type: 'customer'}"><Icon name="plus" :size="16"/>عميل جديد</button>
+            <div class="cl-pop-host">
+              <button type="button" class="cl-btn icon" aria-label="المزيد" :aria-expanded="more" @click.stop="more = !more; fopen = false"><Icon name="more" :size="18"/></button>
+              <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="exportList"><Icon name="file" :size="16"/>تصدير القائمة (Excel)</button></div>
+            </div>
           </div>
-          <button v-if="state.boot.can.customer" type="button" class="cl-btn primary" @click="state.sheet = {type: 'customer'}"><Icon name="plus" :size="16"/>عميل جديد</button>
         </div>
       </header>
 
       <div v-if="s.loading && !s.data" class="ws-loading">جارٍ التحميل…</div>
-      <div v-else-if="s.error" class="alert error" style="margin:20px 28px">{{ s.error }}</div>
+      <div v-else-if="s.error" class="alert error c4-page-error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
       <template v-else-if="s.data">
         <div class="r3-md">
-          <aside class="r3-ml" aria-label="قائمة العملاء">
+          <aside class="r3-ml" aria-labelledby="customer-directory">
             <div class="c4-directory-tools">
+              <h2 id="customer-directory" ref="directoryHeading" tabindex="-1">دليل العملاء</h2>
               <div class="btn-row">
                 <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">ابحث عن عميل</span><input type="search" v-model="q" name="customer" placeholder="ابحث بالاسم أو الهاتف…"></label>
                 <div class="cl-pop-host">
@@ -2727,7 +2755,8 @@ const SimpleCustomers = {
           </aside>
           <div class="r3-dp">
           <div v-if="sel" class="cp">
-      <div v-if="err" class="alert error">{{ err }}</div>
+      <button type="button" class="cl-btn c4-directory-back" aria-label="العودة إلى العملاء" @click="closeCustomer"><Icon name="back" :size="16"/>دليل العملاء</button>
+      <div v-if="err" class="alert error" role="alert">{{ err }} <button type="button" class="cl-btn sm" @click="open(sel, !!d)">إعادة المحاولة</button></div>
       <div v-else-if="!d" class="ws-loading">جارٍ التحميل…</div>
       <template v-else>
         <header class="cp-card cp-head">
@@ -2736,7 +2765,7 @@ const SimpleCustomers = {
               <button type="button" class="cl-btn icon ghost cp-back" aria-label="العودة إلى العملاء" title="العملاء" @click="closeCustomer"><Icon name="back" :size="16"/></button>
               <span class="c4-avatar" aria-hidden="true">{{ initial(d.customer_name) }}</span>
               <div class="cp-id">
-                <h2>{{ d.customer_name }}</h2>
+                <h2 ref="profileHeading" tabindex="-1">{{ d.customer_name }}</h2>
                 <div class="c4-sub">
                   <button v-if="d.can_edit" type="button" class="cl-star-btn" :aria-pressed="!!d.vip" :aria-label="d.vip ? 'إلغاء زبون مميز' : 'زبون مميز'" @click="saveExtra({vip: d.vip ? 0 : 1})"><Icon name="star" :size="16"/></button>
                   <span>{{ d.customer_type === 'Company' ? 'مؤسسة' : 'فرد' }}</span><span v-if="d.since">عميل منذ {{ date(d.since) }}</span><span v-for="id in d.tags.filter(x => ctags[x])" :key="id">{{ ctags[id].name }}</span>
@@ -2802,19 +2831,23 @@ const SimpleCustomers = {
 
         <div class="cp-2col"><div class="cp-main">
         <section class="cp-card cp-hist" aria-label="أعماله">
-          <div class="cp-hist-head" :class="{'cpg-head': hview === 'gallery'}"><h2>الأعمال <span class="muted">{{ d.orders.length }}</span></h2>
-            <template v-if="hview !== 'files' && d.orders.length">
-              <div class="c4-seg" role="group" aria-label="الأعمال"><button v-for="c in JOB_SEG" :key="c.k" type="button" :aria-pressed="jf === c.k" @click="jf = c.k; jobLimit = 20">{{ c.k === 'all' ? c.t : c.t + ' ' + c.n }}</button></div>
-              <button v-if="JF_WORD[jf]" type="button" class="cl-chip" :aria-label="'إلغاء: ' + JF_WORD[jf]" @click="jf = 'all'">{{ JF_WORD[jf] }}<Icon name="x" :size="13"/></button></template>
-            <template v-if="hview === 'files'"><button v-for="k in [['all', 'الكل'], ['final', 'نهائي'], ['source', 'مصدر'], ['ref', 'مراجع'], ['identity', 'الهوية']]" :key="k[0]" v-show="k[0] === 'all' || kindCount[k[0]]" type="button" class="bd-chip" :aria-pressed="fk === k[0]" @click="fk = k[0]">{{ k[1] }} <span class="cl-quick-n">{{ kindCount[k[0]] || 0 }}</span></button></template>
-            <span v-if="hview !== 'gallery'" class="spacer"></span>
-            <label v-if="hview === 'files'" class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الملفات</span><input type="search" v-model="fq" placeholder="اسم الملف أو العمل"></label>
-            <label v-else-if="needSearch" class="cl-search c4-jq"><Icon name="search" :size="16"/><span class="sr-only">بحث في أعماله</span><input type="search" v-model="jq" placeholder="ابحث في أعماله"></label>
-            <div class="c4-seg c4-views" role="group" aria-label="طريقة العرض"><button type="button" :aria-pressed="hview === 'list'" @click="hview = 'list'">قائمة</button><button type="button" :aria-pressed="hview === 'gallery'" @click="hview = 'gallery'">صور</button><button type="button" :aria-pressed="hview === 'files'" @click="hview = 'files'">ملفات {{ d.card_files.length }}</button></div>
-            <div v-if="hview === 'gallery'" class="btn-row cpg-tools" role="group" aria-label="أدوات الصور">
-              <template v-if="!picking"><button type="button" class="cl-btn" @click="picking = true">مشاركة نماذج</button>
-                <select class="input cpg-sort" v-model="gSort" aria-label="الترتيب"><option value="new">الأحدث</option><option value="price">الأعلى سعرًا</option></select></template>
-              <template v-else><span class="cpg-pickn">اختر الأعمال: {{ picked.size }}</span><button type="button" class="cl-btn primary" :disabled="!picked.size" @click="startShare">مشاركة</button><button type="button" class="cl-btn" @click="endShare">إلغاء</button></template></div>
+          <div class="cp-hist-head c4-work-head" :class="{'cpg-head': hview === 'gallery'}">
+            <div class="c4-work-title">
+              <h2>الأعمال <span class="muted">{{ d.orders.length }}</span></h2>
+              <div class="c4-seg c4-views" role="group" aria-label="طريقة العرض"><button type="button" :aria-pressed="hview === 'list'" @click="hview = 'list'">قائمة</button><button type="button" :aria-pressed="hview === 'gallery'" @click="hview = 'gallery'">صور</button><button type="button" :aria-pressed="hview === 'files'" @click="hview = 'files'">ملفات {{ d.card_files.length }}</button></div>
+            </div>
+            <div class="c4-work-tools">
+              <template v-if="hview !== 'files' && d.orders.length">
+                <div class="c4-seg" role="group" aria-label="الأعمال"><button v-for="c in JOB_SEG" :key="c.k" type="button" :aria-pressed="jf === c.k" @click="jf = c.k; jobLimit = 20">{{ c.k === 'all' ? c.t : c.t + ' ' + c.n }}</button></div>
+                <button v-if="JF_WORD[jf]" type="button" class="cl-chip" :aria-label="'إلغاء: ' + JF_WORD[jf]" @click="jf = 'all'">{{ JF_WORD[jf] }}<Icon name="x" :size="13"/></button></template>
+              <template v-if="hview === 'files'"><button v-for="k in [['all', 'الكل'], ['final', 'نهائي'], ['source', 'مصدر'], ['ref', 'مراجع'], ['identity', 'الهوية']]" :key="k[0]" v-show="k[0] === 'all' || kindCount[k[0]]" type="button" class="bd-chip" :aria-pressed="fk === k[0]" @click="fk = k[0]">{{ k[1] }} <span class="cl-quick-n">{{ kindCount[k[0]] || 0 }}</span></button></template>
+              <label v-if="hview === 'files'" class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الملفات</span><input type="search" v-model="fq" placeholder="اسم الملف أو العمل"></label>
+              <label v-else-if="d.orders.length" class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في أعماله</span><input type="search" v-model="jq" placeholder="ابحث في أعماله"></label>
+              <div v-if="hview === 'gallery'" class="btn-row cpg-tools" role="group" aria-label="أدوات الصور">
+                <template v-if="!picking"><button type="button" class="cl-btn" @click="picking = true">مشاركة نماذج</button>
+                  <select class="input cpg-sort" v-model="gSort" aria-label="الترتيب"><option value="new">الأحدث</option><option value="price">الأعلى سعرًا</option></select></template>
+                <template v-else><span class="cpg-pickn">اختر الأعمال: {{ picked.size }}</span><button type="button" class="cl-btn primary" :disabled="!picked.size" @click="startShare">مشاركة</button><button type="button" class="cl-btn" @click="endShare">إلغاء</button></template></div>
+            </div>
           </div>
           <div v-if="hview === 'files'" class="cpf">
             <nav class="cpf-tree" aria-label="مجموعات الملفات"><button type="button" :aria-pressed="!fsel" @click="fsel = null">كل الأعمال<i>{{ d.card_files.length }}</i></button>
@@ -2910,15 +2943,15 @@ const SimpleCustomers = {
           <template v-else><span style="flex:1">{{ d.note }}</span><button v-if="d.can_edit" type="button" class="cl-link" @click="startNote">تعديل</button></template>
         </div>
 
-          <div class="cp-card c4-info">
-            <section class="cp-sc"><h3>بيانات العميل<button v-if="d.can_edit" type="button" class="cl-link" @click="state.sheet = {type: 'customer', name: d.name}">تعديل</button></h3>
+          <div class="c4-info">
+            <section class="cp-card cp-sc"><h3>بيانات العميل<button v-if="d.can_edit" type="button" class="cl-link" @click="state.sheet = {type: 'customer', name: d.name}">تعديل</button></h3>
               <div v-for="p in d.contacts" :key="p.name + p.phone" class="cp-kv"><span>{{ p.role || 'شخص' }}</span><b>{{ p.name }}<template v-if="p.phone"> · <a dir="ltr" :href="'tel:' + p.phone">{{ p.phone }}</a></template></b></div>
               <div v-if="d.email_id" class="cp-kv"><span>البريد</span><b dir="ltr">{{ d.email_id }}</b></div>
               <div v-if="[d.address, d.city].some(x => x && x !== '—')" class="cp-kv"><span>العنوان</span><b>{{ [d.address, d.city].filter(x => x && x !== '—').join('، ') }}</b></div>
               <template v-if="d.customer_type === 'Company'"><template v-for="k in [['rc','RC'],['nif','NIF'],['nis','NIS'],['ai','AI']]" :key="k[0]"><div v-if="d.legal[k[0]]" class="cp-kv"><span>{{ k[1] }}</span><b dir="ltr">{{ d.legal[k[0]] }}</b></div></template></template>
               <div v-if="missing.length" class="c4-miss">ناقص: {{ missing.join('، ') }}.<button v-if="d.can_edit" type="button" class="cl-link" @click="state.sheet = {type: 'customer', name: d.name}">أكمل</button></div>
             </section>
-            <section class="cp-sc"><h3>السجل<button type="button" class="cl-link" :aria-expanded="logOpen" @click="toggleLog">{{ logOpen ? 'إلغاء' : 'أضف ملاحظة' }}</button></h3>
+            <section class="cp-card cp-sc"><h3>السجل<button type="button" class="cl-link" :aria-expanded="logOpen" @click="toggleLog">{{ logOpen ? 'إلغاء' : 'أضف ملاحظة' }}</button></h3>
               <form v-if="logOpen" class="c4-logf" @submit.prevent="logText.trim() && addLog()">
                 <input ref="logInput" class="input" v-model="logText" placeholder="أضف ملاحظة…" aria-label="سجّل تواصلًا أو ملاحظة">
                 <select class="input" v-model="logKind" aria-label="النوع"><option v-for="k in LOG_KINDS" :key="k[0]" :value="k[0]">{{ k[1] }}</option></select>
@@ -2927,7 +2960,7 @@ const SimpleCustomers = {
               <ul v-else class="c4-log"><li v-for="l in (logAll ? d.log : d.log.slice(0, 3))" :key="l.name"><div class="cl-logt" v-html="l.content"></div><small>{{ l.by }} · {{ ago(l.creation) }}</small></li></ul>
               <button v-if="d.log.length > 3" type="button" class="cl-link c4-log-more" @click="logAll = !logAll">{{ logAll ? 'عرض أقل' : 'عرض السجل كاملًا' }}</button>
             </section>
-            <section v-if="d.orders.length >= 3 && d.top && d.top.length" class="cp-sc"><h3>الأكثر طلبًا</h3>
+            <section v-if="d.orders.length >= 3 && d.top && d.top.length" class="cp-card cp-sc"><h3>الأكثر طلبًا</h3>
               <div v-for="x in d.top.slice(0, 5)" :key="x.what" class="c4-bar"><span class="ellipsis" :title="x.what">{{ x.what }}</span><i :style="{width: Math.max(6, x.n / d.top[0].n * 90) + 'px'}"></i><b>{{ x.n }}</b></div></section>
           </div>
         </aside></div>
@@ -6596,12 +6629,16 @@ const App = {
       if ("serviceWorker" in navigator) navigator.serviceWorker.register("/atelier-sw.js", { scope: "/atelier" }).catch(() => {});
     });
     const isActive = (n) => n.match.includes(route.value.name);
-    // the manager starts the day on «الرئيسية»; «/» (and an old bookmark) still opens the board for everyone else
+    // Open each role's workspace from the entry route. Older links with ?card still open the board.
     const swap = (path) => { history.replaceState({}, "", BASE + path); state.path = location.pathname; state.query = new URLSearchParams(location.search); };
-    const toToday = () => { if (!state.boot) return;
-      if (route.value.name === "home" && state.boot.role === "manager" && !state.query.get("card")) swap("/today");
-      else if (route.value.name === "today" && state.boot.role !== "manager") swap("/orders"); };
-    watch(() => [route.value.name, !!state.boot], toToday, { immediate: true });
+    const routeEntry = () => {
+      if (!state.boot) return;
+      if (route.value.name === "today" && state.boot.role !== "manager") swap("/orders");
+      if (route.value.name !== "home" || state.query.get("card")) return;
+      if (state.boot.role === "manager") swap("/today");
+      else if (state.boot.role === "sales" && state.boot.can.customer) swap("/customers" + location.search);
+    };
+    watch(() => [route.value.name, !!state.boot], routeEntry, { immediate: true });
     // N: a new order from anywhere (not while typing)
     const onN = (e) => { if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || state.sheet || !state.boot?.can?.order) return;
       const el = document.activeElement; if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
@@ -6644,7 +6681,7 @@ const App = {
     <div class="main">
       <div v-if="state.boot.is_demo && route.name!=='home'" class="demo-banner" role="note"><Icon name="alert" :size="15"/>{{ t('demo_banner') }}</div>
       <div v-if="!state.online" class="alert warn" role="status" style="border-radius:0"><Icon name="wifi" :size="16"/>{{ t('offline') }}</div>
-      <header v-if="route.name !== 'today'" class="topbar" :class="{'own-header': true, 'no-bar': ['home', 'orders', 'order-new', 'order'].includes(route.name)}">
+      <header v-if="!['today', 'customer', 'customers'].includes(route.name)" class="topbar" :class="{'own-header': true, 'no-bar': ['home', 'orders', 'order-new', 'order'].includes(route.name)}">
         <button type="button" v-if="route.name!=='home'" class="cl-btn icon ghost mobile-only" :aria-label="t('back')" @click="back"><Icon name="back"/></button>
         <span v-if="route.name!=='home'" class="title mobile-only ellipsis">{{ t(titles[route.name] || 'app_name') }}</span>
         <nav class="crumbs desktop-only" aria-label="المسار"><span class="crumb-root">{{ t('crumb_root') }}</span><Icon name="chev" :size="14"/><span>{{ route.name==='home' ? t('crumb_today') : t(titles[route.name] || 'app_name') }}</span></nav>

@@ -4509,11 +4509,9 @@ main#main>*{animation:r2fade 140ms ease both}
 .r3-cl .cp-hist-head .c4-seg:last-child { margin-inline-start: auto; }
 .r3-cl .cpg-head { column-gap: var(--s2); }
 .r3-cl .cpg-head .c4-seg button { min-height: calc(var(--control-h) - 2px); padding-inline: 6px; }
-.cpg-head .c4-jq, .cpg-head:not(:has(.c4-jq)) .c4-views { margin-inline-start: auto; }
 .cpg-tools :is(.cl-btn, .cpg-sort) { font-size: var(--fs-cap) !important; }
 .cpg-tools .cl-btn { padding-inline: 6px; }
 .cpg-tools .cpg-sort { width: auto; }
-.c4-jq { flex: 0 1 185px !important; }
 .r3-cl .cpf { grid-template-columns: clamp(128px, 28%, 190px) minmax(0, 1fr); }
 .r3-cl .cp-tbl-wrap { max-height: none; }
 .r3-cl .c4-tbl { margin: 0; table-layout: fixed; }
@@ -4601,6 +4599,127 @@ main#main>*{animation:r2fade 140ms ease both}
   .r3-cl .cp-head .cp-acts > .cl-btn { padding-inline: var(--s1) !important; }
   .r3-cl .cp-acts .c4-stl span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   .r3-cl .cp-acts .cl-btn.c4-stl svg { display: inline-block; }
+}
+
+/* Customers: the workspace header, directory and profile share the Orders surfaces. */
+.customers-page {
+  container: customers / inline-size;
+  --c-bg: var(--workspace-bg);
+  --c-line: var(--workspace-line);
+  --c-line2: var(--workspace-line);
+  --customer-gap: var(--s3);
+  --customer-inset: var(--s6);
+  min-height: calc(100dvh / var(--zoom, 1));
+}
+.customers-page, .customers-page .cp { background: var(--workspace-bg); }
+.shell .main .r3-cl.customers-page .cl-head.ph2,
+.customers-page .r3-md { padding-inline: var(--customer-inset) !important; }
+.shell .main .r3-cl.customers-page .cl-head.ph2 {
+  background: var(--surface) !important;
+  border-block-end: 1px solid var(--workspace-line) !important;
+  padding-block-start: var(--s4) !important;
+}
+.shell .main .customers-page .cl-head h1 { font-size: var(--fs-workspace-title) !important; }
+.shell .main .customers-page .cl-head-row { flex-wrap: nowrap; justify-content: space-between; gap: var(--s2); }
+.customers-page .c4-page-actions { flex: none; }
+.customers-page .c4-page-error { margin: var(--s4) var(--customer-inset); }
+.customers-page .r3-md { padding-block-start: var(--s4); }
+.customers-page :is(.r3-ml, .cp-card, .c4-avatar, .c4-th, .cpg-it) { border-color: var(--workspace-line); }
+.customers-page :is(.cp-card, .cpg-it) { background: var(--surface); border-radius: var(--r); }
+.customers-page .c4-directory-tools { border-color: var(--workspace-line); }
+.customers-page .c4-directory-tools h2 { margin: 0; font-size: var(--fs-section); font-weight: 800; }
+.customers-page .r3-ci {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start;
+  gap: var(--s1) var(--s2); border-block-start-color: var(--workspace-line);
+}
+.customers-page .r3-ci:hover { background: var(--workspace-tint); }
+.customers-page .r3-ci.on { background: var(--primary-weak); }
+.customers-page .r3-ci .t b { white-space: normal; overflow-wrap: anywhere; }
+.customers-page .r3-ci .v {
+  grid-column: 2; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap;
+  max-width: none; gap: 0 var(--s1); text-align: start;
+}
+.customers-page .r3-ci .v b { color: var(--success); font-size: var(--fs-cap); }
+.customers-page .r3-ci .v b.bad { color: var(--danger); }
+.customers-page .cp { container: customer-profile / inline-size; }
+.customers-page .c4-banner {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 36%);
+  gap: var(--s3); padding: var(--s3); min-height: 0; border-color: var(--workspace-line);
+}
+.customers-page .c4-bal { border-color: var(--workspace-line); }
+.customers-page .cp-head .cp-acts { padding: var(--s2) var(--s3); }
+.customers-page .c4-directory-back { display: none; align-self: flex-start; }
+.customers-page .cp-2col { grid-template-columns: minmax(0, 1fr); }
+.customers-page .c4-info { display: grid; gap: var(--s2); }
+.customers-page .c4-info > .cp-sc { border: 1px solid var(--workspace-line); }
+.customers-page .c4-info .cp-sc h3 { padding-block-end: var(--s1); border-block-end: 1px solid var(--workspace-line); }
+.customers-page .c4-work-head { display: grid; gap: var(--s2); padding: var(--s2) var(--s3); border-color: var(--workspace-line); }
+.customers-page :is(.c4-work-title, .c4-work-tools) { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.customers-page .c4-work-title { justify-content: space-between; }
+.customers-page .c4-work-tools { flex-wrap: wrap; }
+.customers-page .c4-work-tools .cl-search { min-width: min(100%, 152px); flex: 1 1 152px; }
+.customers-page .c4-work-tools .cpg-tools { flex: none; }
+.customers-page .c4-work-tools .c4-seg:last-child { margin-inline-start: 0; }
+.customers-page .c4-seg { border: 0; border-radius: 0; gap: 2px; }
+.customers-page .c4-seg button {
+  min-height: calc(var(--control-h) - 4px);
+  border: 0; border-block-end: 2px solid transparent; border-radius: var(--r-sm) var(--r-sm) 0 0;
+}
+.customers-page .c4-seg button[aria-pressed="true"] { color: var(--primary-hover); border-block-end-color: var(--primary); }
+.customers-page .c4-tbl thead th { background: var(--workspace-tint) !important; }
+.customers-page .c4-tbl tbody th { border-color: var(--workspace-line) !important; }
+.customers-page .c4-tbl tbody td { border-color: var(--workspace-line); }
+.customers-page .c4-tbl tbody tr:hover :is(th, td) { background: var(--workspace-tint) !important; }
+.customers-page .c4-grp td { background: var(--workspace-tint); }
+.customers-page :is(.cpg-sbox, .cp-stpop) { background: var(--surface); border: 1px solid var(--workspace-line); }
+.tm.cs2 { background: var(--surface); border-color: var(--workspace-line); }
+.cs2 .cs2-head, .cs2 .cs2-foot { border-color: var(--workspace-line); }
+.cs2 .cs2-body { background: var(--workspace-bg); }
+.cs2 .cs2-sec {
+  padding: var(--s3); background: var(--surface);
+  border: 1px solid var(--workspace-line); border-radius: var(--r);
+}
+.cs2 .cs2-sec > b { border-block-end-color: var(--workspace-line); }
+@container customers (min-width: 641px) {
+  .customers-page .r3-md { grid-template-columns: clamp(186px, 24%, 245px) minmax(0, 1fr); }
+  .customers-page.has-sel .r3-ml { grid-row: auto; }
+  .customers-page:not(.has-sel) .r3-dp { display: block; }
+}
+@container customers (max-width: 640px) {
+  .customers-page .r3-md { grid-template-columns: minmax(0, 1fr); }
+  .customers-page.has-sel .r3-ml { display: none; }
+  .customers-page .c4-directory-back { display: inline-flex; }
+  .customers-page .c4-identity .cp-back { display: none; }
+}
+@container customer-profile (min-width: 620px) {
+  .customers-page .cp-2col { grid-template-columns: minmax(0, 1fr) clamp(170px, 26%, 220px); }
+}
+@media (max-width: 1023px) {
+  .customers-page { --customer-inset: var(--s4); }
+  .shell .main .customers-page.has-sel .cl-head { display: flex !important; }
+  .shell .main .customers-page .cl-head h1 { font-size: var(--fs-page) !important; }
+}
+@media (max-width: 760px) {
+  .customers-page { --customer-inset: var(--s3); }
+  .customers-page .r3-md { padding-block-end: calc(var(--bottom-nav-h) + var(--s6) + var(--safe-b)); }
+  .customers-page .c4-avatar { display: grid; width: 40px; height: 40px; font-size: var(--fs-figure); }
+  .customers-page .c4-tbl .cp-row { border-color: var(--workspace-line); }
+}
+@media (max-width: 425px) {
+  .customers-page .c4-banner { grid-template-columns: minmax(0, 1fr); }
+  .customers-page .c4-bal {
+    padding: var(--s2) 0 0;
+    border-inline-start: 0; border-block-start: 1px solid var(--workspace-line);
+  }
+  .customers-page .c4-big small { display: inline; margin-inline-end: var(--s2); }
+  .customers-page .cp-head .cp-acts { padding-inline: var(--s1); gap: 3px; }
+  .customers-page .cp-head .cp-acts .cl-btn { padding-inline: var(--s1) !important; font-size: var(--fs-cap) !important; }
+  .customers-page .cp-acts .cl-btn.c4-stl svg { display: none; }
+  .customers-page .cp-acts .c4-stl span { position: static; width: auto; height: auto; clip-path: none; overflow: visible; }
+}
+@container customer-profile (max-width: 280px) {
+  .customers-page .cp-acts .cl-btn.c4-stl svg { display: inline-block; }
+  .customers-page .cp-acts .c4-stl span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 }
 
 /* side column */
