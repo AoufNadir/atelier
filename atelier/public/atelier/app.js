@@ -650,9 +650,9 @@ const PaymentSheet = {
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="pay-h" @keydown.esc.stop="close">
-    <form class="sheet form2 receipt-sheet" :class="{'compact-dialog': done, 'payment-edit': editing && !done}" novalidate @submit.prevent="save">
+    <form class="sheet form2 receipt-sheet" :class="done ? 'compact-dialog' : 'payment-form'" novalidate @submit.prevent="save">
       <div class="sh-head">
-        <span v-if="editing && !done" class="pay-edit-icon"><Icon name="wallet" :size="19"/></span>
+        <span v-if="!done" class="pay-icon"><Icon name="wallet" :size="19"/></span>
         <div><h2 id="pay-h">{{ done ? (editing ? 'حُفظ تعديل الدفعة' : 'سُجّلت الدفعة') : editing ? 'تعديل دفعة من عميل' : 'دفعة من عميل' }}</h2><small v-if="original && !done"><bdi>{{ original.name }}</bdi></small></div>
         <button type="button" class="cl-btn icon ghost" :aria-label="t('close')" :disabled="saving" @click="close"><Icon name="x" :size="18"/></button>
       </div>
@@ -666,41 +666,38 @@ const PaymentSheet = {
       <template v-else>
         <div class="f2-body"><div class="f2-main">
         <div v-if="error" class="alert error" role="alert"><Icon name="alert" :size="16"/><span>{{ error }}</span></div>
-        <div class="field pay-customer"><label for="p-c" :class="{req: editing}">العميل</label>
+        <div class="field pay-customer"><label for="p-c" class="req">العميل</label>
           <CustomerPicker v-model="f.customer" input-id="p-c" :invalid="attempted && !!errs.customer"/>
           <span v-if="attempted && errs.customer" class="error-text">{{ errs.customer }}</span>
         </div>
-        <div class="field f2-amt"><label for="p-a" :class="{req: editing}">المبلغ</label>
-          <div class="pay-amount"><input data-amount inputmode="text" id="p-a" ref="amountInput" class="input num" :class="{invalid: attempted && errs.amount}" type="text" autocomplete="off" v-model="f.amount" placeholder="0">
-            <span v-if="editing" class="pay-edit-currency" aria-hidden="true">{{ t('currency') }}</span></div>
+        <div class="field f2-amt"><label for="p-a" class="req">المبلغ</label>
+          <div class="pay-amount" :class="{'pay-amount-new': !editing}"><input data-amount inputmode="text" id="p-a" ref="amountInput" class="input num" :class="{invalid: attempted && errs.amount}" type="text" autocomplete="off" v-model="f.amount" :placeholder="editing ? '0' : 'مثلاً 5000 أو 2000+3000'">
+            <span class="pay-currency" aria-hidden="true">{{ t('currency') }}</span></div>
           <span v-if="attempted && errs.amount" class="error-text">{{ errs.amount }}</span></div>
         <div class="field"><span class="label req">طريقة الدفع</span>
-          <div :class="editing ? 'pay-edit-methods' : 'stk-modes payment-methods'" role="group" aria-label="طريقة الدفع" :aria-invalid="attempted && !!errs.mode">
+          <div class="pay-methods" role="group" aria-label="طريقة الدفع" :aria-invalid="attempted && !!errs.mode">
             <button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="f.mode===m.value" @click="f.mode=m.value">
-              <Icon v-if="editing && modeIcons.has(m.value)" :name="modeIcons.get(m.value)" :size="15"/><span>{{ m.label }}</span>
+              <Icon v-if="modeIcons.has(m.value)" :name="modeIcons.get(m.value)" :size="15"/><span>{{ m.label }}</span>
             </button>
           </div>
           <span v-if="attempted && errs.mode" class="error-text">{{ errs.mode }}</span></div>
-        <div v-if="f.mode === 'Cheque'" class="pay-cheque" :class="{row: !editing}" style="gap:10px">
-          <div class="field" style="flex:1"><label for="p-ref" class="req">رقم الصك</label><input id="p-ref" class="input num" :class="{invalid: attempted && errs.ref}" v-model="f.ref" autocomplete="off">
+        <div v-if="f.mode === 'Cheque'" class="pay-cheque" :class="{row: !editing}">
+          <div class="field"><label for="p-ref" class="req">رقم الصك</label><input id="p-ref" class="input num" :class="{invalid: attempted && errs.ref}" v-model="f.ref" autocomplete="off">
             <span v-if="attempted && errs.ref" class="error-text">{{ errs.ref }}</span></div>
-          <div class="field" style="flex:1"><label for="p-rd">تاريخ الصك</label><input id="p-rd" class="input" type="date" v-model="f.refDate" required :aria-invalid="attempted && !!errs.refDate"><span v-if="attempted && errs.refDate" class="error-text">{{ errs.refDate }}</span></div></div>
+          <div class="field"><label for="p-rd">تاريخ الصك</label><input id="p-rd" class="input" type="date" v-model="f.refDate" required :aria-invalid="attempted && !!errs.refDate"><span v-if="attempted && errs.refDate" class="error-text">{{ errs.refDate }}</span></div></div>
         <div class="field"><label for="p-o">طلب مرتبط</label>
           <select id="p-o" class="input" v-model="f.order"><option value="">بدون طلب محدد</option><option v-if="showOriginalOrder" :value="original.order">{{ original.order_title || original.order }}</option>
             <option v-for="o in orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + money(o.grand_total - o.paid) }}</option></select></div>
-        <div v-if="editing" class="field pay-edit-account">
+        <div class="field pay-account">
           <span class="label" id="pay-summary-label">ملخّص الحساب</span>
-          <dl class="pay-edit-summary" aria-labelledby="pay-summary-label">
+          <dl class="pay-summary" aria-labelledby="pay-summary-label">
             <div><dt>{{ owesNow < -0.005 ? 'الرصيد الحالي' : 'عليه الآن' }}</dt><dd>{{ f.customer ? balanceLabel(owesNow) : '—' }}</dd></div>
             <div v-if="sameCustomer"><dt>الدفعة الأصلية</dt><dd>{{ money(original.amount) }}</dd></div>
             <div><dt>الطلبات المفتوحة</dt><dd>{{ orders.length }}</dd></div>
-            <div class="pay-edit-result"><dt>بعد التعديل</dt><dd>{{ f.customer ? balanceLabel(after) : '—' }}</dd></div>
+            <div class="pay-result"><dt>{{ editing ? 'بعد التعديل' : 'بعد هذه الدفعة' }}</dt><dd>{{ f.customer ? balanceLabel(after) : '—' }}</dd></div>
           </dl>
         </div>
-        </div>
-        <aside v-if="!editing" class="f2-side" aria-label="ملخص العميل"><div><span class="k">عليه الآن</span><span class="v" :class="{bad: owesNow > 0.005}">{{ f.customer ? balanceLabel(owesNow) : '—' }}</span></div>
-          <div><span class="k">الطلبات المفتوحة</span><span class="v">{{ orders.length }}</span></div>
-          <div><span class="k">بعد هذه الدفعة</span><span class="v" :class="{ok: f.customer && after < 0.005}">{{ f.customer ? balanceLabel(after) : '—' }}</span></div></aside></div>
+        </div></div>
         <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="saving">{{ saving ? t('of_saving') : editing ? 'حفظ التعديل' : t('p_save') }}</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
       </template>
     </form>
