@@ -601,7 +601,7 @@ const PaymentSheet = {
     const f = reactive({ customer: props.opts.customer || null, amount: "", mode: "", order: props.opts.order || "", ref: "", refDate: "" });
     const editing = !!props.opts.edit;
     const original = ref(null), loading = ref(editing), loadError = ref(null), amountInput = ref(null);
-    const orders = ref([]), customerBalance = ref(null), saving = ref(false), error = ref(null), attempted = ref(false), done = ref(null);
+    const orders = ref([]), customerBalance = ref(null), saving = ref(false), error = ref(null), attempted = ref(false), receipt = ref(null);
     let originalBalance = null;
     const loadOriginal = async () => {
       loading.value = true;
@@ -636,9 +636,9 @@ const PaymentSheet = {
     const close = () => { if (!saving.value) props.opts?.sub ? (state.subsheet = null) : (state.sheet = null); };
     const focusAmount = () => nextTick(() => amountInput.value?.focus());
     onMounted(async () => { if (editing) await loadOriginal(); focusAmount(); });
+    const modeLabel = (mode) => state.boot.modes.find((method) => method.value === mode)?.label || mode;
     function confirmCorrection(args) {
       const old = original.value;
-      const modeLabel = (mode) => state.boot.modes.find((method) => method.value === mode)?.label || mode;
       const balanceRow = (label, before, change) => ({ label,
         before: before == null ? "غير متاح" : balanceLabel(before),
         after: before == null ? "—" : balanceLabel(cents(+before + change)) });
@@ -666,13 +666,15 @@ const PaymentSheet = {
     }
     async function save() {
       attempted.value = true; error.value = null;
-      if (saving.value || loading.value || done.value || (editing && !original.value) || Object.values(errs.value).some(Boolean)) return;
+      if (saving.value || loading.value || receipt.value || (editing && !original.value) || Object.values(errs.value).some(Boolean)) return;
       const args = { customer: f.customer.name, amount: cents(moneyValue(f.amount)), mode_of_payment: f.mode, sales_order: f.order || null,
         ...(f.mode === "Cheque" ? { reference_no: f.ref.trim(), reference_date: f.refDate } : {}) };
+      const submitted = { customer: f.customer.customer_name, amount: args.amount, mode: modeLabel(args.mode_of_payment) };
       saving.value = true;
       try {
         if (editing && !(await confirmCorrection(args))) return;
-        done.value = await call(editing ? "correct_customer_payment" : "record_payment", editing ? { ...args, name: original.value.name } : args, true);
+        const name = await call(editing ? "correct_customer_payment" : "record_payment", editing ? { ...args, name: original.value.name } : args, true);
+        if (name) receipt.value = { name, ...submitted };
         state.rev++;
       } catch (e) { error.value = e.message; }
       finally { saving.value = false; }
@@ -684,20 +686,37 @@ const PaymentSheet = {
     const showOriginalOrder = computed(() => sameCustomer.value && original.value.order && !orders.value.some((order) => order.name === original.value.order));
     const balanceLabel = (value) => value < -0.005 ? `${money(-value)} رصيد دائن` : money(value);
     return { editing, original, loading, loadError, loadOriginal, amountInput, owesNow, after, sameCustomer, showOriginalOrder, balanceLabel, modeIcons: PAYMENT_MODE_ICONS,
-      f, orders, saving, error, attempted, errs, save, close, done, t, money, moneyValue, state };
+      f, orders, saving, error, attempted, errs, save, close, receipt, t, money, state };
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="pay-h" @keydown.esc.stop="close">
-    <form class="sheet form2 receipt-sheet" :class="done ? 'compact-dialog' : 'payment-form'" novalidate @submit.prevent="save">
+    <form class="sheet form2 receipt-sheet" :class="receipt ? 'payment-receipt' : 'payment-form'" novalidate @submit.prevent="save">
       <div class="sh-head">
-        <span v-if="!done" class="pay-icon"><Icon name="wallet" :size="19"/></span>
-        <div><h2 id="pay-h">{{ done ? (editing ? 'حُفظ تعديل الدفعة' : 'سُجّلت الدفعة') : editing ? 'تعديل دفعة من عميل' : 'دفعة من عميل' }}</h2><small v-if="original && !done"><bdi>{{ original.name }}</bdi></small></div>
+        <span class="pay-icon" :class="{'pay-icon-success': receipt}"><Icon :name="receipt ? 'check' : 'wallet'" :size="19"/></span>
+        <div>
+          <h2 id="pay-h">{{ receipt ? (editing ? 'حُفظ تعديل الدفعة' : 'سُجّلت الدفعة') : editing ? 'تعديل دفعة من عميل' : 'دفعة من عميل' }}</h2>
+          <small v-if="receipt"><bdi>{{ receipt.customer }}</bdi></small>
+          <small v-else-if="original"><bdi>{{ original.name }}</bdi></small>
+        </div>
         <button type="button" class="cl-btn icon ghost" :aria-label="t('close')" :disabled="saving" @click="close"><Icon name="x" :size="18"/></button>
       </div>
-      <template v-if="done">
-        <div class="dialog-message" role="status"><div class="alert success"><Icon name="check" :size="17"/><span>{{ money(moneyValue(f.amount)) }} · <bdi>{{ f.customer.customer_name }}</bdi></span></div><small><bdi>{{ done }}</bdi></small></div>
-        <div class="sh-foot btn-row"><a class="cl-btn primary" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(done)">{{ t('p_receipt') }}</a>
-          <button type="button" class="cl-btn" @click="close">{{ t('close') }}</button></div>
+      <template v-if="receipt">
+        <div class="f2-body solo">
+          <div class="dialog-message">
+            <p class="pay-receipt-note" role="status">أصبح وصل الدفعة جاهزًا للطباعة.</p>
+            <div class="pay-receipt-summary">
+              <span id="pay-receipt-summary-label">ملخّص الدفعة</span>
+              <dl class="pay-summary" aria-labelledby="pay-receipt-summary-label">
+                <div class="pay-receipt-reference"><dt>مرجع الدفعة</dt><dd><bdi>{{ receipt.name }}</bdi></dd></div>
+                <div class="pay-result"><dt>المبلغ</dt><dd>{{ money(receipt.amount) }}</dd></div>
+                <div><dt>طريقة الدفع</dt><dd><bdi>{{ receipt.mode }}</bdi></dd></div>
+              </dl>
+            </div>
+          </div>
+        </div>
+        <div class="sh-foot btn-row"><a class="cl-btn primary" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(receipt.name)">{{ t('p_receipt') }}</a>
+          <button type="button" class="cl-btn" @click="close">{{ t('close') }}</button>
+        </div>
       </template>
       <div v-else-if="loading" class="dialog-message" role="status">جارٍ تحميل الدفعة…</div>
       <div v-else-if="loadError" class="dialog-message"><div class="alert error" role="alert">{{ loadError }}</div><button type="button" class="cl-btn" @click="loadOriginal">إعادة المحاولة</button></div>

@@ -5588,7 +5588,26 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .ask-dialog .sh-head h2 { margin: 0; }
 .ask-dialog .sh-foot { justify-content: flex-start; }
 .receipt-sheet .sh-head { justify-content: space-between; }
-.receipt-sheet.compact-dialog .sh-foot { justify-content: flex-start; }
+.overlay .sheet.form2.payment-receipt {
+  --receipt-inset: var(--s5);
+  --control-h: var(--control-h-touch);
+  width: min(620px, calc(100% - var(--s4)));
+}
+.payment-receipt :is(.sh-head, .sh-foot) { padding-inline: var(--receipt-inset) !important; }
+.payment-receipt .sh-head > div { min-width: 0; overflow-wrap: anywhere; }
+.payment-receipt .f2-body { flex: none; }
+.payment-receipt .dialog-message { padding-inline: var(--receipt-inset); gap: var(--s3); }
+.pay-receipt-note {
+  margin: 0; padding: var(--s2) var(--s3); border: 1px solid var(--success-line);
+  border-radius: var(--r); background: var(--success-weak); color: var(--ink-2); font-size: var(--fs-meta);
+}
+.pay-receipt-summary {
+  display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: var(--s3); align-items: center;
+  color: var(--ink-2); font-size: var(--fs-meta);
+}
+.pay-receipt-summary > span { font-weight: var(--fw-strong); }
+.pay-receipt-reference dd { color: var(--ink); }
+.pay-receipt-reference bdi { font-size: var(--fs-cap); }
 .overlay .sheet.form2.payment-form {
   --pay-inset: 22px;
   --pay-label: 145px;
@@ -5603,6 +5622,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   display: grid; place-items: center; flex: none; width: 40px; height: 40px;
   border-radius: var(--r); color: var(--primary); background: var(--primary-weak);
 }
+.pay-icon-success { color: var(--success); background: var(--success-weak); }
 .payment-form .f2-body { display: block; flex: none; }
 .payment-form .f2-main { padding: var(--s4) var(--pay-inset); gap: 10px; }
 .payment-form .f2-main > .field {
@@ -5662,8 +5682,12 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   }
   .pay-methods button { flex-basis: 45%; }
   .pay-summary { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pay-summary > :last-child:nth-child(3) { grid-column: 1 / -1; }
+  .payment-form .pay-summary > :last-child:nth-child(3) { grid-column: 1 / -1; }
   .pay-summary dd { font-size: var(--fs-body); }
+  .overlay .sheet.form2.payment-receipt { --receipt-inset: var(--s3); }
+  .pay-receipt-summary { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s2); }
+  .pay-receipt-reference { grid-column: 1 / -1; }
+  .payment-receipt .sh-foot a.primary { flex: 1; }
 }
 @media (max-width: 460px) {
   .overlay .sheet.form2.payment-form { --pay-label: 84px; }
