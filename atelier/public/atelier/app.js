@@ -590,6 +590,7 @@ const PaymentSheet = {
     const editing = !!props.opts.edit;
     const original = ref(null), loading = ref(editing), loadError = ref(null), amountInput = ref(null);
     const orders = ref([]), customerBalance = ref(null), saving = ref(false), error = ref(null), attempted = ref(false), done = ref(null);
+    let originalBalance = null;
     const loadOriginal = async () => {
       loading.value = true;
       loadError.value = null;
@@ -600,15 +601,19 @@ const PaymentSheet = {
           ref: data.reference_no || "", refDate: data.reference_date || "" });
       } catch (e) { loadError.value = e.message; } finally { loading.value = false; }
     };
-    watch(() => f.customer?.name, async (name, old) => {
+    watch(() => f.customer?.name, async (name, old, onCleanup) => {
       orders.value = [];
       customerBalance.value = null;
       if (old && name !== old) f.order = "";
       if (!name) return;
+      let current = true;
+      onCleanup(() => { current = false; });
       try {
         const details = await call("customer", { name });
-        if (f.customer?.name !== name) return;
-        customerBalance.value = details.balance ?? null;
+        const balance = details.balance ?? null;
+        if (name === original.value?.customer.name && (current || originalBalance === null)) originalBalance = balance;
+        if (!current || f.customer?.name !== name) return;
+        customerBalance.value = balance;
         orders.value = details.orders.filter((o) => o.docstatus === 1 && (o.per_billed < 100 || o.paid < o.grand_total - 0.005));
       } catch { /* optional context */ }
     }, { immediate: true });
@@ -619,6 +624,34 @@ const PaymentSheet = {
     const close = () => { if (!saving.value) props.opts?.sub ? (state.subsheet = null) : (state.sheet = null); };
     const focusAmount = () => nextTick(() => amountInput.value?.focus());
     onMounted(async () => { if (editing) await loadOriginal(); focusAmount(); });
+    function confirmCorrection(args) {
+      const old = original.value;
+      const modeLabel = (mode) => state.boot.modes.find((method) => method.value === mode)?.label || mode;
+      const balanceRow = (label, before, change) => ({ label,
+        before: before == null ? "غير متاح" : balanceLabel(before),
+        after: before == null ? "—" : balanceLabel(cents(+before + change)) });
+      const rows = [];
+      if (!sameCustomer.value) rows.push({ label: "العميل", before: old.customer.customer_name, after: f.customer.customer_name });
+      rows.push({ label: "المبلغ", before: money(old.amount), after: money(args.amount) },
+        { label: "طريقة الدفع", before: modeLabel(old.mode), after: modeLabel(args.mode_of_payment) });
+      if ((old.order || null) !== args.sales_order) {
+        const order = orders.value.find((o) => o.name === args.sales_order);
+        rows.push({ label: "الطلب المرتبط", before: old.order_title || old.order || "بدون طلب محدد",
+          after: order?.atelier_subject || args.sales_order || "بدون طلب محدد" });
+      }
+      const oldChequeNumber = old.mode === "Cheque" ? old.reference_no || null : null;
+      const oldChequeDate = old.mode === "Cheque" ? old.reference_date || null : null;
+      if (oldChequeNumber !== (args.reference_no || null)) rows.push({ label: "رقم الصك", before: oldChequeNumber || "—", after: args.reference_no || "—" });
+      if (oldChequeDate !== (args.reference_date || null)) rows.push({ label: "تاريخ الصك", before: oldChequeDate || "—", after: args.reference_date || "—" });
+      if (sameCustomer.value) {
+        rows.push(balanceRow("رصيد العميل", customerBalance.value, old.amount - args.amount));
+      } else {
+        rows.push(balanceRow("رصيد العميل السابق", originalBalance, old.amount),
+          balanceRow("رصيد العميل الجديد", customerBalance.value, -args.amount));
+      }
+      return ask("تأكيد تعديل الدفعة\nسيُعكس القيد السابق وتُسجّل الدفعة المصحّحة في تاريخه.", { ok: "تأكيد التعديل",
+        comparison: { reference: old.name, subject: sameCustomer.value ? old.customer.customer_name : "", rows } });
+    }
     async function save() {
       attempted.value = true; error.value = null;
       if (saving.value || loading.value || done.value || (editing && !original.value) || Object.values(errs.value).some(Boolean)) return;
@@ -626,14 +659,7 @@ const PaymentSheet = {
         ...(f.mode === "Cheque" ? { reference_no: f.ref.trim(), reference_date: f.refDate } : {}) };
       saving.value = true;
       try {
-        if (editing) {
-          const old = original.value;
-          const label = (mode) => state.boot.modes.find((method) => method.value === mode)?.label || mode;
-          const originalValues = `${old.customer.customer_name} · ${money(old.amount)} · ${label(old.mode)}`;
-          const replacementValues = `${f.customer.customer_name} · ${money(args.amount)} · ${label(f.mode)}`;
-          const summary = `تأكيد تعديل الدفعة\nقبل التعديل: ${originalValues}\nبعد التعديل: ${replacementValues}\nسيُعكس القيد السابق وتُسجّل الدفعة المصحّحة في تاريخه.`;
-          if (!(await ask(summary, { ok: "تأكيد التعديل" }))) return;
-        }
+        if (editing && !(await confirmCorrection(args))) return;
         done.value = await call(editing ? "correct_customer_payment" : "record_payment", editing ? { ...args, name: original.value.name } : args, true);
         state.rev++;
       } catch (e) { error.value = e.message; }
@@ -7119,7 +7145,7 @@ function ask(text, opts = {}) {
   const ACTS = { "حذف": ["حذف", true], "تسليم": ["سلّم الآن", false], "إرجاع": ["أرجعه", true], "أرشفة": ["أرشف", false], "دمج": ["ادمج", true], "تجاهل": ["تجاهل", true],
     "رفض": ["ارفض", true], "إلغاء": ["ألغِه", true], "إقفال": ["أقفل السنة", true], "استيراد": ["استورد", false], "فتحت": ["نعم، فتحتها", false] };
   const [ok, danger] = ACTS[first] || ["تأكيد", false];
-  return new Promise((resolve) => { state.ask = { title: title.trim(), body: rest.join("\n").trim(), ok: opts.ok || ok, danger: opts.danger ?? danger, input: opts.input || "", value: opts.value || "", rows: opts.rows || [], kind: first, resolve }; });
+  return new Promise((resolve) => { state.ask = { title: title.trim(), body: rest.join("\n").trim(), ok: opts.ok || ok, danger: opts.danger ?? danger, input: opts.input || "", value: opts.value || "", rows: opts.rows || [], comparison: opts.comparison || null, kind: first, resolve }; });
 }
 const AskLayer = {
   components: { Icon },
@@ -7145,13 +7171,29 @@ const AskLayer = {
     });
     return { box, answer, state, done };
   },
-  template: `<dialog ref="box" class="form2 ask-dialog compact-dialog" :role="state.ask?.input ? 'dialog' : 'alertdialog'" aria-labelledby="ask-t" :aria-describedby="state.ask?.body ? 'ask-b' : null" @cancel.prevent="done(false)" @click.self="done(false)">
+  template: `<dialog ref="box" class="form2 ask-dialog" :class="state.ask?.comparison ? 'ask-comparison-dialog' : 'compact-dialog'" :role="state.ask?.input ? 'dialog' : 'alertdialog'" aria-labelledby="ask-t" :aria-describedby="state.ask?.body ? 'ask-b' : null" @cancel.prevent="done(false)" @click.self="done(false)">
     <form v-if="state.ask" @submit.prevent="done(true)">
       <div class="sh-head ask-h"><span v-if="!state.ask.input" class="ask-ic" :class="state.ask.danger ? 'bad' : 'mute'" aria-hidden="true"><Icon :name="state.ask.kind === 'حذف' ? 'trash' : state.ask.danger ? 'alert' : state.ask.kind === 'أرشفة' ? 'box' : state.ask.kind === 'تسليم' ? 'check' : 'alert'" :size="18"/></span>
-        <h2 id="ask-t">{{ state.ask.title }}</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="done(false)"><Icon name="x" :size="18"/></button></div>
-      <div v-if="state.ask.body || state.ask.input || state.ask.rows.length" class="dialog-message">
+        <div v-if="state.ask.comparison" class="ask-comparison-title">
+          <h2 id="ask-t">{{ state.ask.title }}</h2>
+          <small><bdi>{{ state.ask.comparison.reference }}</bdi><template v-if="state.ask.comparison.subject"> · <bdi>{{ state.ask.comparison.subject }}</bdi></template></small>
+        </div>
+        <h2 v-else id="ask-t">{{ state.ask.title }}</h2>
+        <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="done(false)"><Icon name="x" :size="18"/></button></div>
+      <div v-if="state.ask.body || state.ask.input || state.ask.rows.length || state.ask.comparison" class="dialog-message">
         <div v-if="state.ask.body" id="ask-b" class="ask-body"><p v-for="(l, i) in state.ask.body.split('\\n').filter(x => x.trim())" :key="i">{{ l }}</p></div>
         <div v-if="state.ask.rows.length" class="ask-rows"><div v-for="r in state.ask.rows" :key="r.label"><span>{{ r.label }}</span><b :class="r.cls">{{ r.value }}</b></div></div>
+        <div v-if="state.ask.comparison" class="ask-comparison">
+          <span id="ask-comparison-label">أثر الإجراء</span>
+          <div class="ask-comparison-data">
+            <table aria-labelledby="ask-comparison-label">
+              <thead><tr><th scope="col">البند</th><th scope="col">قبل</th><th scope="col">بعد</th></tr></thead>
+              <tbody><tr v-for="row in state.ask.comparison.rows" :key="row.label">
+                <th scope="row">{{ row.label }}</th><td><bdi>{{ row.before }}</bdi></td><td><bdi>{{ row.after }}</bdi></td>
+              </tr></tbody>
+            </table>
+          </div>
+        </div>
         <label v-if="state.ask.input" class="field"><span>{{ state.ask.input }}</span><input class="input" v-model="answer" required maxlength="140"></label>
       </div>
       <div class="sh-foot btn-row"><button id="ask-ok" class="cl-btn" type="submit" :class="state.ask.danger ? 'r3-dng' : 'primary'" :disabled="!!state.ask.input && !answer.trim()">{{ state.ask.ok }}</button><button type="button" class="cl-btn" data-ask-back @click="done(false)">تراجع</button></div>
