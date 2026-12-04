@@ -681,10 +681,18 @@ const PaymentSheet = {
             </button>
           </div>
           <span v-if="attempted && errs.mode" class="error-text">{{ errs.mode }}</span></div>
-        <div v-if="f.mode === 'Cheque'" class="pay-cheque" :class="{row: !editing}">
-          <div class="field"><label for="p-ref" class="req">رقم الصك</label><input id="p-ref" class="input num" :class="{invalid: attempted && errs.ref}" v-model="f.ref" autocomplete="off">
-            <span v-if="attempted && errs.ref" class="error-text">{{ errs.ref }}</span></div>
-          <div class="field"><label for="p-rd">تاريخ الصك</label><input id="p-rd" class="input" type="date" v-model="f.refDate" required :aria-invalid="attempted && !!errs.refDate"><span v-if="attempted && errs.refDate" class="error-text">{{ errs.refDate }}</span></div></div>
+        <template v-if="f.mode === 'Cheque'">
+          <div class="field">
+            <label for="p-ref" class="req">رقم الصك</label>
+            <input id="p-ref" class="input num" :class="{invalid: attempted && errs.ref}" v-model="f.ref" autocomplete="off">
+            <span v-if="attempted && errs.ref" class="error-text">{{ errs.ref }}</span>
+          </div>
+          <div class="field">
+            <label for="p-rd">تاريخ الصك</label>
+            <input id="p-rd" class="input" type="date" v-model="f.refDate" required :aria-invalid="attempted && !!errs.refDate">
+            <span v-if="attempted && errs.refDate" class="error-text">{{ errs.refDate }}</span>
+          </div>
+        </template>
         <div class="field"><label for="p-o">طلب مرتبط</label>
           <select id="p-o" class="input" v-model="f.order"><option value="">بدون طلب محدد</option><option v-if="showOriginalOrder" :value="original.order">{{ original.order_title || original.order }}</option>
             <option v-for="o in orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + money(o.grand_total - o.paid) }}</option></select></div>

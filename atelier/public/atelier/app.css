@@ -5605,10 +5605,10 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 }
 .payment-form .f2-body { display: block; flex: none; }
 .payment-form .f2-main { padding: var(--s4) var(--pay-inset); gap: 10px; }
-.payment-form :is(.f2-main, .pay-cheque:not(.row)) > .field {
+.payment-form .f2-main > .field {
   grid-template-columns: var(--pay-label) minmax(0, 1fr); column-gap: var(--pay-gap);
 }
-.payment-form :is(.f2-main, .pay-cheque:not(.row)) > .field > :not(label):not(.label) { grid-column: 2; min-width: 0; }
+.payment-form .f2-main > .field > :not(label):not(.label) { grid-column: 2; min-width: 0; }
 .overlay .sheet.payment-form .field > :is(label, .label) { color: var(--ink-2); font-weight: var(--fw-strong); }
 .payment-form .field > label.req::after { content: " *"; }
 /* The legacy form styles enforce fixed input heights on both breakpoints. */
@@ -5625,9 +5625,6 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   position: absolute; left: var(--s3); top: 50%; transform: translateY(-50%);
   color: var(--ink-3); font-size: var(--fs-cap); pointer-events: none;
 }
-.payment-form .pay-cheque { gap: 10px; }
-.payment-form .pay-cheque:not(.row) { display: grid; }
-.payment-form .pay-cheque.row > .field { flex: 1; min-width: 0; }
 .pay-methods {
   display: flex; flex-wrap: wrap; gap: 1px; border: 1px solid var(--workspace-line);
   border-radius: var(--r); background: var(--workspace-line); overflow: hidden;
