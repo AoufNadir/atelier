@@ -575,6 +575,18 @@ const DataTable = {
 };
 
 
+const BeforeAfterTable = {
+  props: { rows: Array, labelledBy: String, danger: Boolean },
+  template: `<div class="before-after-table" :class="{'before-after-danger': danger}">
+    <table :aria-labelledby="labelledBy">
+      <thead><tr><th scope="col">البند</th><th scope="col">قبل</th><th scope="col">بعد</th></tr></thead>
+      <tbody><tr v-for="row in rows" :key="row.label">
+        <th scope="row">{{ row.label }}</th><td><bdi>{{ row.before }}</bdi></td><td><bdi>{{ row.after }}</bdi></td>
+      </tr></tbody>
+    </table>
+  </div>`,
+};
+
 // Documents are shown, not linked to the underlying engine: no page of the app leads outside it.
 const deskLink = () => undefined;
 
@@ -3422,7 +3434,7 @@ const BoxPage = {
   </div>`,
 };
 const SimpleMoney = {
-  components: { Icon },
+  components: { Icon, BeforeAfterTable },
   setup() {
     const offset = ref(0);
     const { s, load } = useLoad(() => call("money3", { offset: offset.value }));
@@ -3595,15 +3607,27 @@ const SimpleMoney = {
     // the cancel form shows what will change (balances before → after) before anything is done
     const openCancelPayment = async (item) => {
       const fromDetail = panel.value?.type === "detail";
-      await openPanel({ type: "cancel", item, reason: "", effect: null, fromDetail });
-      try { const effect = await call("payment_cancel_effect", { name: item.voucher_no });
-        if (panel.value?.type === "cancel" && panel.value.item === item) panel.value = { ...panel.value, effect }; }
-      catch (e) { if (panel.value?.type === "cancel") panel.value = { ...panel.value, effect: { rows: [], error: e.message } }; }
+      const cancellation = reactive({ type: "cancel", item, reason: "", effect: null, fromDetail });
+      await openPanel(cancellation);
+      let effect;
+      try { effect = await call("payment_cancel_effect", { name: item.voucher_no }); }
+      catch (e) { effect = { error: e.message }; }
+      if (panel.value === cancellation) cancellation.effect = effect;
     };
     const backFromCancellation = () => panel.value.fromDetail ? showMove(panel.value.item) : closePanel();
+    const cancelEffectRows = computed(() => (panel.value?.effect?.rows || []).map((row) => {
+      const valueText = (value) => row.doc ? (value > 0.005 ? "باقٍ " + money(value) : "مدفوعة") : money(value);
+      return { label: row.label, before: valueText(row.before), after: valueText(row.after) };
+    }));
+    const canConfirmCancellation = computed(() => {
+      const cancellation = panel.value;
+      return cancellation?.type === "cancel" && !busy.value && !!cancellation.effect && !cancellation.effect.blocked
+        && canCancel(cancellation.item) && !!cancellation.reason.trim();
+    });
     const cancelPayment = () => {
+      if (!canConfirmCancellation.value) return;
       const { item, reason } = panel.value;
-      if (canCancel(item) && reason.trim()) return perform("cancel_payment", { name: item.voucher_no, reason: reason.trim() }, "أُلغيت الدفعة");
+      return perform("cancel_payment", { name: item.voucher_no, reason: reason.trim() }, "أُلغيت الدفعة");
     };
     const handover = (item) => openPanel({ type: "handover", item });
     const acceptHandover = () => {
@@ -3617,7 +3641,8 @@ const SimpleMoney = {
       days, dayLabel, signed, moveAmount, dateTime, exportMoves, moves, owed, owe, chequeTotal, catTotal, catShare, incomeChange,
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, panelTitle, openMovement, validMovement, saveMovement, cashFunds, openClose, expected, validCount, difference, diffText, saveClosing,
-      showMove, canCancel, canEditPayment, editPayment, openCancelPayment, backFromCancellation, fig, cancelPayment, pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, go };
+      showMove, canCancel, canEditPayment, editPayment, openCancelPayment, backFromCancellation, cancelEffectRows, canConfirmCancellation, cancelPayment,
+      pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, go };
   },
   template: `
   <div class="money-page">
@@ -3767,10 +3792,17 @@ const SimpleMoney = {
       </div>
     </div>
 
-    <dialog ref="dialog" class="money-dialog form2" aria-labelledby="mn-dialog-title" @cancel.prevent="closePanel" @click.self="closePanel">
+    <dialog ref="dialog" class="money-dialog form2" :class="{'payment-cancel-dialog': panel?.type === 'cancel'}" aria-labelledby="mn-dialog-title" :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : null" @cancel.prevent="closePanel" @click.self="closePanel">
       <template v-if="panel">
         <header class="sh-head">
-          <h2 id="mn-dialog-title">{{ panelTitle }}</h2>
+          <template v-if="panel.type === 'cancel'">
+            <span class="ask-ic bad"><Icon name="alert" :size="18"/></span>
+            <div class="ask-comparison-title">
+              <h2 id="mn-dialog-title">{{ panelTitle }}</h2>
+              <small><bdi>{{ panel.item.voucher_no }}</bdi><template v-if="panel.effect?.party"> · <bdi>{{ panel.effect.party }}</bdi></template></small>
+            </div>
+          </template>
+          <h2 v-else id="mn-dialog-title">{{ panelTitle }}</h2>
           <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="closePanel"><Icon name="x" :size="18"/></button>
         </header>
         <div v-if="problem" class="alert error money-dialog-error" role="alert">{{ problem }}</div>
@@ -3796,21 +3828,26 @@ const SimpleMoney = {
           <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !validCount">إغلاق الصندوق</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button></footer>
         </form>
         <form v-else-if="panel.type === 'cancel'" @submit.prevent="cancelPayment">
-          <div class="f2-main">
-            <div class="cx-head"><b>إلغاء دفعة {{ money(Math.abs(panel.item.amount)) }}</b>
-              <span v-if="panel.effect && !panel.effect.error">{{ [panel.effect.party, panel.effect.mode, date(panel.effect.date), panel.effect.by ? 'سجّلها ' + panel.effect.by : ''].filter(Boolean).join(' · ') }}</span></div>
-            <div class="cx-what">ماذا سيحدث</div>
-            <div v-if="!panel.effect" class="cx-load">جارٍ حساب الأثر…</div>
-            <div v-else-if="panel.effect.error" class="cx-load">{{ panel.effect.error }}</div>
-            <div v-else class="cx-ba">
-              <div v-for="r in panel.effect.rows" :key="r.label" class="cx-r"><span>{{ r.label }}</span>
-                <template v-if="r.doc"><s>{{ r.before > 0.005 ? 'باقٍ ' + fig(r.before) : 'مدفوعة' }}</s><i aria-hidden="true">←</i><b :class="{up: r.up}">{{ r.after > 0.005 ? 'باقٍ ' + fig(r.after) + ' دج' : 'مدفوعة' }}</b></template>
-                <template v-else><s class="num">{{ fig(r.before) }}</s><i aria-hidden="true">←</i><b class="num" :class="{up: r.up, bad: r.short}">{{ fig(r.after) }} دج</b></template></div></div>
-            <p class="money-form-help">تبقى الدفعة في السجل بعلامة «ملغاة»، ولا تُحذف.</p>
-            <div v-if="panel.effect && panel.effect.blocked" class="alert error">لا يمكن الإلغاء: {{ panel.effect.blocked }}</div>
-            <label class="cl-fgroup"><span>سبب الإلغاء</span><input id="mn-cancel-reason" class="input" v-model="panel.reason" maxlength="140" required></label>
+          <div class="dialog-message">
+            <div class="payment-cancel-note">
+              <strong>إلغاء دفعة {{ money(Math.abs(panel.effect?.amount ?? panel.item.amount)) }}</strong>
+              <span v-if="panel.effect && !panel.effect.error">{{ [panel.effect.mode, panel.effect.date ? date(panel.effect.date) : '', panel.effect.by ? 'سجّلها ' + panel.effect.by : ''].filter(Boolean).join(' · ') }}</span>
+              <p id="mn-cancel-note">تبقى الدفعة في السجل بعلامة «ملغاة».</p>
+            </div>
+            <div class="ask-comparison">
+              <span id="mn-cancel-effect">أثر الإجراء</span>
+              <p v-if="!panel.effect" class="money-form-help" role="status">جارٍ حساب الأثر…</p>
+              <p v-else-if="panel.effect.error" class="money-form-help" role="status">{{ panel.effect.error }}</p>
+              <BeforeAfterTable v-else-if="cancelEffectRows.length" :rows="cancelEffectRows" labelled-by="mn-cancel-effect" danger/>
+              <p v-else class="money-form-help">لا توجد أرصدة أو فواتير مرتبطة.</p>
+            </div>
+            <div v-if="panel.effect?.blocked" class="alert error" role="alert">لا يمكن الإلغاء: {{ panel.effect.blocked }}</div>
+            <div class="ask-comparison">
+              <label class="req" for="mn-cancel-reason">سبب الإلغاء</label>
+              <textarea id="mn-cancel-reason" class="input" v-model="panel.reason" rows="2" maxlength="140" required :disabled="busy" placeholder="اكتب سبب الإلغاء"></textarea>
+            </div>
           </div>
-          <footer class="sh-foot btn-row"><button type="submit" class="cl-btn r3-dng" :disabled="busy || !panel.reason.trim() || !!panel.effect?.blocked">تأكيد الإلغاء</button><button type="button" class="cl-btn" :disabled="busy" @click="backFromCancellation">رجوع</button></footer>
+          <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary r3-dng" :disabled="!canConfirmCancellation">تأكيد الإلغاء</button><button type="button" class="cl-btn" :disabled="busy" @click="backFromCancellation">رجوع</button></footer>
         </form>
         <template v-else-if="panel.type === 'detail'">
           <dl class="money-facts">
@@ -7148,7 +7185,7 @@ function ask(text, opts = {}) {
   return new Promise((resolve) => { state.ask = { title: title.trim(), body: rest.join("\n").trim(), ok: opts.ok || ok, danger: opts.danger ?? danger, input: opts.input || "", value: opts.value || "", rows: opts.rows || [], comparison: opts.comparison || null, kind: first, resolve }; });
 }
 const AskLayer = {
-  components: { Icon },
+  components: { Icon, BeforeAfterTable },
   setup() {
     const box = ref(null), answer = ref("");
     let trigger;
@@ -7185,14 +7222,7 @@ const AskLayer = {
         <div v-if="state.ask.rows.length" class="ask-rows"><div v-for="r in state.ask.rows" :key="r.label"><span>{{ r.label }}</span><b :class="r.cls">{{ r.value }}</b></div></div>
         <div v-if="state.ask.comparison" class="ask-comparison">
           <span id="ask-comparison-label">أثر الإجراء</span>
-          <div class="ask-comparison-data">
-            <table aria-labelledby="ask-comparison-label">
-              <thead><tr><th scope="col">البند</th><th scope="col">قبل</th><th scope="col">بعد</th></tr></thead>
-              <tbody><tr v-for="row in state.ask.comparison.rows" :key="row.label">
-                <th scope="row">{{ row.label }}</th><td><bdi>{{ row.before }}</bdi></td><td><bdi>{{ row.after }}</bdi></td>
-              </tr></tbody>
-            </table>
-          </div>
+          <BeforeAfterTable :rows="state.ask.comparison.rows" labelled-by="ask-comparison-label" :danger="state.ask.danger"/>
         </div>
         <label v-if="state.ask.input" class="field"><span>{{ state.ask.input }}</span><input class="input" v-model="answer" required maxlength="140"></label>
       </div>
