@@ -595,8 +595,19 @@ const deskLink = () => undefined;
 
 // ------------------------------------------------------------------ payment sheet
 const PAYMENT_MODE_ICONS = new Map([["Cash", "money"], ["CCP", "smartphone"], ["Wire Transfer", "bank"], ["Bank", "bank"], ["Cheque", "check"]]);
+const PaymentMethodStrip = {
+  props: { modes: Array, modelValue: String },
+  emits: ["update:modelValue"],
+  components: { Icon },
+  setup: () => ({ modeIcons: PAYMENT_MODE_ICONS }),
+  template: `<div class="pay-methods" role="group" aria-label="طريقة الدفع">
+    <button v-for="mode in modes" :key="mode.value" type="button" :aria-pressed="modelValue === mode.value" @click="$emit('update:modelValue', mode.value)">
+      <Icon v-if="modeIcons.has(mode.value)" :name="modeIcons.get(mode.value)" :size="15"/><span>{{ mode.label }}</span>
+    </button>
+  </div>`,
+};
 const PaymentSheet = {
-  props: ["opts"], components: { Icon, CustomerPicker },
+  props: ["opts"], components: { Icon, CustomerPicker, PaymentMethodStrip },
   setup(props) {
     const f = reactive({ customer: props.opts.customer || null, amount: "", mode: "", order: props.opts.order || "", ref: "", refDate: "" });
     const editing = !!props.opts.edit;
@@ -685,7 +696,7 @@ const PaymentSheet = {
     const after = computed(() => cents(owesNow.value + (sameCustomer.value ? original.value.amount : 0) - (moneyValue(f.amount) || 0)));
     const showOriginalOrder = computed(() => sameCustomer.value && original.value.order && !orders.value.some((order) => order.name === original.value.order));
     const balanceLabel = (value) => value < -0.005 ? `${money(-value)} رصيد دائن` : money(value);
-    return { editing, original, loading, loadError, loadOriginal, amountInput, owesNow, after, sameCustomer, showOriginalOrder, balanceLabel, modeIcons: PAYMENT_MODE_ICONS,
+    return { editing, original, loading, loadError, loadOriginal, amountInput, owesNow, after, sameCustomer, showOriginalOrder, balanceLabel,
       f, orders, saving, error, attempted, errs, save, close, receipt, t, money, state };
   },
   template: `
@@ -732,11 +743,7 @@ const PaymentSheet = {
             <span class="pay-currency" aria-hidden="true">{{ t('currency') }}</span></div>
           <span v-if="attempted && errs.amount" class="error-text">{{ errs.amount }}</span></div>
         <div class="field"><span class="label req">طريقة الدفع</span>
-          <div class="pay-methods" role="group" aria-label="طريقة الدفع" :aria-invalid="attempted && !!errs.mode">
-            <button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="f.mode===m.value" @click="f.mode=m.value">
-              <Icon v-if="modeIcons.has(m.value)" :name="modeIcons.get(m.value)" :size="15"/><span>{{ m.label }}</span>
-            </button>
-          </div>
+          <PaymentMethodStrip v-model="f.mode" :modes="state.boot.modes" :aria-invalid="attempted && !!errs.mode"/>
           <span v-if="attempted && errs.mode" class="error-text">{{ errs.mode }}</span></div>
         <template v-if="f.mode === 'Cheque'">
           <div class="field">
@@ -5999,10 +6006,11 @@ async function uploadPrivate(file, doctype, docname) {
 
 // ------------------------------------------------------------------ expense sheet
 const ExpenseSheet = {
-  props: ["opts"], components: { Icon },
+  props: ["opts"], components: { Icon, PaymentMethodStrip },
   setup(props) {
     const f = reactive({ account: "", amount: "", mode: "", description: "", order: props.opts.order || "", date: todayISO() });
-    const receipt = ref(null), receiptError = ref(null), uploadWarn = ref(null), fileInput = ref(null);
+    const receipt = ref(null), receiptError = ref(null), uploadWarn = ref(null), fileInput = ref(null), amountInput = ref(null);
+    const chooseReceipt = () => fileInput.value?.click();
     const onFile = (e) => {
       const file = e.target.files?.[0]; receiptError.value = null;
       if (!file) return;
@@ -6010,56 +6018,62 @@ const ExpenseSheet = {
       if (file.size > 15 * 1048576) { receiptError.value = t("e_receipt_big"); e.target.value = ""; return; }
       receipt.value = { file, name: file.name, size: file.size, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : null };
     };
-    const dropReceipt = () => { if (receipt.value?.url) URL.revokeObjectURL(receipt.value.url); receipt.value = null; if (fileInput.value) fileInput.value.value = ""; };
+    const dropReceipt = () => {
+      if (receipt.value?.url) URL.revokeObjectURL(receipt.value.url);
+      receipt.value = null; receiptError.value = null;
+      if (fileInput.value) fileInput.value.value = "";
+    };
     onBeforeUnmount(dropReceipt);
-    const opts = ref(null), loadError = ref(null), saving = ref(false), error = ref(null), attempted = ref(false), done = ref(null), q = ref("");
+    const opts = ref(null), loadError = ref(null), saving = ref(false), error = ref(null), attempted = ref(false), done = ref(null);
+    const focusAmount = () => nextTick(() => amountInput.value?.focus());
     onMounted(async () => {
       try { opts.value = await call("expense_options"); } catch (e) { loadError.value = e.message; }
+      focusAmount();
     });
-    const label = (a) => (a.account_number ? a.account_number + " — " : "") + a.account_name;
     const frequent = computed(() => (opts.value?.accounts || []).filter((a) => a.used).sort((a, b) => b.used - a.used).slice(0, 6));
-    const matches = computed(() => {
-      const n = q.value.trim().toLowerCase();
-      if (!n) return [];
-      return (opts.value?.accounts || []).filter((a) => label(a).toLowerCase().includes(n)).slice(0, 8);
-    });
-    const chosen = computed(() => (opts.value?.accounts || []).find((a) => a.name === f.account));
-    const pick = (a) => { f.account = a.name; q.value = ""; };
     const errs = computed(() => ({
       account: !f.account ? t("e_err_account") : null, amount: !(moneyValue(f.amount) >= 0.005) ? t("err_amount") : null,
       mode: validMode(f.mode) ? null : "اختر طريقة الدفع",
       description: !f.description.trim() ? t("e_err_desc") : null,
     }));
-    const close = () => (state.sheet = null);
-    const onKey = (e) => { if (e.key === "Escape") close(); };
-    onMounted(() => { window.addEventListener("keydown", onKey); setTimeout(() => document.getElementById("e-a")?.focus(), 50); });
-    onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
+    const close = () => { if (!saving.value) state.sheet = null; };
     async function save() {
+      if (saving.value || done.value) return;
       attempted.value = true; error.value = null;
-      if (saving.value) return;
       const first = ["account", "amount", "mode", "description"].find((k) => errs.value[k]);
       if (first) { document.getElementById({ account: "e-q", amount: "e-a", mode: "e-mode", description: "e-d" }[first])?.focus(); return; }
+      const attachment = receipt.value?.file;
       saving.value = true;
       try {
-        done.value = await call("record_expense", { account: f.account, amount: cents(moneyValue(f.amount)), mode_of_payment: f.mode, description: f.description,
+        const entry = await call("record_expense", { account: f.account, amount: cents(moneyValue(f.amount)), mode_of_payment: f.mode, description: f.description,
           sales_order: f.order || null, posting_date: f.date }, true);
-        if (receipt.value) {
+        if (attachment) {
           // The expense is already booked; a failed upload must not hide that.
-          try { await uploadPrivate(await shrinkImage(receipt.value.file), "Journal Entry", done.value.name); done.value.receipt = true; }
+          try { await uploadPrivate(await shrinkImage(attachment), "Journal Entry", entry.name); entry.receipt = true; }
           catch (e) { uploadWarn.value = t("e_receipt_failed", e.message || t("error_net")); }
         }
-        toast(t("e_done", done.value.name));
+        done.value = entry;
+        toast(t("e_done", entry.name));
         state.rev++;
       } catch (e) { error.value = e.message; }
-      saving.value = false;
+      finally { saving.value = false; }
     }
-    const again = () => { Object.assign(f, { account: "", amount: "", mode: "", description: "", order: "" }); dropReceipt(); uploadWarn.value = null; done.value = null; attempted.value = false; };
-    return { receipt, receiptError, uploadWarn, fileInput, onFile, dropReceipt, fileSize, f, opts, loadError, saving, error, attempted, errs, save, close, done, again, q, frequent, matches, chosen, pick, label, t, money, state, date, dfw, parseDate };
+    const again = () => {
+      Object.assign(f, { account: "", amount: "", mode: "", description: "", order: "" });
+      dropReceipt(); uploadWarn.value = null; done.value = null; attempted.value = false;
+      focusAmount();
+    };
+    return { receipt, receiptError, uploadWarn, fileInput, amountInput, chooseReceipt, onFile, dropReceipt, fileSize, f, opts, loadError,
+      saving, error, attempted, errs, save, close, done, again, frequent, t, state, todayISO, dfw, parseDate };
   },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="exp-h">
-    <form class="sheet form2" novalidate @submit.prevent="save">
-      <div class="sh-head"><div><h2 id="exp-h">مصروف</h2></div><button type="button" class="cl-btn icon ghost" :aria-label="t('close')" @click="close"><Icon name="x" :size="18"/></button></div>
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="exp-h" @keydown.esc.stop="close">
+    <form class="sheet form2" :class="{'expense-form': !done}" novalidate @submit.prevent="save">
+      <div class="sh-head">
+        <span v-if="!done" class="pay-icon"><Icon name="wallet" :size="19"/></span>
+        <h2 id="exp-h">مصروف</h2>
+        <button type="button" class="cl-btn icon ghost" :aria-label="t('close')" :disabled="saving" @click="close"><Icon name="x" :size="18"/></button>
+      </div>
       <template v-if="done">
         <div class="alert success"><Icon name="check" :size="16"/><span>{{ t('e_done', done.name) }}<template v-if="done.project"> · {{ t('e_on_order') }}</template><template v-if="done.receipt"> · {{ t('e_receipt_saved') }}</template></span></div>
         <div v-if="uploadWarn" class="alert warn" role="alert"><Icon name="alert" :size="16"/><span>{{ uploadWarn }}</span></div>
@@ -6069,40 +6083,48 @@ const ExpenseSheet = {
       <div v-else-if="loadError" class="alert error" role="alert"><Icon name="alert" :size="16"/><span>{{ loadError }}</span></div>
       <div v-else-if="!opts" class="meta">{{ t('loading') }}</div>
       <template v-else>
-        <div class="f2-body solo"><div class="f2-main">
+        <div class="f2-body solo" :inert="saving"><div class="f2-main">
         <div v-if="error" class="alert error" role="alert"><Icon name="alert" :size="16"/><span>{{ error }}</span></div>
-        <div class="field f2-amt"><label for="e-a">المبلغ</label>
-          <input data-amount inputmode="text" id="e-a" class="input num" :class="{invalid: attempted && errs.amount}" type="text" autocomplete="off" v-model="f.amount" placeholder="0" enterkeyhint="next">
+        <div class="field f2-amt"><label for="e-a" class="req">المبلغ</label>
+          <div class="pay-amount pay-amount-new">
+            <input data-amount inputmode="text" id="e-a" ref="amountInput" class="input num" :class="{invalid: attempted && errs.amount}" type="text" autocomplete="off" v-model="f.amount" placeholder="مثلاً 5000 أو 2000+3000" enterkeyhint="next">
+            <span class="pay-currency" aria-hidden="true">{{ t('currency') }}</span>
+          </div>
           <span v-if="attempted && errs.amount" class="error-text">{{ errs.amount }}</span></div>
-        <div class="field"><label for="e-d">البيان</label>
+        <div class="field"><label for="e-d" class="req">البيان</label>
           <input id="e-d" class="input" :class="{invalid: attempted && errs.description}" type="text" v-model="f.description" :placeholder="t('e_desc_ph')" enterkeyhint="next">
           <span v-if="attempted && errs.description" class="error-text">{{ errs.description }}</span></div>
-        <div class="field"><label for="e-q">النوع</label>
+        <div class="field"><label for="e-q" class="req">نوع المصروف</label>
           <select id="e-q" class="input" :class="{invalid: attempted && errs.account}" v-model="f.account"><option value="" disabled>اختر النوع</option>
             <optgroup v-if="frequent.length" label="الأكثر استعمالًا"><option v-for="a in frequent" :key="'f' + a.name" :value="a.name">{{ a.account_name }}</option></optgroup>
             <optgroup label="كل الأنواع"><option v-for="a in opts.accounts" :key="a.name" :value="a.name">{{ a.account_name }}</option></optgroup></select>
           <span v-if="attempted && errs.account" class="error-text">{{ errs.account }}</span></div>
-        <div class="field"><span class="label">من</span>
-          <div id="e-mode" class="stk-modes payment-methods" role="group" aria-label="طريقة الدفع" tabindex="-1" :aria-invalid="attempted && !!errs.mode"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="f.mode===m.value" @click="f.mode=m.value">{{ m.label }}</button></div><span v-if="attempted && errs.mode" class="error-text">{{ errs.mode }}</span></div>
+        <div class="field"><span class="label req">طريقة الدفع</span>
+          <PaymentMethodStrip id="e-mode" v-model="f.mode" :modes="state.boot.modes" tabindex="-1" :aria-invalid="attempted && !!errs.mode"/>
+          <span v-if="attempted && errs.mode" class="error-text">{{ errs.mode }}</span></div>
+        <h3 class="expense-reference">المرجع</h3>
         <div class="field"><label for="e-o">على طلب</label>
           <select id="e-o" class="input" v-model="f.order"><option value="">{{ t('e_order_none') }}</option>
             <option v-for="o in opts.orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select>
           <span class="hint">{{ f.order ? t('e_order_hint') : t('e_general_hint') }}</span></div>
         <div class="field"><span class="label">الوصل</span>
-          <div v-if="receipt" class="row" style="gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px">
-            <img v-if="receipt.url" :src="receipt.url" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:8px;flex-shrink:0">
-            <Icon v-else name="file" :size="28" class="muted"/>
-            <span style="min-width:0;flex:1;display:flex;flex-direction:column"><span class="ellipsis" dir="auto">{{ receipt.name }}</span><span class="meta" v-html="fileSize(receipt.size)"></span></span>
-            <button type="button" class="cl-btn sm ghost" @click="dropReceipt">{{ t('e_receipt_remove') }}</button></div>
-          <label v-else for="e-r" class="cl-btn" style="align-self:flex-start;cursor:pointer"><Icon name="image" :size="18"/>{{ t('e_receipt_add') }}</label>
-          <input id="e-r" ref="fileInput" type="file" accept="image/*,application/pdf" class="sr-only" @change="onFile">
-          <span v-if="receiptError" class="error-text">{{ receiptError }}</span>
+          <div class="expense-attachment">
+            <div v-if="receipt" class="row expense-attachment-preview">
+              <img v-if="receipt.url" :src="receipt.url" alt="">
+              <Icon v-else name="file" :size="28" class="muted"/>
+              <span class="expense-attachment-name"><bdi class="ellipsis" :title="receipt.name">{{ receipt.name }}</bdi><span class="meta" v-html="fileSize(receipt.size)"></span></span>
+              <button type="button" class="cl-btn sm ghost" @click="dropReceipt">{{ t('e_receipt_remove') }}</button>
+            </div>
+            <button v-else type="button" class="cl-btn expense-attachment-picker" @click="chooseReceipt"><Icon name="image" :size="18"/>{{ t('e_receipt_add') }}</button>
+            <input id="e-r" ref="fileInput" type="file" accept="image/*,application/pdf" hidden @change="onFile">
+          </div>
+          <span v-if="receiptError" class="error-text" role="alert">{{ receiptError }}</span>
           <span v-else class="hint">{{ t('e_receipt_hint') }}</span></div>
         <div class="field"><label for="e-dt">{{ t('c_date') }}</label>
-          <input id="e-dt" class="input" type="date" v-model="f.date" :max="new Date().toISOString().slice(0,10)">
+          <input id="e-dt" class="input" type="date" v-model="f.date" :max="todayISO()">
           <span v-if="f.date" class="hint">{{ dfw.format(parseDate(f.date)) }}</span></div>
 </div></div>
-<div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="saving">{{ saving ? t('of_saving') : t('e_save') }}</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+        <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="saving">{{ saving ? t('of_saving') : t('e_save') }}</button><button type="button" class="cl-btn" :disabled="saving" @click="close">إلغاء</button></div>
       </template>
     </form>
   </div>`,
