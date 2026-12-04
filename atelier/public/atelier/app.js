@@ -233,6 +233,7 @@ const ICONS = {
   orders: "M7 4h10l3 3v13H4V4h3Zm0 0v4h10V4M8 13h8M8 17h5",
   users: "M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M21 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8",
   money: "M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 9v.01M18 15v.01",
+  swap: "M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4",
   smartphone: "M7 2h10v20H7zM11 19h2",
   bank: "M3 8 12 3l9 5H3Zm0 13h18M6 11v7m6-7v7m6-7v7",
   box: "M21 8 12 3 3 8v8l9 5 9-5V8ZM3 8l9 5 9-5M12 13v8",
@@ -701,7 +702,7 @@ const PaymentSheet = {
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="pay-h" @keydown.esc.stop="close">
-    <form class="sheet form2 receipt-sheet" :class="receipt ? 'payment-receipt' : 'payment-form'" novalidate @submit.prevent="save">
+    <form class="sheet form2 receipt-sheet" :class="receipt ? 'payment-receipt' : 'payment-form aligned-form'" novalidate @submit.prevent="save">
       <div class="sh-head">
         <span class="pay-icon" :class="{'pay-icon-success': receipt}"><Icon :name="receipt ? 'check' : 'wallet'" :size="19"/></span>
         <div>
@@ -3584,21 +3585,38 @@ const SimpleMoney = {
       finally { busy.value = false; }
     };
 
-    const movements = [["transfer", "تحويل بين الصناديق"], ["withdraw", "سحب شخصي"], ["deposit", "إيداع من المالك"]];
+    const movements = [
+      { value: "transfer", title: "تحويل بين الصناديق", label: "تحويل", icon: "swap", action: "تحويل" },
+      { value: "withdraw", title: "سحب شخصي", label: "سحب شخصي", icon: "down", action: "تسجيل السحب" },
+      { value: "deposit", title: "إيداع من المالك", label: "إيداع", icon: "up", action: "تسجيل الإيداع" },
+    ];
     const panelTitles = { closing: "إغلاق الصندوق", detail: "تفاصيل الحركة", cancel: "إلغاء الدفعة", cheque: "تحصيل الصك", handover: "مراجعة تسليم الصندوق", reject: "رفض التسليم" };
-    const panelTitle = computed(() => panel.value?.type === "movement" ? movements.find(([key]) => key === panel.value.kind)?.[1] : panelTitles[panel.value?.type]);
+    const selectedMovement = computed(() => movements.find((movement) => movement.value === panel.value?.kind));
+    const panelTitle = computed(() => panel.value?.type === "movement" ? selectedMovement.value?.title : panelTitles[panel.value?.type]);
     const openMovement = (kind) => {
       const selected = fundSel.value || "";
       openPanel({ type: "movement", kind, from: kind === "deposit" ? "" : selected, to: kind === "deposit" ? selected : "", amount: "", note: "" });
     };
+    const chooseMovementKind = (kind) => {
+      if (panel.value.kind === kind) return;
+      panel.value.kind = kind;
+      problem.value = "";
+    };
+    const movementFrom = computed(() => funds.value.find((fund) => fund.name === panel.value?.from));
+    const movementTo = computed(() => funds.value.find((fund) => fund.name === panel.value?.to));
+    const sameMovementAccount = computed(() => !!movementFrom.value && movementFrom.value === movementTo.value);
+    const movementAmount = computed(() => {
+      const value = readAmount(panel.value?.amount);
+      return value >= 0.005 ? cents(value) : null;
+    });
     const validMovement = computed(() => {
-      const t = panel.value;
-      if (!t || !(moneyValue(t.amount) >= 0.005)) return false;
-      return t.kind === "transfer" ? t.from && t.to && t.from !== t.to : t.kind === "withdraw" ? t.from : t.to;
+      if (panel.value?.type !== "movement" || movementAmount.value === null) return false;
+      if (panel.value.kind === "transfer") return !!movementFrom.value && !!movementTo.value && !sameMovementAccount.value;
+      return panel.value.kind === "withdraw" ? !!movementFrom.value : !!movementTo.value;
     });
     const saveMovement = () => {
       if (!validMovement.value) return;
-      const t = panel.value, amount = cents(moneyValue(t.amount));
+      const t = panel.value, amount = movementAmount.value;
       if (t.kind === "transfer") return perform("transfer_funds", { from_account: t.from, to_account: t.to, amount, note: t.note }, "تم التحويل");
       return perform("owner_move", { kind: t.kind, account: t.kind === "withdraw" ? t.from : t.to, amount, note: t.note }, t.kind === "withdraw" ? "سُجّل السحب الشخصي" : "سُجّل الإيداع");
     };
@@ -3666,9 +3684,10 @@ const SimpleMoney = {
     return { s, load, d, offset, month, kind, q, fundSel, debtTab, mainKinds, moreKinds, otherKind, kindLabels, funds, fundLabel, fundNote,
       days, dayLabel, signed, moveAmount, dateTime, exportMoves, moves, owed, owe, chequeTotal, catTotal, catShare, incomeChange,
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
-      movements, panelTitle, openMovement, validMovement, saveMovement, cashFunds, openClose, expected, validCount, difference, diffText, saveClosing,
+      movements, selectedMovement, panelTitle, openMovement, chooseMovementKind, movementFrom, movementTo, movementAmount, sameMovementAccount,
+      validMovement, saveMovement, cashFunds, openClose, expected, validCount, difference, diffText, saveClosing,
       showMove, canCancel, canEditPayment, editPayment, openCancelPayment, backFromCancellation, cancelEffectRows, canConfirmCancellation, cancelPayment,
-      pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, go };
+      pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, t, go };
   },
   template: `
   <div class="money-page">
@@ -3685,7 +3704,7 @@ const SimpleMoney = {
         <div v-if="d && !s.error && funds.length && state.boot.can.expense" class="cl-pop-host">
           <button ref="actionTrigger" type="button" class="cl-btn" data-g="money-move" :aria-expanded="actionsOpen" aria-controls="mn-actions" @click.stop="actionsOpen = !actionsOpen">حركة أخرى <Icon name="down" :size="14"/></button>
           <div v-show="actionsOpen" id="mn-actions" class="tm-pop money-menu" @click.stop>
-            <button v-for="[key, label] in movements" :key="key" type="button" class="tm-pop-row" :disabled="key === 'transfer' && funds.length < 2" @click="openMovement(key)">{{ label }}</button>
+            <button v-for="movement in movements" :key="movement.value" type="button" class="tm-pop-row" :disabled="movement.value === 'transfer' && funds.length < 2" @click="openMovement(movement.value)">{{ movement.title }}</button>
           </div>
         </div>
       </div>
@@ -3818,7 +3837,7 @@ const SimpleMoney = {
       </div>
     </div>
 
-    <dialog ref="dialog" class="money-dialog form2" :class="{'payment-cancel-dialog': panel?.type === 'cancel'}" aria-labelledby="mn-dialog-title" :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : null" @cancel.prevent="closePanel" @click.self="closePanel">
+    <dialog ref="dialog" class="money-dialog form2" :class="{'payment-cancel-dialog': panel?.type === 'cancel', 'movement-dialog aligned-form': panel?.type === 'movement'}" aria-labelledby="mn-dialog-title" :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : null" @cancel.prevent="closePanel" @click.self="closePanel">
       <template v-if="panel">
         <header class="sh-head">
           <template v-if="panel.type === 'cancel'">
@@ -3828,20 +3847,55 @@ const SimpleMoney = {
               <small><bdi>{{ panel.item.voucher_no }}</bdi><template v-if="panel.effect?.party"> · <bdi>{{ panel.effect.party }}</bdi></template></small>
             </div>
           </template>
-          <h2 v-else id="mn-dialog-title">{{ panelTitle }}</h2>
+          <template v-else>
+            <span v-if="panel.type === 'movement'" class="pay-icon"><Icon name="wallet" :size="19"/></span>
+            <h2 id="mn-dialog-title">{{ panelTitle }}</h2>
+          </template>
           <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="closePanel"><Icon name="x" :size="18"/></button>
         </header>
         <div v-if="problem" class="alert error money-dialog-error" role="alert">{{ problem }}</div>
         <form v-if="panel.type === 'movement'" @submit.prevent="saveMovement">
-          <div class="f2-body solo"><div class="f2-main">
-            <label class="cl-fgroup"><span>نوع الحركة</span><select class="input" v-model="panel.kind"><option v-for="[key, label] in movements" :key="key" :value="key" :disabled="key === 'transfer' && funds.length < 2">{{ label }}</option></select></label>
-            <label v-if="panel.kind !== 'deposit'" class="cl-fgroup"><span>من</span><select class="input" v-model="panel.from" required><option value="" disabled>اختر الصندوق</option><option v-for="f in funds" :key="f.name" :value="f.name">{{ f.label }} · {{ money(f.balance) }}</option></select></label>
-            <label v-if="panel.kind !== 'withdraw'" class="cl-fgroup"><span>إلى</span><select class="input" v-model="panel.to" required><option value="" disabled>اختر الصندوق</option><option v-for="f in funds" :key="f.name" :value="f.name">{{ f.label }} · {{ money(f.balance) }}</option></select></label>
-            <label class="cl-fgroup f2-amt"><span>المبلغ</span><input data-amount inputmode="text" class="input num" v-model="panel.amount" placeholder="0"></label>
-            <p v-if="panel.kind === 'transfer' && panel.from && panel.from === panel.to" class="money-form-help">اختر صندوقين مختلفين.</p>
-            <label class="cl-fgroup"><span>ملاحظة</span><input class="input" v-model="panel.note"></label>
+          <div class="f2-body solo" :inert="busy"><div class="f2-main">
+            <div class="field">
+              <span class="label" id="mn-move-kind">نوع الحركة</span>
+              <div class="pay-methods movement-types" role="group" aria-labelledby="mn-move-kind">
+                <button v-for="movement in movements" :key="movement.value" type="button" :aria-label="movement.title"
+                  :aria-pressed="panel.kind === movement.value" :disabled="movement.value === 'transfer' && funds.length < 2" @click="chooseMovementKind(movement.value)">
+                  <Icon :name="movement.icon" :size="15"/><span>{{ movement.label }}</span>
+                </button>
+              </div>
+            </div>
+            <div v-if="panel.kind !== 'deposit'" class="field">
+              <label for="mn-move-from" class="req">من</label>
+              <select id="mn-move-from" class="input" v-model="panel.from" required>
+                <option value="" disabled>اختر الصندوق</option><option v-for="f in funds" :key="f.name" :value="f.name">{{ f.label }} · {{ money(f.balance) }}</option>
+              </select>
+            </div>
+            <div v-if="panel.kind !== 'withdraw'" class="field">
+              <label for="mn-move-to" class="req">إلى</label>
+              <select id="mn-move-to" class="input" v-model="panel.to" required :aria-invalid="panel.kind === 'transfer' && sameMovementAccount">
+                <option value="" disabled>اختر الصندوق</option><option v-for="f in funds" :key="f.name" :value="f.name">{{ f.label }} · {{ money(f.balance) }}</option>
+              </select>
+              <span v-if="panel.kind === 'transfer' && sameMovementAccount" class="error-text">اختر صندوقين مختلفين.</span>
+            </div>
+            <div class="field f2-amt">
+              <label for="mn-move-amount" class="req">المبلغ</label>
+              <div class="pay-amount pay-amount-new">
+                <input id="mn-move-amount" data-amount inputmode="text" class="input num" v-model="panel.amount" placeholder="مثلاً 5000 أو 2000+3000" autocomplete="off" required>
+                <span class="pay-currency" aria-hidden="true">{{ t('currency') }}</span>
+              </div>
+            </div>
+            <div class="field"><label for="mn-move-note">ملاحظة</label><textarea id="mn-move-note" class="input" rows="2" v-model="panel.note"></textarea></div>
+            <div class="field pay-account">
+              <span class="label" id="mn-move-summary">ملخّص الحساب</span>
+              <dl class="pay-summary" aria-labelledby="mn-move-summary">
+                <div v-if="panel.kind !== 'deposit'"><dt>{{ movementFrom?.label || 'الصندوق المصدر' }}</dt><dd>{{ money(movementFrom?.balance) }}</dd></div>
+                <div v-if="panel.kind !== 'withdraw'"><dt>{{ movementTo?.label || 'الصندوق المستلِم' }}</dt><dd>{{ money(movementTo?.balance) }}</dd></div>
+                <div class="pay-result"><dt>المبلغ</dt><dd>{{ money(movementAmount) }}</dd></div>
+              </dl>
+            </div>
           </div></div>
-          <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !validMovement">{{ panel.kind === 'transfer' ? 'تحويل' : panel.kind === 'withdraw' ? 'تسجيل السحب' : 'تسجيل الإيداع' }}</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button></footer>
+          <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !validMovement">{{ selectedMovement?.action }}</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button></footer>
         </form>
         <form v-else-if="panel.type === 'closing'" @submit.prevent="saveClosing">
           <div class="f2-body"><div class="f2-main">
@@ -6068,7 +6122,7 @@ const ExpenseSheet = {
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="exp-h" @keydown.esc.stop="close">
-    <form class="sheet form2" :class="{'expense-form': !done}" novalidate @submit.prevent="save">
+    <form class="sheet form2" :class="{'expense-form aligned-form': !done}" novalidate @submit.prevent="save">
       <div class="sh-head">
         <span v-if="!done" class="pay-icon"><Icon name="wallet" :size="19"/></span>
         <h2 id="exp-h">مصروف</h2>

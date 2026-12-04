@@ -5608,39 +5608,39 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .pay-receipt-summary > span { font-weight: var(--fw-strong); }
 .pay-receipt-reference dd { color: var(--ink); }
 .pay-receipt-reference bdi { font-size: var(--fs-cap); }
-.overlay .sheet.form2:is(.payment-form, .expense-form) {
+.form2.aligned-form {
   --pay-inset: 22px;
   --pay-label: 145px;
   --pay-gap: var(--s6);
   --pay-control: calc(var(--control-h-touch) + var(--s1));
   --control-h: var(--pay-control);
-  width: min(var(--pay-form-width, 766px), calc(100% - var(--s4)));
 }
-:is(.payment-form, .expense-form) .sh-head, :is(.payment-form, .expense-form) .sh-foot { padding-inline: var(--pay-inset); }
-:is(.payment-form, .expense-form) .sh-head h2 { font-size: var(--fs-section); line-height: var(--lh-tight); }
+.overlay .sheet.form2.aligned-form { width: min(var(--pay-form-width, 766px), calc(100% - var(--s4))); }
+.aligned-form .sh-head, .aligned-form .sh-foot { padding-inline: var(--pay-inset); }
+.aligned-form .sh-head h2 { font-size: var(--fs-section); line-height: var(--lh-tight); }
 .pay-icon {
   display: grid; place-items: center; flex: none; width: 40px; height: 40px;
   border-radius: var(--r); color: var(--primary); background: var(--primary-weak);
 }
 .pay-icon-success { color: var(--success); background: var(--success-weak); }
-:is(.payment-form, .expense-form) .f2-body { display: block; flex: none; }
-:is(.payment-form, .expense-form) .f2-main { padding: var(--s4) var(--pay-inset); gap: 10px; }
-:is(.payment-form, .expense-form) .f2-main > .field {
+.aligned-form .f2-body { display: block; flex: none; }
+.aligned-form .f2-main { padding: var(--s4) var(--pay-inset); gap: 10px; }
+.aligned-form .f2-main > .field {
   grid-template-columns: var(--pay-label) minmax(0, 1fr); column-gap: var(--pay-gap);
 }
-:is(.payment-form, .expense-form) .f2-main > .field > :not(label):not(.label) { grid-column: 2; min-width: 0; }
-.overlay .sheet:is(.payment-form, .expense-form) .field > :is(label, .label) { color: var(--ink-2); font-weight: var(--fw-strong); }
-:is(.payment-form, .expense-form) .field > label.req::after { content: " *"; }
+.aligned-form .f2-main > .field > :not(label):not(.label) { grid-column: 2; min-width: 0; }
+:is(.overlay .sheet, .money-dialog).aligned-form .field > :is(label, .label) { color: var(--ink-2); font-weight: var(--fw-strong); }
+.aligned-form .field > label.req::after { content: " *"; }
 /* The legacy form styles enforce fixed input heights on both breakpoints. */
-.overlay .sheet.form2:is(.payment-form, .expense-form) .field :is(#p-a, #p-c, #p-o, #p-ref, #p-rd, #e-a, #e-d, #e-q, #e-o, #e-dt) {
+:is(.overlay .sheet, .money-dialog).form2.aligned-form .field :is(#p-a, #p-c, #p-o, #p-ref, #p-rd, #e-a, #e-d, #e-q, #e-o, #e-dt, #mn-move-from, #mn-move-to, #mn-move-amount) {
   height: var(--pay-control) !important;
   min-height: var(--pay-control) !important;
 }
-:is(.payment-form, .expense-form) .sh-foot > .cl-btn { height: var(--pay-control); }
-:is(.payment-form, .expense-form) select.input { text-overflow: ellipsis; }
-:is(.payment-form, .expense-form) .pay-amount { position: relative; }
-:is(.payment-form, .expense-form) .f2-amt .input { padding-left: 45px; direction: ltr; text-align: left; }
-:is(.payment-form, .expense-form) .pay-amount-new .input:placeholder-shown { direction: rtl; text-align: start; }
+.aligned-form .sh-foot > .cl-btn { height: var(--pay-control); }
+.aligned-form select.input { text-overflow: ellipsis; }
+.aligned-form .pay-amount { position: relative; }
+.aligned-form .f2-amt .input { padding-left: 45px; direction: ltr; text-align: left; }
+.aligned-form .pay-amount-new .input:placeholder-shown { direction: rtl; text-align: start; }
 .pay-currency {
   position: absolute; left: var(--s3); top: 50%; transform: translateY(-50%);
   color: var(--ink-3); font-size: var(--fs-cap); pointer-events: none;
@@ -5675,6 +5675,14 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   line-height: var(--lh-tight); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .pay-summary .pay-result { background: var(--primary-weak); color: var(--primary); }
+.movement-dialog {
+  width: min(766px, calc(100vw / var(--zoom, 1) - var(--s4)));
+  max-width: none;
+}
+.movement-dialog :is(.sh-head, .sh-foot) { padding-inline: var(--pay-inset) !important; }
+.movement-dialog textarea.input { padding: var(--s2) var(--s3); min-width: 0; resize: vertical; }
+.pay-methods.movement-types button { flex-basis: 30%; padding-block: 2px; }
+.movement-types button:disabled { opacity: .55; cursor: default; }
 .expense-form { --pay-form-width: 834px; }
 .expense-reference {
   padding-block: var(--s1) var(--s2); border-block-end: 1px solid var(--workspace-line);
@@ -5691,23 +5699,26 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .expense-attachment-preview svg, .expense-attachment-preview button { flex: none; }
 .expense-attachment-name { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 @media (max-width: 640px) {
-  .overlay .sheet.form2:is(.payment-form, .expense-form) {
+  .form2.aligned-form {
     --pay-inset: var(--s3); --pay-label: 90px; --pay-gap: var(--s2);
     --pay-control: var(--control-h-touch);
   }
   .pay-methods button { flex-basis: 45%; }
   .pay-summary { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .payment-form .pay-summary > :last-child:nth-child(3) { grid-column: 1 / -1; }
+  :is(.payment-form, .movement-dialog) .pay-summary > :last-child:nth-child(3) { grid-column: 1 / -1; }
   .pay-summary dd { font-size: var(--fs-body); }
   .overlay .sheet.form2.payment-receipt { --receipt-inset: var(--s3); }
   .pay-receipt-summary { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s2); }
   .pay-receipt-reference { grid-column: 1 / -1; }
   .payment-receipt .sh-foot a.primary { flex: 1; }
-  .expense-form .sh-foot .cl-btn.primary { flex: 1; }
+  :is(.expense-form, .movement-dialog) .sh-foot .cl-btn.primary { flex: 1; }
 }
 @media (max-width: 460px) {
-  .overlay .sheet.form2:is(.payment-form, .expense-form) { --pay-label: 84px; }
+  .form2.aligned-form { --pay-label: 84px; }
   .payment-form .pay-customer > .row > .meta { display: none; }
+}
+@media (max-width: 360px) {
+  .movement-types button svg { display: none; }
 }
 .toast { justify-content: flex-start; }
 .toast-card { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); pointer-events: auto; width: min(100%, 440px); padding: var(--s2) var(--s3); color: var(--ink); background: var(--surface); border: 1px solid var(--workspace-line); border-inline-start: 4px solid var(--success); border-radius: var(--r); box-shadow: var(--shadow-pop); }
