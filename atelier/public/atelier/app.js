@@ -1493,7 +1493,9 @@ const BoardPanel = {
     const addFrom = (it) => { const last = f.lines[f.lines.length - 1]; const l = last && !last.text.trim() ? last : (f.lines.push(newLine()), f.lines[f.lines.length - 1]); pick(l, it); };
     const initialOf = (t) => (String(t || "?").trim()[0] || "?").toUpperCase();
     const folderHint = () => setTimeout(() => toast("إن لم يُفتح المجلد فأداة «فتح المجلد» غير مثبتة على هذا الحاسوب — استعمل «نسخ المسار»"), 1500);
-    return { recent, purgeIt, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    // «جولة هذه النافذة»: the sale path from its order stage, on this very window (nothing reopened, nothing saved)
+    const windowTour = () => startGuideTour("sale", 1, { opened: "order-cust" });
+    return { windowTour, recent, purgeIt, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
@@ -1522,6 +1524,7 @@ const BoardPanel = {
         </template>
         <template v-else>
           <img v-if="!editing" class="od-brand" src="/assets/atelier/atelier/icon.svg" alt="" width="36" height="36">
+          <button v-if="!editing && state.boot.can.order" type="button" class="cl-btn sm od-help" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="15"/>جولة هذه النافذة</button>
           <div><h2 id="od-h">طلب جديد</h2><span class="m">{{ f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
         </template>
         <button type="button" class="od-x" aria-label="إغلاق" @click="editing ? closeEdit() : $emit('close')"><Icon name="x" :size="18"/></button></header>
@@ -4916,7 +4919,28 @@ const TOURS = {
 };
 const tourRole = () => (state.boot?.role === "manager" ? "manager" : state.boot?.role === "sales" ? "sales" : "worker");
 const startTour = () => { state.tour = { i: 0, steps: TOURS[tourRole()] }; };
+// «أرني على الشاشة»: a guide section played on the real screen. A section with `stages` is a path: a page tour, then
+// the windows it opens; each step knows its stage, so the bubble shows where the user is. Started from the guide, it
+// never counts as the first-login tour, and when it ends the user is back where they were, with any draft kept.
+const guideTourSteps = (sec) => {
+  const role = tourRole(), stages = sec.stages || [];
+  return (sec.walk || []).filter((w) => !w.roles || w.roles.includes(role)).map((w) => {
+    const g = w.stage ?? 0, st = stages[g] || {};
+    // a step may say what it opens itself (`open: ""` = nothing yet, e.g. the search before the profile on a phone)
+    return { route: g === 0 && sec.shot ? sec.shot.path : st.route || null, open: w.open !== undefined ? w.open : g === 0 ? sec.shot?.open : st.open, sel: [w.sel].flat(), t: w.t, x: w.d,
+      ex: w.ex, choices: w.choices, stop: w.stop, stage: g, level: st.kind || "page" };
+  });
+};
+async function startGuideTour(id, stage = 0, opts = {}) {
+  const sec = (await loadGuide()).find((x) => x.id === id); if (!sec) return;
+  const steps = guideTourSteps(sec); if (!steps.length) return;
+  const i = Math.max(0, steps.findIndex((x) => x.stage >= stage));
+  state.tourBack = null;
+  state.tour = { i, steps, guide: true, sec: id, task: sec.task, stages: (sec.stages || []).map((x) => x.t), start: state.path,
+    opened: opts.opened || null, openedSheet: false, sheetBefore: !!state.sheet };
+}
 const TourLayer = {
+  components: { Icon },
   setup() {
     const rect = ref(null), mobile = ref(false);
     const first = computed(() => String(state.boot?.full_name || "").split(" ")[0]);
@@ -4937,28 +4961,56 @@ const TourLayer = {
       const top = Math.max(4, r.top - pad), height = Math.min(r.height + pad * 2, H - top - 4);
       rect.value = { top, left: Math.max(4, r.left - pad), width: Math.min(r.width + pad * 2, W - 8), height, low: r.top > H / 2 };
     };
-    const OPENERS = { order: () => { state.sheet = { type: "order" }; }, card: () => document.querySelector(".tb-cols .tc2")?.click(), customer: () => document.querySelector(".cl-name")?.click() };
+    const visibleSel = (q) => [...document.querySelectorAll(q)].some(visible);
+    const OPENERS = { order: () => { state.sheet = { type: "order" }; }, card: () => document.querySelector(".tb-cols .tc2")?.click(),
+      // a customer profile: the one already open, or the first in the directory
+      customer: () => { if (!visibleSel(".cp-acts")) document.querySelector("[data-cs]")?.click(); },
+      // a new order for the customer on screen, through the profile's own «طلب جديد» (the customer comes prefilled)
+      "order-cust": () => { const b = [...document.querySelectorAll(".cp-acts .cl-btn.primary")].find(visible);
+        if (b) b.click(); else state.sheet = { type: "order" }; if (state.tour) state.tour.openedSheet = true; } };
+    const SIBLINGS = { customers: ["customers", "customer"], orders: ["orders", "home", "order", "order-new"], suppliers: ["suppliers", "supplier"] };
+    const onRoute = (r) => { const n = r === "/" ? "home" : r.slice(1); return (SIBLINGS[n] || [n]).includes(route.value.name); };
     const go2 = () => { const st = step.value; if (!st) return;
-      if (st.route && route.value.name !== (st.route === "/" ? "home" : st.route.slice(1))) go(st.route);
+      // back to a page step: the window the tour opened closes (its draft stays)
+      if (st.level === "page" && state.tour.openedSheet && state.sheet) { state.sheet = null; state.tour.openedSheet = false; state.tour.opened = null; }
+      if (st.route && !onRoute(st.route)) go(st.route);
       if (st.open && state.tour.opened !== st.open) { state.tour.opened = st.open; setTimeout(() => OPENERS[st.open]?.(), st.route ? 700 : 0); }
       place(); };
+    const jump = (c) => { if (!state.tour) return;
+      if (c.sec) { startGuideTour(c.sec); return; }
+      const i = state.tour.steps.findIndex((x) => x.stage >= c.stage); if (i < 0) return; state.tour.dir = 1; state.tour.i = i; waited = 0; nextTick(go2); };
     const move = (n, skipping) => { if (!state.tour) return; state.tour.dir = n; const i = state.tour.i + n;
       if (i < 0) return; if (i >= state.tour.steps.length) { finish(); return; } state.tour.i = i; if (!skipping) waited = 0; nextTick(go2); };
-    const finish = async () => { state.tour = null; try { await call("tour_mark", { action: "done" }, true); } catch { /* shown again next login */ } state.boot.tour_pending = false; };
+    const finish = async () => {
+      const t = state.tour; state.tour = null;
+      if (t?.guide) {
+        if (t.openedSheet && state.sheet) state.sheet = null;
+        // the user stays on the screen the tour showed (the approved preview): the guide is one button away
+        const st = t.steps[t.i] || {}, nextStage = t.stages.length && st.stage < t.stages.length - 1 ? st.stage + 1 : null;
+        state.tourBack = { sec: t.sec, task: t.stages[st.stage] || t.task, nextStage, next: nextStage !== null ? t.stages[nextStage] : "", draft: !!store.get("atelier.orderDraft") && t.openedSheet };
+        return;
+      }
+      try { await call("tour_mark", { action: "done" }, true); } catch { /* shown again next login */ } state.boot.tour_pending = false; };
+    const backDraft = () => { state.tourBack = null; state.sheet = { type: "order" }; };
+    const backNext = () => { const b = state.tourBack; state.tourBack = null; startGuideTour(b.sec, b.nextStage); };
+    const backGuide = () => { const b = state.tourBack; state.tourBack = null; go("/help?s=" + b.sec); };
     const later = async () => { state.tour = null; try { await call("tour_mark", { action: "later" }, true); } catch { /* ignore */ } state.boot.tour_pending = false; };
     const begin = () => { state.tour = { i: 0, steps: TOURS[tourRole()] }; nextTick(go2); };
     const bubble = computed(() => {
       const r = rect.value; if (!r || mobile.value) return null;
       const z = zoomOf(), W = window.innerWidth / z, H = window.innerHeight / z;
-      const w = 330, below = r.top + r.height + 12, fitsBelow = below + 190 < H;
+      // the bubble's height from what it holds: it goes below the target if it fits, else above, and never off screen
+      const st = step.value || {}, w = st.choices ? 400 : st.stage !== undefined ? 360 : 330;
+      const h = 170 + (st.stage !== undefined ? 40 : 0) + (st.ex ? 46 : 0) + (st.level === "window" || st.stop ? 56 : 0) + (st.choices ? st.choices.length * 64 : 0) + Math.ceil(String(st.x || "").length / 48) * 24;
+      const below = r.top + r.height + 12, top = below + h < H - 12 ? below : r.top - h - 12 > 12 ? r.top - h - 12 : Math.max(12, H - h - 12);
       const left = Math.min(Math.max(12, r.left + r.width / 2 - w / 2), W - w - 12);
-      return fitsBelow ? { top: below + "px", left: left + "px", width: w + "px" } : { top: Math.max(12, r.top - 200) + "px", left: left + "px", width: w + "px" };
+      return { top: top + "px", left: left + "px", width: w + "px" };
     });
     const onKey = (e) => { if (!state.tour || state.tour.welcome) return; if (e.key === "Escape") finish(); else if (e.key === "ArrowLeft") move(1); else if (e.key === "ArrowRight") move(-1); };
     onMounted(() => { timer = setInterval(place, 250); window.addEventListener("keydown", onKey); });
     onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener("keydown", onKey); });
     watch(() => state.tour && !state.tour.welcome && state.tour.i, () => nextTick(go2));
-    return { state, rect, step, bubble, mobile, move, finish, later, begin, first };
+    return { state, rect, step, bubble, mobile, move, finish, later, begin, first, jump, backDraft, backNext, backGuide };
   },
   template: `
   <div v-if="state.tour && state.tour.welcome" class="overlay tour-wel" role="dialog" aria-modal="true" aria-labelledby="tour-h">
@@ -4971,11 +5023,24 @@ const TourLayer = {
     <div v-if="rect" class="tour-hole" :style="{top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', height: rect.height + 'px'}"></div>
     <div v-else class="tour-dim"></div>
     <div class="tour-bub dialog-surface" :class="{sheet: mobile || !bubble, top: (mobile || !bubble) && rect && rect.low}" :style="bubble || {}" aria-live="polite">
+      <div v-if="state.tour.guide && state.tour.stages.length" class="gt-head"><span class="gt-lvl" :class="{win: step.level === 'window'}">{{ step.level === 'window' ? 'جولة النافذة' : 'جولة الصفحة' }} · {{ state.tour.stages[step.stage] }}</span>
+        <span class="gt-trail" aria-label="مراحل المسار"><template v-for="(n, k) in state.tour.stages" :key="k"><i v-if="k" aria-hidden="true">←</i><b v-if="k === step.stage">{{ n }}</b><span v-else>{{ n }}</span></template></span></div>
       <small>الخطوة {{ state.tour.i + 1 }} من {{ state.tour.steps.length }}</small><b id="tour-t">{{ step.t }}</b><p>{{ step.x }}</p>
+      <p v-if="step.ex" class="gt-ex">{{ step.ex }}</p>
+      <div v-if="step.choices" class="gt-choices"><button v-for="c in step.choices" :key="c.t" type="button" class="gt-choice" @click="jump(c)"><b>{{ c.t }}</b><small>{{ c.d }}</small></button></div>
+      <p v-if="step.level === 'window' || step.stop" class="gt-safe"><Icon name="check" :size="14"/>{{ step.stop ? 'الجولة تقف هنا ولا تضغط هذا الزر. الحفظ قرارك.' : 'الجولة تعرض فقط ولا تحفظ شيئًا. ما كتبتَه قبلها يبقى مسودة.' }}</p>
       <div class="tour-row"><div class="tour-dots" aria-hidden="true"><i v-for="(x, k) in state.tour.steps" :key="k" :class="{on: k === state.tour.i}"></i></div><span style="flex:1"></span>
         <button type="button" class="cl-link" @click="finish">إنهاء</button><button v-if="state.tour.i > 0" type="button" class="cl-btn" @click="move(-1)">السابق</button>
-        <button type="button" class="cl-btn primary" @click="move(1)">{{ state.tour.i === state.tour.steps.length - 1 ? 'انتهيت' : 'التالي' }}</button></div>
+        <button v-if="!step.choices" type="button" class="cl-btn primary" @click="move(1)">{{ state.tour.i === state.tour.steps.length - 1 ? 'انتهيت' : 'التالي' }}</button></div>
     </div>
+  </div>
+  <div v-else-if="state.tourBack" class="gt-back" role="status">
+    <span class="gt-ok" aria-hidden="true"><Icon name="check" :size="18"/></span>
+    <div><b>انتهت جولة «{{ state.tourBack.task }}»</b><small>{{ state.tourBack.draft ? 'عدتَ إلى مكانك. ما كتبتَه في الطلب محفوظ كمسودة، ولم يُسجَّل شيء.' : 'عدتَ إلى مكانك، ولم يُسجَّل شيء.' }}</small></div>
+    <div class="btn-row"><button v-if="state.tourBack.draft" type="button" class="cl-btn primary sm" @click="backDraft">تابع المسودة</button>
+      <button v-if="state.tourBack.next" type="button" class="cl-btn sm gt-ghost" @click="backNext">الجولة التالية: {{ state.tourBack.next }}</button>
+      <button type="button" class="cl-btn sm gt-ghost" @click="backGuide">إلى الدليل</button>
+      <button type="button" class="cl-btn icon sm gt-ghost" aria-label="إغلاق" @click="state.tourBack = null"><Icon name="x" :size="16"/></button></div>
   </div>`,
 };
 const guideAsset = (f) => new URL(`./guide/${f}`, import.meta.url).href;
@@ -5521,12 +5586,12 @@ const GuidePage = {
     const mine = (s) => role === "manager" || s.roles.includes(role);
     const allowed = computed(() => all.value.filter(mine));
     const categories = computed(() => [...new Set(allowed.value.map((s) => s.group))]);
-    const quickIds = role === "worker" ? ["worker", "board", "search", "faq"] : ["order", "payments", "partial", "docs"];
+    const quickIds = role === "worker" ? ["worker", "board", "search", "faq"] : ["sale", "payments", "partial", "docs"];
     const quick = computed(() => quickIds.map((id) => allowed.value.find((s) => s.id === id)).filter(Boolean));
-    const articleIcons = { worker: "users", board: "grid", order: "orders", payments: "wallet", partial: "box", docs: "printer", search: "search", faq: "help" };
+    const articleIcons = { sale: "users", worker: "users", board: "grid", order: "orders", payments: "wallet", partial: "box", docs: "printer", search: "search", faq: "help" };
     const norm = (v) => v.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
     const stepsFor = (s) => (s?.walk || []).filter((w) => !w.roles || w.roles.includes(role));
-    const keywords = { order: "طلب طلبية", payments: "دفع تحصيل قبض دفعة", partial: "تسليم جزئي", docs: "طباعة فاتورة بون", returns: "إرجاع إلغاء مرتجع" };
+    const keywords = { sale: "عميل طلب تسبيق بائع مسار", order: "طلب طلبية", payments: "دفع تحصيل قبض دفعة", partial: "تسليم جزئي", docs: "طباعة فاتورة بون", returns: "إرجاع إلغاء مرتجع" };
     const matches = computed(() => {
       const terms = norm(q.value.trim()).split(/\s+/).filter(Boolean);
       if (!terms.length) return allowed.value.filter((s) => s.group === group.value);
@@ -5561,10 +5626,7 @@ const GuidePage = {
     const openGroup = (name) => { group.value = name; cur.value = null; q.value = ""; focusTitle(); };
     const parts = (v) => String(v).split(/(«[^»]+»)/).filter(Boolean).map((x) => (x.startsWith("«") ? { k: x } : { t: x }));
     const target = (s) => s.id === "board" && role !== "manager" ? "/orders" : s.go;
-    const showMe = () => {
-      const { shot } = sec.value;
-      state.tour = { i: 0, steps: walk.value.map((w) => ({ route: shot.path, open: shot.open, sel: [w.sel], t: w.t, x: w.d })) };
-    };
+    const showMe = (stage = 0) => startGuideTour(sec.value.id, stage);
     const printAll = async () => {
       printing.value = true;
       document.body.classList.add("gd-printing");
@@ -5621,10 +5683,13 @@ const GuidePage = {
         <div class="hc-crumb">مركز المساعدة · {{ s.group }}</div>
         <h2 tabindex="-1" data-guide-title>{{ s.task }}</h2>
         <p class="hc-lead">{{ s.desc }}</p>
-        <div class="btn-row hc-acts"><button v-if="walk.length" type="button" class="cl-btn primary" @click="showMe">أرني على الشاشة</button>
+        <div v-if="s.stages && !printing" class="gp-path" role="list" aria-label="مراحل المسار">
+          <button v-for="(g, k) in s.stages" :key="k" type="button" role="listitem" class="gp-stage" :class="{win: g.kind === 'window'}" @click="showMe(k)">
+            <span class="gp-n">{{ k + 1 }}</span><span><b>{{ g.t }}</b><em>{{ g.kind === 'window' ? 'جولة نافذة' : 'جولة الصفحة' }} · {{ walk.filter(w => (w.stage || 0) === k).length }} خطوات</em><small>{{ g.d }}</small></span></button></div>
+        <div class="btn-row hc-acts"><button v-if="walk.length" type="button" class="cl-btn primary" @click="showMe(0)">أرني على الشاشة</button>
           <button v-if="target(s)" type="button" class="cl-btn" @click="go(target(s))">افتح الشاشة</button></div>
         <div v-if="walk.length && !printing" class="hc-walk" :class="{noshot: !shot}">
-          <ol class="hc-steps"><li v-for="(w, n) in walk" :key="n">
+          <ol class="hc-steps"><li v-for="(w, n) in walk" :key="n" :class="{'gp-first': s.stages && (n === 0 || walk[n - 1].stage !== w.stage)}" :data-stage="s.stages && (n === 0 || walk[n - 1].stage !== w.stage) ? (w.stage + 1) + ' · ' + s.stages[w.stage].t + (s.stages[w.stage].kind === 'window' ? ' — جولة نافذة' : '') : null">
             <button v-if="shot" type="button" :aria-pressed="lit === n" @click="lit = n"><span class="hc-n">{{ n + 1 }}</span><span><b>{{ w.t }}</b><span class="guide-step-text">{{ w.d }}</span></span></button>
             <div v-else class="guide-step-static"><span class="hc-n">{{ n + 1 }}</span><div><b>{{ w.t }}</b><p>{{ w.d }}</p></div></div></li></ol>
           <figure v-if="shot" class="hc-shot"><img :src="guideAsset(s.id + '.png')" :alt="s.task" loading="lazy" width="1280" height="760">
@@ -7008,7 +7073,7 @@ const CalcPage = {
         const so = f.order || await call("calc_order", { data: payload(), customer: f.customer || null, rate: moneyValue(f.rate) }, true);
         f.order = so;
         if (f.kind === "devis") { const q = await call("card_quote", { order: so, kind: "devis" }, true); if (win) win.location = pdfUrl("Quotation", q, "الورشة — عربي"); }
-        sheet.value = null; toast(f.kind === "devis" ? "أُنشئ الطلب وعرض السعر" : "أُنشئ الطلب"); go("/order/" + so);
+        sheet.value = null; toast(f.kind === "devis" ? "أُنشئ الطلب وعرض السعر" : "أُنشئ الطلب"); go("/orders/" + encodeURIComponent(so));
       } catch (e) { if (win) win.close(); f.error = e.message; } finally { busy.value = null; }
     };
     return { go, s, reload, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
@@ -7096,7 +7161,7 @@ const CalcPage = {
     <Teleport to="body">
     <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="calc-request-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog calc-request" @submit.prevent="submitOrder"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="file" :size="19"/></span><div><h2 id="calc-request-title">{{ sheet.kind === 'devis' ? 'إنشاء عرض سعر' : 'إنشاء طلب' }}</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="!!busy"><Icon name="x" :size="18"/></button></div>
       <div v-if="sheet.error" class="alert error" role="alert">{{ sheet.error }}
-        <a v-if="sheet.order" :href="'/atelier/order/' + encodeURIComponent(sheet.order)" @click.prevent="go('/order/' + encodeURIComponent(sheet.order))">فتح الطلب المسجّل</a></div>
+        <a v-if="sheet.order" :href="'/atelier/orders/' + encodeURIComponent(sheet.order)" @click.prevent="go('/orders/' + encodeURIComponent(sheet.order))">فتح الطلب المسجّل</a></div>
       <div class="field"><label for="calc-cust">العميل</label><select id="calc-cust" class="input" :disabled="!!sheet.order || !!busy" v-model="sheet.customer" @change="pickCustomer"><option value="">زبون نقدي</option><option v-for="x in customers" :key="x.name" :value="x.name">{{ x.customer_name }}</option></select></div>
       <div class="field"><label for="calc-rate">السعر لكل {{ unitName }} (دج)</label><input data-amount inputmode="text" id="calc-rate" class="input num" :disabled="!!sheet.order || !!busy" v-model="sheet.rate"><span class="muted">مقترح حسب نوع العميل. المجموع: {{ money(moneyValue(sheet.rate) * units) }}</span></div>
       <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy === 'order' || !(moneyValue(sheet.rate) > 0)">{{ busy === 'order' ? 'جارٍ…' : sheet.order ? 'إعادة إنشاء عرض السعر' : 'إنشاء' }}</button><button type="button" class="cl-btn" @click="sheet = null" :disabled="!!busy">إلغاء</button></div>
@@ -7915,6 +7980,7 @@ const App = {
         <Board v-else-if="route.name==='order'" :key="'order-' + route.id" :open-card="route.id"/>
         <SimpleCustomers v-else-if="route.name==='customers' || route.name==='customer'" :key="state.path + state.query" :open-id="route.id"/>
         <div v-else-if="['money', 'reports', 'suppliers', 'supplier', 'calc', 'prices'].includes(route.name) && !state.boot.can.finance" class="noaccess"><h1>هذه الصفحة للمدير</h1><p class="muted">{{ ({money: 'المال والصناديق', reports: 'التقارير', suppliers: 'الموردون وديونهم', supplier: 'ملف المورد وديونه', calc: 'حاسبة التكلفة', prices: 'قائمة الأسعار والتكاليف والهوامش'})[route.name] }} للمدير فقط.</p><button type="button" class="cl-btn primary" @click="go('/')">العودة إلى الطلبات</button></div>
+        <div v-else-if="['settings', 'team', 'board-settings'].includes(route.name) && !state.boot.can.prices" class="noaccess"><h1>هذه الصفحة للمدير</h1><p class="muted">إعدادات المطبعة والفريق للمدير فقط.</p><button type="button" class="cl-btn primary" @click="go('/')">العودة إلى الطلبات</button></div>
         <SimpleMoney v-else-if="route.name==='money'"/>
         <BoxPage v-else-if="route.name==='box'"/>
         <SuppliersPage v-else-if="route.name==='suppliers' || route.name==='supplier'" :key="state.path" :open-id="route.id"/>
@@ -7933,8 +7999,8 @@ const App = {
     <nav class="bottom-nav" :aria-label="t('app_name')">
       <a v-if="state.boot.role === 'manager'" href="/atelier/today" :class="{active: route.name==='today'}" @click.prevent="go('/today')"><Icon name="home"/>{{ t('nav_home') }}</a>
       <a href="/atelier/orders" data-tour="nav-orders" :class="{active: ['home','orders','order'].includes(route.name)}" @click.prevent="go('/orders')"><Icon name="orders"/>{{ t('nav_orders') }}</a>
-      <a class="fab" data-tour="new-order" href="/atelier/orders/new" @click.prevent="state.sheet = {type: 'order'}"><span class="fab-circle"><Icon name="plus" :size="22"/></span><span class="lbl">{{ t('new_order') }}</span></a>
-      <a href="/atelier/customers" data-tour="nav-customers" :class="{active: ['customer','customers'].includes(route.name)}" @click.prevent="go('/customers')"><Icon name="users"/>{{ t('nav_customers') }}</a>
+      <a v-if="state.boot.can.order" class="fab" data-tour="new-order" href="/atelier/orders/new" @click.prevent="state.sheet = {type: 'order'}"><span class="fab-circle"><Icon name="plus" :size="22"/></span><span class="lbl">{{ t('new_order') }}</span></a>
+      <a v-if="state.boot.can.customer" href="/atelier/customers" data-tour="nav-customers" :class="{active: ['customer','customers'].includes(route.name)}" @click.prevent="go('/customers')"><Icon name="users"/>{{ t('nav_customers') }}</a>
       <a v-if="state.boot.can.finance" href="/atelier/money" data-tour="nav-money" :class="{active: route.name==='money'}" @click.prevent="go('/money')"><Icon name="wallet"/>{{ t('nav_money_simple') }}</a>
       <a v-else-if="state.boot.can.box" href="/atelier/box" data-tour="nav-box" :class="{active: route.name==='box'}" @click.prevent="go('/box')"><Icon name="wallet"/>{{ t('nav_box') }}</a>
     </nav>

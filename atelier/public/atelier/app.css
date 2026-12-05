@@ -6548,3 +6548,44 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   .settings-overlay .tm3-cbox .btn-row { gap: 4px !important; }
   .settings-overlay .tm3-cbox .cl-btn { padding-inline: 8px; }
 }
+
+/* ── GUIDE PATH TOURS (2026-12-05): a page tour, then the windows it opens. The bubble names the level and shows
+   the path; window steps say nothing is saved; a choice step opens the next window tour; a bar brings the user back. */
+.gt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin: -16px -18px 10px; padding: 9px 18px; background: var(--sunken); border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; }
+.gt-lvl { font-size: 12px; font-weight: 800; color: var(--primary); }
+.gt-lvl.win { color: #6941C6; }
+.gt-trail { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-4, #8A92A6); }
+.gt-trail b { color: var(--ink); font-weight: 800; } .gt-trail i { font-style: normal; }
+.tour-bub .gt-ex { margin: 8px 0 0; font-size: 13px; background: var(--sunken); border-radius: 7px; padding: 6px 10px; color: var(--ink-2); }
+.tour-bub .gt-safe { display: flex; gap: 6px; align-items: flex-start; margin: 10px 0 0; padding: 7px 10px; border-radius: 7px; background: var(--success-weak, #E8F6EF); color: var(--success, #0F7B53); font-size: 12px; font-weight: 700; line-height: 1.6; }
+.gt-choices { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.gt-choice { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 1px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 12px; background: #fff; }
+.gt-choice:first-child { border-color: var(--primary); background: var(--primary-weak); }
+.gt-choice:hover { border-color: var(--primary); }
+.gt-choice:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.gt-choice b { font-size: 14px; font-weight: 700; } .gt-choice small { font-size: 12px; color: var(--ink-3); }
+.gt-back { position: fixed; z-index: 2000; left: 50%; bottom: 22px; transform: translateX(-50%); width: min(720px, calc(100vw - 24px)); display: flex; align-items: center; gap: 12px;
+  background: var(--ink); color: #fff; border-radius: 10px; padding: 12px 14px; box-shadow: 0 16px 40px rgba(0,0,0,.3); }
+.gt-back > div:nth-child(2) { flex: 1; min-width: 0; } .gt-back b { display: block; font-size: 14px; } .gt-back small { display: block; color: #C6CCDA; font-size: 13px; line-height: 1.6; }
+.gt-ok { width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,.12); display: grid; place-items: center; flex: none; }
+.gt-back .gt-ghost { background: transparent; color: #fff; border-color: #4A5577; }
+.gt-back .btn-row { flex-wrap: nowrap; }
+@media (max-width: 700px) { .gt-back { flex-wrap: wrap; bottom: 72px; } .gt-back .btn-row { width: 100%; flex-wrap: wrap; } }
+.od-help { margin-inline-start: auto; order: 3; white-space: nowrap; }
+/* guide article: a path's stages, each one starts the tour from there */
+.gp-path { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 14px 0 6px; }
+.gp-stage { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: center; padding: 10px 14px; background: #fff; }
+.gp-stage + .gp-stage { border-inline-start: 1px solid var(--line); }
+.gp-stage:first-child { background: var(--primary-weak); }
+.gp-stage:hover { background: var(--sunken); } .gp-stage:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.gp-n { width: 30px; height: 30px; border-radius: 50%; background: var(--primary-weak); color: var(--primary); display: grid; place-items: center; font-weight: 800; }
+.gp-stage:first-child .gp-n { background: #fff; }
+.gp-stage b { display: block; font-weight: 800; } .gp-stage em { display: block; font-style: normal; font-size: 12px; font-weight: 700; color: var(--primary); }
+.gp-stage.win em { color: #6941C6; } .gp-stage small { display: block; font-size: 12px; color: var(--ink-3); }
+.hc-steps li.gp-first::before { content: attr(data-stage); display: block; font-size: 12px; font-weight: 800; color: var(--ink-3); margin: 10px 0 4px; }
+.hc-steps li.gp-first:first-child::before { margin-top: 0; }
+@media (max-width: 700px) { .gp-path { grid-template-columns: 1fr; } .gp-stage + .gp-stage { border-inline-start: 0; border-top: 1px solid var(--line); } }
+.hc-steps li.gp-first { display: flex; flex-wrap: wrap; }
+.hc-steps li.gp-first::before { flex: 0 0 100%; width: 100%; }
+.hc-steps li.gp-first > * { flex: 1 1 0; min-width: 0; }
+.tour-bub { max-height: calc(100vh - 24px); overflow-y: auto; }
