@@ -5406,7 +5406,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .money-entry:hover { background: var(--workspace-tint); }
 .money-entry small, .money-line small { display: block; color: var(--ink-3); font-size: var(--fs-cap); font-weight: 500; line-height: 1.5; }
 .money-entry .money-mobile-fund { display: none; }
-.money-entry a, .money-facts a { color: var(--primary-hover); }
+.money-entry a, .money-facts a, .movement-detail-facts a { color: var(--primary-hover); }
 .money-link {
   padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 800;
   text-align: start; overflow-wrap: anywhere; cursor: pointer;
@@ -5675,12 +5675,22 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   line-height: var(--lh-tight); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .pay-summary .pay-result { background: var(--primary-weak); color: var(--primary); }
-:is(.movement-dialog, .closing-dialog) {
+:is(.movement-dialog, .closing-dialog, .movement-detail-dialog) {
   width: min(766px, calc(100vw / var(--zoom, 1) - var(--s4)));
   max-width: none;
 }
-:is(.movement-dialog, .closing-dialog) :is(.sh-head, .sh-foot) { padding-inline: var(--pay-inset) !important; }
+:is(.movement-dialog, .closing-dialog, .movement-detail-dialog) :is(.sh-head, .sh-foot) { padding-inline: var(--pay-inset) !important; }
 :is(.movement-dialog, .closing-dialog) textarea.input { padding: var(--s2) var(--s3); min-width: 0; resize: vertical; }
+.movement-detail-title { min-width: 0; overflow-wrap: anywhere; }
+.movement-detail-title small { color: var(--ink-3); font-size: var(--fs-cap); }
+.movement-detail-facts, .movement-detail-facts > .field > dd { margin: 0; }
+.movement-detail-facts > .field:not(.pay-account) > dd {
+  display: flex; align-items: center; min-height: calc(var(--pay-control) - var(--s2)); padding: var(--s1) var(--s3);
+  border: 1px solid var(--workspace-line); border-radius: var(--r); background: var(--workspace-tint);
+  font-size: var(--fs-meta); font-weight: var(--fw-strong); overflow-wrap: anywhere;
+}
+.movement-detail-facts .pay-summary dd.ok { color: var(--success); }
+.movement-detail-facts .pay-summary dd.bad { color: var(--danger); }
 .pay-methods.movement-types button { flex-basis: 30%; padding-block: 2px; }
 .movement-types button:disabled { opacity: .55; cursor: default; }
 .closing-difference dd.ok { color: var(--success); }
@@ -5708,12 +5718,15 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   .pay-methods button { flex-basis: 45%; }
   .pay-summary { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :is(.payment-form, .movement-dialog, .closing-dialog) .pay-summary > :last-child:nth-child(3) { grid-column: 1 / -1; }
+  .movement-detail-facts .pay-summary > :only-child { grid-column: 1 / -1; }
   .pay-summary dd { font-size: var(--fs-body); }
   .overlay .sheet.form2.payment-receipt { --receipt-inset: var(--s3); }
   .pay-receipt-summary { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s2); }
   .pay-receipt-reference { grid-column: 1 / -1; }
   .payment-receipt .sh-foot a.primary { flex: 1; }
-  :is(.expense-form, .movement-dialog, .closing-dialog) .sh-foot .cl-btn.primary { flex: 1; }
+  :is(.expense-form, .movement-dialog, .closing-dialog, .movement-detail-dialog) .sh-foot .cl-btn.primary { flex: 1; }
+  .movement-detail-dialog .sh-foot > .cl-btn { padding-inline: var(--s2); }
+  .movement-detail-dialog .sh-foot > .cl-btn.primary { min-width: min-content; }
 }
 @media (max-width: 460px) {
   .form2.aligned-form { --pay-label: 84px; }

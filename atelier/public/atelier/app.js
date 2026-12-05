@@ -3838,7 +3838,14 @@ const SimpleMoney = {
       </div>
     </div>
 
-    <dialog ref="dialog" class="money-dialog form2" :class="{'payment-cancel-dialog': panel?.type === 'cancel', 'movement-dialog aligned-form': panel?.type === 'movement', 'closing-dialog aligned-form': panel?.type === 'closing'}" aria-labelledby="mn-dialog-title" :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : null" @cancel.prevent="closePanel" @click.self="closePanel">
+    <dialog ref="dialog" class="money-dialog form2" :class="{
+      'payment-cancel-dialog': panel?.type === 'cancel',
+      'movement-dialog aligned-form': panel?.type === 'movement',
+      'closing-dialog aligned-form': panel?.type === 'closing',
+      'movement-detail-dialog aligned-form': panel?.type === 'detail'
+    }" aria-labelledby="mn-dialog-title"
+      :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : panel?.type === 'detail' && panel.item.voucher_no ? 'mn-detail-reference' : null"
+      @cancel.prevent="closePanel" @click.self="closePanel">
       <template v-if="panel">
         <header class="sh-head">
           <template v-if="panel.type === 'cancel'">
@@ -3846,6 +3853,13 @@ const SimpleMoney = {
             <div class="ask-comparison-title">
               <h2 id="mn-dialog-title">{{ panelTitle }}</h2>
               <small><bdi>{{ panel.item.voucher_no }}</bdi><template v-if="panel.effect?.party"> · <bdi>{{ panel.effect.party }}</bdi></template></small>
+            </div>
+          </template>
+          <template v-else-if="panel.type === 'detail'">
+            <span class="pay-icon"><Icon name="wallet" :size="19"/></span>
+            <div class="movement-detail-title">
+              <h2 id="mn-dialog-title">{{ panelTitle }}</h2>
+              <small v-if="panel.item.voucher_no" id="mn-detail-reference"><bdi>{{ panel.item.voucher_no }}</bdi></small>
             </div>
           </template>
           <template v-else>
@@ -3950,16 +3964,32 @@ const SimpleMoney = {
           <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary r3-dng" :disabled="!canConfirmCancellation">تأكيد الإلغاء</button><button type="button" class="cl-btn" :disabled="busy" @click="backFromCancellation">رجوع</button></footer>
         </form>
         <template v-else-if="panel.type === 'detail'">
-          <dl class="money-facts">
-            <div><dt>البيان</dt><dd>{{ panel.item.title }}</dd></div><div><dt>النوع</dt><dd>{{ panel.item.category }}</dd></div><div v-if="panel.item.cancelled"><dt>الحالة</dt><dd>ملغاة</dd></div>
-            <div><dt>المبلغ</dt><dd>{{ moveAmount(panel.item) }}</dd></div><div><dt>التاريخ</dt><dd>{{ date(panel.item.posting_date) }}</dd></div>
-            <div><dt>المستند</dt><dd><bdi>{{ panel.item.voucher_no }}</bdi></dd></div><div v-if="panel.item.ref"><dt>المرجع</dt><dd><bdi>{{ panel.item.ref }}</bdi></dd></div>
-            <div v-if="panel.item.fund"><dt>الصندوق</dt><dd>{{ panel.item.fund }}</dd></div><div v-if="panel.item.by"><dt>سجّلها</dt><dd>{{ panel.item.by }}</dd></div>
-            <div v-if="panel.item.files"><dt>المرفقات</dt><dd>{{ panel.item.files }}</dd></div>
-            <div v-if="panel.item.order"><dt>الطلب</dt><dd><a :href="'/atelier/?card=' + encodeURIComponent(panel.item.order)" @click.prevent="go('/?card=' + encodeURIComponent(panel.item.order)); closePanel()">{{ panel.item.order_title || panel.item.order }}</a></dd></div>
-            <template v-if="panel.item.handover"><div><dt>استلم المدير</dt><dd>{{ money(panel.item.handover.received) }}</dd></div><div><dt>أُغلق</dt><dd>{{ money(panel.item.handover.closed) }}</dd></div><div><dt>الفرق</dt><dd>{{ diffText(panel.item.handover.diff) }}</dd></div></template>
+          <dl class="f2-main movement-detail-facts">
+            <div class="field"><dt class="label">البيان</dt><dd>{{ panel.item.title }}</dd></div>
+            <div class="field"><dt class="label">النوع</dt><dd>{{ panel.item.category }}</dd></div>
+            <div class="field" v-if="panel.item.cancelled"><dt class="label">الحالة</dt><dd>ملغاة</dd></div>
+            <div class="field"><dt class="label">التاريخ</dt><dd>{{ date(panel.item.posting_date, true) }}</dd></div>
+            <div class="field" v-if="panel.item.ref"><dt class="label">المرجع</dt><dd><bdi>{{ panel.item.ref }}</bdi></dd></div>
+            <div class="field" v-if="panel.item.by"><dt class="label">سجّلها</dt><dd>{{ panel.item.by }}</dd></div>
+            <div class="field" v-if="panel.item.files"><dt class="label">المرفقات</dt><dd>{{ panel.item.files }}</dd></div>
+            <div class="field" v-if="panel.item.order"><dt class="label">الطلب</dt><dd><a :href="'/atelier/?card=' + encodeURIComponent(panel.item.order)" @click.prevent="go('/?card=' + encodeURIComponent(panel.item.order)); closePanel()">{{ panel.item.order_title || panel.item.order }}</a></dd></div>
+            <template v-if="panel.item.handover">
+              <div class="field"><dt class="label">استلم المدير</dt><dd>{{ money(panel.item.handover.received) }}</dd></div>
+              <div class="field"><dt class="label">أُغلق</dt><dd>{{ money(panel.item.handover.closed) }}</dd></div>
+              <div class="field"><dt class="label">الفرق</dt><dd>{{ diffText(panel.item.handover.diff) }}</dd></div>
+            </template>
+            <div class="field pay-account">
+              <dt class="label" id="mn-detail-summary">ملخّص الحركة</dt>
+              <dd><dl class="pay-summary" aria-labelledby="mn-detail-summary">
+                <div>
+                  <dt>المبلغ</dt>
+                  <dd :class="{ok: !panel.item.cancelled && panel.item.kind === 'in', bad: !panel.item.cancelled && panel.item.kind === 'out'}">{{ moveAmount(panel.item) }}</dd>
+                </div>
+                <div v-if="panel.item.fund"><dt>الحساب</dt><dd>{{ panel.item.fund }}</dd></div>
+              </dl></dd>
+            </div>
           </dl>
-          <footer class="sh-foot btn-row"><button v-if="canEditPayment(panel.item)" type="button" class="cl-btn primary" @click="editPayment(panel.item)">تعديل الدفعة</button><button v-if="canCancel(panel.item)" type="button" class="cl-btn r3-dng" @click="openCancelPayment(panel.item)">إلغاء الدفعة</button><button type="button" class="cl-btn" @click="closePanel">إغلاق</button></footer>
+          <footer class="sh-foot btn-row"><button v-if="canEditPayment(panel.item)" type="button" class="cl-btn primary" @click="editPayment(panel.item)">تعديل الدفعة</button><button v-if="canCancel(panel.item)" type="button" class="cl-btn danger" @click="openCancelPayment(panel.item)">إلغاء الدفعة</button><button type="button" class="cl-btn" @click="closePanel">إغلاق</button></footer>
         </template>
         <template v-else-if="panel.type === 'cheque'">
           <dl class="money-facts"><div><dt>العميل</dt><dd>{{ panel.item.party_name }}</dd></div><div><dt>رقم الصك</dt><dd><bdi>{{ panel.item.reference_no || '—' }}</bdi></dd></div><div><dt>التاريخ</dt><dd>{{ date(panel.item.reference_date || panel.item.posting_date) }}</dd></div><div><dt>المبلغ</dt><dd>{{ money(panel.item.amount) }}</dd></div></dl>
