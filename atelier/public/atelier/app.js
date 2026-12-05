@@ -3628,16 +3628,17 @@ const SimpleMoney = {
       openPanel({ type: "closing", account: account?.name || "", counted: "", note: "" });
     };
     const expected = computed(() => cashFunds.value.find((f) => f.name === panel.value?.account)?.balance ?? null);
-    const validCount = computed(() => {
+    const countedAmount = computed(() => {
       const value = readAmount(panel.value?.counted);
-      return expected.value !== null && value !== null && value >= 0;
+      return value !== null && value >= 0 ? cents(value) : null;
     });
-    const difference = computed(() => validCount.value ? cents(moneyValue(panel.value.counted) - expected.value) : null);
+    const validCount = computed(() => expected.value !== null && countedAmount.value !== null);
+    const difference = computed(() => validCount.value ? cents(countedAmount.value - expected.value) : null);
     const diffText = (value) => value == null ? "—" : cents(value) === 0 ? "مطابق" : (value < 0 ? "عجز " : "زيادة ") + money(Math.abs(value));
     const saveClosing = () => {
       if (!validCount.value) return;
-      const { account, counted, note } = panel.value;
-      return perform("close_cash", { account, counted: cents(moneyValue(counted)), note }, (result) => "أُغلق الصندوق · " + diffText(result.diff));
+      const { account, note } = panel.value;
+      return perform("close_cash", { account, counted: countedAmount.value, note }, (result) => "أُغلق الصندوق · " + diffText(result.diff));
     };
 
     const showMove = (item) => openPanel({ type: "detail", item });
@@ -3685,7 +3686,7 @@ const SimpleMoney = {
       days, dayLabel, signed, moveAmount, dateTime, exportMoves, moves, owed, owe, chequeTotal, catTotal, catShare, incomeChange,
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, selectedMovement, panelTitle, openMovement, chooseMovementKind, movementFrom, movementTo, movementAmount, sameMovementAccount,
-      validMovement, saveMovement, cashFunds, openClose, expected, validCount, difference, diffText, saveClosing,
+      validMovement, saveMovement, cashFunds, openClose, expected, countedAmount, validCount, difference, diffText, saveClosing,
       showMove, canCancel, canEditPayment, editPayment, openCancelPayment, backFromCancellation, cancelEffectRows, canConfirmCancellation, cancelPayment,
       pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, t, go };
   },
@@ -3837,7 +3838,7 @@ const SimpleMoney = {
       </div>
     </div>
 
-    <dialog ref="dialog" class="money-dialog form2" :class="{'payment-cancel-dialog': panel?.type === 'cancel', 'movement-dialog aligned-form': panel?.type === 'movement'}" aria-labelledby="mn-dialog-title" :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : null" @cancel.prevent="closePanel" @click.self="closePanel">
+    <dialog ref="dialog" class="money-dialog form2" :class="{'payment-cancel-dialog': panel?.type === 'cancel', 'movement-dialog aligned-form': panel?.type === 'movement', 'closing-dialog aligned-form': panel?.type === 'closing'}" aria-labelledby="mn-dialog-title" :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : null" @cancel.prevent="closePanel" @click.self="closePanel">
       <template v-if="panel">
         <header class="sh-head">
           <template v-if="panel.type === 'cancel'">
@@ -3848,7 +3849,7 @@ const SimpleMoney = {
             </div>
           </template>
           <template v-else>
-            <span v-if="panel.type === 'movement'" class="pay-icon"><Icon name="wallet" :size="19"/></span>
+            <span v-if="panel.type === 'movement' || panel.type === 'closing'" class="pay-icon"><Icon name="wallet" :size="19"/></span>
             <h2 id="mn-dialog-title">{{ panelTitle }}</h2>
           </template>
           <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="closePanel"><Icon name="x" :size="18"/></button>
@@ -3898,13 +3899,32 @@ const SimpleMoney = {
           <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !validMovement">{{ selectedMovement?.action }}</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button></footer>
         </form>
         <form v-else-if="panel.type === 'closing'" @submit.prevent="saveClosing">
-          <div class="f2-body"><div class="f2-main">
-            <label class="cl-fgroup"><span>الصندوق</span><select class="input" v-model="panel.account" required><option value="" disabled>اختر الصندوق</option><option v-for="f in cashFunds" :key="f.name" :value="f.name">{{ f.label }}</option></select></label>
-            <label class="cl-fgroup f2-amt"><span>المعدود فعلًا</span><input data-amount inputmode="text" class="input num" v-model="panel.counted" placeholder="0" autocomplete="off"></label>
-            <label class="cl-fgroup"><span>ملاحظة</span><input class="input" v-model="panel.note" placeholder="سبب الفرق إن وُجد"></label>
-          </div>
-          <aside class="f2-side"><div><span class="k">الرصيد المسجّل</span><span class="v">{{ money(expected) }}</span></div>
-            <div aria-live="polite"><span class="k">الفرق</span><span class="v" :class="difference === null ? '' : difference === 0 ? 'ok' : 'bad'">{{ diffText(difference) }}</span></div></aside></div>
+          <div class="f2-body solo" :inert="busy"><div class="f2-main">
+            <div class="field">
+              <label for="mn-close-account" class="req">الصندوق</label>
+              <select id="mn-close-account" class="input" v-model="panel.account" required>
+                <option value="" disabled>اختر الصندوق</option><option v-for="f in cashFunds" :key="f.name" :value="f.name">{{ f.label }}</option>
+              </select>
+            </div>
+            <div class="field f2-amt">
+              <label for="mn-close-counted" class="req">المعدود فعليًا</label>
+              <div class="pay-amount pay-amount-new">
+                <input id="mn-close-counted" data-amount inputmode="text" class="input num" v-model="panel.counted" placeholder="0" autocomplete="off" required
+                  :aria-invalid="!!panel.counted.trim() && countedAmount === null" :aria-describedby="panel.counted.trim() && countedAmount === null ? 'mn-close-counted-error' : null">
+                <span class="pay-currency" aria-hidden="true">{{ t('currency') }}</span>
+              </div>
+              <span v-if="panel.counted.trim() && countedAmount === null" id="mn-close-counted-error" class="error-text">المبلغ المعدود غير صحيح.</span>
+            </div>
+            <div class="field"><label for="mn-close-note">ملاحظة</label><textarea id="mn-close-note" class="input" rows="2" v-model="panel.note" placeholder="سبب الفرق إن وُجد"></textarea></div>
+            <div class="field pay-account">
+              <span class="label" id="mn-close-summary">ملخّص الحساب</span>
+              <dl class="pay-summary" aria-labelledby="mn-close-summary">
+                <div><dt>الرصيد المسجّل</dt><dd>{{ money(expected) }}</dd></div>
+                <div><dt>المعدود فعليًا</dt><dd>{{ money(countedAmount) }}</dd></div>
+                <div class="closing-difference"><dt>الفرق</dt><dd aria-live="polite" :class="{ok: difference === 0, bad: difference !== null && difference !== 0}">{{ diffText(difference) }}</dd></div>
+              </dl>
+            </div>
+          </div></div>
           <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !validCount">إغلاق الصندوق</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button></footer>
         </form>
         <form v-else-if="panel.type === 'cancel'" @submit.prevent="cancelPayment">
