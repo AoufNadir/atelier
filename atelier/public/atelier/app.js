@@ -3842,9 +3842,10 @@ const SimpleMoney = {
       'payment-cancel-dialog': panel?.type === 'cancel',
       'movement-dialog aligned-form': panel?.type === 'movement',
       'closing-dialog aligned-form': panel?.type === 'closing',
-      'movement-detail-dialog aligned-form': panel?.type === 'detail'
+      'movement-detail-dialog aligned-form': panel?.type === 'detail',
+      'cheque-collection-dialog aligned-form': panel?.type === 'cheque'
     }" aria-labelledby="mn-dialog-title"
-      :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : panel?.type === 'detail' && panel.item.voucher_no ? 'mn-detail-reference' : null"
+      :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : panel?.type === 'cheque' ? 'mn-cheque-effect' : panel?.type === 'detail' && panel.item.voucher_no ? 'mn-detail-reference' : null"
       @cancel.prevent="closePanel" @click.self="closePanel">
       <template v-if="panel">
         <header class="sh-head">
@@ -3857,9 +3858,16 @@ const SimpleMoney = {
           </template>
           <template v-else-if="panel.type === 'detail'">
             <span class="pay-icon"><Icon name="wallet" :size="19"/></span>
-            <div class="movement-detail-title">
+            <div class="money-readout-title">
               <h2 id="mn-dialog-title">{{ panelTitle }}</h2>
               <small v-if="panel.item.voucher_no" id="mn-detail-reference"><bdi>{{ panel.item.voucher_no }}</bdi></small>
+            </div>
+          </template>
+          <template v-else-if="panel.type === 'cheque'">
+            <span class="pay-icon"><Icon name="alert" :size="19"/></span>
+            <div class="money-readout-title">
+              <h2 id="mn-dialog-title">{{ panelTitle }}</h2>
+              <small>صك <bdi>{{ panel.item.reference_no || '—' }}</bdi><template v-if="panel.item.party_name"> · <bdi>{{ panel.item.party_name }}</bdi></template></small>
             </div>
           </template>
           <template v-else>
@@ -3964,7 +3972,7 @@ const SimpleMoney = {
           <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary r3-dng" :disabled="!canConfirmCancellation">تأكيد الإلغاء</button><button type="button" class="cl-btn" :disabled="busy" @click="backFromCancellation">رجوع</button></footer>
         </form>
         <template v-else-if="panel.type === 'detail'">
-          <dl class="f2-main movement-detail-facts">
+          <dl class="f2-main money-readout">
             <div class="field"><dt class="label">البيان</dt><dd>{{ panel.item.title }}</dd></div>
             <div class="field"><dt class="label">النوع</dt><dd>{{ panel.item.category }}</dd></div>
             <div class="field" v-if="panel.item.cancelled"><dt class="label">الحالة</dt><dd>ملغاة</dd></div>
@@ -3992,8 +4000,24 @@ const SimpleMoney = {
           <footer class="sh-foot btn-row"><button v-if="canEditPayment(panel.item)" type="button" class="cl-btn primary" @click="editPayment(panel.item)">تعديل الدفعة</button><button v-if="canCancel(panel.item)" type="button" class="cl-btn danger" @click="openCancelPayment(panel.item)">إلغاء الدفعة</button><button type="button" class="cl-btn" @click="closePanel">إغلاق</button></footer>
         </template>
         <template v-else-if="panel.type === 'cheque'">
-          <dl class="money-facts"><div><dt>العميل</dt><dd>{{ panel.item.party_name }}</dd></div><div><dt>رقم الصك</dt><dd><bdi>{{ panel.item.reference_no || '—' }}</bdi></dd></div><div><dt>التاريخ</dt><dd>{{ date(panel.item.reference_date || panel.item.posting_date) }}</dd></div><div><dt>المبلغ</dt><dd>{{ money(panel.item.amount) }}</dd></div></dl>
-          <footer class="sh-foot btn-row"><button type="button" class="cl-btn primary" :disabled="busy" @click="markCheque">تأكيد التحصيل</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button></footer>
+          <dl class="f2-main money-readout">
+            <div class="field">
+              <dt class="label">{{ panel.item.reference_date ? 'تاريخ الصك' : 'تاريخ القيد' }}</dt>
+              <dd>{{ date(panel.item.reference_date || panel.item.posting_date, true) }}</dd>
+            </div>
+            <div class="field pay-account">
+              <dt class="label" id="mn-cheque-summary">ملخّص التحصيل</dt>
+              <dd><dl class="pay-summary" aria-labelledby="mn-cheque-summary">
+                <div class="pay-result"><dt>المبلغ</dt><dd>{{ money(panel.item.amount) }}</dd></div>
+                <div><dt>الحساب</dt><dd><bdi>{{ fundLabel(panel.item.paid_to) || panel.item.paid_to || '—' }}</bdi></dd></div>
+              </dl></dd>
+            </div>
+          </dl>
+          <p id="mn-cheque-effect" class="alert info cheque-collection-effect">بعد التأكيد، يُسجّل تاريخ التحصيل ويخرج الصك من قائمة الانتظار.</p>
+          <footer class="sh-foot btn-row">
+            <button type="button" class="cl-btn primary" :disabled="busy" @click="markCheque">تأكيد التحصيل</button>
+            <button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button>
+          </footer>
         </template>
         <template v-else>
           <dl class="money-facts"><div><dt>البائع</dt><dd>{{ panel.item.name }}</dd></div><div><dt>المسجّل</dt><dd>{{ money(panel.item.recorded) }}</dd></div><div><dt>سلّم فعلًا</dt><dd>{{ money(panel.item.counted) }}</dd></div><div><dt>الفرق</dt><dd>{{ diffText(panel.item.diff) }}</dd></div><div v-if="panel.item.reason"><dt>السبب</dt><dd>{{ panel.item.reason }}</dd></div></dl>
