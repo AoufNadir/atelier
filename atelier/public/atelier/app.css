@@ -2104,7 +2104,6 @@ body.show-hints .hint { display: revert !important; font-size: 12px; color: var(
 .st-menu .st-row input { flex: none; width: 16px; height: 16px; accent-color: var(--primary); }
 .st-menu .st-row .st-pill { flex: 1; min-width: 150px; height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: 6px; font-size: 13px; font-weight: 500; }
 .st-menu .st-row:hover .st-pill { filter: brightness(.94); }
-.stk-by { display: flex; margin-bottom: 10px; } .stk-by button { flex: 1; }
 .stk-fix { font-size: 13px; margin-bottom: 10px; }
 
 .stk-row3 { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; }
@@ -2164,7 +2163,6 @@ body.show-hints .hint { display: revert !important; font-size: 12px; color: var(
 .stk-ro { height: 36px; display: flex; align-items: center; padding: 0 10px; border-radius: 8px; background: var(--sunken); font-weight: 700; font-size: 14px; }
 .stk-have { display: block; padding: 10px 12px 2px; } .stk-have-t { display: block; margin-bottom: 6px; font-size: 13px; } .stk-have-t .m { font-weight: 400; font-size: 12px; }
 .stk-have-t .m { display: inline; }
-.stk-part { display: flex; } .stk-part button { flex: 1; font-size: 12px; padding: 0 4px; }
 .stk-opens { padding: 8px 16px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .stk-opens > b { display: block; margin-bottom: 4px; font-size: 13px; }
 .stk-opens div { display: flex; gap: 8px; justify-content: space-between; padding: 2px 0; }
@@ -2538,7 +2536,6 @@ th, td { position: relative; }
 
 .pw-dlg{background:var(--surface);border-radius:12px;padding:20px 22px;width:min(480px,calc(100vw - 32px));box-shadow:0 20px 60px rgba(16,24,40,.25)}
 .pw-dlg h3{margin:0;font-size:16px}.pw-mail{font-size:13px;margin:2px 0 12px;text-align:end}
-.pw-seg{margin-bottom:14px;display:flex}.pw-seg button{flex:1}
 .pw-note{font-size:13px;margin:8px 0 12px}
 
 /* help center */
@@ -4163,10 +4160,6 @@ main#main>*{animation:r2fade 140ms ease both}
 .aw-image figcaption { font-size: var(--fs-cap); color: var(--ink-3); overflow-wrap: anywhere; }
 .aw-body .aw-re { padding: 0; margin: 0; background: none; border: 0; }
 .aw-re .aw-re-f { gap: var(--s2); margin-block: var(--s2); }
-.aw-debt-total {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2);
-  background: var(--workspace-tint); border-radius: var(--r-sm);
-}
 .aw-sheet .sh-foot > .btn-row { gap: var(--s1); }
 .aw-short { display: none; }
 @media (max-width: 400px) {
@@ -5406,7 +5399,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .money-entry:hover { background: var(--workspace-tint); }
 .money-entry small, .money-line small { display: block; color: var(--ink-3); font-size: var(--fs-cap); font-weight: 500; line-height: 1.5; }
 .money-entry .money-mobile-fund { display: none; }
-.money-entry a, .money-facts a, .money-readout a { color: var(--primary-hover); }
+.money-entry a, .money-readout a { color: var(--primary-hover); }
 .money-link {
   padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 800;
   text-align: start; overflow-wrap: anywhere; cursor: pointer;
@@ -5460,12 +5453,6 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .money-dialog .r3-dng { background: var(--danger); border-color: var(--danger); color: var(--surface); }
 .money-dialog > .money-dialog-error { margin: var(--s2) var(--s4) 0; }
 .money-dialog .money-form-help { margin: 0; color: var(--ink-2); font-size: var(--fs-meta); }
-.money-dialog .money-reject-note { padding: 0 var(--s4) var(--s3); }
-.money-facts { display: grid; gap: 0; margin: 0; padding: var(--s2) var(--s4); }
-.money-facts > div { display: grid; grid-template-columns: minmax(72px, 26%) minmax(0, 1fr); gap: var(--s2); padding: var(--s2) 0; }
-.money-facts > div + div { border-block-start: 1px solid var(--workspace-line); }
-.money-facts dt { color: var(--ink-3); }
-.money-facts dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
 
 @container money-page (max-width: 890px) {
   .money-head, .money-body { --money-inset: var(--s3); }
@@ -5502,34 +5489,8 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   .money-dialog .f2-side { padding-block: var(--s2); }
 }
 
-/* Collection dialog */
-.collection-sheet .sh-foot { flex-wrap: nowrap; justify-content: flex-start; }
-.collection-sheet .sh-foot .cl-btn { white-space: nowrap; }
-.collection-sheet .collection-summary { margin: 0; background: var(--workspace-tint); border-color: var(--workspace-line); gap: var(--s2); }
-.collection-summary dt { color: var(--ink-2); font-size: var(--fs-meta); }
-.collection-summary dd { margin: 0; font-weight: 700; }
-.collection-summary > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); }
-.collection-summary .collection-remaining { padding-block-start: var(--s2); border-block-start: 1px solid var(--workspace-line); }
-.collection-summary .collection-remaining dt { color: inherit; }
-.collection-cheque { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
-.overlay .sheet.form2 .stk-modes.payment-methods { display: flex; flex-wrap: wrap; gap: var(--s1); }
-.overlay .sheet.form2 .stk-modes.payment-methods > button {
-  display: inline-flex; align-items: center; justify-content: center; min-height: var(--control-h); white-space: nowrap;
-  border: 1px solid var(--workspace-line) !important; background: var(--surface) !important;
-  border-radius: var(--r-sm); padding-inline: var(--s2) !important; color: var(--ink-2);
-}
-.overlay .sheet.form2 .stk-modes.payment-methods > button[aria-pressed="true"] {
-  background: var(--primary-weak) !important; border-color: var(--primary-line) !important; color: var(--primary);
-}
-.overlay .sheet.form2 .stk-modes.payment-methods > button::before { content: none; }
 .input[data-amount] { direction: ltr; text-align: left; }
 .input[data-amount]:placeholder-shown { direction: inherit; text-align: start; }
-@media (max-width: 480px) {
-  .collection-sheet .collection-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .collection-summary > div { flex-direction: column; gap: 0; }
-  .collection-summary .collection-remaining { padding: 0; border: 0; }
-  .collection-sheet .sh-foot .cl-btn:not(#_) { padding-inline: var(--s2); }
-}
 
 /* Workspace pages share the surfaces, spacing and controls of Orders and Money. */
 .workspace-page { background: var(--workspace-bg); min-width: 0; }
@@ -5663,6 +5624,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   color: var(--primary); background: var(--primary-weak); box-shadow: inset 0 0 0 1px var(--primary);
 }
 .pay-methods button:focus-visible { outline-offset: -3px; }
+.pay-methods button:disabled { opacity: .58; cursor: default; }
 .pay-account { padding-block-start: var(--s1); }
 .pay-summary {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; margin: 0;
@@ -5675,11 +5637,11 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   line-height: var(--lh-tight); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .pay-summary .pay-result { background: var(--primary-weak); color: var(--primary); }
-:is(.movement-dialog, .closing-dialog, .movement-detail-dialog, .cheque-collection-dialog) {
+:is(.movement-dialog, .closing-dialog, .movement-detail-dialog, .cheque-collection-dialog, .handover-review-dialog) {
   width: min(var(--money-dialog-width, 766px), calc(100vw / var(--zoom, 1) - var(--s4)));
   max-width: none;
 }
-:is(.movement-dialog, .closing-dialog, .movement-detail-dialog, .cheque-collection-dialog) :is(.sh-head, .sh-foot) { padding-inline: var(--pay-inset) !important; }
+:is(.movement-dialog, .closing-dialog, .movement-detail-dialog, .cheque-collection-dialog, .handover-review-dialog) :is(.sh-head, .sh-foot) { padding-inline: var(--pay-inset) !important; }
 :is(.movement-dialog, .closing-dialog) textarea.input { padding: var(--s2) var(--s3); min-width: 0; resize: vertical; }
 .money-readout-title { min-width: 0; overflow-wrap: anywhere; }
 .money-readout-title small { color: var(--ink-3); font-size: var(--fs-cap); }
@@ -5689,16 +5651,16 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   border: 1px solid var(--workspace-line); border-radius: var(--r); background: var(--workspace-tint);
   font-size: var(--fs-meta); font-weight: var(--fw-strong); overflow-wrap: anywhere;
 }
-.money-readout .pay-summary dd.ok { color: var(--success); }
-.money-readout .pay-summary dd.bad { color: var(--danger); }
-.cheque-collection-dialog { --money-dialog-width: 620px; }
+.cheque-collection-dialog, .handover-review-dialog { --money-dialog-width: 620px; }
 .cheque-collection-dialog .cheque-collection-effect {
   margin: 0 var(--pay-inset) var(--s4); border: 1px solid var(--info-line); color: var(--ink-2);
 }
+.handover-review-dialog .handover-reject-effect {
+  margin: 0 var(--pay-inset) var(--s4); border: 1px solid var(--warning-line);
+}
+.pay-summary dd.ok { color: var(--success); }
+.pay-summary dd.bad { color: var(--danger); }
 .pay-methods.movement-types button { flex-basis: 30%; padding-block: 2px; }
-.movement-types button:disabled { opacity: .55; cursor: default; }
-.closing-difference dd.ok { color: var(--success); }
-.closing-difference dd.bad { color: var(--danger); }
 .expense-form { --pay-form-width: 834px; }
 .expense-reference {
   padding-block: var(--s1) var(--s2); border-block-end: 1px solid var(--workspace-line);
@@ -5721,8 +5683,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   }
   .pay-methods button { flex-basis: 45%; }
   .pay-summary { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  :is(.payment-form, .movement-dialog, .closing-dialog) .pay-summary > :last-child:nth-child(3) { grid-column: 1 / -1; }
-  .money-readout .pay-summary > :only-child { grid-column: 1 / -1; }
+  .dialog-surface .pay-summary > :is(:only-child, :last-child:nth-child(3)) { grid-column: 1 / -1; }
   .pay-summary dd { font-size: var(--fs-body); }
   .overlay .sheet.form2.payment-receipt { --receipt-inset: var(--s3); }
   .pay-receipt-summary { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s2); }
@@ -6294,3 +6255,130 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .cl-menu.mx-pop { width: 300px; }
 .cl-menu.mx-pop > button:not(.mx-row), .cl-menu.mx-pop > a:not(.mx-row) { min-height: 36px; }
 .cl-menu .mx-row { display: flex; width: 100%; text-decoration: none; color: inherit; }
+
+/* Shared dialog chrome. Order creation and editing keep their own surface and layout. */
+.dialog-surface {
+  --pay-inset: 22px;
+  --pay-label: 145px;
+  --pay-gap: var(--s6);
+  --pay-control: calc(var(--control-h-touch) + var(--s1));
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--workspace-line);
+  border-radius: var(--r-lg) !important;
+  box-shadow: var(--shadow-modal);
+}
+.overlay:has(> .dialog-surface):not(.pal-ov, .iv) {
+  align-items: center; background: var(--modal-scrim);
+}
+:is(.dialog-surface, .dialog-surface > form) > :is(.sh-head, .sh-foot) {
+  padding-inline: var(--pay-inset); border-color: var(--workspace-line);
+}
+:is(.dialog-surface, .dialog-surface > form) > .sh-head { background: var(--surface); gap: var(--s3); }
+:is(.dialog-surface, .dialog-surface > form) > .sh-head > .cl-btn.icon { margin-inline-start: auto; }
+:is(.dialog-surface, .dialog-surface > form) > .sh-head > :is(div, h2) { min-width: 0; overflow-wrap: anywhere; }
+:is(.dialog-surface, .dialog-surface > form) > .sh-head h2 { font-size: var(--fs-section); line-height: var(--lh-tight); }
+.dialog-surface .sh-foot.btn-row { flex-wrap: nowrap; }
+.dialog-surface .sh-foot.btn-row > .cl-btn.primary { min-width: min-content; }
+.dialog-surface .sh-foot.btn-row > .cl-btn.r3-dng { background: var(--danger); border-color: var(--danger); color: var(--on-primary); }
+.dialog-danger-icon { color: var(--danger); background: var(--danger-weak); }
+.dialog-surface .dialog-message { padding-inline: var(--pay-inset); }
+.dialog-surface .dialog-message > p { margin: 0; }
+.dialog-surface .f2-main > .alert { margin-inline: 0; }
+.dialog-surface .field textarea.input { min-width: 0; padding: var(--s2) var(--s3); resize: vertical; }
+.dialog-inline-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1); align-items: center; }
+.dialog-surface .pay-amount { position: relative; }
+.dialog-surface .pay-amount > input { padding-left: 40px; }
+.dialog-surface .pay-methods.three-options > button { flex-basis: 30%; }
+
+.dialog-surface.aligned-form :is(.dialog-message, .grid-2, .stk-g3, .stk-row3, .stk-pay) > .field,
+.dialog-surface.aligned-form.operations-dialog > .field,
+.dialog-surface :is(.sp-grid, .cp-form-grid, .dialog-message) > .cl-fgroup,
+.dialog-surface :is(.customer-editor-fields > .customer-editor-field, .pw-fields > .pw-field, .aw-re-f > :is(.f, .field)) {
+  display: grid; grid-template-columns: var(--pay-label) minmax(0, 1fr);
+  align-items: center; column-gap: var(--pay-gap); row-gap: var(--s1);
+}
+.dialog-surface.aligned-form :is(.dialog-message, .grid-2, .stk-g3, .stk-row3, .stk-pay) > .field > :not(label, .label),
+.dialog-surface.aligned-form.operations-dialog > .field > :not(label, .label),
+.dialog-surface :is(.sp-grid, .cp-form-grid, .dialog-message) > .cl-fgroup > :not(:first-child),
+.dialog-surface :is(.customer-editor-fields > .customer-editor-field:not(:has(> .customer-editor-subhead)), .pw-fields > .pw-field, .aw-re-f > :is(.f, .field)) > :not(:first-child),
+.dialog-surface.aligned-form .f2-main > .field > .btn-row {
+  grid-column: 2; min-width: 0;
+}
+.dialog-surface :is(.sp-grid, .cp-form-grid, .customer-editor-fields, .pw-fields, .aw-re-f),
+.dialog-surface.aligned-form :is(.grid-2, .stk-g3, .stk-row3) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dialog-surface .aw-re-f { display: grid; }
+.dialog-surface.aligned-form .stk-g3 > .stk-span2 { grid-column: 1; }
+.dialog-surface .customer-editor-field:has(> .customer-editor-subhead) { display: grid; grid-template-columns: minmax(0,1fr); }
+.dialog-surface .customer-editor-credit { max-width: none; }
+.dialog-surface .pw-fields > .pw-result { grid-column: 1; }
+.dialog-surface :is(.field, .cl-fgroup, .pw-field, .customer-editor-field, .aw-re-f > .f) :is(input.input, select.input) {
+  min-width: 0; min-height: var(--pay-control) !important; height: var(--pay-control) !important;
+}
+.dialog-surface :is(.field, .pw-field) .lp-box { min-height: var(--pay-control) !important; }
+.dialog-surface :is(.stk-suf, .unit-wrap) .input { width: 100%; }
+.dialog-surface .stk-suf input[data-amount] { padding-left: 40px; }
+.dialog-surface .sp-fh, .dialog-surface .pj-sheet-h, .dialog-surface.st2-preview .sh-head, .dialog-surface.tb-bell-pop .sh-head { justify-content: flex-start; }
+.dialog-surface .sp-ft { padding-block: var(--s3); }
+.dialog-surface .sp-sec { display: block; padding-inline: var(--pay-inset); }
+.dialog-surface .sp-sec > .sp-st { display: block; }
+.dialog-surface .sp-sec > .sp-grid { margin: 0; }
+.dialog-surface .sp-sec > .sp-st + .sp-grid { margin-block-start: var(--s3); }
+.dialog-surface.sp-editor .cp-form-grid { padding-inline: var(--pay-inset); }
+.dialog-surface .sp-form-active { background: var(--surface); }
+.dialog-surface.operations-dialog :is(.stk-pay, .stk-have) {
+  padding-inline: 0; background: transparent; border: 0; border-block-start: 1px solid var(--workspace-line); border-radius: 0;
+}
+.dialog-surface.operations-dialog .stk-pay { display: grid; gap: var(--s2); }
+.dialog-surface .stk-payres { margin: 0; }
+.dialog-surface .stk-ro { background: var(--workspace-tint); }
+.mt-skip-short { display: none; }
+.dialog-surface .stk-res {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px;
+  padding: 0; border: 1px solid var(--workspace-line); background: var(--workspace-line); overflow: hidden;
+}
+.dialog-surface .stk-res > div { min-width: 0; background: var(--workspace-tint); border: 0; border-radius: 0; overflow-wrap: anywhere; }
+
+.overlay .sheet.form2.aligned-form.dialog-surface:not(:has(> .f2-body)) > :not(.sh-head, .sh-foot) { margin-inline: var(--pay-inset); }
+.dialog-surface.operations-dialog:not(:has(> .f2-body)) > :not(.sh-head, .sh-foot) { flex-shrink: 0; }
+.dialog-surface.operations-dialog .stk-bl .input { min-width: 0; }
+.dialog-surface .sh-foot > .cl-link { white-space: nowrap; }
+
+:is(.dialog-surface.tm3-cbox, .dialog-surface.pw-dlg, .dialog-surface.cpg-sbox, .dialog-surface.tour-wbox) { padding: 0; overflow: hidden; gap: 0; }
+.dialog-surface.tm3-cbox { width: min(550px, calc(100vw / var(--zoom, 1) - var(--s6))); }
+:is(.dialog-surface.pw-dlg, .dialog-surface.cpg-sbox) {
+  width: min(620px, calc(100vw / var(--zoom, 1) - var(--s4))); max-height: min(90dvh, 720px); overflow: auto;
+}
+.dialog-surface .pw-mail { color: var(--ink-3); font-size: var(--fs-cap); overflow-wrap: anywhere; }
+.dialog-surface .pw-note { color: var(--ink-2); }
+.dialog-surface.cpg-sbox .od-path { overflow-wrap: anywhere; min-width: 0; }
+.dialog-surface.tour-wbox > p { padding: var(--s4) var(--pay-inset) 0; }
+.dialog-surface.tour-wbox .tour-never { margin-block-end: var(--s4); }
+.dialog-surface.tour-bub, .dialog-surface.tb-bell-pop, .toast-card { box-shadow: var(--shadow-pop); }
+.dialog-surface.tb-bell-pop > .sh-head { padding: var(--s2) var(--s3); }
+.dialog-surface.tb-bell-pop .pay-icon { width: 34px; height: 34px; }
+.dialog-surface.pal-box .pop { border: 0; box-shadow: none; }
+.dialog-surface.st2-preview { width: min(560px, calc(100vw / var(--zoom, 1) - var(--s4))); max-height: calc(100dvh / var(--zoom, 1) - var(--s4)); overflow: auto; }
+.dialog-surface.iv-fig img { min-width: 0; }
+.dialog-surface.iv-fig figcaption { border-top: 1px solid var(--workspace-line); }
+.c4-profile-more .cl-menu.mx-pop .mx-row { box-sizing: border-box; }
+
+@media (max-width: 640px) {
+  .dialog-surface { --pay-inset: var(--s3); --pay-label: 90px; --pay-gap: var(--s2); --pay-control: var(--control-h-touch); }
+  .c4-profile-more .cl-menu.mx-pop { height: max-content; max-height: min(66dvh, 480px); }
+  .dialog-surface .sh-foot.btn-row { --touch-action-padding: var(--s2); gap: var(--s1); }
+  .dialog-surface .sh-foot.btn-row > .cl-btn { padding-inline: var(--s2); }
+  .dialog-surface .sh-foot.btn-row > .cl-btn.primary { flex: 1; }
+  .dialog-surface .stk-res { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dialog-surface .stk-res > :only-child, .dialog-surface .stk-res > :last-child:nth-child(3) { grid-column: 1 / -1; }
+  .dialog-surface .stk-res b { font-size: var(--fs-body); }
+}
+@media (max-width: 460px) {
+  .dialog-surface { --pay-label: 84px; }
+  .dialog-surface .pj-sheet-f { flex-wrap: wrap; }
+  .dialog-surface .mt-line { grid-template-columns: minmax(0, 1fr) minmax(72px, 34%); }
+  .dialog-surface .mt-what { grid-column: 1 / -1; }
+  .mt-skip-full { display: none; }
+  .mt-skip-short { display: inline; }
+}

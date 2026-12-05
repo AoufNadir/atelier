@@ -702,7 +702,7 @@ const PaymentSheet = {
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="pay-h" @keydown.esc.stop="close">
-    <form class="sheet form2 receipt-sheet" :class="receipt ? 'payment-receipt' : 'payment-form aligned-form'" novalidate @submit.prevent="save">
+    <form class="sheet form2 receipt-sheet dialog-surface" :class="receipt ? 'payment-receipt' : 'payment-form aligned-form'" novalidate @submit.prevent="save">
       <div class="sh-head">
         <span class="pay-icon" :class="{'pay-icon-success': receipt}"><Icon :name="receipt ? 'check' : 'wallet'" :size="19"/></span>
         <div>
@@ -1005,11 +1005,11 @@ const ItemSheet = {
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="is-h">
-    <form class="sheet form2 operations-dialog service-dialog" novalidate @submit.prevent="save">
-      <div class="sh-head"><div><h2 id="is-h">{{ t('pr_new_service') }}</h2></div><button type="button" class="cl-btn icon ghost" :aria-label="t('close')" @click="close"><Icon name="x" :size="18"/></button></div>
+    <form class="sheet form2 aligned-form dialog-surface operations-dialog service-dialog" novalidate @submit.prevent="save">
+      <div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span><div><h2 id="is-h">{{ t('pr_new_service') }}</h2></div><button type="button" class="cl-btn icon ghost" :aria-label="t('close')" @click="close"><Icon name="x" :size="18"/></button></div>
       <div class="f2-body solo"><div class="f2-main">
       <div v-if="error" class="alert error" role="alert"><Icon name="alert" :size="16"/><span>{{ error }}</span></div>
-      <div class="field"><span class="label">النوع</span><div class="seg" role="group" :aria-label="t('it_kind')">
+      <div class="field"><span class="label">النوع</span><div class="pay-methods" role="group" :aria-label="t('it_kind')">
         <button type="button" :aria-pressed="f.kind==='service'" @click="f.kind='service'">{{ t('it_service') }}</button>
         <button type="button" :aria-pressed="f.kind==='product'" @click="f.kind='product'">{{ t('it_product') }}</button></div></div>
       <div class="field"><label for="is-name">الاسم</label>
@@ -2376,8 +2376,8 @@ const Board = {
       </dl>
       <span class="spacer"></span>
       <div class="tb-bell-host"><button type="button" class="cl-btn icon cb-bell" :aria-label="'التنبيهات' + (notes.unread ? ' — ' + notes.unread + ' جديدة' : '')" :aria-expanded="bell" aria-controls="board-alerts" @click.stop="fopen = false; more = false; toggleBell()"><Icon name="bell" :size="18"/><span v-if="notes.unread" class="cb-dot"></span></button>
-        <section v-if="bell" id="board-alerts" class="tm-pop tb-bell-pop" aria-labelledby="board-alerts-title" @keydown.esc.stop="bell = false" @click.stop>
-          <header class="sh-head"><h2 id="board-alerts-title">التنبيهات</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق التنبيهات" @click="bell = false"><Icon name="x" :size="17"/></button></header>
+        <section v-if="bell" id="board-alerts" class="tm-pop tb-bell-pop dialog-surface" aria-labelledby="board-alerts-title" @keydown.esc.stop="bell = false" @click.stop>
+          <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="bell" :size="19"/></span><h2 id="board-alerts-title">التنبيهات</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق التنبيهات" @click="bell = false"><Icon name="x" :size="17"/></button></header>
           <div class="board-alerts-body">
           <button v-for="d in notes.due" :key="'d' + d.name" type="button" class="tm-pop-row" @click="open = d.name; bell = false">
             <span class="tb-due-ic" :class="{late: d.late}"><Icon name="clock" :size="15"/></span><span style="flex:1">«{{ d.title }}» <span :class="d.late ? 'bd-late' : 'bd-warn'">{{ dueWord(d.due) }}<template v-if="d.due_time"> {{ d.due_time }}</template></span></span></button>
@@ -2540,10 +2540,13 @@ const Board = {
       </template>
     </div>
     <div v-if="delAsk" class="overlay tm3-confirm tb-confirm" role="alertdialog" aria-modal="true" aria-labelledby="bdel-h" @click.self="delAsk = null">
-      <div class="tm3-cbox"><b id="bdel-h">حذف البطاقة نهائيًا؟</b>
-        <p>«{{ delAsk.title }}» وملفاتها المرفقة في البرنامج تُحذف ولا يمكن استرجاعها. مجلدها في D يبقى كما هو.</p>
-        <div class="row" style="justify-content:flex-end;gap:8px"><button type="button" class="cl-btn" @click="delAsk = null">إلغاء</button>
-          <button type="button" class="cl-btn tm3-del" :disabled="delBusy" @click="doDelete">{{ delBusy ? 'جارٍ الحذف…' : 'حذف نهائي' }}</button></div></div>
+      <div class="tm3-cbox form2 aligned-form dialog-surface">
+        <header class="sh-head"><span class="pay-icon dialog-danger-icon"><Icon name="trash" :size="19"/></span><h2 id="bdel-h">حذف البطاقة نهائيًا؟</h2>
+          <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="delBusy" @click="delAsk = null"><Icon name="x" :size="18"/></button></header>
+        <div class="dialog-message"><p>«{{ delAsk.title }}» وملفاتها المرفقة في البرنامج تُحذف ولا يمكن استرجاعها. مجلدها في D يبقى كما هو.</p></div>
+        <footer class="sh-foot btn-row"><button type="button" class="cl-btn r3-dng" :disabled="delBusy" @click="doDelete">{{ delBusy ? 'جارٍ الحذف…' : 'حذف نهائي' }}</button>
+          <button type="button" class="cl-btn" :disabled="delBusy" @click="delAsk = null">إلغاء</button></footer>
+      </div>
     </div>
     <div v-if="colMenu" class="tm-pop tb-menu tb-colmenu" :style="{top: colMenu.top + 'px', left: colMenu.left + 'px'}" @click.stop>
       <b class="ellipsis">خيارات «{{ colMenu.col.name }}»</b>
@@ -2564,11 +2567,16 @@ const Board = {
         <button v-if="!colMenu.col.deliver" type="button" class="tm-pop-row tm3-danger" @click="delCol(colMenu.col)"><Icon name="trash" :size="15"/>حذف العمود</button></template>
     </div>
     <div v-if="tplAsk" class="overlay tm3-confirm tb-confirm" role="dialog" aria-modal="true" aria-labelledby="tpl-h" @click.self="tplAsk = null">
-      <form class="tm3-cbox" @submit.prevent="saveTpl"><b id="tpl-h">حفظ البطاقة كقالب</b>
-        <p>يُحفظ العنوان والبنود وقائمة المهام. تختاره لاحقًا من نافذة «طلب جديد».</p>
-        <label class="m" for="tpl-name">اسم القالب</label><input id="tpl-name" class="input" v-model="tplName" maxlength="60" style="margin:4px 0 14px">
-        <div class="row" style="justify-content:flex-end;gap:8px"><button type="button" class="cl-btn" @click="tplAsk = null">إلغاء</button>
-          <button type="submit" class="cl-btn primary" :disabled="tplBusy || !tplName.trim()">{{ tplBusy ? 'جارٍ الحفظ…' : 'حفظ القالب' }}</button></div></form>
+      <form class="tm3-cbox form2 aligned-form dialog-surface" @submit.prevent="saveTpl">
+        <header class="sh-head"><span class="pay-icon"><Icon name="file" :size="19"/></span><h2 id="tpl-h">حفظ البطاقة كقالب</h2>
+          <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="tplBusy" @click="tplAsk = null"><Icon name="x" :size="18"/></button></header>
+        <div class="dialog-message">
+          <p>يُحفظ العنوان والبنود وقائمة المهام. تختاره لاحقًا من نافذة «طلب جديد».</p>
+          <div class="field"><label for="tpl-name">اسم القالب</label><input id="tpl-name" class="input" v-model="tplName" maxlength="60" required></div>
+        </div>
+        <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="tplBusy || !tplName.trim()">{{ tplBusy ? 'جارٍ الحفظ…' : 'حفظ القالب' }}</button>
+          <button type="button" class="cl-btn" :disabled="tplBusy" @click="tplAsk = null">إلغاء</button></footer>
+      </form>
     </div>
     <div v-if="stMenu" class="tm-pop tb-menu" :style="{top: stMenu.top + 'px', left: stMenu.left + 'px', maxHeight: stMenu.maxh ? stMenu.maxh + 'px' : null}" @click.stop>
       <StatusMenu :statuses="cfg.statuses || []" :current="stMenu.c.status" @pick="pickStatus"/>
@@ -2576,10 +2584,10 @@ const Board = {
     <input ref="photoInput" type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" @change="onPhoto">
 
     <div v-if="archive" class="overlay tm-overlay" @click.self="archive = null">
-      <div class="tm tb-archive" role="dialog" aria-modal="true" aria-label="الأرشيف">
-        <div class="bd-ph" style="padding:20px 22px 0"><h2>الأرشيف</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="archive = null"><Icon name="x"/></button></div>
-        <div style="padding:16px 22px 22px;display:flex;flex-direction:column;gap:8px">
-          <div class="seg" role="group" aria-label="نوع الأرشيف"><button type="button" :aria-pressed="archTab==='archived'" @click="showArchive('archived')">مؤرشفة</button><button type="button" :aria-pressed="archTab==='cancelled'" @click="showArchive('cancelled')">ملغاة</button></div>
+      <div class="tm tb-archive form2 aligned-form dialog-surface" role="dialog" aria-modal="true" aria-label="الأرشيف">
+        <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span><h2>الأرشيف</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="archive = null"><Icon name="x"/></button></header>
+        <div class="dialog-message">
+          <div class="pay-methods" role="group" aria-label="نوع الأرشيف"><button type="button" :aria-pressed="archTab==='archived'" @click="showArchive('archived')">مؤرشفة</button><button type="button" :aria-pressed="archTab==='cancelled'" @click="showArchive('cancelled')">ملغاة</button></div>
           <div v-if="!archive.length" class="m">{{ archTab==='cancelled' ? 'لا طلبات ملغاة.' : 'لا بطاقات مؤرشفة.' }}</div>
           <div v-for="a in archive" :key="a.name" class="bs-row"><span style="flex:1;min-width:0"><b>{{ a.title || a.name }}</b><span class="m">{{ a.customer_name }} · {{ ago(a.modified) }}</span></span>
             <button type="button" class="cl-btn sm" @click="open = a.name">فتح</button><button v-if="archTab!=='cancelled'" type="button" class="cl-btn sm" @click="restore(a.name)">استرجاع</button><span v-else class="m">ملغى</span></div>
@@ -2608,7 +2616,7 @@ const ImageViewer = {
   <div class="overlay iv" role="dialog" aria-modal="true" aria-label="عارض الصور" @click.self="$emit('close')">
     <button type="button" class="cl-btn icon iv-x" aria-label="إغلاق" @click="$emit('close')"><Icon name="x" :size="20"/></button>
     <button v-if="list.length > 1" type="button" class="cl-btn icon iv-nav prev" aria-label="الصورة السابقة" @click="step(-1)"><Icon name="chev" :size="20"/></button>
-    <figure class="iv-fig">
+    <figure class="iv-fig dialog-surface">
       <img :src="cur.url" :alt="cur.o.atelier_subject || cur.name">
       <figcaption>
         <div style="min-width:0"><b class="ellipsis" style="display:block">{{ cur.o.atelier_subject || cur.o.name }}</b>
@@ -3163,13 +3171,14 @@ const SimpleCustomers = {
                 </div>
               </article>
             </div>
-            <div v-if="shareBox" class="cpg-share" @click.self="shareBox = null"><div class="cpg-sbox" role="dialog" aria-label="مشاركة النماذج">
-              <b>مشاركة {{ picked.size }} {{ picked.size === 1 ? 'عمل' : 'أعمال' }}</b>
-              <label class="cpg-chk"><input type="checkbox" v-model="shareBox.prices">إظهار الأسعار</label>
+            <div v-if="shareBox" class="cpg-share" @click.self="shareBox = null"><div class="cpg-sbox form2 aligned-form dialog-surface" role="dialog" aria-label="مشاركة النماذج">
+              <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="image" :size="19"/></span><h2>مشاركة {{ picked.size }} {{ picked.size === 1 ? 'عمل' : 'أعمال' }}</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="shareBox.busy" @click="endShare"><Icon name="x" :size="18"/></button></header>
+              <div class="dialog-message"><label class="cpg-chk"><input type="checkbox" v-model="shareBox.prices">إظهار الأسعار</label>
               <label class="cl-fgroup"><span>صالح لمدة</span><select class="input" v-model.number="shareBox.days"><option :value="7">7 أيام</option><option :value="30">30 يومًا</option><option :value="0">بلا انتهاء</option></select></label>
               <span class="muted cp-small">يرى العميل الصور المختارة وعناوينها فقط، دون أي ملف آخر.</span>
               <div v-if="shareBox.url" class="od-path"><code dir="ltr">{{ shareBox.url }}</code><a class="od-pbtn pri" :href="shareBox.url" target="_blank" rel="noopener">فتح</a></div>
-              <div class="btn-row"><button type="button" class="cl-btn sm" :disabled="shareBox.busy" @click="makeShare(false)">نسخ الرابط</button>
+              </div>
+              <div class="sh-foot btn-row"><button type="button" class="cl-btn sm" :disabled="shareBox.busy" @click="makeShare(false)">نسخ الرابط</button>
                 <button v-if="waLink(d.mobile_no)" type="button" class="cl-btn sm primary" :disabled="shareBox.busy" @click="makeShare(true)">إرسال بواتساب</button>
                 <button type="button" class="cl-btn sm" @click="endShare">تم</button></div></div></div>
           </div>
@@ -3314,7 +3323,7 @@ const CustomerSheet2 = {
       toggleTag, close, save, canTag, tagMode, toggleTagMode, tagEd, tagBusy, tagError, editCTag, saveCTag, BOARD_COLORS };
   },
   template: `
-  <dialog ref="dialog" class="form2 customer-editor" aria-labelledby="c2-heading" @cancel.prevent="close" @click.self="close">
+  <dialog ref="dialog" class="form2 customer-editor dialog-surface" aria-labelledby="c2-heading" @cancel.prevent="close" @click.self="close">
     <form class="customer-editor-form" novalidate @submit.prevent="save">
       <header class="sh-head">
         <span class="customer-editor-icon" aria-hidden="true"><Icon name="users" :size="20"/></span>
@@ -3394,7 +3403,7 @@ const CustomerSheet2 = {
                   </div>
                 </div>
                 <div class="customer-editor-field customer-editor-credit"><label for="c2-limit">سقف الدين</label>
-                  <div class="unit-wrap"><input id="c2-limit" data-amount inputmode="text" class="input num" v-model="f.credit_limit" placeholder="بلا سقف" :aria-invalid="!!fieldError('limit')" :aria-describedby="fieldError('limit')"><span class="u">دج</span></div>
+                  <div class="pay-amount pay-amount-new"><input id="c2-limit" data-amount inputmode="text" class="input num" v-model="f.credit_limit" placeholder="بلا سقف" :aria-invalid="!!fieldError('limit')" :aria-describedby="fieldError('limit')"><span class="pay-currency" aria-hidden="true">دج</span></div>
                   <span v-if="fieldError('limit')" id="c2-limit-error" class="error-text">{{ errs.limit }}</span></div>
                 <label class="customer-editor-field"><span>ملاحظة ثابتة</span><textarea class="input" v-model="f.note" rows="2"></textarea></label>
               </div>
@@ -3421,15 +3430,26 @@ const BoxPage = {
     onMounted(load); watch(() => state.rev, load);
     const ho = ref(null);
     const open = () => (ho.value = { counted: "", reason: "", busy: false, err: null });
-    const counted = computed(() => readAmount(ho.value?.counted));
-    const diff = computed(() => (s.data && counted.value !== null && counted.value >= 0 ? cents(counted.value - s.data.balance) : null));
-    const send = async () => { const h = ho.value;
-      if (h.busy || counted.value === null || !(counted.value >= 0)) return;
+    const close = () => { if (!ho.value?.busy) ho.value = null; };
+    const counted = computed(() => {
+      const value = readAmount(ho.value?.counted);
+      return value !== null && value >= 0 ? cents(value) : null;
+    });
+    const diff = computed(() => s.data && counted.value !== null ? cents(counted.value - s.data.balance) : null);
+    const send = async () => {
+      const h = ho.value;
+      if (!h || h.busy || counted.value === null || s.data?.pending) return;
       h.busy = true; h.err = null;
-      try { await call("hand_over", { counted: cents(counted.value), reason: h.reason }, true); toast("أُرسل التسليم إلى المدير"); ho.value = null; await load(); }
-      catch (e) { h.err = e.message; } finally { if (ho.value) ho.value.busy = false; } };
+      try {
+        await call("hand_over", { counted: counted.value, reason: h.reason }, true);
+        toast("أُرسل التسليم إلى المدير");
+        await load();
+        ho.value = null;
+      } catch (e) { h.err = e.message; }
+      finally { h.busy = false; }
+    };
     const when = (at) => ago(String(at).replace(" ", "T"));
-    return { s, ho, open, counted, diff, send, when, money, date };
+    return { s, ho, open, close, counted, diff, send, when, money, date, keepDialogFocus };
   },
   template: `
   <div class="page bx bx2 workspace-page">
@@ -3447,17 +3467,35 @@ const BoxPage = {
           <tr v-for="c in s.data.collections" :key="c.name"><td>{{ c.party_name }}</td><td class="num">{{ date(c.posting_date) }}</td><td class="n money">{{ money(c.paid_amount) }}</td></tr></tbody></table>
         <p v-else class="bx2-empty">لا تحصيلات نقدية منذ آخر تسليم. ما تقبضه نقدًا من العملاء يظهر هنا، ثم تسلّمه للمدير.</p></section>
     </div>
-    <div v-if="ho" class="overlay" @click.self="ho = null" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="send">
-      <div class="sh-head"><div><h2>تسليم الصندوق</h2><span class="muted">إلى المدير</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="ho = null"><Icon name="x" :size="18"/></button></div>
-      <div class="f2-body"><div class="f2-main">
-        <div v-if="ho.err" class="alert error">{{ ho.err }}</div>
-        <div class="field f2-amt"><label for="bx-c">في يدك فعلًا</label><input data-amount inputmode="text" id="bx-c" class="input num" v-model="ho.counted"></div>
-        <div v-if="Math.abs(diff) >= 0.01" class="field"><label for="bx-r">سبب الفرق</label><input id="bx-r" class="input" v-model="ho.reason" placeholder="مثلًا: أرجعت الباقي لزبون"></div>
-      </div>
-      <aside class="f2-side"><div><span class="k">المسجّل</span><span class="v">{{ money(s.data.balance) }}</span></div><div><span class="k">تحصيلات</span><span class="v sm">{{ s.data.collections.length }}</span></div>
-        <div><span class="k">{{ Math.abs(diff) < 0.01 ? 'الفرق' : diff < 0 ? 'ينقص' : 'يزيد' }}</span><span v-if="diff === null" class="v">—</span><span v-else class="v" :class="Math.abs(diff) < 0.01 ? 'ok' : 'bad'">{{ Math.abs(diff) < 0.01 ? 'مطابق' : money(Math.abs(diff)) }}</span></div></aside></div>
-      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="ho.busy || counted === null || !(counted >= 0)">إرسال للمدير</button><button type="button" class="cl-btn" @click="ho = null">إلغاء</button></div>
-    </form></div>
+    <div v-if="ho" class="overlay" @click.self="close" @keydown.esc.stop="close" @keydown.tab="keepDialogFocus" role="dialog" aria-modal="true" aria-labelledby="bx-title">
+      <form class="sheet form2 aligned-form dialog-surface" @submit.prevent="send">
+        <header class="sh-head"><span class="pay-icon"><Icon name="wallet" :size="19"/></span>
+          <div><h2 id="bx-title">تسليم الصندوق</h2><span class="muted">إلى المدير</span></div>
+          <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="ho.busy" @click="close"><Icon name="x" :size="18"/></button>
+        </header>
+        <div class="f2-body solo" :inert="ho.busy"><div class="f2-main">
+          <div v-if="ho.err" class="alert error" role="alert">{{ ho.err }}</div>
+          <div class="field f2-amt"><label class="req" for="bx-c">المبلغ المعدود</label>
+            <div class="pay-amount pay-amount-new">
+              <input id="bx-c" class="input num" data-amount inputmode="text" autocomplete="off" placeholder="0" v-model="ho.counted" required
+                :aria-invalid="!!ho.counted.trim() && counted === null" :aria-describedby="ho.counted.trim() && counted === null ? 'bx-count-error' : null">
+              <span class="pay-currency" aria-hidden="true">دج</span>
+            </div>
+            <span v-if="ho.counted.trim() && counted === null" id="bx-count-error" class="error-text">المبلغ المعدود غير صحيح.</span>
+          </div>
+          <div v-if="diff" class="field"><label for="bx-r">سبب الفرق</label><textarea id="bx-r" class="input" rows="2" v-model="ho.reason" maxlength="200" placeholder="سبب الفرق إن وُجد"></textarea></div>
+          <div class="field pay-account"><span class="label" id="bx-summary">ملخّص الحساب</span>
+            <dl class="pay-summary" aria-labelledby="bx-summary">
+              <div><dt>الرصيد المسجّل</dt><dd>{{ money(s.data?.balance) }}</dd></div>
+              <div><dt>المبلغ للتسليم</dt><dd>{{ money(counted) }}</dd></div>
+              <div><dt>التحصيلات</dt><dd>{{ s.data?.collections.length ?? '—' }}</dd></div>
+              <div><dt>الفرق</dt><dd aria-live="polite" :class="{ok: diff === 0, bad: !!diff}">{{ diff === null ? '—' : diff === 0 ? 'مطابق' : (diff < 0 ? 'عجز ' : 'زيادة ') + money(Math.abs(diff)) }}</dd></div>
+            </dl>
+          </div>
+        </div></div>
+        <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="ho.busy || counted === null || !!s.data?.pending">إرسال للمدير</button><button type="button" class="cl-btn" :disabled="ho.busy" @click="close">إلغاء</button></footer>
+      </form>
+    </div>
   </div>`,
 };
 const SimpleMoney = {
@@ -3838,12 +3876,13 @@ const SimpleMoney = {
       </div>
     </div>
 
-    <dialog ref="dialog" class="money-dialog form2" :class="{
+    <dialog ref="dialog" class="money-dialog form2 dialog-surface" :class="{
       'payment-cancel-dialog': panel?.type === 'cancel',
       'movement-dialog aligned-form': panel?.type === 'movement',
       'closing-dialog aligned-form': panel?.type === 'closing',
       'movement-detail-dialog aligned-form': panel?.type === 'detail',
-      'cheque-collection-dialog aligned-form': panel?.type === 'cheque'
+      'cheque-collection-dialog aligned-form': panel?.type === 'cheque',
+      'handover-review-dialog aligned-form': panel?.type === 'handover' || panel?.type === 'reject'
     }" aria-labelledby="mn-dialog-title"
       :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : panel?.type === 'cheque' ? 'mn-cheque-effect' : panel?.type === 'detail' && panel.item.voucher_no ? 'mn-detail-reference' : null"
       @cancel.prevent="closePanel" @click.self="closePanel">
@@ -3868,6 +3907,12 @@ const SimpleMoney = {
             <div class="money-readout-title">
               <h2 id="mn-dialog-title">{{ panelTitle }}</h2>
               <small>صك <bdi>{{ panel.item.reference_no || '—' }}</bdi><template v-if="panel.item.party_name"> · <bdi>{{ panel.item.party_name }}</bdi></template></small>
+            </div>
+          </template>
+          <template v-else-if="panel.type === 'handover' || panel.type === 'reject'">
+            <span class="pay-icon"><Icon :name="panel.type === 'reject' ? 'alert' : 'wallet'" :size="19"/></span>
+            <div class="money-readout-title"><h2 id="mn-dialog-title">{{ panelTitle }}</h2>
+              <small>{{ panel.item.name }}</small>
             </div>
           </template>
           <template v-else>
@@ -4019,9 +4064,19 @@ const SimpleMoney = {
             <button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إلغاء</button>
           </footer>
         </template>
-        <template v-else>
-          <dl class="money-facts"><div><dt>البائع</dt><dd>{{ panel.item.name }}</dd></div><div><dt>المسجّل</dt><dd>{{ money(panel.item.recorded) }}</dd></div><div><dt>سلّم فعلًا</dt><dd>{{ money(panel.item.counted) }}</dd></div><div><dt>الفرق</dt><dd>{{ diffText(panel.item.diff) }}</dd></div><div v-if="panel.item.reason"><dt>السبب</dt><dd>{{ panel.item.reason }}</dd></div></dl>
-          <p v-if="panel.type === 'reject'" class="money-form-help money-reject-note">يعود الصندوق إلى البائع ليعيد العدّ.</p>
+        <template v-else-if="panel.type === 'handover' || panel.type === 'reject'">
+          <dl class="f2-main money-readout">
+            <div v-if="panel.item.reason" class="field"><dt class="label">السبب</dt><dd>{{ panel.item.reason }}</dd></div>
+            <div class="field pay-account">
+              <dt class="label" id="mn-handover-summary">ملخّص التسليم</dt>
+              <dd><dl class="pay-summary" aria-labelledby="mn-handover-summary">
+                <div><dt>الرصيد المسجّل</dt><dd>{{ money(panel.item.recorded) }}</dd></div>
+                <div><dt>سلّم فعليًا</dt><dd>{{ money(panel.item.counted) }}</dd></div>
+                <div><dt>الفرق</dt><dd :class="{ok: panel.item.diff === 0, bad: !!panel.item.diff}">{{ diffText(panel.item.diff) }}</dd></div>
+              </dl></dd>
+            </div>
+          </dl>
+          <p v-if="panel.type === 'reject'" class="alert warn handover-reject-effect">يعود الصندوق إلى البائع ليعيد العدّ.</p>
           <footer v-if="panel.type === 'reject'" class="sh-foot btn-row"><button type="button" class="cl-btn r3-dng" :disabled="busy" @click="rejectHandover">تأكيد الرفض</button><button type="button" class="cl-btn" :disabled="busy" @click="handover(panel.item)">رجوع</button></footer>
           <footer v-else class="sh-foot btn-row"><button type="button" class="cl-btn primary" :disabled="busy" @click="acceptHandover">استلمت</button><button type="button" class="cl-btn" :disabled="busy" @click="openPanel({type: 'reject', item: panel.item})">رفض</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إغلاق</button></footer>
         </template>
@@ -4367,8 +4422,9 @@ const SuppliersPage = {
         </div>
       </div>
     </div>
-    <dialog v-if="form" ref="editor" class="sp-editor" :class="{compact: form.kind !== 'edit'}" aria-labelledby="sp-editor-title" @cancel.prevent="closeEditor" @click.self="closeEditor">
-      <header class="sp-fh">
+    <dialog v-if="form" ref="editor" class="sp-editor form2 aligned-form dialog-surface" :class="{compact: form.kind !== 'edit'}" aria-labelledby="sp-editor-title" @cancel.prevent="closeEditor" @click.self="closeEditor">
+      <header class="sp-fh sh-head">
+        <span class="pay-icon" aria-hidden="true"><Icon name="factory" :size="19"/></span>
         <h2 id="sp-editor-title">{{ form.kind === 'edit' ? (form.name ? 'تعديل المورد' : 'مورد جديد') : form.kind === 'po' ? 'أمر شراء جديد' : 'فاتورة مورد' }}</h2>
         <button type="button" class="cl-btn icon ghost" :disabled="!!busy" aria-label="إغلاق" @click="closeEditor"><Icon name="x" :size="18"/></button>
       </header>
@@ -4384,30 +4440,30 @@ const SuppliersPage = {
         <div class="sp-sec"><span class="sp-st">البيانات القانونية</span><div class="sp-grid">
           <label class="cl-fgroup"><span>NIF</span><input class="input" v-model="form.tax_id" dir="ltr"></label>
           <label class="cl-fgroup"><span>RC</span><input class="input" v-model="form.rc" dir="ltr"></label></div></div>
-        <div class="sp-sec"><span class="sp-st">ملاحظة</span><div class="sp-grid"><label class="cl-fgroup sp-wide"><span class="sr-only">ملاحظة</span><textarea class="input" rows="2" v-model="form.note" placeholder="شروط الدفع، أوقات التوصيل…"></textarea></label></div></div>
-        <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'save' || !form.supplier_name.trim()">حفظ المورد</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
+        <div class="sp-sec"><div class="sp-grid"><label class="cl-fgroup sp-wide"><span>ملاحظة</span><textarea class="input" rows="2" v-model="form.note" placeholder="شروط الدفع، أوقات التوصيل…"></textarea></label></div></div>
+        <div class="sp-ft sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'save' || !form.supplier_name.trim()">حفظ المورد</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
       </form>
 
       <form v-else-if="form.kind === 'po'" class="cp-form sp-form-active" @submit.prevent="savePO">
         <div class="cp-form-grid">
           <label class="cl-fgroup"><span>ما نطلبه *</span><input class="input" v-model="form.description" autofocus placeholder="مثلًا: طباعة أوفست 5000 مطوية"></label>
-          <label class="cl-fgroup"><span>المبلغ *</span><div class="unit-wrap"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="u">دج</span></div></label>
+          <label class="cl-fgroup"><span>المبلغ *</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="pay-currency" aria-hidden="true">دج</span></div></label>
           <label class="cl-fgroup"><span>موعد الاستلام</span><input class="input" type="date" v-model="form.schedule_date"></label>
           <label class="cl-fgroup"><span>لأي طلب (تُحسب في ربحه)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label></div>
-        <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'po' || !form.description.trim() || !(moneyValue(form.amount) >= 0.005)">إرسال أمر الشراء</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
+        <div class="sp-ft sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'po' || !form.description.trim() || !(moneyValue(form.amount) >= 0.005)">إرسال أمر الشراء</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
       </form>
       <form v-else class="cp-form sp-form-active" @submit.prevent="saveInvoice">
         <div class="cp-form-grid">
           <template v-if="!form.purchase_order">
             <label class="cl-fgroup"><span>البيان *</span><input class="input" v-model="form.description" autofocus></label>
-            <label class="cl-fgroup"><span>المبلغ *</span><div class="unit-wrap"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="u">دج</span></div></label>
+            <label class="cl-fgroup"><span>المبلغ *</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="pay-currency" aria-hidden="true">دج</span></div></label>
             <label class="cl-fgroup"><span>النوع</span><select class="input" v-model="form.account"><option v-for="a in d.accounts" :key="a.name" :value="a.name">{{ a.account_name }}</option></select></label>
             <label class="cl-fgroup"><span>لأي طلب (اختياري)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
           </template>
           <span v-else class="muted">{{ form.description }} · {{ money(form.amount) }}</span>
           <label class="cl-fgroup"><span>رقم فاتورة المورد</span><input class="input" v-model="form.bill_no" dir="ltr" :autofocus="!!form.purchase_order"></label>
           <label class="cl-fgroup"><span>تاريخ الاستحقاق</span><input class="input" type="date" v-model="form.due_date"></label></div>
-        <div class="sp-ft btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'inv' || (!form.purchase_order && (!form.description.trim() || !(moneyValue(form.amount) >= 0.005)))">تسجيل الفاتورة</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
+        <div class="sp-ft sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'inv' || (!form.purchase_order && (!form.description.trim() || !(moneyValue(form.amount) >= 0.005)))">تسجيل الفاتورة</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
       </form>
     </dialog>
   </div>`,
@@ -4880,7 +4936,7 @@ const TourLayer = {
   },
   template: `
   <div v-if="state.tour && state.tour.welcome" class="overlay tour-wel" role="dialog" aria-modal="true" aria-labelledby="tour-h">
-    <div class="tour-wbox"><h2 id="tour-h">أهلًا {{ first }}</h2>
+    <div class="tour-wbox form2 dialog-surface"><header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="help" :size="19"/></span><h2 id="tour-h">أهلًا {{ first }}</h2></header>
       <p>جولة قصيرة ({{ state.tour.steps.length }} خطوات، دقيقة واحدة) تريك أين تجد ما تحتاجه في «رقمي».</p>
       <div class="btn-row" style="justify-content:center"><button type="button" class="cl-btn primary" @click="begin">ابدأ الجولة</button><button type="button" class="cl-btn" @click="later">لاحقًا</button></div>
       <button type="button" class="cl-link tour-never" @click="finish">لا أحتاجها</button></div>
@@ -4888,7 +4944,7 @@ const TourLayer = {
   <div v-else-if="state.tour && step" class="tour" role="dialog" aria-modal="true" aria-labelledby="tour-t">
     <div v-if="rect" class="tour-hole" :style="{top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', height: rect.height + 'px'}"></div>
     <div v-else class="tour-dim"></div>
-    <div class="tour-bub" :class="{sheet: mobile || !bubble, top: (mobile || !bubble) && rect && rect.low}" :style="bubble || {}" aria-live="polite">
+    <div class="tour-bub dialog-surface" :class="{sheet: mobile || !bubble, top: (mobile || !bubble) && rect && rect.low}" :style="bubble || {}" aria-live="polite">
       <small>الخطوة {{ state.tour.i + 1 }} من {{ state.tour.steps.length }}</small><b id="tour-t">{{ step.t }}</b><p>{{ step.x }}</p>
       <div class="tour-row"><div class="tour-dots" aria-hidden="true"><i v-for="(x, k) in state.tour.steps" :key="k" :class="{on: k === state.tour.i}"></i></div><span style="flex:1"></span>
         <button type="button" class="cl-link" @click="finish">إنهاء</button><button v-if="state.tour.i > 0" type="button" class="cl-btn" @click="move(-1)">السابق</button>
@@ -5041,9 +5097,9 @@ const PastWorksSheet = {
   },
   template: `
   <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="pw2-h" @keydown.esc.stop="close" @keydown.tab="keepDialogFocus">
-    <div class="pj-sheet">
-      <div class="pj-sheet-h">
-        <h2 id="pw2-h" ref="heading" tabindex="-1">مشروع منجز</h2>
+    <div class="pj-sheet dialog-surface">
+      <div class="pj-sheet-h sh-head">
+        <span class="pay-icon" aria-hidden="true"><Icon name="image" :size="19"/></span><h2 id="pw2-h" ref="heading" tabindex="-1">مشروع منجز</h2>
         <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="busy || startBusy" @click="close"><Icon name="x" :size="18"/></button>
       </div>
       <div class="pw-body">
@@ -5066,7 +5122,7 @@ const PastWorksSheet = {
             <label class="pw-field"><span>المقبوض</span><input data-amount inputmode="text" class="input num" name="paid" :class="{invalid: over(r)}" v-model="r.paid" placeholder="0" :aria-invalid="over(r) || null">
               <span v-if="over(r)" class="pj-what bad">المقبوض أكبر من السعر</span></label>
             <div v-if="needMode(r)" class="pw-field"><span>طريقة الدفع</span>
-              <div class="pw-modes" role="group" aria-label="طريقة الدفع"><button v-for="m in modesOf(r)" :key="m[0]" type="button" :aria-pressed="r.mode === m[0]" @click="r.mode = m[0]">{{ m[1] }}</button></div></div>
+              <div class="pay-methods" role="group" aria-label="طريقة الدفع"><button v-for="m in modesOf(r)" :key="m[0]" type="button" :aria-pressed="r.mode === m[0]" @click="r.mode = m[0]">{{ m[1] }}</button></div></div>
             <label class="pw-field pw-upload"><span>صورة العمل</span>
               <input type="file" name="cover" accept="image/*" class="sr-only" :disabled="r.uploading || busy" @change="upload(r, $event)">
               <span class="pw-upload-line"><span class="cl-btn sm" aria-hidden="true"><Icon name="image" :size="15"/>{{ r.image ? 'تغيير الصورة' : 'اختر صورة' }}</span>
@@ -5380,17 +5436,21 @@ const ProjectsPage = {
     </div>
     <div v-if="work" class="overlay aw-overlay" @click.self="closeWork" role="dialog" aria-modal="true" aria-labelledby="aw-title"
       @keydown.esc.stop.prevent="workEscape" @keydown.tab="keepDialogFocus">
-      <section ref="workSheet" class="sheet form2 aw-sheet">
-        <div class="sh-head"><div><h2 id="aw-title" ref="workHeading" tabindex="-1">{{ image ? 'صورة العمل' : debt ? 'سُلّم بدَين' : work.data?.title || work.project.title }}</h2>
+      <section ref="workSheet" class="sheet form2 aw-sheet dialog-surface">
+        <div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="image" :size="19"/></span><div><h2 id="aw-title" ref="workHeading" tabindex="-1">{{ image ? 'صورة العمل' : debt ? 'سُلّم بدَين' : work.data?.title || work.project.title }}</h2>
           <span class="muted">{{ work.project.customer_name }}<template v-if="work.project.date"> · {{ date(work.project.date, true) }}<template v-if="work.data?.last_date && work.data.last_date !== work.project.date"> — {{ date(work.data.last_date, true) }}</template></template></span></div>
           <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="debt?.busy" @click="closeWork"><Icon name="x" :size="18"/></button></div>
         <div class="aw-body">
           <figure v-if="image" class="aw-image"><img :src="image.file_url" :alt="image.file_name"><figcaption>{{ image.file_name }}</figcaption></figure>
           <form v-else-if="debt" id="aw-debt" class="aw-re" @submit.prevent="saveDebt">
             <p class="m">يُسجّل الباقي دينًا سابقًا على العميل بتاريخ العمل.</p>
-            <div class="aw-re-f"><label class="f"><span class="lbl">السعر</span><input data-amount inputmode="text" class="input num" v-model="debt.amount" required></label>
-              <label class="f"><span class="lbl">دُفع سابقًا</span><input data-amount inputmode="text" class="input num" v-model="debt.paid" placeholder="0"></label></div>
-            <div class="aw-debt-total"><span>الدين السابق</span><b class="bad">{{ debt.amount ? money(Math.max(0, debtLeft)) : '—' }}</b></div>
+            <div class="aw-re-f">
+              <label class="f"><span class="lbl">السعر</span><input data-amount inputmode="text" class="input num" v-model="debt.amount" required></label>
+              <label class="f"><span class="lbl">دُفع سابقًا</span><input data-amount inputmode="text" class="input num" v-model="debt.paid" placeholder="0"></label>
+              <div class="field pay-account"><span class="label" id="aw-debt-summary">ملخّص الحساب</span><dl class="pay-summary" aria-labelledby="aw-debt-summary">
+                <div><dt>الدين السابق</dt><dd class="bad">{{ debt.amount ? money(Math.max(0, debtLeft)) : '—' }}</dd></div>
+              </dl></div>
+            </div>
             <p v-if="debt.error" class="alert error" role="alert">{{ debt.error }}</p>
             <p v-else-if="debt.amount && debtLeft <= 0.005" class="alert error" role="alert">يجب أن يبقى جزء من السعر لتسجيل دين سابق.</p>
           </form>
@@ -5676,27 +5736,42 @@ const SettingsPage = {
                   <label class="cl-fgroup" style="flex:0 0 130px"><span>الصلاحية</span><select class="input" v-model="nu.role"><option value="manager">مدير</option><option value="sales">بائع</option><option value="designer">مصمم</option><option value="printer">طباعة</option></select></label>
                   <button type="submit" class="cl-btn primary" style="align-self:flex-end" :disabled="!nu.email || !!busy"><Icon name="plus" :size="15"/>إنشاء حساب</button></form>
                 <div v-if="pw" class="overlay" role="dialog" aria-modal="true" aria-labelledby="pw-h" @click.self="pw = null" @keydown.esc="pw = null">
-                  <div class="pw-dlg">
-                    <h3 id="pw-h">{{ pw.fresh ? 'أُنشئ الحساب — ' : '' }}كلمة السر: {{ pw.name }}</h3><div class="muted pw-mail" dir="ltr">{{ pw.email }}</div>
-                    <div class="seg pw-seg" role="group" aria-label="الطريقة"><button type="button" :aria-pressed="pw.mode === 'set'" @click="pw.mode = 'set'">أكتبها أنا الآن</button><button type="button" :aria-pressed="pw.mode === 'link'" @click="pw.mode = 'link'">رابط ليختارها بنفسه</button></div>
-                    <template v-if="pw.mode === 'set'">
-                      <template v-if="!pw.done">
-                        <label class="cl-fgroup"><span>كلمة السر الجديدة (8 أحرف على الأقل، حروف وأرقام)</span>
-                          <div class="row" style="gap:6px"><input class="input" :type="pw.show ? 'text' : 'password'" v-model="pw.password" dir="ltr" autocomplete="new-password" @keydown.enter.prevent="pw.password.length >= 8 && setPw()"><button type="button" class="cl-btn" @click="pw.show = !pw.show">{{ pw.show ? 'إخفاء' : 'إظهار' }}</button></div></label>
-                        <p class="muted pw-note">أعطها للموظف شفهيًا. تُغلق جلساته المفتوحة.</p>
-                        <div class="btn-row"><button type="button" class="cl-btn primary" :disabled="!!busy || pw.password.length < 8" @click="setPw">حفظ كلمة السر</button><button type="button" class="cl-btn" @click="pw = null">إغلاق</button></div>
+                  <div class="pw-dlg form2 aligned-form dialog-surface">
+                    <header class="sh-head"><span class="pay-icon"><Icon name="gear" :size="19"/></span>
+                      <div><h2 id="pw-h">{{ pw.fresh ? 'أُنشئ الحساب — ' : '' }}كلمة السر: {{ pw.name }}</h2><small class="pw-mail"><bdi>{{ pw.email }}</bdi></small></div>
+                      <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="!!busy" @click="pw = null"><Icon name="x" :size="18"/></button>
+                    </header>
+                    <div class="dialog-message">
+                      <div class="field"><span class="label">الطريقة</span><div class="pay-methods" role="group" aria-label="الطريقة">
+                        <button type="button" :aria-pressed="pw.mode === 'set'" @click="pw.mode = 'set'">أكتبها الآن</button>
+                        <button type="button" :aria-pressed="pw.mode === 'link'" @click="pw.mode = 'link'">رابط للموظف</button>
+                      </div></div>
+                      <template v-if="pw.mode === 'set'">
+                        <template v-if="!pw.done">
+                          <div class="field"><label for="pw-value">كلمة السر الجديدة</label>
+                            <div class="dialog-inline-control"><input id="pw-value" class="input" :type="pw.show ? 'text' : 'password'" v-model="pw.password" dir="ltr" autocomplete="new-password" aria-describedby="pw-hint" @keydown.enter.prevent="pw.password.length >= 8 && setPw()">
+                              <button type="button" class="cl-btn" @click="pw.show = !pw.show">{{ pw.show ? 'إخفاء' : 'إظهار' }}</button></div>
+                            <span class="muted" id="pw-hint">8 أحرف على الأقل، حروف وأرقام</span>
+                          </div>
+                          <p class="muted pw-note">أعطها للموظف شفهيًا. تُغلق جلساته المفتوحة.</p>
+                        </template>
+                        <p v-else class="alert success">حُفظت. يدخل {{ pw.name }} ببريده <bdi>{{ pw.email }}</bdi> وكلمة السر التي كتبتها.</p>
                       </template>
-                      <template v-else><p class="alert success">حُفظت. يدخل {{ pw.name }} ببريده <b dir="ltr">{{ pw.email }}</b> وكلمة السر التي كتبتها.</p>
-                        <div class="btn-row"><button type="button" class="cl-btn primary" @click="pw = null">تم</button></div></template>
-                    </template>
-                    <template v-else>
-                      <p class="muted pw-note">يفتح الموظف الرابط من هاتفه ويختار كلمة سره. الرابط لمرة واحدة.</p>
-                      <div v-if="!pw.url" class="btn-row"><button type="button" class="cl-btn primary" :disabled="!!busy" @click="makeLink">إنشاء الرابط</button><button type="button" class="cl-btn" @click="pw = null">إغلاق</button></div>
                       <template v-else>
-                        <input class="input" :value="pw.url" readonly dir="ltr" aria-label="الرابط" @focus="$event.target.select()">
-                        <div class="btn-row" style="margin-top:10px"><button type="button" class="cl-btn primary" @click="copy(pw.url)">نسخ الرابط</button><a class="cl-btn" :href="pwWa" target="_blank" rel="noopener">إرسال عبر واتساب</a><button type="button" class="cl-btn" @click="pw = null">إغلاق</button></div>
+                        <p class="muted pw-note">يفتح الموظف الرابط من هاتفه ويختار كلمة سره. الرابط لمرة واحدة.</p>
+                        <div v-if="pw.url" class="field"><label for="pw-reset-url">الرابط</label><input id="pw-reset-url" class="input" :value="pw.url" readonly dir="ltr" @focus="$event.target.select()"></div>
                       </template>
-                    </template>
+                    </div>
+                    <footer class="sh-foot btn-row">
+                      <template v-if="pw.mode === 'set' && !pw.done">
+                        <button type="button" class="cl-btn primary" :disabled="!!busy || pw.password.length < 8" @click="setPw">حفظ كلمة السر</button>
+                      </template>
+                      <template v-else-if="pw.mode === 'link'">
+                        <button v-if="!pw.url" type="button" class="cl-btn primary" :disabled="!!busy" @click="makeLink">إنشاء الرابط</button>
+                        <template v-else><button type="button" class="cl-btn primary" @click="copy(pw.url)">نسخ الرابط</button><a class="cl-btn" :href="pwWa" target="_blank" rel="noopener">إرسال عبر واتساب</a></template>
+                      </template>
+                      <button type="button" class="cl-btn" :class="{primary: pw.mode === 'set' && pw.done}" :disabled="!!busy" @click="pw = null">{{ pw.mode === 'set' && pw.done ? 'تم' : 'إغلاق' }}</button>
+                    </footer>
                   </div>
                 </div>
               </div></div>
@@ -5778,8 +5853,8 @@ const SettingsPage = {
     </div>
 
     <div v-if="preview" class="overlay tm-overlay" @click.self="preview = false">
-      <div class="st2-preview" role="dialog" aria-modal="true" aria-label="معاينة الفاتورة">
-        <header class="sh-head"><h2>معاينة الفاتورة</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="preview = false"><Icon name="x" :size="18"/></button></header>
+      <div class="st2-preview dialog-surface" role="dialog" aria-modal="true" aria-label="معاينة الفاتورة">
+        <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="invoice" :size="19"/></span><h2>معاينة الفاتورة</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="preview = false"><Icon name="x" :size="18"/></button></header>
         <div class="st-paper" style="box-shadow:none;margin:18px">
           <div class="st-ph"><div><b class="st-pn">{{ p.name_ar || 'اسم المطبعة' }}</b><span v-if="p.name_fr" dir="ltr">{{ p.name_fr }}</span><span v-if="p.address || p.city">{{ [p.address, p.city].filter(Boolean).join('، ') }}</span>
               <span v-if="p.phone" dir="ltr">{{ p.phone }}<template v-if="p.phone2"> · {{ p.phone2 }}</template></span>
@@ -5798,8 +5873,14 @@ const SettingsPage = {
     <div v-if="dirtyForms.length" class="st2-savebar" role="status">لديك {{ dirtyForms.length === 1 ? 'تغيير غير محفوظ' : 'تغييرات غير محفوظة في ' + dirtyForms.length + ' أقسام' }}
       <button type="button" class="cl-btn sm st2-ghost" :disabled="saving2" @click="undoAll">تراجع</button><button type="button" class="cl-btn primary sm" :disabled="saving2" @click="saveAll">{{ saving2 ? 'جارٍ الحفظ…' : 'حفظ' }}</button></div>
     <div v-if="leaveTo" class="overlay tm3-confirm tb-confirm" role="alertdialog" aria-modal="true" aria-labelledby="st-leave-h" @click.self="leaveTo = null">
-      <div class="tm3-cbox"><b id="st-leave-h">تغييرات غير محفوظة</b><p>لم تحفظ تعديلاتك في هذا القسم. ماذا تريد قبل الانتقال؟</p>
-        <div class="row" style="justify-content:flex-end;gap:8px"><button type="button" class="cl-btn" @click="leaveTo = null">البقاء</button><button type="button" class="cl-btn" @click="leave('drop')">تجاهل</button><button type="button" class="cl-btn primary" @click="leave('save')">حفظ والانتقال</button></div></div></div>
+      <div class="tm3-cbox form2 aligned-form dialog-surface">
+        <header class="sh-head"><span class="pay-icon"><Icon name="alert" :size="19"/></span><h2 id="st-leave-h">تغييرات غير محفوظة</h2>
+          <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="leaveTo = null"><Icon name="x" :size="18"/></button></header>
+        <div class="dialog-message"><p>لم تحفظ تعديلاتك في هذا القسم. ماذا تريد قبل الانتقال؟</p></div>
+        <footer class="sh-foot btn-row"><button type="button" class="cl-btn primary" @click="leave('save')">حفظ والانتقال</button>
+          <button type="button" class="cl-btn danger" @click="leave('drop')">تجاهل</button><button type="button" class="cl-btn" @click="leaveTo = null">البقاء</button></footer>
+      </div>
+    </div>
   </div>`,
 };
 
@@ -6196,7 +6277,7 @@ const ExpenseSheet = {
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="exp-h" @keydown.esc.stop="close">
-    <form class="sheet form2" :class="{'expense-form aligned-form': !done}" novalidate @submit.prevent="save">
+    <form class="sheet form2 dialog-surface" :class="{'expense-form aligned-form': !done}" novalidate @submit.prevent="save">
       <div class="sh-head">
         <span v-if="!done" class="pay-icon"><Icon name="wallet" :size="19"/></span>
         <h2 id="exp-h">مصروف</h2>
@@ -6329,24 +6410,28 @@ const CollectSheet = {
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="co-h" @keydown.esc.stop="close">
-    <form class="sheet form2 collection-sheet" novalidate @submit.prevent="save">
-      <div class="sh-head"><div><h2 id="co-h">تحصيل باقي الطلب</h2><span class="muted">{{ o.title }} · {{ o.customer_name }}</span></div>
+    <form class="sheet form2 aligned-form dialog-surface collection-sheet" novalidate @submit.prevent="save">
+      <div class="sh-head"><span class="pay-icon"><Icon name="wallet" :size="19"/></span><div><h2 id="co-h">تحصيل باقي الطلب</h2><span class="muted">{{ o.title }} · {{ o.customer_name }}</span></div>
         <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-      <div class="f2-body"><div class="f2-main">
-        <div class="field f2-amt"><label for="co-a">المبلغ المستلم</label><input data-amount inputmode="text" id="co-a" ref="amountInput" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="attempted && !!problem"></div>
+      <div class="f2-body solo"><div class="f2-main">
+        <div class="field f2-amt"><label for="co-a">المبلغ المستلم</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="co-a" ref="amountInput" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="attempted && !!problem"><span class="pay-currency" aria-hidden="true">دج</span></div></div>
         <div class="field"><span class="label">طريقة الدفع</span>
-          <div class="stk-modes payment-methods" role="group" aria-label="طريقة الدفع"><button v-for="m in state.boot.modes" :key="m.value" type="button" :disabled="busy || !canChooseMethod" :aria-pressed="canChooseMethod && mode === m.value" @click="mode = m.value">{{ m.label }}</button></div></div>
-        <div v-if="canChooseMethod && mode === 'Cheque'" class="collection-cheque">
-          <label class="field">رقم الصك<input class="input" v-model="cheque.number" required></label>
-          <label class="field">تاريخ الصك<input class="input" type="date" v-model="cheque.date" required></label></div>
-      </div>
-      <dl class="f2-side collection-summary" aria-label="ملخص الطلب">
-        <div><dt>مجموع الطلب</dt><dd>{{ money(o.total) }}</dd></div>
-        <div><dt>دُفع من قبل</dt><dd>{{ money(o.paid) }}</dd></div>
-        <div><dt>الباقي الآن</dt><dd>{{ money(left) }}</dd></div>
-        <div class="collection-remaining" :class="remaining > 0 ? 'bad' : 'ok'"><dt>الباقي بعد التحصيل</dt><dd aria-live="polite">{{ money(remaining) }}</dd></div></dl></div>
-      <div class="sh-foot"><button v-if="!debtOnly" type="submit" class="cl-btn primary" :disabled="busy">تسجيل التحصيل</button>
+          <div class="pay-methods" role="group" aria-label="طريقة الدفع"><button v-for="m in state.boot.modes" :key="m.value" type="button" :disabled="busy || !canChooseMethod" :aria-pressed="canChooseMethod && mode === m.value" @click="mode = m.value">{{ m.label }}</button></div></div>
+        <template v-if="canChooseMethod && mode === 'Cheque'">
+          <div class="field"><label for="co-cheque-number">رقم الصك</label><input id="co-cheque-number" class="input" v-model="cheque.number" required></div>
+          <div class="field"><label for="co-cheque-date">تاريخ الصك</label><input id="co-cheque-date" class="input" type="date" v-model="cheque.date" required></div>
+        </template>
+        <div class="field pay-account"><span class="label" id="co-summary">ملخّص الطلب</span>
+          <dl class="pay-summary" aria-labelledby="co-summary">
+            <div><dt>مجموع الطلب</dt><dd>{{ money(o.total) }}</dd></div>
+            <div><dt>دُفع من قبل</dt><dd>{{ money(o.paid) }}</dd></div>
+            <div><dt>الباقي الآن</dt><dd>{{ money(left) }}</dd></div>
+            <div class="pay-result"><dt>الباقي بعد التحصيل</dt><dd aria-live="polite">{{ money(remaining) }}</dd></div>
+          </dl>
+        </div>
+      </div></div>
+      <div class="sh-foot btn-row"><button v-if="!debtOnly" type="submit" class="cl-btn primary" :disabled="busy">تسجيل التحصيل</button>
         <button type="button" class="cl-btn" :class="{primary: debtOnly}" :disabled="busy" @click="owed">إبقاء كامل الباقي دينًا</button></div>
     </form>
   </div>`,
@@ -6371,23 +6456,27 @@ const OpeningSheet = {
   },
   components: { Icon },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="save">
-    <div class="sh-head"><div><h2>دين سابق</h2><span class="muted">{{ opts.title }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
-    <div class="f2-body"><div class="f2-main">
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="op-title"><form class="sheet form2 aligned-form dialog-surface" @submit.prevent="save">
+    <div class="sh-head"><span class="pay-icon"><Icon name="wallet" :size="19"/></span><div><h2 id="op-title">دين سابق</h2><span class="muted">{{ opts.title }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
+    <div class="f2-body solo"><div class="f2-main">
       <div v-if="err" class="alert error">{{ err }}</div>
-      <div class="field f2-amt"><label for="op-a">المبلغ</label><input data-amount inputmode="text" id="op-a" class="input num" v-model="amount" placeholder="0" required></div>
+      <div class="field f2-amt"><label for="op-a">المبلغ</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="op-a" class="input num" v-model="amount" placeholder="0" required><span class="pay-currency" aria-hidden="true">دج</span></div></div>
       <div class="field"><label for="op-d">بتاريخ</label><input id="op-d" class="input" type="date" v-model="date" :max="maxDate"></div>
       <div class="field"><label for="op-r">ملاحظة</label><input id="op-r" class="input" v-model="remark" maxlength="120" :placeholder="cust ? 'مثلًا: فواتير 2025' : 'مثلًا: بضاعة 2025'"></div>
-      <template v-if="d && d.entries.length"><div class="f2-sec">المسجّل سابقًا</div>
+          <div class="field pay-account"><span class="label" id="op-summary">ملخّص الحساب</span>
+          <dl class="pay-summary" aria-labelledby="op-summary">
+            <div><dt>{{ cust ? 'دين سابق عليه' : 'دين سابق علينا' }}</dt><dd>{{ money(d ? d.total : 0) }}</dd></div>
+            <div class="pay-result"><dt>بعد التسجيل</dt><dd>{{ money(moneyValue(amount) > 0 ? (d ? d.total : 0) + moneyValue(amount) : null) }}</dd></div>
+          </dl>
+        </div>
+    <template v-if="d && d.entries.length"><div class="f2-sec">المسجّل سابقًا</div>
         <table class="f2-tbl"><thead><tr><th>التاريخ</th><th>البيان</th><th class="n">المبلغ</th><th></th></tr></thead><tbody>
           <tr v-for="e in d.entries" :key="e.name"><td class="num">{{ e.posting_date }}</td><td>{{ e.user_remark }}</td><td class="n num">{{ money(e.amount) }}</td>
             <td class="n"><span v-if="e.reversal_of" class="m">تصحيح</span><span v-else-if="e.reversed" class="m">صُحّح</span><button v-else type="button" class="cl-btn sm" @click="undo = e.name">تصحيح</button></td></tr></tbody></table>
         <div v-if="undo" class="field"><label for="op-w">سبب التصحيح</label><input id="op-w" class="input" v-model="why">
           <div class="btn-row" style="margin-top:6px"><button type="button" class="cl-btn danger" :disabled="busy" @click="reverse">تسجيل القيد العكسي</button><button type="button" class="cl-btn" @click="undo = null">إلغاء</button></div></div></template>
-    </div>
-    <aside class="f2-side"><div><span class="k">{{ cust ? 'دين سابق عليه' : 'دين سابق علينا' }}</span><span class="v" :class="{bad: d && d.total > 0.005}">{{ money(d ? d.total : 0) }}</span></div>
-      <div v-if="moneyValue(amount) > 0"><span class="k">بعد هذا</span><span class="v">{{ money((d ? d.total : 0) + moneyValue(amount)) }}</span></div></aside></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !(moneyValue(amount) > 0)">تسجيل الدين السابق</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+    </div></div>
+    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !(moneyValue(amount) > 0)">تسجيل الدين السابق</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
 const PartialSheet = {
@@ -6410,7 +6499,7 @@ const PartialSheet = {
     return { d, err, busy, amount, frac, bad, done, close, save, money, num, parseAmount };
   },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="save"><div class="sh-head"><div><h2>تسليم جزء</h2><span class="muted">{{ opts.title }}<template v-if="d"> · {{ d.customer_name }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="part-title"><form class="sheet form2 aligned-form dialog-surface" @submit.prevent="save"><div class="sh-head"><span class="pay-icon"><Icon name="orders" :size="19"/></span><div><h2 id="part-title">تسليم جزء</h2><span class="muted">{{ opts.title }}<template v-if="d"> · {{ d.customer_name }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body solo"><div class="f2-main">
     <div v-if="err" class="alert error">{{ err }}</div>
     <template v-if="d">
@@ -6418,11 +6507,13 @@ const PartialSheet = {
         <tr v-for="l in d.lines" :key="l.row"><td>{{ l.item_name }}</td><td class="n">{{ num(l.qty) }}</td><td class="n">{{ num(l.delivered) }}</td><td class="n">{{ num(l.left) }}</td>
           <td class="n"><span v-if="done(l)" class="m">اكتمل</span><input v-else class="input rt-qty" inputmode="decimal" v-model="l.now" :aria-label="'كمية تسليم ' + l.item_name"></td>
           <td class="n">{{ money(Math.min(l.left, Math.max(0, parseAmount(l.now) || 0)) * l.rate) }}</td></tr></tbody></table>
-      <div class="stk-res"><div><span>فاتورة هذا التسليم (قبل الضريبة)</span><b>{{ money(amount) }}</b></div></div>
+      <div class="field pay-account"><span class="label" id="part-summary">ملخّص التسليم</span><dl class="pay-summary" aria-labelledby="part-summary">
+        <div><dt>فاتورة هذا التسليم (قبل الضريبة)</dt><dd>{{ money(amount) }}</dd></div>
+      </dl></div>
       <p v-if="frac" class="err" role="alert">هذه الوحدة لا تقبل الكسور: اكتب عددًا صحيحًا.</p>
     </template>
     </div></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !d || !(amount > 0) || bad">تسليم وإصدار الفاتورة</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !d || !(amount > 0) || bad">تسليم وإصدار الفاتورة</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
 const CancelSheet = {
@@ -6439,19 +6530,24 @@ const CancelSheet = {
     return { d, err, busy, keep, mode, reason, confirmReady, close, save, money, state };
   },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="save"><div class="sh-head"><div><h2>إلغاء الطلب</h2><span class="muted">{{ opts.title }}<template v-if="d"> · {{ d.customer_name }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="order-cancel-title"><form class="sheet form2 aligned-form dialog-surface" @submit.prevent="save"><div class="sh-head"><span class="pay-icon"><Icon name="alert" :size="19"/></span><div><h2 id="order-cancel-title">إلغاء الطلب</h2><span class="muted">{{ opts.title }}<template v-if="d"> · {{ d.customer_name }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body solo"><div class="f2-main">
     <div v-if="err" class="alert error">{{ err }}</div>
     <template v-if="d && !d.delivered && !d.billed">
-      <div class="stk-res"><div><span>مبلغ الطلب</span><b>{{ money(d.total) }}</b></div><div><span>دفع العميل</span><b>{{ money(d.paid) }}</b></div><div><span>بعد الإلغاء</span><b>لا دين</b></div></div>
+      <div class="field pay-account"><span class="label" id="order-cancel-summary">ملخّص الإلغاء</span><dl class="pay-summary" aria-labelledby="order-cancel-summary">
+        <div><dt>مبلغ الطلب</dt><dd>{{ money(d.total) }}</dd></div><div><dt>دفع العميل</dt><dd>{{ money(d.paid) }}</dd></div><div><dt>بعد الإلغاء</dt><dd>لا دين</dd></div>
+      </dl></div>
       <template v-if="d.paid > 0.005"><b class="rt-q">ماذا تفعل بالـ {{ money(d.paid) }} التي دفعها؟</b>
         <label class="rt-opt" :class="{on: keep}"><input type="radio" :value="true" v-model="keep"><span><b>تبقى رصيدًا له عندنا</b><small>تُخصم تلقائيًا من فاتورته القادمة.</small></span></label>
         <label class="rt-opt" :class="{on: keep === false}"><input type="radio" :value="false" v-model="keep"><span><b>رددتها له</b><small>تخرج من الصندوق الآن.</small>
-          <span v-if="keep === false" class="stk-modes"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></span></span></label></template>
+        </span></label>
+        <div v-if="keep === false" class="field"><span class="label">طريقة الردّ</span>
+          <div class="pay-methods" role="group" aria-label="طريقة الردّ"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></div>
+        </div></template>
       <div class="field"><label for="cx-r">السبب</label><input id="cx-r" class="input" v-model="reason" placeholder="مثلًا: ألغى العميل"></div></template>
     <p v-else-if="d" class="alert warn">سُلِّم أو فُوتر هذا الطلب: استعمل «إرجاع / فاتورة دائنة» بدل الإلغاء.</p>
     </div></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn danger" :disabled="busy || !confirmReady || d.delivered || d.billed">إلغاء الطلب</button><button type="button" class="cl-btn" @click="close">تراجع</button></div>
+    <div class="sh-foot btn-row"><button type="submit" class="cl-btn danger" :disabled="busy || !confirmReady || d.delivered || d.billed">إلغاء الطلب</button><button type="button" class="cl-btn" @click="close">تراجع</button></div>
   </form></div>`,
 };
 const ReturnSheet = {
@@ -6473,23 +6569,28 @@ const ReturnSheet = {
     return { d, err, busy, keep, mode, reason, amount, after, confirmReady, frac, close, save, money, num, state, parseAmount };
   },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="save"><div class="sh-head"><div><h2>إرجاع</h2><span class="muted">{{ opts.title }}<template v-if="d"> · {{ d.customer_name }} · فاتورة {{ d.invoice }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="return-title"><form class="sheet form2 aligned-form dialog-surface" @submit.prevent="save"><div class="sh-head"><span class="pay-icon"><Icon name="back" :size="19"/></span><div><h2 id="return-title">إرجاع</h2><span class="muted">{{ opts.title }}<template v-if="d"> · {{ d.customer_name }} · فاتورة {{ d.invoice }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body solo"><div class="f2-main">
     <div v-if="err" class="alert error">{{ err }}</div>
     <template v-if="d">
       <table class="f2-tbl"><thead><tr><th>البند</th><th class="n">في الفاتورة</th><th class="n">يُرجَع</th><th class="n">المبلغ</th></tr></thead><tbody>
         <tr v-for="l in d.lines" :key="l.row"><td>{{ l.item_name }}</td><td class="n">{{ num(l.left) }}<small v-if="l.left < l.qty" class="m"> من {{ num(l.qty) }}</small></td>
           <td class="n"><input class="input rt-qty" inputmode="decimal" v-model="l.back" :aria-label="'كمية إرجاع ' + l.item_name"></td><td class="n">{{ money(Math.min(l.left, Math.max(0, parseAmount(l.back))) * l.rate) }}</td></tr></tbody></table>
-      <div class="stk-res"><div><span>كان عليه (هذه الفاتورة)</span><b>{{ money(d.outstanding) }}</b></div><div><span>يُنقص الإرجاع</span><b>{{ money(amount) }}</b></div>
-        <div><span>{{ after < 0 ? 'صار له' : 'يبقى عليه' }}</span><b :class="after < 0 ? 'ok' : ''">{{ money(Math.abs(after)) }}</b></div></div>
+      <div class="field pay-account"><span class="label" id="return-summary">ملخّص الإرجاع</span><dl class="pay-summary" aria-labelledby="return-summary">
+        <div><dt>كان عليه (هذه الفاتورة)</dt><dd>{{ money(d.outstanding) }}</dd></div><div><dt>يُنقص الإرجاع</dt><dd>{{ money(amount) }}</dd></div>
+        <div><dt>{{ after < 0 ? 'صار له' : 'يبقى عليه' }}</dt><dd :class="{ok: after < 0}">{{ money(Math.abs(after)) }}</dd></div>
+      </dl></div>
       <template v-if="after < -0.005"><b class="rt-q">الـ {{ money(-after) }} الزائدة له:</b>
         <label class="rt-opt" :class="{on: keep}"><input type="radio" :value="true" v-model="keep"><span><b>تبقى رصيدًا له عندنا</b><small>تُخصم من طلبه القادم.</small></span></label>
         <label class="rt-opt" :class="{on: keep === false}"><input type="radio" :value="false" v-model="keep"><span><b>رددتها له</b>
-          <span v-if="keep === false" class="stk-modes"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></span></span></label></template>
+        </span></label>
+        <div v-if="keep === false" class="field"><span class="label">طريقة الردّ</span>
+          <div class="pay-methods" role="group" aria-label="طريقة الردّ"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></div>
+        </div></template>
       <div class="field"><label for="rt-r">السبب</label><input id="rt-r" class="input" v-model="reason" placeholder="مثلًا: خطأ في الطباعة"></div></template>
     <p v-if="frac" class="err" role="alert">هذه الوحدة لا تقبل الكسور: اكتب عددًا صحيحًا.</p>
     </div></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !confirmReady">تسجيل الإرجاع</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !confirmReady">تسجيل الإرجاع</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
 // The amount for a supplier must be positive and cannot exceed the invoice balance.
@@ -6515,17 +6616,25 @@ const SupplierPaySheet = {
   },
   components: { Icon },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="spay-title"><form class="sheet form2 sp-pay-sheet" @submit.prevent="save">
-    <div class="sh-head"><div><h2 id="spay-title">دفع للمورد</h2><span class="muted">{{ o.supplier_name }}<template v-if="o.ref"> · {{ o.ref }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
-    <div class="f2-body"><div class="f2-main">
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="spay-title"><form class="sheet form2 aligned-form dialog-surface sp-pay-sheet" @submit.prevent="save">
+    <div class="sh-head"><span class="pay-icon"><Icon name="wallet" :size="19"/></span><div><h2 id="spay-title">دفع للمورد</h2><span class="muted">{{ o.supplier_name }}<template v-if="o.ref"> · {{ o.ref }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
+    <div class="f2-body solo"><div class="f2-main">
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-      <div class="field f2-amt"><label for="sp-a">المبلغ</label><input data-amount inputmode="text" id="sp-a" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="!!problem" :aria-describedby="problem ? 'sp-problem' : null"><span v-if="problem" id="sp-problem" class="error-text">{{ problem }}</span></div>
-      <div class="field"><label for="sp-mode">طريقة الدفع</label><select id="sp-mode" class="input" v-model="mode" :disabled="busy || !modes.length" required>
-        <option value="" disabled>{{ modes.length ? 'اختر الطريقة' : 'لا توجد طرق دفع مفعّلة' }}</option>
-        <option v-for="m in modes" :key="m.value" :value="m.value">{{ m.label }}</option></select></div>
-    </div>
-    <aside class="f2-side"><div><span class="k">عليك له</span><span class="v bad">{{ money(left) }}</span></div><div><span class="k">يبقى بعد الدفع</span><span class="v" :class="left - out > 0.005 ? 'bad' : 'ok'">{{ money(Math.max(0, left - out)) }}</span></div></aside></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !!problem || !mode">تسجيل الدفع</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+      <div class="field f2-amt"><label for="sp-a">المبلغ</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="sp-a" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="!!problem" :aria-describedby="problem ? 'sp-problem' : null"><span class="pay-currency" aria-hidden="true">دج</span></div><span v-if="problem" id="sp-problem" class="error-text">{{ problem }}</span></div>
+      <div class="field"><span class="label" id="sp-mode">طريقة الدفع</span>
+        <div v-if="modes.length" class="pay-methods" role="group" aria-labelledby="sp-mode">
+          <button v-for="m in modes" :key="m.value" type="button" :aria-pressed="mode === m.value" :disabled="busy" @click="mode = m.value">{{ m.label }}</button>
+        </div>
+        <p v-else class="muted">لا توجد طرق دفع مفعّلة</p>
+      </div>
+      <div class="field pay-account"><span class="label" id="sp-pay-summary">ملخّص الحساب</span>
+        <dl class="pay-summary" aria-labelledby="sp-pay-summary">
+          <div><dt>عليك له</dt><dd>{{ money(left) }}</dd></div>
+          <div class="pay-result"><dt>يبقى بعد الدفع</dt><dd aria-live="polite">{{ money(Math.max(0, left - out)) }}</dd></div>
+        </dl>
+      </div>
+    </div></div>
+    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !!problem || !mode">تسجيل الدفع</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
 // an amount typed by hand: spaces and thousands separators are ignored; a comma followed by 1–2 digits at the end is the decimal mark (100,50)
@@ -6565,15 +6674,15 @@ const OutsourceSheet = {
   },
   components: { Icon },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet form2" @submit.prevent="save">
-    <div class="sh-head"><div><h2>عند مورد</h2><span class="muted">{{ opts.title }} · {{ opts.column }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="outsource-title"><form class="sheet form2 aligned-form dialog-surface" @submit.prevent="save">
+    <div class="sh-head"><span class="pay-icon"><Icon name="factory" :size="19"/></span><div><h2 id="outsource-title">عند مورد</h2><span class="muted">{{ opts.title }} · {{ opts.column }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body solo"><div class="f2-main">
       <div v-if="err" class="alert error">{{ err }}</div>
       <div class="field"><label for="os-s">المورد</label><select id="os-s" class="input" v-model="supplier"><option value="">—</option><option v-for="x in list" :key="x.name" :value="x.name">{{ x.supplier_name }}</option></select></div>
-      <div class="field f2-amt"><label for="os-a">التكلفة المقدّرة</label><input data-amount inputmode="text" id="os-a" class="input num" v-model="amount" placeholder="0"></div>
+      <div class="field f2-amt"><label for="os-a">التكلفة المقدّرة</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="os-a" class="input num" v-model="amount" placeholder="0"><span class="pay-currency" aria-hidden="true">دج</span></div></div>
       <div class="field"><label for="os-n">ملاحظة</label><input id="os-n" class="input" v-model="note" placeholder="مثلًا: طباعة أوفست 1000 نسخة"></div>
     </div></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !(moneyValue(amount) >= 0.005)">تسجيل التكلفة</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !(moneyValue(amount) >= 0.005)">تسجيل التكلفة</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
 const MaterialsSheet = {
@@ -6599,7 +6708,7 @@ const MaterialsSheet = {
     return { rows, busy, err, close, short, submit, uom, choose, left, num, setPer, ready, skip, opts: props.opts };
   },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true"><form class="sheet form2 mt-sheet" @submit.prevent="submit"><div class="sh-head"><div><h2>مواد هذا الطلب</h2><span v-if="opts.title" class="muted">{{ opts.title }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="materials-title"><form class="sheet form2 aligned-form dialog-surface mt-sheet" @submit.prevent="submit"><div class="sh-head"><span class="pay-icon"><Icon name="box" :size="19"/></span><div><h2 id="materials-title">مواد هذا الطلب</h2><span v-if="opts.title" class="muted">{{ opts.title }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
     <div v-if="err" class="alert error">{{ err }}</div>
     <div v-for="(r, k) in rows" :key="k" class="mt-line">
       <div class="mt-what"><b>{{ r.line || r.item_name }}</b><span class="muted">{{ r.area ? (r.size ? r.size + ' · ' : '') + num(r.area) + ' م²' + (r.waste ? ' + تالف ' + num(r.waste) + '%' : '') : r.ask ? num(r.base) + ' قطعة' + (+r.per > 1 ? ' ÷ ' + r.per + ' في الورقة' : '') : 'من وصفة الخدمة' }}</span>
@@ -6608,7 +6717,8 @@ const MaterialsSheet = {
       <span v-else class="mt-mat">{{ r.item_name }}</span>
       <label class="mt-q"><input class="input num" inputmode="decimal" v-model="r.qty" :aria-label="'كمية ' + r.item_name"><span>{{ uom(r.uom) }}</span></label>
       <span v-if="r.item_code" class="muted mt-left" :class="{'bd-late': short(r) || left(r) < 0}">{{ left(r) < 0 ? 'لا يكفي — المتوفر ' + num(r.on_hand) : 'يبقى ' + num(left(r)) }}</span></div>
-    <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || !ready">خصم المواد</button><button type="button" class="cl-btn" @click="close">لاحقًا</button><span class="spacer"></span><button type="button" class="cl-link" :disabled="busy" @click="skip">لم يُستهلك من المخزون</button></div>
+    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !ready">خصم المواد</button><button type="button" class="cl-btn" @click="close">لاحقًا</button><span class="spacer"></span>
+      <button type="button" class="cl-link" :disabled="busy" aria-label="لم يُستهلك من المخزون" @click="skip"><span class="mt-skip-full">لم يُستهلك من المخزون</span><span class="mt-skip-short" aria-hidden="true">بلا خصم</span></button></div>
   </form></div>`,
 };
 const RecipesCard = {
@@ -6808,7 +6918,7 @@ const CalcPage = {
     </div>
     </div>
     <Teleport to="body">
-    <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="calc-request-title"><form ref="dialog" class="sheet form2 operations-dialog calc-request" @submit.prevent="submitOrder"><div class="sh-head"><div><h2 id="calc-request-title">{{ sheet.kind === 'devis' ? 'إنشاء عرض سعر' : 'إنشاء طلب' }}</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="!!busy"><Icon name="x" :size="18"/></button></div>
+    <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="calc-request-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog calc-request" @submit.prevent="submitOrder"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="file" :size="19"/></span><div><h2 id="calc-request-title">{{ sheet.kind === 'devis' ? 'إنشاء عرض سعر' : 'إنشاء طلب' }}</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="!!busy"><Icon name="x" :size="18"/></button></div>
       <div v-if="sheet.error" class="alert error" role="alert">{{ sheet.error }}
         <a v-if="sheet.order" :href="'/atelier/order/' + encodeURIComponent(sheet.order)" @click.prevent="go('/order/' + encodeURIComponent(sheet.order))">فتح الطلب المسجّل</a></div>
       <div class="field"><label for="calc-cust">العميل</label><select id="calc-cust" class="input" :disabled="!!sheet.order || !!busy" v-model="sheet.customer" @change="pickCustomer"><option value="">زبون نقدي</option><option v-for="x in customers" :key="x.name" :value="x.name">{{ x.customer_name }}</option></select></div>
@@ -7244,7 +7354,7 @@ const StockPage = {
 
     </div>
     <Teleport to="body">
-    <div v-if="bill" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!bill.busy && (bill = null)" @keydown.esc.stop="!bill.busy && (bill = null)" role="dialog" aria-modal="true" aria-labelledby="stock-bill-title"><form ref="dialog" class="sheet form2 operations-dialog operations-bill" @submit.prevent="saveBill"><div class="sh-head"><h2 id="stock-bill-title">شراء من مورد</h2><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="bill.busy" @click="bill = null"><Icon name="x" :size="18"/></button></div>
+    <div v-if="bill" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!bill.busy && (bill = null)" @keydown.esc.stop="!bill.busy && (bill = null)" role="dialog" aria-modal="true" aria-labelledby="stock-bill-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog operations-bill" @submit.prevent="saveBill"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="invoice" :size="19"/></span><h2 id="stock-bill-title">شراء من مورد</h2><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="bill.busy" @click="bill = null"><Icon name="x" :size="18"/></button></div>
       <div v-if="bill.err" class="alert error" role="alert">{{ bill.err }}</div>
       <div class="stk-g3"><div class="field"><label for="bl-s">المورد</label><select id="bl-s" class="input" v-model="bill.supplier"><option value="" disabled>{{ suppliers.length ? 'اختر المورد' : 'لا موردين بعد' }}</option><option v-for="x in suppliers" :key="x.name" :value="x.name">{{ x.supplier_name }}</option></select>
           <button type="button" class="cl-link" style="align-self:flex-start;font-size:12px" @click="quickSupplierBill">+ مورد جديد</button></div>
@@ -7257,18 +7367,22 @@ const StockPage = {
           <td class="n" data-caption="المجموع"><b>{{ money((+String(l.n).replace(',', '.') || 0) * (moneyValue(l.price) || 0)) }}</b></td>
           <td><button v-if="bill.lines.length > 1" type="button" class="cl-btn icon sm" aria-label="حذف السطر" @click="bill.lines.splice(k, 1)">×</button></td></tr></tbody></table>
       <button type="button" class="cl-link" style="align-self:flex-start" @click="bill.lines.push({item_code: '', n: '', price: ''})">+ مادة أخرى</button>
-      <div class="stk-bltax"><span>TVA على الفاتورة</span><div class="seg" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="+bill.tva === t" @click="bill.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
-      <template v-if="+bill.tva"><div class="stk-bltot sub"><span>خارج الرسم</span><b>{{ money(billNet) }}</b></div><div class="stk-bltot sub"><span>TVA {{ bill.tva }}% (قابلة للخصم)</span><b>{{ money(billTax) }}</b></div></template>
-      <div class="stk-bltot"><span>{{ +bill.tva ? 'المجموع مع الرسم' : 'المجموع' }}</span><b>{{ money(billTotal) }}</b></div>
+      <div class="field"><span class="label">TVA على الفاتورة</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="+bill.tva === t" @click="bill.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
+      <div class="field pay-account"><span class="label" id="bill-summary">ملخّص الفاتورة</span>
+        <dl class="pay-summary" aria-labelledby="bill-summary">
+          <template v-if="+bill.tva"><div><dt>خارج الرسم</dt><dd>{{ money(billNet) }}</dd></div><div><dt>TVA {{ bill.tva }}% (قابلة للخصم)</dt><dd>{{ money(billTax) }}</dd></div></template>
+          <div class="pay-result"><dt>{{ +bill.tva ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd>{{ money(billTotal) }}</dd></div>
+        </dl>
+      </div>
       <div class="stk-pay"><div class="stk-g3"><div class="field"><label for="bl-p">دفعت الآن</label><div class="stk-suf"><input data-amount inputmode="text" id="bl-p" class="input" v-model="bill.paid"><em>دج</em></div></div>
-          <div class="field stk-span2"><label>الطريقة</label><div class="stk-modes"><button type="button" :aria-pressed="billPaid === 0" @click="setBillDebt">آجل</button><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="billPaid > 0 && bill.mode === m.value" :disabled="!(billPaid > 0)" @click="bill.mode = m.value">{{ m.label }}</button></div></div></div>
-        <p class="stk-payres"><template v-if="billPaid > 0">يخرج <b>{{ money(billPaid) }}</b><template v-if="bill.mode"> ({{ modeLabel(bill.mode) }})</template></template><template v-else-if="billPaid === 0">لا يخرج شيء الآن</template>
-          <template v-if="billPaid !== null && billTotal - billPaid > 0.005"> · يبقى دين للمورد <b class="warn">{{ money(billTotal - billPaid) }}</b></template><template v-else-if="billPaid > 0 && billPaid === billTotal"> · لا يبقى دين</template></p>
-        <div v-if="billPaid !== null && billTotal - billPaid > 0.005" class="field" style="max-width:220px"><label for="bl-due">يُدفع قبل (اختياري)</label><input id="bl-due" class="input" type="date" v-model="bill.due"></div></div>
+          <div class="field"><span class="label">الطريقة</span><div class="pay-methods" role="group" aria-label="طريقة الدفع"><button type="button" :aria-pressed="billPaid === 0" @click="setBillDebt">آجل</button><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="billPaid > 0 && bill.mode === m.value" :disabled="!(billPaid > 0)" @click="bill.mode = m.value">{{ m.label }}</button></div></div></div>
+        <div v-if="billPaid !== null" class="field"><span class="label">أثر الدفع</span><p class="stk-payres"><template v-if="billPaid > 0">يخرج <b>{{ money(billPaid) }}</b><template v-if="bill.mode"> ({{ modeLabel(bill.mode) }})</template></template><template v-else>لا يخرج شيء الآن</template>
+          <template v-if="billTotal - billPaid > 0.005"> · يبقى دين للمورد <b class="warn">{{ money(billTotal - billPaid) }}</b></template><template v-else-if="billPaid > 0 && billPaid === billTotal"> · لا يبقى دين</template></p></div>
+        <div v-if="billPaid !== null && billTotal - billPaid > 0.005" class="field"><label for="bl-due">يُدفع قبل (اختياري)</label><input id="bl-due" class="input" type="date" v-model="bill.due"></div></div>
       <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="bill.busy || !billTotal">تسجيل الشراء</button><button type="button" class="cl-btn" :disabled="bill.busy" @click="bill = null">إلغاء</button></div>
     </form></div>
 
-    <div v-if="closing" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!closing.busy && (closing = null)" @keydown.esc.stop="!closing.busy && (closing = null)" role="dialog" aria-modal="true" aria-labelledby="stock-cycle-title"><form ref="dialog" class="sheet form2 operations-dialog" @submit.prevent="confirmClose"><div class="sh-head"><div><h2 id="stock-cycle-title">انتهت {{ closing.d ? closing.d.pack : '' }} — {{ closing.item.item_name }}</h2>
+    <div v-if="closing" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!closing.busy && (closing = null)" @keydown.esc.stop="!closing.busy && (closing = null)" role="dialog" aria-modal="true" aria-labelledby="stock-cycle-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="confirmClose"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span><div><h2 id="stock-cycle-title">انتهت {{ closing.d ? closing.d.pack : '' }} — {{ closing.item.item_name }}</h2>
         <span v-if="closing.d" class="muted">من {{ date(closing.d.since) }} إلى اليوم. فتحت الجديدة؟ هذه نتيجة المنتهية:</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="closing = null" :disabled="closing.busy"><Icon name="x" :size="18"/></button></div>
       <div v-if="closing.err" class="alert error">{{ closing.err }}</div>
       <div v-if="!closing.d && !closing.err" class="muted">جارٍ الحساب…</div>
@@ -7282,10 +7396,10 @@ const StockPage = {
         <p v-if="!(closing.d.closed > 0)" class="alert warn">لا {{ closing.d.pack }} مغلقة مسجّلة. صحّح العدد من «جرد» أو سجّل شراءً أولًا.</p></template>
       <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="!closing.d || closing.busy || !(closing.d.closed > 0)">تأكيد — فتحت الجديدة</button><button type="button" class="cl-btn" @click="closing = null" :disabled="closing.busy">إلغاء</button></div>
     </form></div>
-    <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="stock-editor-title"><form ref="dialog" class="sheet form2 operations-dialog" @submit.prevent="submit"><div class="sh-head"><h2 id="stock-editor-title">{{ TITLES[sheet.kind] }}<template v-if="sheet.item"> · {{ sheet.item.item_name }}</template></h2><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="busy"><Icon name="x" :size="18"/></button></div>
+    <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="stock-editor-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="submit"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span><h2 id="stock-editor-title">{{ TITLES[sheet.kind] }}<template v-if="sheet.item"> · {{ sheet.item.item_name }}</template></h2><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="busy"><Icon name="x" :size="18"/></button></div>
       <div v-if="err" class="alert error">{{ err }}</div>
       <template v-if="sheet.kind === 'add' || sheet.kind === 'edit'">
-        <div class="cal2-seg stk-wayseg" role="group" aria-label="نوع المادة"><button v-for="(w, k) in STOCK_WAYS" :key="k" type="button" :aria-pressed="sheet.way === k" :disabled="sheet.kind === 'edit' && sheet.item.has_moves && sheet.way !== k" @click="sheet.way = k">{{ k === 'roll' ? 'لفّة' : k === 'bottle' ? 'قارورة حبر' : 'ورق / قطع' }}</button></div>
+        <div class="field"><span class="label">نوع المادة</span><div class="pay-methods three-options" role="group" aria-label="نوع المادة"><button v-for="(w, k) in STOCK_WAYS" :key="k" type="button" :aria-pressed="sheet.way === k" :disabled="sheet.kind === 'edit' && sheet.item.has_moves && sheet.way !== k" @click="sheet.way = k">{{ k === 'roll' ? 'لفّة' : k === 'bottle' ? 'قارورة حبر' : 'ورق / قطع' }}</button></div></div>
         <div class="field"><label>القسم</label><ListPicker v-model="sheet.section" :list="sections" list-key="stock_sections" empty-label="تلقائي حسب النوع" noun="قسم" title="أقسام المخزون" with-way with-color/></div>
         <template v-if="sheet.way === 'count'"><div class="stk-row3"><div class="field"><label>النوع</label><ListPicker v-model="sheet.ptype" :list="kinds" list-key="paper_kinds" noun="نوع" title="أنواع الورق" placeholder="اختر النوع"/></div>
           <div class="field"><label for="st-g">الوزن غ</label><input id="st-g" class="input" inputmode="decimal" v-model="sheet.gsm" placeholder="135"></div>
@@ -7313,7 +7427,7 @@ const StockPage = {
       </template>
       <template v-else-if="sheet.kind === 'buy'">
         <div v-if="wayOf(sheet.item) === 'roll' && !pack" class="alert warn stk-fix">لم يُحدَّد عرض اللفّة وطولها لهذه المادة. <button type="button" class="cl-link" @click="open('edit', sheet.item)">أكملها الآن</button> لتشتري باللفّة.</div>
-        <div v-if="pack" class="cal2-seg stk-by" role="group" aria-label="الشراء بـ"><button type="button" :aria-pressed="sheet.by !== 'unit'" @click="sheet.by = 'pack'">ب{{ pack.name === 'لفّة' ? 'اللفّة' : 'ال' + pack.name }} ({{ num(pack.qty) }} {{ unitWord }})</button><button type="button" :aria-pressed="sheet.by === 'unit'" @click="sheet.by = 'unit'">ب{{ unitWord === 'م²' ? 'المتر المربع' : 'ال' + unitWord }}</button></div>
+        <div v-if="pack" class="field"><span class="label">الشراء بـ</span><div class="pay-methods" role="group" aria-label="الشراء بـ"><button type="button" :aria-pressed="sheet.by !== 'unit'" @click="sheet.by = 'pack'">ب{{ pack.name === 'لفّة' ? 'اللفّة' : 'ال' + pack.name }} ({{ num(pack.qty) }} {{ unitWord }})</button><button type="button" :aria-pressed="sheet.by === 'unit'" @click="sheet.by = 'unit'">ب{{ unitWord === 'م²' ? 'المتر المربع' : 'ال' + unitWord }}</button></div></div>
         <div class="stk-row2"><div class="field"><label for="st-n">عدد {{ plural(buyWord) }}</label><input id="st-n" class="input" inputmode="decimal" v-model="sheet.n"></div>
           <div class="field"><label for="st-p">سعر {{ buyWord === 'م²' ? 'المتر المربع' : buyWord === 'لفّة' ? 'اللفّة' : 'ال' + buyWord }} (دج)</label><input data-amount inputmode="text" id="st-p" class="input" v-model="sheet.price"></div></div>
         <div v-if="conv && conv.stockQty" class="stk-calc">يُضاف <b>{{ num(conv.stockQty) }} {{ unitWord }}</b><template v-if="per !== 1"> ({{ num(+sheet.n || 0) }} × {{ num(per) }})</template><template v-if="conv.total"><template v-if="per !== 1"> · سعر {{ unitWord }} <b>{{ money(conv.stockRate) }}</b></template> · المجموع <b>{{ money(conv.total) }}</b></template></div>
@@ -7323,7 +7437,7 @@ const StockPage = {
       <template v-else>
         <template v-if="sheet.kind === 'count' && pack">
           <div class="stk-g3"><div class="field"><label for="st-cl">{{ plural(pack.name) }} المغلقة</label><div class="stk-suf"><input id="st-cl" class="input" inputmode="numeric" v-model="sheet.closed"><em>{{ pack.name }}</em></div></div>
-            <div class="field stk-span2"><label>المفتوحة تقريبًا</label><div class="cal2-seg stk-part" role="group" aria-label="المفتوحة"><button v-for="x in [[0, 'لا شيء'], [0.25, 'ربع'], [0.5, 'نصف'], [0.75, 'ثلاثة أرباع'], [1, 'كاملة']]" :key="x[0]" type="button" :aria-pressed="sheet.part === x[0]" @click="sheet.part = x[0]">{{ x[1] }}</button></div></div></div>
+            <div class="field stk-span2"><span class="label">المفتوحة تقريبًا</span><div class="pay-methods" role="group" aria-label="المفتوحة"><button v-for="x in [[0, 'لا شيء'], [0.25, 'ربع'], [0.5, 'نصف'], [0.75, 'ثلاثة أرباع'], [1, 'كاملة']]" :key="x[0]" type="button" :aria-pressed="sheet.part === x[0]" @click="sheet.part = x[0]">{{ x[1] }}</button></div></div></div>
           <div class="stk-calc">الرصيد يصبح <b>≈ {{ qn(sheet.item, counted) }} {{ unitWord }}</b> · كان {{ qn(sheet.item, sheet.item.qty) }}<span class="hint"> — لا تقِس ولا تعدّ: المغلقة فقط، والمفتوحة بالتقدير.</span></div></template>
         <div v-else class="field"><label for="st-qty">{{ sheet.kind === 'count' ? 'الكمية الموجودة الآن' : 'الكمية' }} ({{ unitWord }})</label><input id="st-qty" class="input" inputmode="decimal" v-model="sheet.qty">
           <span class="m">{{ sheet.kind === 'count' ? 'كان ' + num(sheet.item.qty) : 'المتوفر ' + num(sheet.item.qty) }}</span></div>
@@ -7377,7 +7491,7 @@ const AskLayer = {
     });
     return { box, answer, state, done };
   },
-  template: `<dialog ref="box" class="form2 ask-dialog" :class="state.ask?.comparison ? 'ask-comparison-dialog' : 'compact-dialog'" :role="state.ask?.input ? 'dialog' : 'alertdialog'" aria-labelledby="ask-t" :aria-describedby="state.ask?.body ? 'ask-b' : null" @cancel.prevent="done(false)" @click.self="done(false)">
+  template: `<dialog ref="box" class="form2 aligned-form ask-dialog dialog-surface" :class="state.ask?.comparison ? 'ask-comparison-dialog' : 'compact-dialog'" :role="state.ask?.input ? 'dialog' : 'alertdialog'" aria-labelledby="ask-t" :aria-describedby="state.ask?.body ? 'ask-b' : null" @cancel.prevent="done(false)" @click.self="done(false)">
     <form v-if="state.ask" @submit.prevent="done(true)">
       <div class="sh-head ask-h"><span v-if="!state.ask.input" class="ask-ic" :class="state.ask.danger ? 'bad' : 'mute'" aria-hidden="true"><Icon :name="state.ask.kind === 'حذف' ? 'trash' : state.ask.danger ? 'alert' : state.ask.kind === 'أرشفة' ? 'box' : state.ask.kind === 'تسليم' ? 'check' : 'alert'" :size="18"/></span>
         <div v-if="state.ask.comparison" class="ask-comparison-title">
@@ -7393,7 +7507,7 @@ const AskLayer = {
           <span id="ask-comparison-label">أثر الإجراء</span>
           <BeforeAfterTable :rows="state.ask.comparison.rows" labelled-by="ask-comparison-label" :danger="state.ask.danger"/>
         </div>
-        <label v-if="state.ask.input" class="field"><span>{{ state.ask.input }}</span><input class="input" v-model="answer" required maxlength="140"></label>
+        <label v-if="state.ask.input" class="field"><span class="label">{{ state.ask.input }}</span><input class="input" v-model="answer" required maxlength="140"></label>
       </div>
       <div class="sh-foot btn-row"><button id="ask-ok" class="cl-btn" type="submit" :class="state.ask.danger ? 'r3-dng' : 'primary'" :disabled="!!state.ask.input && !answer.trim()">{{ state.ask.ok }}</button><button type="button" class="cl-btn" data-ask-back @click="done(false)">تراجع</button></div>
     </form></dialog>`,
@@ -7661,7 +7775,7 @@ const App = {
     <SupplierPaySheet v-if="state.sheet && state.sheet.type==='spay'" :key="state.sheet.invoice" :opts="state.sheet"/>
     <CancelSheet v-if="state.sheet && state.sheet.type==='cancel'" :key="'cx' + state.sheet.order" :opts="state.sheet"/>
     <ReturnSheet v-if="state.sheet && state.sheet.type==='return'" :key="'rt' + state.sheet.order" :opts="state.sheet"/>
-    <div v-if="state.palette" class="overlay pal-ov" role="dialog" aria-modal="true" aria-label="بحث" @click.self="state.palette = false"><div class="pal-box"><SearchBox :in-palette="true"/></div></div>
+    <div v-if="state.palette" class="overlay pal-ov" role="dialog" aria-modal="true" aria-label="بحث" @click.self="state.palette = false"><div class="pal-box form2 dialog-surface"><header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="search" :size="19"/></span><h2>بحث</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق البحث" @click="state.palette = false"><Icon name="x" :size="18"/></button></header><div class="dialog-message"><SearchBox :in-palette="true"/></div></div></div>
     <PartialSheet v-if="state.sheet && state.sheet.type==='partial'" :key="'pd' + state.sheet.order" :opts="state.sheet"/>
     <OpeningSheet v-if="state.sheet && state.sheet.type==='opening'" :key="'op' + state.sheet.party" :opts="state.sheet"/>
     <div v-if="state.subsheet" class="subsheet-layer"><PaymentSheet v-if="state.subsheet.type === 'payment'" :opts="state.subsheet"/><ItemSheet v-else :opts="state.subsheet"/></div>
