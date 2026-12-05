@@ -101,13 +101,35 @@ const state = reactive({
   collapsed: !!store.get("atelier.sidebarCollapsed"), rev: 0,
 });
 watch(() => state.collapsed, (v) => store.set("atelier.sidebarCollapsed", v));
-function go(path) {
-  history.pushState({}, "", BASE + (path === "/" ? "" : path));
-  state.path = location.pathname; state.query = new URLSearchParams(location.search);
-  window.scrollTo(0, 0);
-  document.getElementById("main")?.focus({ preventScroll: true });
+let guardNavigation = null;
+let routeIndex = history.state?.atelierRouteIndex ?? 0;
+let restoringRoute = false;
+history.replaceState({ ...history.state, atelierRouteIndex: routeIndex }, "");
+function syncRoute() {
+  state.path = location.pathname;
+  state.query = new URLSearchParams(location.search);
 }
-window.addEventListener("popstate", () => { state.path = location.pathname; state.query = new URLSearchParams(location.search); });
+function go(path) {
+  const proceed = () => {
+    history.pushState({ atelierRouteIndex: ++routeIndex }, "", BASE + (path === "/" ? "" : path));
+    syncRoute();
+    window.scrollTo(0, 0);
+    document.getElementById("main")?.focus({ preventScroll: true });
+  };
+  if (!guardNavigation?.(proceed)) proceed();
+}
+window.addEventListener("popstate", (event) => {
+  if (restoringRoute) { restoringRoute = false; return; }
+  const nextIndex = event.state?.atelierRouteIndex;
+  const distance = Number.isInteger(nextIndex) ? nextIndex - routeIndex : 0;
+  if (distance && guardNavigation?.(() => history.go(distance))) {
+    restoringRoute = true;
+    history.go(-distance);
+    return;
+  }
+  routeIndex = nextIndex ?? 0;
+  syncRoute();
+});
 window.addEventListener("online", () => (state.online = true));
 window.addEventListener("offline", () => (state.online = false));
 if (window.visualViewport) {
@@ -245,6 +267,7 @@ const ICONS = {
   out: "M12 5v14M6 13l6 6 6-6",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM21 21l-4.3-4.3",
   back: "M9 6l6 6-6 6",
+  next: "M15 6l-6 6 6 6",
   chev: "M15 6l-6 6 6 6",
   down: "M6 9l6 6 6-6",
   up: "M6 15l6-6 6 6",
@@ -3036,7 +3059,7 @@ const SimpleCustomers = {
           </div>
           <div class="cp-acts btn-row" role="group" aria-label="إجراءات ملف العميل">
             <button v-if="state.boot.can.order" type="button" class="cl-btn primary" @click="newOrderFor(d)"><Icon name="plus" :size="16"/>طلب جديد</button>
-            <button v-if="state.boot.can.payment" type="button" class="cl-btn" @click="pay">استلمت دفعة</button>
+            <button v-if="state.boot.can.payment" type="button" class="cl-btn" data-g="cust-pay" @click="pay">استلمت دفعة</button>
             <div v-if="d.balance !== undefined" class="cl-pop-host c4-statement">
               <button type="button" class="cl-btn c4-stl" aria-label="كشف الحساب" :aria-expanded="stOpen" @click.stop="stOpen = !stOpen; pmenu = false; phOpen = false"><Icon name="file" :size="16"/><span>كشف الحساب</span></button>
               <div v-if="stOpen" class="cl-pop cp-stpop" @click.stop>
@@ -3454,7 +3477,7 @@ const BoxPage = {
   template: `
   <div class="page bx bx2 workspace-page">
     <div class="stk-head ph2"><div class="ph-title"><h1>صندوقي</h1><span v-if="s.data" class="ph-meta">{{ s.data.name }} · {{ s.data.since ? 'منذ آخر تسليم ' + when(s.data.since) : 'لم تسلّم بعد' }}</span></div><span class="spacer"></span>
-      <button v-if="s.data" type="button" class="cl-btn primary" :disabled="!!s.data.pending || !(s.data.balance > 0)" @click="open">سلّمت الصندوق</button></div>
+      <button v-if="s.data" type="button" class="cl-btn primary" data-g="box-handover" :disabled="!!s.data.pending || !(s.data.balance > 0)" @click="open">سلّمت الصندوق</button></div>
     <div v-if="s.error" class="alert error" style="margin:16px 24px">{{ s.error }}</div>
     <div v-else-if="s.data" class="bx2-body">
       <div v-if="s.data.pending" class="alert warn">سلّمت {{ money(s.data.pending.counted) }} {{ when(s.data.pending.at) }} — بانتظار تأكيد المدير.</div>
@@ -4631,11 +4654,11 @@ function useSettingsForm(id, read, reset, save, own) {
   return form;
 }
 const SETTINGS_GROUPS = [
-  ["المطبعة", [["setup", "check", "معالج التجهيز"], ["profile", "printer", "بيانات المطبعة"], ["docs", "invoice", "الوثائق والضريبة"], ["import", "file", "استيراد من Excel"]]],
-  ["العمل", [["team", "users", "الفريق والحسابات"], ["columns", "grid", "أعمدة اللوحة"], ["statuses", "tag", "الحالات والوسوم"], ["calendar", "calendar", "التقويم"],
+  ["المطبعة", [["profile", "printer", "بيانات المطبعة"], ["docs", "invoice", "الوثائق والضريبة"], ["setup", "check", "معالج التجهيز"]]],
+  ["فريق العمل والطلبات", [["team", "users", "الفريق والحسابات"], ["columns", "grid", "أعمدة اللوحة"], ["statuses", "tag", "الحالات والوسوم"], ["calendar", "calendar", "التقويم"],
     ["prices", "tag", "الخدمات والأسعار"], ["lists", "grid", "القوائم"]]],
   ["المال", [["funds", "wallet", "الدفع والصناديق"], ["year", "calendar", "السنة المالية والإقفال"]]],
-  ["النظام", [["alerts", "bell", "التنبيهات"], ["mail", "invoice", "البريد"], ["folders", "file", "المجلدات"], ["backup", "box", "النسخ الاحتياطي"]]],
+  ["النظام والبيانات", [["alerts", "bell", "التنبيهات"], ["mail", "invoice", "البريد"], ["folders", "file", "المجلدات"], ["import", "file", "استيراد من Excel"], ["backup", "box", "النسخ الاحتياطي"]]],
 ];
 // settings search: what people type, and where it lives
 const SETTINGS_INDEX = [
@@ -4646,7 +4669,10 @@ const SETTINGS_INDEX = [
   ["أعمدة اللوحة عمود التسليم لون حد", "columns", "أعمدة اللوحة"], ["الحالات الوسوم En attente", "statuses", "الحالات والوسوم"],
   ["التقويم الحد اليومي العطلة الجمعة السبت", "calendar", "التقويم"], ["خدمة سعر الأفراد المؤسسات قائمة الأسعار", "prices", "الخدمات والأسعار"],
   ["وحدات البيع م² سم² قطعة تصنيفات الأوسام مواعيد التسليم أنواع التكلفة الأدوار", "lists", "القوائم"],
-  ["الصناديق طرق الدفع كاش بريدي موب CCP تحويل صك الرصيد الافتتاحي", "funds", "الدفع والصناديق"],
+  ["صندوق الصندوق الصناديق طرق الدفع كاش بريدي موب CCP تحويل صك", "funds", "الدفع والصناديق"],
+  ["رصيد افتتاحي الرصيد الافتتاحي", "funds", "الرصيد الافتتاحي"],
+  ["معالج تجهيز المطبعة الخطوات", "setup", "تجهيز المطبعة"],
+  ["السنة المالية الإقفال إغلاق السنة الميزانية", "year", "السنة المالية والإقفال"],
   ["استيراد Excel نقل العملاء الموردين المواد الأسعار ديون سابقة", "import", "استيراد من Excel"], ["التنبيهات الجرس إسناد ذكر المواعيد", "alerts", "التنبيهات"], ["البريد SMTP رسالة تجريبية", "mail", "البريد"],
   ["المجلدات مجلد العميل البطاقة D:", "folders", "المجلدات"], ["النسخ الاحتياطي نسخة تحميل", "backup", "النسخ الاحتياطي"],
 ];
@@ -4865,26 +4891,26 @@ const SetupPanel = {
 // ------------------------------------------------------------------ first-login tour: the real screen, one button at a time
 const TOURS = {
   manager: [
-    { route: "/", sel: [".mp"], t: "ملخص الصباح", x: "كل صباح هنا: ما يُسلَّم اليوم، المتأخر، الديون، وقرارات تنتظرك. اضغط أي سطر لتفتح ما يخصه." },
-    { route: "/", sel: ["[data-tour=new-order]"], t: "طلب جديد", x: "كل عمل يبدأ من هنا: تختار العميل، تكتب ما يطلبه وسعره، وتسجّل التسبيق إن دفع." },
-    { route: "/", sel: [".tb-cols"], t: "لوحة الطلبات", x: "كل طلب بطاقة. تنتقل البطاقة من عمود إلى آخر كلما تقدّم العمل، وعمود التسليم يُنشئ الفاتورة." },
+    { route: "/today", sel: [".home-title h1"], t: "الرئيسية", x: "هنا تسليمات اليوم والمتأخر والإجراءات المطلوبة. اضغط على عمل لفتح بطاقته." },
+    { route: "/orders", sel: ["[data-tour=new-order]"], t: "طلب جديد", x: "كل عمل يبدأ من هنا: تختار العميل، تكتب ما يطلبه وسعره، وتسجّل التسبيق إن دفع." },
+    { route: "/orders", sel: [".tb-cols"], t: "لوحة الطلبات", x: "كل طلب بطاقة. تنتقل البطاقة من عمود إلى آخر كلما تقدّم العمل، وعمود التسليم يُنشئ الفاتورة." },
     { sel: ["[data-tour=nav-customers]"], t: "العملاء", x: "دين كل عميل وكشف حسابه، ومنه تسجّل «استلمت دفعة»." },
     { sel: ["[data-tour=nav-money]"], t: "المال", x: "الصناديق والمصاريف والتحويلات، وكل حركة دخلت أو خرجت." },
     { sel: ["[data-tour=nav-settings]"], t: "الإعدادات", x: "بيانات المطبعة، الفريق وكلمات السر، الأسعار، ومعالج التجهيز." },
     { sel: ["[data-tour=nav-help]"], t: "الدليل", x: "إن نسيت شيئًا: كل مهمة خطوة بخطوة، ومنه تعيد هذه الجولة متى شئت." },
   ],
   sales: [
-    { route: "/", sel: ["[data-tour=new-order]"], t: "طلب جديد", x: "كل عمل يبدأ من هنا: تختار العميل، تكتب ما يطلبه وسعره، وتسجّل التسبيق إن دفع." },
-    { route: "/", sel: [".tb-cols .tc2", ".tb-cols"], t: "البطاقة", x: "كل طلب بطاقة. اضغطها لترى البنود والملفات والتعليقات، أو لتسجّل دفعة." },
+    { route: "/orders", sel: ["[data-tour=new-order]"], t: "طلب جديد", x: "كل عمل يبدأ من هنا: تختار العميل، تكتب ما يطلبه وسعره، وتسجّل التسبيق إن دفع." },
+    { route: "/orders", sel: [".tb-cols .tc2", ".tb-cols"], t: "البطاقة", x: "كل طلب بطاقة. اضغطها لترى البنود والملفات والتعليقات، أو لتسجّل دفعة." },
     { sel: ["[data-tour=nav-customers]"], t: "العملاء", x: "ابحث عن العميل، ثم «استلمت دفعة» لتسجيل ما دفعه. منه أيضًا كشف حسابه." },
     { sel: ["[data-tour=nav-box]"], t: "صندوقي", x: "ما قبضته نقدًا اليوم. آخر اليوم: عُدّ المال ثم «سلّمت الصندوق» للمدير." },
-    { route: "/", sel: [".search", ".cl-search"], t: "البحث", x: "اكتب اسم عميل أو رقم طلب أو فاتورة. ومن أي صفحة: Ctrl+K." },
+    { route: "/orders", sel: [".search", ".cl-search"], t: "البحث", x: "اكتب اسم عميل أو رقم طلب أو فاتورة. ومن أي صفحة: Ctrl+K." },
     { sel: ["[data-tour=nav-help]"], t: "الدليل", x: "إن نسيت شيئًا: كل مهمة خطوة بخطوة، ومنه تعيد هذه الجولة متى شئت." },
   ],
   worker: [
-    { route: "/", sel: [".tb-cols"], t: "لوحة الطلبات", x: "كل طلب بطاقة في عمود حسب مرحلته. البطاقات المسندة إليك تحمل حرف اسمك." },
-    { route: "/", sel: [".tb-cols .tc2", ".tb-cols"], t: "البطاقة", x: "اضغطها لترى البنود والمقاسات والملفات. أضف ملفك أو صورة العمل أو تعليقًا." },
-    { route: "/", sel: [".tb-cols .tc2-more", ".tb-cols .tc2", ".tb-cols"], t: "نقل البطاقة", x: "عند انتهائك: اسحب البطاقة إلى العمود التالي، أو من هذه القائمة ← «نقل إلى»." },
+    { route: "/orders", sel: [".tb-cols"], t: "لوحة الطلبات", x: "كل طلب بطاقة في عمود حسب مرحلته. البطاقات المسندة إليك تحمل حرف اسمك." },
+    { route: "/orders", sel: [".tb-cols .tc2", ".tb-cols"], t: "البطاقة", x: "اضغطها لترى البنود والمقاسات والملفات. أضف ملفك أو صورة العمل أو تعليقًا." },
+    { route: "/orders", sel: [".tb-cols .tc2-more", ".tb-cols .tc2", ".tb-cols"], t: "نقل البطاقة", x: "عند انتهائك: اسحب البطاقة إلى العمود التالي، أو من هذه القائمة ← «نقل إلى»." },
     { sel: ["[data-tour=nav-help]"], t: "الدليل", x: "إن نسيت شيئًا: كل مهمة خطوة بخطوة، ومنه تعيد هذه الجولة متى شئت." },
   ],
 };
@@ -5487,53 +5513,124 @@ const ProjectsPage = {
   </div>`,
 };
 const GuidePage = {
+  components: { Icon },
   setup() {
-    const all = ref([]), shots = ref({}), q = ref(""), cur = ref(null), lit = ref(0), menu = ref(false);
-    const norm = (x) => String(x || "").toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْ]/g, "");
-    const text = (s) => [s.task, s.title, s.desc, ...(s.walk || []).map((w) => w.t + " " + w.d), ...s.body.map((b) => (Array.isArray(b[1]) ? b[1].flat().join(" ") : b[1]))].join(" ");
-    const mine = (s) => state.boot.role === "manager" || (s.roles || []).includes(state.boot.role === "sales" ? "sales" : "worker");
-    onMounted(async () => { [all.value, shots.value] = await Promise.all([loadGuide(), loadShots()]);
-      const want = state.query.get("s"), from = state.query.get("from");
-      const hit = all.value.find((s) => s.id === want) || (from && all.value.find((s) => s.page.includes(from) && mine(s)));
-      cur.value = (hit || all.value.find((s) => s.id === "start")).id; });
-    const list = computed(() => { const t = norm(q.value.trim()); return all.value.filter((s) => mine(s) && (!t || norm(text(s)).includes(t))); });
-    const groups = computed(() => { const m = new Map(); for (const s of list.value) { if (!m.has(s.group)) m.set(s.group, []); m.get(s.group).push(s); } return [...m.entries()]; });
-    const sec = computed(() => all.value.find((s) => s.id === cur.value));
-    const shot = computed(() => sec.value?.walk && shots.value[sec.value.id]);
-    const open = (id) => { cur.value = id; lit.value = 0; menu.value = false; window.scrollTo(0, 0); };
-    const near = computed(() => { const l = list.value.some((s) => s.id === cur.value) ? list.value : all.value, i = l.findIndex((s) => s.id === cur.value);
-      return { prev: i > 0 ? l[i - 1] : null, next: i >= 0 && i < l.length - 1 ? l[i + 1] : null }; });
-    const forWho = (s) => "لمن: " + ((s.roles || []).length === 3 ? "الجميع" : s.who || "");
-    const parts = (t) => String(t).split(/(«[^»]+»)/).filter(Boolean).map((x) => (x.startsWith("«") ? { k: x } : { t: x }));
-    const showMe = () => { const s = sec.value; if (!s?.walk) return;
-      state.tour = { i: 0, steps: s.walk.map((w, n) => ({ route: s.shot.path, open: s.shot.open, sel: [w.sel], t: w.t, x: w.d })) }; };
-    const printAll = () => { document.body.classList.add("gd-printing"); setTimeout(() => { window.print(); document.body.classList.remove("gd-printing"); }, 50); };
-    const tourAgain = () => { go("/"); setTimeout(startTour, 400); };
-    return { all, q, cur, groups, sec, shot, lit, menu, open, near, forWho, parts, showMe, printAll, tourAgain, guideAsset, go };
+    const all = ref([]), shots = ref({}), q = ref(""), cur = ref(null), group = ref("");
+    const lit = ref(0), printing = ref(false), pending = ref(true), failed = ref(false), content = ref(null);
+    const role = tourRole();
+    const mine = (s) => role === "manager" || s.roles.includes(role);
+    const allowed = computed(() => all.value.filter(mine));
+    const categories = computed(() => [...new Set(allowed.value.map((s) => s.group))]);
+    const quickIds = role === "worker" ? ["worker", "board", "search", "faq"] : ["order", "payments", "partial", "docs"];
+    const quick = computed(() => quickIds.map((id) => allowed.value.find((s) => s.id === id)).filter(Boolean));
+    const articleIcons = { worker: "users", board: "grid", order: "orders", payments: "wallet", partial: "box", docs: "printer", search: "search", faq: "help" };
+    const norm = (v) => v.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
+    const stepsFor = (s) => (s?.walk || []).filter((w) => !w.roles || w.roles.includes(role));
+    const keywords = { order: "طلب طلبية", payments: "دفع تحصيل قبض دفعة", partial: "تسليم جزئي", docs: "طباعة فاتورة بون", returns: "إرجاع إلغاء مرتجع" };
+    const matches = computed(() => {
+      const terms = norm(q.value.trim()).split(/\s+/).filter(Boolean);
+      if (!terms.length) return allowed.value.filter((s) => s.group === group.value);
+      const results = [];
+      for (const s of allowed.value) {
+        const title = norm([s.task, s.title, s.desc, keywords[s.id] || ""].join(" "));
+        const body = norm([s.group, ...stepsFor(s).map((w) => w.t + " " + w.d), ...s.body.map((b) => [b[1]].flat(Infinity).join(" "))].join(" "));
+        if (terms.every((word) => title.includes(word) || body.includes(word))) results.push({ s, rank: terms.filter((word) => title.includes(word)).length });
+      }
+      return results.sort((a, b) => b.rank - a.rank).map(({ s }) => s);
+    });
+    const sec = computed(() => allowed.value.find((s) => s.id === cur.value));
+    const walk = computed(() => stepsFor(sec.value));
+    const shot = computed(() => sec.value && walk.value.length && walk.value.length === sec.value.walk.length && shots.value[sec.value.id]);
+    const articles = computed(() => printing.value ? allowed.value : sec.value ? [sec.value] : []);
+    const showLibrary = computed(() => !q.value.trim() && !group.value);
+    const load = async () => {
+      pending.value = true; failed.value = false;
+      try {
+        [all.value, shots.value] = await Promise.all([loadGuide(), loadShots()]);
+        const want = state.query.get("s"), from = state.query.get("from");
+        const hit = want ? allowed.value.find((s) => s.id === want)
+          : from && from !== "home" && allowed.value.find((s) => s.page.includes(from));
+        if (hit) cur.value = hit.id;
+      } catch { failed.value = true; }
+      finally { pending.value = false; }
+    };
+    onMounted(load);
+    const retry = () => location.reload();
+    const focusTitle = async () => { await nextTick(); content.value?.querySelector("[data-guide-title]")?.focus(); };
+    const open = (id) => { cur.value = id; lit.value = 0; focusTitle(); };
+    const openGroup = (name) => { group.value = name; cur.value = null; q.value = ""; focusTitle(); };
+    const parts = (v) => String(v).split(/(«[^»]+»)/).filter(Boolean).map((x) => (x.startsWith("«") ? { k: x } : { t: x }));
+    const target = (s) => s.id === "board" && role !== "manager" ? "/orders" : s.go;
+    const showMe = () => {
+      const { shot } = sec.value;
+      state.tour = { i: 0, steps: walk.value.map((w) => ({ route: shot.path, open: shot.open, sel: [w.sel], t: w.t, x: w.d })) };
+    };
+    const printAll = async () => {
+      printing.value = true;
+      document.body.classList.add("gd-printing");
+      await nextTick();
+      try { window.print(); }
+      finally { printing.value = false; document.body.classList.remove("gd-printing"); }
+    };
+    const tourAgain = () => startTour();
+    return { articles, quick, articleIcons, categories, content, cur, q, group, matches, sec, walk, shot, lit, pending, failed, retry, open, openGroup, focusTitle, showLibrary, parts, stepsFor, printing, showMe, printAll, tourAgain, target, guideAsset, go };
   },
   template: `
-  <div class="hc workspace-page">
-    <aside class="hc-side" :class="{open: menu}">
-      <div class="hc-brand"><b>مركز المساعدة</b><button type="button" class="hc-menu" :aria-expanded="menu" @click="menu = !menu">كل المقالات ▾</button></div>
-      <input class="input hc-q" v-model="q" placeholder="ابحث: إرجاع، G50، كلمة السر…" aria-label="بحث في المساعدة">
-      <nav class="hc-list" aria-label="المقالات"><template v-for="g in groups" :key="g[0]"><div class="hc-g">{{ g[0] }}</div>
-        <a v-for="s in g[1]" :key="s.id" href="#" class="hc-a" :class="{on: s.id === cur}" :aria-current="s.id === cur ? 'page' : null" @click.prevent="open(s.id)">{{ s.task }}</a></template>
-        <p v-if="!groups.length" class="m hc-none">لا نتائج. جرّب كلمة أخرى.</p></nav>
-      <div class="hc-side-foot"><button type="button" class="cl-link" @click="tourAgain">الجولة التعريفية</button><button type="button" class="cl-link" @click="printAll">طباعة الدليل</button></div>
-    </aside>
-    <section class="hc-main" aria-label="مقالات دليل رقمي">
-      <article v-for="s in all" :key="s.id" class="hc-art" :class="{shown: sec && s.id === sec.id}">
+  <div class="workspace-page reference-page">
+    <header class="reference-head">
+      <h1>دليل العمل</h1>
+      <label class="cl-search reference-search"><Icon name="search" :size="17"/><input type="search" v-model="q" @input="cur = null" aria-label="بحث في الدليل" placeholder="ابحث عن مهمة، مثل تسليم أو دفعة"></label>
+    </header>
+    <p v-if="pending" class="ws-loading" role="status">جارٍ تحميل الدليل…</p>
+    <div v-else-if="failed" class="reference-error alert error" role="alert">تعذّر تحميل الدليل. <button type="button" class="cl-btn sm" @click="retry">إعادة المحاولة</button></div>
+    <div v-else class="reference-layout">
+      <aside class="reference-nav">
+        <nav aria-label="موضوعات الدليل">
+          <button type="button" :aria-pressed="!q.trim() && !group && !cur" @click="openGroup('')">مهام يومية</button>
+          <button v-for="name in categories" :key="name" type="button" :aria-pressed="!q.trim() && (sec ? sec.group === name : group === name)" @click="openGroup(name)">{{ name }}</button>
+        </nav>
+        <details class="reference-extra">
+          <summary>خيارات الدليل</summary>
+          <button type="button" class="cl-link" @click="tourAgain">الجولة التعريفية</button>
+          <button type="button" class="cl-link" @click="printAll">طباعة الدليل</button>
+        </details>
+      </aside>
+      <section ref="content" class="hc-main reference-content" aria-label="مقالات دليل رقمي">
+        <div v-if="!printing && !sec && showLibrary" class="reference-card">
+          <h2 tabindex="-1" data-guide-title>ماذا تريد أن تنجز؟</h2>
+          <div class="guide-quick">
+            <a v-for="s in quick" :key="s.id" :href="'/atelier/help?s=' + s.id" @click.prevent="open(s.id)">
+              <span class="reference-icon"><Icon :name="articleIcons[s.id]" :size="19"/></span>
+              <span><b>{{ s.task }}</b><small>{{ s.desc }}</small></span>
+            </a>
+          </div>
+          <details class="guide-start"><summary>أستخدم رقمي لأول مرة</summary>
+            <a class="reference-row" href="/atelier/help?s=start" @click.prevent="open('start')">أبدأ مع رقمي <Icon name="next" :size="16"/></a>
+            <a class="reference-row" href="/atelier/help?s=phone" @click.prevent="open('phone')">أفتح رقمي من هاتفي <Icon name="next" :size="16"/></a>
+          </details>
+        </div>
+        <div v-else-if="!printing && !sec" class="reference-card">
+          <h2 tabindex="-1" data-guide-title>{{ q.trim() ? 'نتائج البحث' : group }}</h2>
+          <p v-if="!matches.length" role="status">لا توجد نتائج. جرّب اسم الشاشة أو الإجراء.</p>
+          <a v-for="s in matches" :key="s.id" class="reference-row" :href="'/atelier/help?s=' + s.id" @click.prevent="open(s.id)">
+            <span><b>{{ s.task }}</b><small>{{ s.desc }}</small></span><Icon name="next" :size="16"/>
+          </a>
+        </div>
+        <button v-if="sec && !printing" class="cl-link reference-back" type="button" @click="cur = null; focusTitle()">العودة إلى {{ q.trim() ? 'نتائج البحث' : group || 'المهام اليومية' }}</button>
+      <article v-for="s in articles" :key="s.id" class="hc-art" :class="{shown: sec && s.id === sec.id}">
         <div class="hc-crumb">مركز المساعدة · {{ s.group }}</div>
-        <h1>{{ s.task }}</h1>
+        <h2 tabindex="-1" data-guide-title>{{ s.task }}</h2>
         <p class="hc-lead">{{ s.desc }}</p>
-        <div class="btn-row hc-acts"><button v-if="s.walk" type="button" class="cl-btn primary" @click="showMe">أرني على الشاشة</button>
-          <button v-if="s.go" type="button" class="cl-btn" @click="go(s.go)">افتح الشاشة</button><span class="hc-meta">{{ forWho(s) }}</span></div>
-        <div v-if="s.walk && sec && s.id === sec.id" class="hc-walk" :class="{noshot: !shot}">
-          <ol class="hc-steps"><li v-for="(w, n) in s.walk" :key="n" :class="{on: lit === n}" tabindex="0" @mouseenter="lit = n" @focus="lit = n" @click="lit = n">
-            <span class="hc-n">{{ n + 1 }}</span><div><b>{{ w.t }}</b><p>{{ w.d }}</p></div></li></ol>
+        <div class="btn-row hc-acts"><button v-if="walk.length" type="button" class="cl-btn primary" @click="showMe">أرني على الشاشة</button>
+          <button v-if="target(s)" type="button" class="cl-btn" @click="go(target(s))">افتح الشاشة</button></div>
+        <div v-if="walk.length && !printing" class="hc-walk" :class="{noshot: !shot}">
+          <ol class="hc-steps"><li v-for="(w, n) in walk" :key="n">
+            <button v-if="shot" type="button" :aria-pressed="lit === n" @click="lit = n"><span class="hc-n">{{ n + 1 }}</span><span><b>{{ w.t }}</b><span class="guide-step-text">{{ w.d }}</span></span></button>
+            <div v-else class="guide-step-static"><span class="hc-n">{{ n + 1 }}</span><div><b>{{ w.t }}</b><p>{{ w.d }}</p></div></div></li></ol>
           <figure v-if="shot" class="hc-shot"><img :src="guideAsset(s.id + '.png')" :alt="s.task" loading="lazy" width="1280" height="760">
             <template v-for="(pt, n) in shot.points" :key="n"><button v-if="pt" type="button" class="hc-hs" :class="{on: lit === n}" :style="{left: pt[0] + '%', top: pt[1] + '%'}" :aria-label="'الخطوة ' + (n + 1)" @mouseenter="lit = n" @click="lit = n">{{ n + 1 }}</button></template></figure>
         </div>
+        <ol v-if="printing && stepsFor(s).length" class="hc-ol"><li v-for="w in stepsFor(s)" :key="w.t"><b>{{ w.t }}</b> · {{ w.d }}</li></ol>
         <div class="hc-body">
           <template v-for="(b, i) in s.body" :key="i">
             <div v-if="b[0] === 'ex'" class="hc-ex"><span>مثال</span>{{ b[1] }}</div>
@@ -5546,10 +5643,9 @@ const GuidePage = {
             <dl v-else-if="b[0] === 'dl'" class="hc-dl"><template v-for="e in b[1]" :key="e[0]"><dt>{{ e[0] }}</dt><dd>{{ e[1] }}</dd></template></dl>
           </template>
         </div>
-        <nav v-if="sec && s.id === sec.id" class="hc-next" aria-label="التنقل"><a v-if="near.prev" href="#" @click.prevent="open(near.prev.id)">السابق<b>→ {{ near.prev.task }}</b></a><span v-else></span>
-          <a v-if="near.next" href="#" class="nx" @click.prevent="open(near.next.id)">التالي<b>{{ near.next.task }} ←</b></a></nav>
       </article>
-    </section>
+      </section>
+    </div>
   </div>`,
 };
 const SettingsPage = {
@@ -5559,18 +5655,44 @@ const SettingsPage = {
     onMounted(load);
     const forms = reactive(new Map()); provide("stForms", forms);
     const dirtyForms = computed(() => [...forms.values()].filter((x) => x.dirty));
-    const tab = ref({ board: "columns" }[props.start || state.query.get("tab")] || props.start || state.query.get("tab") || "profile");
-    const sq = ref("");
-    const norm = (x) => String(x || "").toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
-    const sres = computed(() => { const q = norm(sq.value.trim()); if (!q) return [];
-      const title = Object.fromEntries(SETTINGS_GROUPS.flatMap((g) => g[1].map((x) => [x[0], x[2]])));
-      return SETTINGS_INDEX.filter((x) => norm(x[0] + " " + x[2]).includes(q)).slice(0, 6).map((x) => ({ tab: x[1], sec: x[2], page: title[x[1]] })); });
-    const goSearch = (x) => { sq.value = ""; if (dirtyForms.value.length && x.tab !== tab.value) { leaveTo.value = x.tab; return; } tab.value = x.tab; nextTick(() => { const el = [...document.querySelectorAll(".st2-lbl b, .st2-body h3, .st2-body b")].find((b) => b.textContent.trim() === x.sec);
-      if (el) { el.scrollIntoView({ block: "center" }); const g = el.closest(".st2-grp") || el.parentElement; g?.classList.add("st2-hl"); setTimeout(() => g?.classList.remove("st2-hl"), 1800); g?.querySelector("input, select, textarea")?.focus(); } }); };
+    const start = props.start || state.query.get("tab");
+    const groupOf = (id) => SETTINGS_GROUPS.find((g) => g[1].some(([key]) => id === key));
+    const tab = ref(start === "board" ? "columns" : groupOf(start) ? start : null);
+    const group = ref(groupOf(tab.value)?.[0] || SETTINGS_GROUPS[0][0]);
+    const entries = computed(() => SETTINGS_GROUPS.find(([name]) => name === group.value)[1]);
+    const sq = ref(""), body = ref(null), heading = ref(null);
+    const norm = (x) => x.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
+    const sres = computed(() => {
+      const terms = norm(sq.value.trim()).split(/\s+/).filter(Boolean);
+      if (!terms.length) return [];
+      const titles = Object.fromEntries(SETTINGS_GROUPS.flatMap((g) => g[1].map(([id, , title]) => [id, title])));
+      return SETTINGS_INDEX.filter(([words, id, section]) => terms.every((word) => norm(words + " " + section + " " + titles[id]).includes(word)))
+        .map(([, tab, sec]) => ({ tab, sec, page: titles[tab] }));
+    });
+    const focusSection = async (section, keywords = "") => {
+      await nextTick();
+      const label = section && [...(body.value?.querySelectorAll(".st2-lbl b, h3, b") || [])].find((el) => el.textContent.trim() === section);
+      if (!label) { heading.value?.focus(); return; }
+      const area = label.closest(".st2-grp") || label.parentElement;
+      area.scrollIntoView({ block: "center" });
+      area.classList.add("st2-hl");
+      setTimeout(() => area.classList.remove("st2-hl"), 1800);
+      const terms = norm(keywords.trim()).split(/\s+/).filter(Boolean);
+      const match = terms.length && [...area.querySelectorAll("label")].find((el) =>
+        terms.every((word) => norm(el.textContent).includes(word)));
+      const field = match?.querySelector("input:not([type=file]), select, textarea");
+      (field || area.querySelector("input:not([type=file]), select, textarea, button"))?.focus({ preventScroll: true });
+    };
     // what a workshop still needs before official invoices
     const READY = [["name_ar", "الاسم"], ["phone", "الهاتف"], ["address", "العنوان"], ["logo", "الشعار"], ["rc", "RC"], ["nif", "NIF"]];
     const ready = computed(() => { const done = READY.filter((x) => String(p[x[0]] || "").trim()); return { items: READY.map((x) => ({ label: x[1], ok: done.includes(x) })), pct: Math.round(done.length / READY.length * 100), missing: READY.length - done.length }; });
-    const navFlag = (k) => (!s.data ? "" : k === "profile" && ready.value.missing ? "ناقص " + ready.value.missing : k === "mail" && !s.data.email?.configured ? "dot" : k === "backup" && !(s.data.backups || []).length ? "dot" : "");
+    const navFlag = (key) => {
+      if (!s.data) return "";
+      if (key === "profile" && ready.value.missing) return "ناقص " + ready.value.missing;
+      if (key === "mail" && !s.data.email?.configured) return "غير مهيّأ";
+      if (key === "backup" && !s.data.backups?.length) return "لا نسخ";
+      return "";
+    };
     const p = reactive({}), docs = reactive({}), alerts = reactive({});
     watch(() => s.data, (v) => { if (v) { Object.assign(p, v.profile); Object.assign(docs, v.docs); Object.assign(alerts, v.alerts); } });
     const busy = ref(null), err = ref(null);
@@ -5617,7 +5739,8 @@ const SettingsPage = {
     const backup = () => run("backup", async () => { s.data.backups = await call("backup_now", {}, true); }, "أُنشئت نسخة احتياطية");
     const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.round(b / 1024) + " KB");
     const sample = computed(() => { const net = 18000, tax = docs.tva ? net * (+docs.tva_rate || 0) / 100 : 0; return { net, tax, total: net + tax }; });
-    const preview = ref(false);
+    const preview = ref(false), previewClose = ref(null);
+    watch(preview, async (open) => { if (open) { await nextTick(); previewClose.value?.focus(); } });
     const mail = reactive({ email_id: "", smtp_server: "", smtp_port: 587, security: "tls", login_id: "", password: "" }), mailTo = ref("");
     watch(() => s.data, (v) => { if (v && v.email) Object.assign(mail, { ...v.email, password: "" }); }, { immediate: true });
     const MAIL_PRESETS = [["Gmail", "smtp.gmail.com", 587, "tls"], ["Outlook", "smtp.office365.com", 587, "tls"], ["Yahoo", "smtp.mail.yahoo.com", 465, "ssl"]];
@@ -5640,14 +5763,40 @@ const SettingsPage = {
     const loaded = (v) => JSON.parse(JSON.stringify(v));
     let base = {};
     const own = [["profile", p, saveProfile], ["docs", docs, saveDocs], ["alerts", alerts, saveAlerts], ["mail", mail, saveMail], ["folders", fold, saveFolders]];
-    const ownForms = own.map(([id, obj, fn]) => useSettingsForm("own:" + id, () => obj, () => Object.assign(obj, base[id] || {}), async () => { await fn(); return !err.value; }, forms));
+    const ownForms = own.map(([id, obj, fn]) => useSettingsForm("own:" + id, () => obj, () => Object.assign(obj, base[id] || {}), async () => {
+      await fn();
+      if (err.value) return false;
+      base[id] = loaded(obj);
+      return true;
+    }, forms));
     watch(() => s.data, () => nextTick(() => { own.forEach(([id, obj]) => (base[id] = loaded(obj))); ownForms.forEach((x) => x?.clean()); }));
     const saving2 = ref(false);
     const saveAll = async () => { saving2.value = true; try { for (const x of dirtyForms.value) { if (!(await x.save())) return false; } return true; } finally { saving2.value = false; } };
     const undoAll = async () => { for (const x of dirtyForms.value) await x.reset(); };
-    const leaveTo = ref(null);
-    const switchTab = (t) => { if (t === tab.value) return; if (dirtyForms.value.length) { leaveTo.value = t; return; } tab.value = t; };
-    const leave = async (how) => { const t = leaveTo.value; leaveTo.value = null; if (how === "save" && !(await saveAll())) return; if (how === "drop") await undoAll(); tab.value = t; };
+    const leaveTo = ref(null), stayButton = ref(null);
+    watch(leaveTo, async (next) => { if (next) { await nextTick(); stayButton.value?.focus(); } });
+    const guard = (proceed) => {
+      if (!dirtyForms.value.length && !saving2.value && !busy.value) return false;
+      if (dirtyForms.value.length && !saving2.value && !busy.value) leaveTo.value = proceed;
+      return true;
+    };
+    const navigate = (proceed) => { if (!guard(proceed)) proceed(); };
+    const openTab = (id, section, keywords) => {
+      const show = () => {
+        tab.value = id; group.value = groupOf(id)[0]; sq.value = "";
+        focusSection(section, keywords);
+      };
+      if (tab.value === id) show(); else navigate(show);
+    };
+    const openGroup = (name) => navigate(() => { group.value = name; tab.value = null; sq.value = ""; focusSection(); });
+    const goSearch = (result) => openTab(result.tab, result.sec, sq.value);
+    const leave = async (how) => {
+      const proceed = leaveTo.value;
+      leaveTo.value = null;
+      if (how === "save" && !(await saveAll())) return;
+      if (how === "drop") await undoAll();
+      proceed?.();
+    };
     // changed-field highlight: each field remembers its saved value; a field that differs is tinted until saved or undone
     const valOf = (el) => (el.type === "checkbox" || el.type === "radio" ? String(el.checked) : el.value);
     const FIELDS = ".st2-body input:not([type=search]):not([type=file]), .st2-body select, .st2-body textarea";
@@ -5658,34 +5807,55 @@ const SettingsPage = {
     watch([tab, () => s.data], () => setTimeout(markOrig, 350));
     onMounted(() => setTimeout(markOrig, 900));
     const onUnload = (e) => { if (dirtyForms.value.length) { e.preventDefault(); e.returnValue = ""; } };
-    onMounted(() => window.addEventListener("beforeunload", onUnload)); onBeforeUnmount(() => window.removeEventListener("beforeunload", onUnload));
-    return { onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, switchTab, leave, sq, sres, goSearch, ready, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, preview, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
+    onMounted(() => { guardNavigation = guard; window.addEventListener("beforeunload", onUnload); });
+    onBeforeUnmount(() => {
+      if (guardNavigation === guard) guardNavigation = null;
+      window.removeEventListener("beforeunload", onUnload);
+    });
+    return { keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, preview, previewClose, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
       LIST_DEFS, addToTeam, renameFund, setMode, newFund, newMode, addFund, removeFund, addMode, removeMode, backup, size, sample, fig, ago, state, go };
   },
   template: `
-  <div class="cl st2 workspace-page">
-    <nav class="st2-nav" aria-label="أقسام الإعدادات">
-      <div class="st2-search"><Icon name="search" :size="15"/><input v-model="sq" placeholder="ابحث في الإعدادات" aria-label="ابحث في الإعدادات" @keydown.enter.prevent="sres[0] && goSearch(sres[0])"></div>
-      <div v-if="sq.trim()" class="st2-res"><button v-for="x in sres" :key="x.tab + x.sec" type="button" @click="goSearch(x)">{{ x.sec }}<small>{{ x.page }}</small></button>
-        <span v-if="!sres.length" class="muted">لا نتيجة.</span></div>
-      <select class="input st2-msel" :value="tab" aria-label="قسم الإعدادات" @change="switchTab($event.target.value)">
-        <optgroup v-for="g in SETTINGS_GROUPS" :key="g[0]" :label="g[0]"><option v-for="x in g[1]" :key="x[0]" :value="x[0]">{{ x[2] }}</option></optgroup></select>
-      <template v-for="g in SETTINGS_GROUPS" :key="g[0]">
-        <span class="st2-group">{{ g[0] }}</span>
-        <button v-for="x in g[1]" :key="x[0]" type="button" :aria-current="tab === x[0] ? 'page' : null" @click="switchTab(x[0])"><Icon :name="x[1]" :size="17"/>{{ x[2] }}
-          <span v-if="navFlag(x[0]) === 'dot'" class="st2-dot" title="يحتاج انتباهًا"></span><span v-else-if="navFlag(x[0])" class="st2-flag">{{ navFlag(x[0]) }}</span></button>
-      </template>
-    </nav>
-    <div class="cl-main">
-      <header class="cl-head st2-head">
-        <div class="cl-head-row"><div style="min-width:0"><h1>{{ meta.title }}</h1></div><span class="spacer"></span>
-          <button v-if="tab === 'profile' || tab === 'docs'" type="button" class="cl-btn" @click="preview = true"><Icon name="file" :size="16"/>معاينة الفاتورة</button>
-          <button v-if="tab === 'prices' && state.boot.can.prices" type="button" class="cl-btn primary" @click="state.sheet = {type: 'item'}"><Icon name="plus" :size="16"/>خدمة جديدة</button>
-</div>
-      </header>
-      <div v-if="s.loading && !s.data" class="ws-loading">جارٍ التحميل…</div>
-      <div v-else-if="s.error" class="alert error" style="margin:20px 32px">{{ s.error }}</div>
-      <div v-else class="st2-body" @input="onEdit" @change="onEdit">
+  <div class="st2 workspace-page reference-page settings-reference">
+    <header class="reference-head">
+      <div><h1>إعدادات المطبعة</h1><p>بيانات المطبعة والفريق وطريقة العمل</p></div>
+      <div class="reference-searchbox">
+        <label class="cl-search reference-search"><Icon name="search" :size="17"/><input type="search" v-model="sq" placeholder="ابحث عن إعداد، مثل الهاتف أو الصندوق" aria-label="ابحث في الإعدادات" @keydown.enter.prevent="sres[0] && goSearch(sres[0])" @keydown.esc="sq = ''"></label>
+        <div v-if="sq.trim()" class="reference-results">
+          <button v-for="x in sres" :key="x.tab + x.sec" type="button" class="reference-row" @click="goSearch(x)">
+            <span><b>{{ x.sec }}</b><small v-if="x.page !== x.sec">{{ x.page }}</small></span><Icon name="next" :size="16"/>
+          </button>
+          <p v-if="!sres.length" role="status">لا توجد نتائج.</p>
+        </div>
+      </div>
+    </header>
+    <div class="reference-layout">
+      <aside class="reference-nav">
+        <nav aria-label="أقسام الإعدادات">
+          <button v-for="[name] in SETTINGS_GROUPS" :key="name" type="button" :aria-pressed="group === name" @click="openGroup(name)">{{ name }}</button>
+        </nav>
+      </aside>
+      <section class="reference-content settings-content" aria-label="محتوى الإعدادات">
+        <div v-if="!tab" class="reference-card">
+          <h2 ref="heading" tabindex="-1">{{ group }}</h2>
+          <button v-for="[id, icon, title] in entries" :key="id" type="button" class="reference-row" @click="openTab(id)">
+            <span class="reference-icon"><Icon :name="icon" :size="18"/></span>
+            <span><b>{{ title }}</b><small>{{ settingsMeta[id][1] }}</small></span>
+            <small v-if="navFlag(id)" class="reference-flag">{{ navFlag(id) }}</small>
+            <Icon name="next" :size="16"/>
+          </button>
+        </div>
+        <template v-else>
+          <header class="reference-card settings-detail-head">
+            <button type="button" class="cl-link reference-back" @click="openGroup(group)">العودة إلى {{ group }}</button>
+            <div class="settings-detail-title"><div><h2 ref="heading" tabindex="-1">{{ meta.title }}</h2><p>{{ meta.desc }}</p></div>
+              <button v-if="tab === 'profile' || tab === 'docs'" type="button" class="cl-btn" @click="preview = true"><Icon name="file" :size="16"/>معاينة الفاتورة</button>
+              <button v-if="tab === 'prices' && state.boot.can.prices" type="button" class="cl-btn primary" @click="state.sheet = {type: 'item'}"><Icon name="plus" :size="16"/>خدمة جديدة</button>
+            </div>
+          </header>
+          <div v-if="!s.data && !s.error" class="ws-loading" role="status">جارٍ التحميل…</div>
+          <div v-else-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
+          <div v-else ref="body" class="st2-body" :inert="saving2" @input="onEdit" @change="onEdit">
         <div v-if="err" class="alert error" role="alert">{{ err }}</div>
 
         <div v-if="tab === 'profile'" class="st2-ready"><b>جاهزية المطبعة</b><span class="st2-rbar"><i :style="{width: ready.pct + '%'}"></i></span><b>{{ ready.pct }}%</b>
@@ -5842,7 +6012,7 @@ const SettingsPage = {
 
         <YearPanel v-else-if="tab === 'year'"/>
         <ImportPanel v-else-if="tab === 'import'"/>
-        <SetupPanel v-else-if="tab === 'setup'" @open="tab = $event"/>
+        <SetupPanel v-else-if="tab === 'setup'" @open="openTab"/>
         <div v-else-if="tab === 'backup'" class="st2-card">
           <div class="st2-grp"><div class="st2-lbl"><b>النسخ الاحتياطي</b><span>نسخة كاملة من البيانات والملفات. احفظ نسخة خارج الجهاز من حين لآخر.</span></div>
             <div class="st2-fields"><button type="button" class="cl-btn primary" style="align-self:flex-start" :disabled="busy === 'backup'" @click="backup">{{ busy === 'backup' ? 'جارٍ إنشاء النسخة…' : 'إنشاء نسخة الآن' }}</button>
@@ -5850,11 +6020,14 @@ const SettingsPage = {
               <span v-if="!s.data.backups.length" class="muted">لا نسخ بعد.</span></div></div>
         </div>
       </div>
+        </template>
+      </section>
     </div>
 
-    <div v-if="preview" class="overlay tm-overlay" @click.self="preview = false">
+    <Teleport to="body">
+    <div v-if="preview" class="overlay tm-overlay settings-overlay" @keydown.tab="keepDialogFocus" @click.self="preview = false" @keydown.esc.stop="preview = false">
       <div class="st2-preview dialog-surface" role="dialog" aria-modal="true" aria-label="معاينة الفاتورة">
-        <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="invoice" :size="19"/></span><h2>معاينة الفاتورة</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="preview = false"><Icon name="x" :size="18"/></button></header>
+        <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="invoice" :size="19"/></span><h2>معاينة الفاتورة</h2><button ref="previewClose" type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="preview = false"><Icon name="x" :size="18"/></button></header>
         <div class="st-paper" style="box-shadow:none;margin:18px">
           <div class="st-ph"><div><b class="st-pn">{{ p.name_ar || 'اسم المطبعة' }}</b><span v-if="p.name_fr" dir="ltr">{{ p.name_fr }}</span><span v-if="p.address || p.city">{{ [p.address, p.city].filter(Boolean).join('، ') }}</span>
               <span v-if="p.phone" dir="ltr">{{ p.phone }}<template v-if="p.phone2"> · {{ p.phone2 }}</template></span>
@@ -5870,17 +6043,20 @@ const SettingsPage = {
         </div>
       </div>
     </div>
+    </Teleport>
     <div v-if="dirtyForms.length" class="st2-savebar" role="status">لديك {{ dirtyForms.length === 1 ? 'تغيير غير محفوظ' : 'تغييرات غير محفوظة في ' + dirtyForms.length + ' أقسام' }}
-      <button type="button" class="cl-btn sm st2-ghost" :disabled="saving2" @click="undoAll">تراجع</button><button type="button" class="cl-btn primary sm" :disabled="saving2" @click="saveAll">{{ saving2 ? 'جارٍ الحفظ…' : 'حفظ' }}</button></div>
-    <div v-if="leaveTo" class="overlay tm3-confirm tb-confirm" role="alertdialog" aria-modal="true" aria-labelledby="st-leave-h" @click.self="leaveTo = null">
+      <button type="button" class="cl-btn sm st2-ghost" :disabled="saving2" @click="undoAll">تراجع</button><button type="button" class="cl-btn primary sm" :disabled="saving2" @click="saveAll">{{ saving2 ? 'جارٍ الحفظ…' : 'حفظ التغييرات' }}</button></div>
+    <Teleport to="body">
+    <div v-if="leaveTo" class="overlay tm3-confirm tb-confirm settings-overlay" @keydown.tab="keepDialogFocus" role="alertdialog" aria-modal="true" aria-labelledby="st-leave-h" @click.self="leaveTo = null" @keydown.esc.stop="leaveTo = null">
       <div class="tm3-cbox form2 aligned-form dialog-surface">
         <header class="sh-head"><span class="pay-icon"><Icon name="alert" :size="19"/></span><h2 id="st-leave-h">تغييرات غير محفوظة</h2>
           <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="leaveTo = null"><Icon name="x" :size="18"/></button></header>
         <div class="dialog-message"><p>لم تحفظ تعديلاتك في هذا القسم. ماذا تريد قبل الانتقال؟</p></div>
         <footer class="sh-foot btn-row"><button type="button" class="cl-btn primary" @click="leave('save')">حفظ والانتقال</button>
-          <button type="button" class="cl-btn danger" @click="leave('drop')">تجاهل</button><button type="button" class="cl-btn" @click="leaveTo = null">البقاء</button></footer>
+          <button type="button" class="cl-btn danger" @click="leave('drop')">تجاهل</button><button type="button" ref="stayButton" class="cl-btn" @click="leaveTo = null">البقاء</button></footer>
       </div>
     </div>
+    </Teleport>
   </div>`,
 };
 
@@ -7715,7 +7891,7 @@ const App = {
       <a v-for="n in SECTION_NAV.filter(n => !['machines', 'team'].includes(n.key) && (!n.need || state.boot.can[n.need]))" :key="n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+n.path" @click.prevent="go(n.path)"
         :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ t(n.label) }}</span></a>
       <div class="spacer"></div>
-      <a class="nav" data-tour="nav-help" :class="{active: route.name==='help'}" href="/atelier/help" @click.prevent="go('/help?from=' + route.name)"><Icon name="help"/><span class="lbl">الدليل</span></a>
+      <a class="nav" data-tour="nav-help" :class="{active: route.name==='help'}" href="/atelier/help" @click.prevent="go(route.name === 'help' ? '/help' : '/help?from=' + route.name)"><Icon name="help"/><span class="lbl">الدليل</span></a>
       <a v-if="state.boot.can.prices" class="nav" data-tour="nav-settings" :class="{active: route.name==='settings'}" href="/atelier/settings" @click.prevent="go('/settings')"><Icon name="gear"/><span class="lbl">{{ t('nav_settings') }}</span></a>
       <div class="side-size desktop-only"><span>حجم العرض</span><SizeControl cls="who-out"/></div>
       <div class="who-row"><span class="who-av">{{ initials(state.boot.full_name) }}</span><span class="who-txt"><span class="who-name">{{ state.boot.full_name }}</span><span class="who-role">{{ state.boot.can.prices ? t('role_manager') : 'موظف' }}</span></span>
