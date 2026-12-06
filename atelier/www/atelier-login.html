@@ -27,6 +27,18 @@
         <button id="go" type="submit" class="btn">دخول</button>
         <div class="help">ليس لديك حساب؟ يضيفك مدير المطبعة من «الإعدادات ← الفريق».</div>
       </form>
+      <button type="button" class="link auth-guide-open" aria-haspopup="dialog">جولة تسجيل الدخول</button>
+      <dialog class="auth-guide" aria-label="جولة تسجيل الدخول">
+        <form method="dialog">
+          <h2>جولة تسجيل الدخول</h2>
+          <ol>
+            <li><b>البريد الإلكتروني</b><p>أدخل البريد الذي سجّله مدير المطبعة لحسابك.</p></li>
+            <li><b>كلمة السر</b><p>أدخل كلمة سر حسابك. إن نسيتها، اكتب البريد أولًا ثم اختر «نسيت كلمة السر؟».</p></li>
+            <li><b>الدخول</b><p>اختر «تذكّرني» على جهازك الشخصي عند الحاجة، ثم اضغط «دخول».</p></li>
+          </ol>
+          <button type="submit" class="btn">تم</button>
+        </form>
+      </dialog>
     </div>
     <div class="foot"><span>© {{ year }} رقمي</span></div>
   </section>
@@ -59,6 +71,7 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
+  document.querySelector(".auth-guide-open").addEventListener("click", () => document.querySelector(".auth-guide").showModal());
   const next = new URLSearchParams(location.search).get("redirect-to") || "/atelier";
   const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/atelier";
   const say = (text, ok) => { const m = $("msg"); m.textContent = text; m.className = "msg " + (ok ? "ok" : "err"); m.hidden = !text; };

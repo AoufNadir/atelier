@@ -6589,3 +6589,21 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .hc-steps li.gp-first::before { flex: 0 0 100%; width: 100%; }
 .hc-steps li.gp-first > * { flex: 1 1 0; min-width: 0; }
 .tour-bub { max-height: calc(100vh - 24px); overflow-y: auto; }
+
+/* Contextual help uses the browser's top layer so it also works over native dialogs. */
+.ctx-help.cl-btn { font: 700 16px/1 Cairo, sans-serif; color: var(--primary); inline-size: 34px; min-inline-size: 34px; padding: 0; flex: none; margin-inline: 4px; }
+.ctx-help-float { margin-block: 4px; }
+.overlay > .ctx-help-float { position: absolute; inset: 10px auto auto 56px; z-index: 1; }
+.ctx-guide { position: fixed; inset: 0; box-sizing: border-box; border: 0; margin: 0; padding: 0; width: 100%; height: 100%; max-width: none; max-height: none; overflow: hidden; background: transparent; color: var(--ink); }
+.ctx-guide::backdrop { background: transparent; }
+.ctx-guide .tour-hole { transition: none; }
+.ctx-bubble { width: min(350px, calc(100vw - 24px)); top: 12px; left: 12px; max-height: calc(100vh - 24px); }
+.ctx-bubble .gt-head { font-size: 13px; }
+.ctx-bubble .tour-row { justify-content: flex-end; gap: 6px; }
+.ctx-bubble .ctx-action { margin-block: 0 10px; color: var(--primary); }
+
+@media print { .ctx-help { display: none !important; } }
+.sh-head:has(> .ctx-help) > .ctx-help { order: 1; margin-inline-start: auto; }
+.sh-head:has(> .ctx-help) > :is([aria-label^="إغلاق"], .f2-x) { order: 2; margin-inline-start: 0; }
+.od-hd:has(> .ctx-help) > .ctx-help { order: 1; }
+.od-hd:has(> .ctx-help) > .od-x { order: 2; margin-inline-start: 0; }
