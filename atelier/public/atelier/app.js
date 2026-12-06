@@ -1391,6 +1391,7 @@ const BoardPanel = {
     };
     // Ctrl+V anywhere in the window: a copied image or screenshot becomes an attachment
     const onPaste = (e) => {
+      if (state.tour?.cardTour) return;
       const imgs = [...(e.clipboardData?.items || [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
       if (!imgs.length) return;
       e.preventDefault();
@@ -1493,9 +1494,12 @@ const BoardPanel = {
     const addFrom = (it) => { const last = f.lines[f.lines.length - 1]; const l = last && !last.text.trim() ? last : (f.lines.push(newLine()), f.lines[f.lines.length - 1]); pick(l, it); };
     const initialOf = (t) => (String(t || "?").trim()[0] || "?").toUpperCase();
     const folderHint = () => setTimeout(() => toast("إن لم يُفتح المجلد فأداة «فتح المجلد» غير مثبتة على هذا الحاسوب — استعمل «نسخ المسار»"), 1500);
-    // «جولة هذه النافذة»: the sale path from its order stage, on this very window (nothing reopened, nothing saved)
-    const windowTour = () => startGuideTour("sale", 1, { opened: "order-cust" });
-    return { windowTour, recent, purgeIt, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    // Resume at the window stage on the order that is already open.
+    const productionGuide = computed(() => productionGuideId());
+    const windowTour = () => editing.value
+      ? startGuideTour(productionGuide.value, 1, { currentCard: props.edit })
+      : startGuideTour("sale", 1, { opened: "order-cust" });
+    return { windowTour, productionGuide, recent, purgeIt, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
@@ -1509,7 +1513,8 @@ const BoardPanel = {
         <div v-if="editing" class="tk-hd"><div class="tk-no"><small>بون عمل رقم</small><b class="num">{{ ed ? ticketNo(ed.name) : '…' }}</b></div>
           <div class="tk-meta"><h2 id="od-h">{{ ed && ed.title ? ed.title : 'الطلب' }}</h2><span class="m">{{ ed ? ticketMeta : 'جارٍ التحميل…' }}<em v-if="ed && ticketLate"> · متأخر {{ ticketLate }}</em></span></div></div>
         <template v-if="editing && ed">
-          <span class="spacer"></span>
+          <span class="spacer" data-guide-order-ready></span>
+          <button v-if="productionGuide" type="button" class="cl-btn icon od-more" title="جولة هذه النافذة" aria-label="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
           <span class="od-sv" :class="sv" role="status">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'saved' ? '✓ حُفظ' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : '' }}</span>
           <span class="od-pop-host"><button type="button" class="cl-btn icon od-more" aria-label="خيارات البطاقة" :aria-expanded="hdPop === 'more'" @click.stop="hdPop = hdPop === 'more' ? null : 'more'"><Icon name="more" :size="16"/></button>
             <div v-if="hdPop === 'more'" class="tm-pop od-pop mx-pop" @click.stop>
@@ -1610,7 +1615,7 @@ const BoardPanel = {
           </section>
 
           <div class="od-secbar" role="group" aria-label="أقسام إضافية">
-            <button v-for="k in (editing && ed && state.boot.can.finance ? ['desc', 'ck', 'files', 'cost'] : ['desc', 'ck', 'files'])" :key="k" type="button" class="od-sec" :class="{on: isOpen(k), has: secHas(k)}" :aria-pressed="isOpen(k)" @click="toggleSec(k)">
+            <button v-for="k in (editing && ed && state.boot.can.finance ? ['desc', 'ck', 'files', 'cost'] : ['desc', 'ck', 'files'])" :key="k" type="button" class="od-sec" :data-guide-section="k" :class="{on: isOpen(k), has: secHas(k)}" :aria-pressed="isOpen(k)" @click="toggleSec(k)">
               <Icon :name="isOpen(k) ? 'down' : 'plus'" :size="13"/>{{ secLabel(k) }}</button></div>
           <section v-if="isOpen('desc')" class="od-card"><div class="od-ch"><Icon name="file" :size="18"/><b>الوصف</b><button type="button" class="od-fold" aria-label="طي الوصف" title="طي (يبقى المحتوى)" @click="secOpen.desc = false"><Icon name="x" :size="14"/></button><span class="m od-r hint">يظهر في البون والعرض إن فُعّل في الإعدادات</span></div>
             <div class="od-pad"><textarea class="input od-desc" v-model="f.description" rows="3" placeholder="المقاسات، الورق، الكمية، ملاحظات العميل…" aria-label="الوصف"></textarea></div></section>
@@ -1625,7 +1630,7 @@ const BoardPanel = {
                 <input class="input lb-in" :class="{done: c.done}" v-model="c.text" :aria-label="'مهمة ' + (i + 1)"><button type="button" class="lb-del" :aria-label="'حذف ' + c.text" @click="f.checklist.splice(i, 1)"><Icon name="x" :size="14"/></button></div>
               <input class="input lb-in" v-model="newItem" placeholder="+ مهمة جديدة ثم Enter" aria-label="مهمة جديدة" @keydown.enter.prevent="addItem"></div></section>
 
-          <section v-if="isOpen('files')" class="od-card"><div class="od-ch"><Icon name="image" :size="18"/><b>المرفقات</b><button type="button" class="od-fold" aria-label="طي المرفقات" title="طي (يبقى المحتوى)" @click="secOpen.files = false"><Icon name="x" :size="14"/></button><span v-if="uploading" class="m">جارٍ الرفع…</span>
+          <section v-if="isOpen('files')" class="od-card" data-guide-attachments><div class="od-ch"><Icon name="image" :size="18"/><b>المرفقات</b><button type="button" class="od-fold" aria-label="طي المرفقات" title="طي (يبقى المحتوى)" @click="secOpen.files = false"><Icon name="x" :size="14"/></button><span v-if="uploading" class="m">جارٍ الرفع…</span>
               <span class="od-r btn-row"><label class="cl-btn sm"><Icon name="image" :size="14"/>تصوير<input type="file" accept="image/*" capture="environment" class="sr-only" @change="onFiles"></label>
                 <label class="cl-btn sm"><Icon name="plus" :size="14"/>إضافة<input ref="fileIn" type="file" multiple class="sr-only" @change="onFiles"></label></span></div>
             <div class="od-pad">
@@ -1809,7 +1814,7 @@ const BoardCard = {
     return { dragStart, sts, inkOn, labelStyle, dueWord, daysFromToday, money, late, lateDays, cur, stText, urgent, otherLabels, today, left };
   },
   template: `
-  <article class="tc tc2 tc4 board-ticket" :class="{busy, 'drop-before': dropBefore, 'is-late': late, 'is-urgent': urgent}" draggable="true" tabindex="0" @dragstart="dragStart($event)" @dragend="$el.classList.remove('is-dragging')" @click="$emit('open', c)" @keydown.enter.self="$emit('open', c)"
+  <article class="tc tc2 tc4 board-ticket" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" :class="{busy, 'drop-before': dropBefore, 'is-late': late, 'is-urgent': urgent}" draggable="true" tabindex="0" @dragstart="dragStart($event)" @dragend="$el.classList.remove('is-dragging')" @click="$emit('open', c)" @keydown.enter.self="$emit('open', c)"
      @contextmenu.prevent.stop="$emit('menu', c, $event)" @mouseenter="$emit('hover', c)" @mouseleave="$emit('hover', null)" @focus="$emit('hover', c)"
     @dragover.prevent.stop="$emit('dropon', c, false)" @drop.prevent.stop="$emit('dropon', c, true)" :aria-label="c.title + ' — ' + c.customer_name">
     <div class="tc-body">
@@ -2020,6 +2025,8 @@ const Board = {
   props: ["startNew", "openCard"], components: { Icon, BoardCard, BoardPanel, Avatar, TransitionGroup, StatusMenu, SizeControl, MorningPanel },
   setup(props) {
     const { s, load } = useLoad(() => call("board2"));
+    const productionGuide = productionGuideId();
+    const boardTour = () => startGuideTour(productionGuide);
     onMounted(load);
     watch(() => state.rev, load);
     const cfg = computed(() => s.data?.config || { columns: [], labels: [], statuses: [] });
@@ -2388,10 +2395,10 @@ const Board = {
     return { openValue, delCol, sumTick, inkOn, urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
       tplAsk, tplName, tplBusy, saveTpl, BOARD_COLORS, money, me, delAsk, delBusy, doDelete, stMenu, openStatus, pickStatus, fopen, more, openCount, s, load, cfg, labels, mine, label, q, view, cols, panel, open, busy, dragging, over, before, moveTo, drop, dropOn, adding, newTitle, addCard, startAdd,
       newCol, addingCol, addColumn, startCol, archivePaid, paidCount, menu, openMenu, act, photoInput, onPhoto, archive, archTab, showArchive, restore,
-      notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
+      productionGuide, boardTour, notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
   },
   template: `
-  <div class="page tb cb">
+  <div class="page tb cb" :data-guide-board="s.loading && !s.data ? 'loading' : s.error ? 'error' : 'ready'">
     <div class="tb-head ph r3-ph">
       <div class="ph-title"><h1>الطلبات</h1></div>
       <dl v-if="s.data" class="workspace-summary orders-summary" aria-label="ملخص الطلبات">
@@ -2412,7 +2419,9 @@ const Board = {
           <p v-if="!notes.due.length && !notes.logs.length" class="m">لا تنبيهات.</p>
           </div></section></div>
       <div class="cl-pop-host"><button type="button" class="cl-btn" :aria-expanded="more" @click.stop="more = !more; fopen = false; bell = false">المزيد ▾</button>
-        <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="more = false; showArchive()"><Icon name="box" :size="16"/>الأرشيف</button>
+        <div v-if="more" class="cl-pop cl-menu" @click.stop>
+          <button v-if="productionGuide" type="button" @click="more = false; boardTour()"><Icon name="help" :size="16"/>جولة هذه الصفحة</button>
+          <button type="button" @click="more = false; showArchive()"><Icon name="box" :size="16"/>الأرشيف</button>
           <button v-if="state.boot.role === 'manager'" type="button" @click="more = false; go('/today')"><Icon name="home" :size="16"/>الرئيسية: ملخص اليوم</button>
           <button v-if="s.data && s.data.manager" type="button" @click="go('/settings?tab=board')"><Icon name="gear" :size="16"/>تخصيص اللوحة</button>
           <template v-if="hiddenCols.length && s.data && s.data.manager"><span class="m tb-more-h">أعمدة مخفية</span>
@@ -2456,14 +2465,14 @@ const Board = {
     <div v-else-if="view === 'calendar'" class="tb-cal cal2">
       <div class="cal2-body"><div class="cal2-main">
         <section v-if="lateRows.length" class="cal2-late" aria-label="متأخرة"><h3>متأخرة <span class="cal2-n">{{ lateRows.length }}</span><span class="m">— اسحبها إلى يوم جديد</span></h3>
-          <div class="cal2-late-row"><button v-for="c in lateRows" :key="c.name" type="button" class="cal2-ev" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
+          <div class="cal2-late-row"><button v-for="c in lateRows" :key="c.name" type="button" class="cal2-ev" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
             <b>{{ c.title }}</b><span class="m"><span class="cal2-st">{{ colOf(c).name }}</span><span class="cal2-late-d">{{ lateWord(c.due) }}</span><span class="tc-members"><Avatar v-for="m in c.members.slice(0, 2)" :key="m" :name="m"/></span></span></button></div></section>
         <div v-if="calMode === 'week'" class="cal2-week">
           <section v-for="d in days" :key="d.iso" class="cal2-day" :class="{today: d.today, off: d.off, over: over === d.iso}" :aria-label="d.name + ' ' + d.num"
             @dragover.prevent="over = d.iso" @dragleave="over === d.iso && (over = null)" @drop.prevent="dropDay(d.iso)">
             <div class="cal2-dh">{{ d.name }} <span class="cal2-num">{{ d.num }}</span><span v-if="d.off && !d.items.length" class="cal2-off">عطلة</span>
               <span v-else class="cal2-cnt" :class="{full: d.full}" :title="d.full ? 'تجاوز الحد اليومي (' + calCfg.day_limit + ')' : ''">{{ d.items.length }}<template v-if="d.full"> / {{ calCfg.day_limit }}</template></span></div>
-            <div class="cal2-dl"><button v-for="c in d.items" :key="c.name" type="button" class="cal2-ev" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
+            <div class="cal2-dl"><button v-for="c in d.items" :key="c.name" type="button" class="cal2-ev" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
               <b>{{ c.title }}</b><span class="m"><span class="cal2-st">{{ colOf(c).name }}</span>{{ c.due_time || '' }} {{ c.customer_name }}<span class="tc-members"><Avatar v-for="m in c.members.slice(0, 2)" :key="m" :name="m"/></span></span></button></div>
           </section></div>
         <div v-else class="cal2-month">
@@ -2471,12 +2480,12 @@ const Board = {
           <div v-for="d in monthDays" :key="d.iso" class="cal2-mc" :class="{out: d.out, off: d.off, today: d.today, over: over === d.iso}" role="button" tabindex="0" :aria-label="d.name + ' ' + d.num"
             @click="openWeek(d.iso)" @keydown.enter="openWeek(d.iso)" @dragover.prevent="over = d.iso" @dragleave="over === d.iso && (over = null)" @drop.prevent="dropDay(d.iso)">
             <span class="cal2-mn">{{ d.num }}<span v-if="d.items.length" class="cal2-cnt" :class="{full: d.full}">{{ d.items.length }}</span></span>
-            <span v-for="c in d.items.slice(0, 3)" :key="c.name" class="cal2-pill" draggable="true" :style="{'--c': colOf(c).color}" @dragstart.stop="dragging = c" @click.stop="open = c.name">{{ c.title }}</span>
+            <span v-for="c in d.items.slice(0, 3)" :key="c.name" class="cal2-pill" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart.stop="dragging = c" @click.stop="open = c.name">{{ c.title }}</span>
             <span v-if="d.items.length > 3" class="cal2-more">+ {{ d.items.length - 3 }} المزيد</span></div></div>
         <span class="m cal2-hint">اسحب بطاقة إلى يوم لتغيير موعدها. الرقم في رأس اليوم عدد الطلبات، ويصبح برتقاليًا إذا تجاوز الحد اليومي ({{ calCfg.day_limit }}).</span>
       </div>
       <aside class="cal2-side" @dragover.prevent @drop.prevent="dragging = null; over = null"><h3>بلا موعد <span class="cal2-n">{{ undated.length }}</span></h3>
-        <div class="cal2-dl"><button v-for="c in undated" :key="c.name" type="button" class="cal2-ev" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
+        <div class="cal2-dl"><button v-for="c in undated" :key="c.name" type="button" class="cal2-ev" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
           <b>{{ c.title }}</b><span class="m"><span class="cal2-st">{{ colOf(c).name }}</span>{{ c.customer_name }}</span></button>
           <span v-if="!undated.length" class="m">كل الطلبات لها موعد.</span></div>
         <span v-if="undated.length" class="m">اسحب إلى يوم لتعطيه موعدًا.</span>
@@ -2489,7 +2498,7 @@ const Board = {
         <tbody v-for="c in shownCols.filter((x) => x.items.length || !filtersOn)" :key="c.id">
           <tr class="lv-g"><td :colspan="s.data.worker ? 6 : 7"><span class="tb-cdot" :style="{background: c.color}"></span><b class="lv-gn">{{ c.name }}</b><span class="lv-n">{{ c.items.length }}</span>
             <span v-if="!s.data.worker && c.sum" class="lv-sum num">{{ money(c.sum) }}</span></td></tr>
-          <tr v-for="card in c.items" :key="card.name" class="lv-r" tabindex="0" @click="open = card.name" @keydown.enter="open = card.name">
+          <tr v-for="card in c.items" :key="card.name" class="lv-r" :data-guide-ticket="card.per_delivered < 100 ? card.name : null" tabindex="0" @click="open = card.name" @keydown.enter="open = card.name">
             <td><span class="lv-sq" :style="{borderColor: c.color}"></span><b>{{ card.title }}</b></td>
             <td class="m">{{ card.customer_name }}</td>
             <td><span class="tc-members"><Avatar v-for="m in card.members.slice(0, 3)" :key="m" :name="m"/></span></td>
@@ -4918,13 +4927,16 @@ const TOURS = {
   ],
 };
 const tourRole = () => (state.boot?.role === "manager" ? "manager" : state.boot?.role === "sales" ? "sales" : "worker");
+const productionGuideId = () => ({ designer: "design-work", printer: "print-work" })[state.boot?.role];
+const guideRoleMatches = (roles) => roles.includes(state.boot?.role) || roles.includes(tourRole());
+const canReadGuide = (sec) => guideRoleMatches(sec.roles) || (!sec.cardTour && tourRole() === "manager");
 const startTour = () => { state.tour = { i: 0, steps: TOURS[tourRole()] }; };
 // «أرني على الشاشة»: a guide section played on the real screen. A section with `stages` is a path: a page tour, then
 // the windows it opens; each step knows its stage, so the bubble shows where the user is. Started from the guide, it
 // never counts as the first-login tour, and when it ends the user is back where they were, with any draft kept.
 const guideTourSteps = (sec) => {
-  const role = tourRole(), stages = sec.stages || [];
-  return (sec.walk || []).filter((w) => !w.roles || w.roles.includes(role)).map((w) => {
+  const stages = sec.stages || [];
+  return (sec.walk || []).filter((w) => !w.roles || guideRoleMatches(w.roles)).map((w) => {
     const g = w.stage ?? 0, st = stages[g] || {};
     // a step may say what it opens itself (`open: ""` = nothing yet, e.g. the search before the profile on a phone)
     return { route: g === 0 && sec.shot ? sec.shot.path : st.route || null, open: w.open !== undefined ? w.open : g === 0 ? sec.shot?.open : st.open, sel: [w.sel].flat(), t: w.t, x: w.d,
@@ -4932,17 +4944,20 @@ const guideTourSteps = (sec) => {
   });
 };
 async function startGuideTour(id, stage = 0, opts = {}) {
-  const sec = (await loadGuide()).find((x) => x.id === id); if (!sec) return;
+  const sec = (await loadGuide()).find((x) => x.id === id && canReadGuide(x)); if (!sec) return;
   const steps = guideTourSteps(sec); if (!steps.length) return;
   const i = Math.max(0, steps.findIndex((x) => x.stage >= stage));
   state.tourBack = null;
   state.tour = { i, steps, guide: true, sec: id, task: sec.task, stages: (sec.stages || []).map((x) => x.t), start: state.path,
-    opened: opts.opened || null, openedSheet: false, sheetBefore: !!state.sheet };
+    opened: opts.opened || null, openedSheet: false, sheetBefore: !!state.sheet,
+    cardTour: sec.cardTour, card: opts.currentCard || null, ownsCard: false, minStep: opts.currentCard ? i : 0 };
 }
 const TourLayer = {
   components: { Icon },
   setup() {
-    const rect = ref(null), mobile = ref(false);
+    const rect = ref(null), mobile = ref(false), blocked = ref("");
+    const tourDialog = ref(null);
+    let focusBefore = null, lastTarget = null, lastStep = null;
     const first = computed(() => String(state.boot?.full_name || "").split(" ")[0]);
     const step = computed(() => state.tour?.steps?.[state.tour.i]);
     const visible = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -4951,10 +4966,37 @@ const TourLayer = {
     const place = () => {
       mobile.value = window.innerWidth < 700;
       if (!step.value) { rect.value = null; return; }
-      const el = find(step.value);
+      const lesson = state.tour, st = step.value;
+      let el = find(st);
+      blocked.value = "";
+      if (lesson.cardTour) {
+        const board = document.querySelector("[data-guide-board]");
+        if (st.level === "page" || !lesson.card) {
+          const ticket = st.level === "page" ? el : find({ sel: ["[data-guide-ticket]"] });
+          lesson.card = ticket?.dataset.guideTicket || null;
+          if (!lesson.card) {
+            blocked.value = board?.dataset.guideBoard === "error" ? "تعذّر تحميل الطلبات. أعد تحميل اللوحة ثم جرّب الجولة."
+              : board?.dataset.guideBoard === "ready" ? "لا توجد بطاقة عمل ظاهرة. جرّب تغيير التصفية أو افتح الجولة من بطاقة مسندة إليك."
+              : "جارٍ تحميل الطلبات…";
+          }
+        }
+        if (st.level === "window" && lesson.card && !state.sheet && board) {
+          lesson.ownsCard = true;
+          state.sheet = { type: "order", edit: lesson.card };
+        }
+        if (st.level === "window" && !document.querySelector("[data-guide-order-ready]")) {
+          blocked.value ||= visibleSel(".od-edit .alert.error") ? "تعذّر فتح بطاقة العمل. عُد إلى اللوحة وحاول فتحها."
+            : "جارٍ تحميل بطاقة العمل…";
+          el = find({ sel: [".od-edit .od-hd", ".tb .ph-title"] });
+        }
+      }
+      if (!el && lesson.cardTour) { rect.value = null; return; }
       if (!el) { waited += 1; if (waited > 8) { waited = 0; move(state.tour.dir || 1, true); } rect.value = null; return; }
       waited = 0;
-      if (!el.dataset.tourSeen) { el.scrollIntoView({ block: "nearest", inline: "nearest" }); el.dataset.tourSeen = "1"; }
+      if (lesson.cardTour ? el !== lastTarget || st !== lastStep : !el.dataset.tourSeen) {
+        el.scrollIntoView({ block: "nearest", inline: "nearest" });
+        if (lesson.cardTour) { lastTarget = el; lastStep = st; } else el.dataset.tourSeen = "1";
+      }
       // the page may be zoomed (text size setting): positions are in zoomed pixels
       const z = zoomOf(), b = el.getBoundingClientRect(), pad = 6, W = window.innerWidth / z, H = window.innerHeight / z;
       const r = { top: b.top / z, left: b.left / z, width: b.width / z, height: b.height / z };
@@ -4970,7 +5012,12 @@ const TourLayer = {
         if (b) b.click(); else state.sheet = { type: "order" }; if (state.tour) state.tour.openedSheet = true; } };
     const SIBLINGS = { customers: ["customers", "customer"], orders: ["orders", "home", "order", "order-new"], suppliers: ["suppliers", "supplier"] };
     const onRoute = (r) => { const n = r === "/" ? "home" : r.slice(1); return (SIBLINGS[n] || [n]).includes(route.value.name); };
+    const closeTourCard = (lesson) => {
+      if (lesson.ownsCard && state.sheet?.type === "order" && state.sheet.edit === lesson.card) state.sheet = null;
+      lesson.ownsCard = false;
+    };
     const go2 = () => { const st = step.value; if (!st) return;
+      if (state.tour.cardTour && st.level === "page") closeTourCard(state.tour);
       // back to a page step: the window the tour opened closes (its draft stays)
       if (st.level === "page" && state.tour.openedSheet && state.sheet) { state.sheet = null; state.tour.openedSheet = false; state.tour.opened = null; }
       if (st.route && !onRoute(st.route)) go(st.route);
@@ -4979,14 +5026,25 @@ const TourLayer = {
     const jump = (c) => { if (!state.tour) return;
       if (c.sec) { startGuideTour(c.sec); return; }
       const i = state.tour.steps.findIndex((x) => x.stage >= c.stage); if (i < 0) return; state.tour.dir = 1; state.tour.i = i; waited = 0; nextTick(go2); };
-    const move = (n, skipping) => { if (!state.tour) return; state.tour.dir = n; const i = state.tour.i + n;
-      if (i < 0) return; if (i >= state.tour.steps.length) { finish(); return; } state.tour.i = i; if (!skipping) waited = 0; nextTick(go2); };
+    const move = (n, skipping) => {
+      if (!state.tour) return;
+      if (state.tour.cardTour && n > 0 && blocked.value) {
+        if (!blocked.value.startsWith("جارٍ")) finish();
+        return;
+      }
+      state.tour.dir = n;
+      const i = state.tour.i + n;
+      if (i < (state.tour.minStep || 0)) return; if (i >= state.tour.steps.length) { finish(); return; } state.tour.i = i; if (!skipping) waited = 0; nextTick(go2); };
     const finish = async () => {
       const t = state.tour; state.tour = null;
       if (t?.guide) {
+        if (t.cardTour) {
+          closeTourCard(t);
+          if (focusBefore?.isConnected) nextTick(() => focusBefore?.focus({ preventScroll: true }));
+        }
         if (t.openedSheet && state.sheet) state.sheet = null;
         // the user stays on the screen the tour showed (the approved preview): the guide is one button away
-        const st = t.steps[t.i] || {}, nextStage = t.stages.length && st.stage < t.stages.length - 1 ? st.stage + 1 : null;
+        const st = t.steps[t.i] || {}, nextStage = (!t.cardTour || !blocked.value) && t.stages.length && st.stage < t.stages.length - 1 ? st.stage + 1 : null;
         state.tourBack = { sec: t.sec, task: t.stages[st.stage] || t.task, nextStage, next: nextStage !== null ? t.stages[nextStage] : "", draft: !!store.get("atelier.orderDraft") && t.openedSheet };
         return;
       }
@@ -5006,11 +5064,37 @@ const TourLayer = {
       const left = Math.min(Math.max(12, r.left + r.width / 2 - w / 2), W - w - 12);
       return { top: top + "px", left: left + "px", width: w + "px" };
     });
-    const onKey = (e) => { if (!state.tour || state.tour.welcome) return; if (e.key === "Escape") finish(); else if (e.key === "ArrowLeft") move(1); else if (e.key === "ArrowRight") move(-1); };
-    onMounted(() => { timer = setInterval(place, 250); window.addEventListener("keydown", onKey); });
-    onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener("keydown", onKey); });
-    watch(() => state.tour && !state.tour.welcome && state.tour.i, () => nextTick(go2));
-    return { state, rect, step, bubble, mobile, move, finish, later, begin, first, jump, backDraft, backNext, backGuide };
+    const onKey = (e) => {
+      if (!state.tour || state.tour.welcome) return;
+      if (state.tour.cardTour) {
+        if (e.key === "Tab" && tourDialog.value) {
+          if (!tourDialog.value.contains(document.activeElement)) {
+            e.preventDefault();
+            tourDialog.value.focus();
+          } else keepDialogFocus({ currentTarget: tourDialog.value, shiftKey: e.shiftKey, preventDefault: () => e.preventDefault() });
+        }
+        if (!["Escape", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      if (e.key === "Escape") finish(); else if (e.key === "ArrowLeft") move(1); else if (e.key === "ArrowRight") move(-1);
+    };
+    onMounted(() => { timer = setInterval(place, 250); window.addEventListener("keydown", onKey, true); });
+    onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener("keydown", onKey, true); });
+    watch(() => state.tour, (t) => {
+      if (!t?.cardTour) return;
+      focusBefore = document.activeElement;
+      lastTarget = lastStep = null;
+      nextTick(() => tourDialog.value?.focus({ preventScroll: true }));
+    });
+    watch(() => [state.tour, state.tour?.i], () => nextTick(go2));
+    watch(() => route.value.name, (name) => {
+      if (state.tour?.cardTour && !SIBLINGS.orders.includes(name)) {
+        closeTourCard(state.tour);
+        state.tour = null;
+      }
+    });
+    return { state, rect, step, bubble, mobile, blocked, tourDialog, move, finish, later, begin, first, jump, backDraft, backNext, backGuide };
   },
   template: `
   <div v-if="state.tour && state.tour.welcome" class="overlay tour-wel" role="dialog" aria-modal="true" aria-labelledby="tour-h">
@@ -5019,19 +5103,19 @@ const TourLayer = {
       <div class="btn-row" style="justify-content:center"><button type="button" class="cl-btn primary" @click="begin">ابدأ الجولة</button><button type="button" class="cl-btn" @click="later">لاحقًا</button></div>
       <button type="button" class="cl-link tour-never" @click="finish">لا أحتاجها</button></div>
   </div>
-  <div v-else-if="state.tour && step" class="tour" role="dialog" aria-modal="true" aria-labelledby="tour-t">
+  <div v-else-if="state.tour && step" class="tour" ref="tourDialog" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="tour-t">
     <div v-if="rect" class="tour-hole" :style="{top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', height: rect.height + 'px'}"></div>
     <div v-else class="tour-dim"></div>
     <div class="tour-bub dialog-surface" :class="{sheet: mobile || !bubble, top: (mobile || !bubble) && rect && rect.low}" :style="bubble || {}" aria-live="polite">
       <div v-if="state.tour.guide && state.tour.stages.length" class="gt-head"><span class="gt-lvl" :class="{win: step.level === 'window'}">{{ step.level === 'window' ? 'جولة النافذة' : 'جولة الصفحة' }} · {{ state.tour.stages[step.stage] }}</span>
         <span class="gt-trail" aria-label="مراحل المسار"><template v-for="(n, k) in state.tour.stages" :key="k"><i v-if="k" aria-hidden="true">←</i><b v-if="k === step.stage">{{ n }}</b><span v-else>{{ n }}</span></template></span></div>
-      <small>الخطوة {{ state.tour.i + 1 }} من {{ state.tour.steps.length }}</small><b id="tour-t">{{ step.t }}</b><p>{{ step.x }}</p>
-      <p v-if="step.ex" class="gt-ex">{{ step.ex }}</p>
+      <small>الخطوة {{ state.tour.i + 1 }} من {{ state.tour.steps.length }}</small><b id="tour-t">{{ blocked ? (step.level === 'page' ? 'الطلبات' : 'بطاقة الطلب') : step.t }}</b><p>{{ blocked || step.x }}</p>
+      <p v-if="step.ex && !blocked" class="gt-ex">{{ step.ex }}</p>
       <div v-if="step.choices" class="gt-choices"><button v-for="c in step.choices" :key="c.t" type="button" class="gt-choice" @click="jump(c)"><b>{{ c.t }}</b><small>{{ c.d }}</small></button></div>
-      <p v-if="step.level === 'window' || step.stop" class="gt-safe"><Icon name="check" :size="14"/>{{ step.stop ? 'الجولة تقف هنا ولا تضغط هذا الزر. الحفظ قرارك.' : 'الجولة تعرض فقط ولا تحفظ شيئًا. ما كتبتَه قبلها يبقى مسودة.' }}</p>
+      <p v-if="step.level === 'window' || step.stop" class="gt-safe"><Icon name="check" :size="14"/>{{ state.tour.cardTour ? 'هذه جولة للشرح فقط. إجراءات الطلب متاحة بعد إنهاء الجولة.' : step.stop ? 'الجولة تقف هنا ولا تضغط هذا الزر. الحفظ قرارك.' : 'الجولة تعرض فقط ولا تحفظ شيئًا. ما كتبتَه قبلها يبقى مسودة.' }}</p>
       <div class="tour-row"><div class="tour-dots" aria-hidden="true"><i v-for="(x, k) in state.tour.steps" :key="k" :class="{on: k === state.tour.i}"></i></div><span style="flex:1"></span>
-        <button type="button" class="cl-link" @click="finish">إنهاء</button><button v-if="state.tour.i > 0" type="button" class="cl-btn" @click="move(-1)">السابق</button>
-        <button v-if="!step.choices" type="button" class="cl-btn primary" @click="move(1)">{{ state.tour.i === state.tour.steps.length - 1 ? 'انتهيت' : 'التالي' }}</button></div>
+        <button type="button" class="cl-link" @click="finish">إنهاء</button><button v-if="state.tour.i > (state.tour.minStep || 0)" type="button" class="cl-btn" @click="move(-1)">السابق</button>
+        <button v-if="!step.choices" type="button" class="cl-btn primary" @click="move(1)" :disabled="blocked.startsWith('جارٍ')">{{ blocked || state.tour.i === state.tour.steps.length - 1 ? 'انتهيت' : 'التالي' }}</button></div>
     </div>
   </div>
   <div v-else-if="state.tourBack" class="gt-back" role="status">
@@ -5583,14 +5667,13 @@ const GuidePage = {
     const all = ref([]), shots = ref({}), q = ref(""), cur = ref(null), group = ref("");
     const lit = ref(0), printing = ref(false), pending = ref(true), failed = ref(false), content = ref(null);
     const role = tourRole();
-    const mine = (s) => role === "manager" || s.roles.includes(role);
-    const allowed = computed(() => all.value.filter(mine));
+    const allowed = computed(() => all.value.filter(canReadGuide));
     const categories = computed(() => [...new Set(allowed.value.map((s) => s.group))]);
-    const quickIds = role === "worker" ? ["worker", "board", "search", "faq"] : ["sale", "payments", "partial", "docs"];
+    const quickIds = role === "worker" ? [productionGuideId() || "worker", "board", "search", "faq"] : ["sale", "payments", "partial", "docs"];
     const quick = computed(() => quickIds.map((id) => allowed.value.find((s) => s.id === id)).filter(Boolean));
-    const articleIcons = { sale: "users", worker: "users", board: "grid", order: "orders", payments: "wallet", partial: "box", docs: "printer", search: "search", faq: "help" };
+    const articleIcons = { sale: "users", "design-work": "file", "print-work": "printer", worker: "users", board: "grid", order: "orders", payments: "wallet", partial: "box", docs: "printer", search: "search", faq: "help" };
     const norm = (v) => v.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
-    const stepsFor = (s) => (s?.walk || []).filter((w) => !w.roles || w.roles.includes(role));
+    const stepsFor = (s) => (s?.walk || []).filter((w) => !w.roles || guideRoleMatches(w.roles));
     const keywords = { sale: "عميل طلب تسبيق بائع مسار", order: "طلب طلبية", payments: "دفع تحصيل قبض دفعة", partial: "تسليم جزئي", docs: "طباعة فاتورة بون", returns: "إرجاع إلغاء مرتجع" };
     const matches = computed(() => {
       const terms = norm(q.value.trim()).split(/\s+/).filter(Boolean);
@@ -5613,8 +5696,10 @@ const GuidePage = {
       try {
         [all.value, shots.value] = await Promise.all([loadGuide(), loadShots()]);
         const want = state.query.get("s"), from = state.query.get("from");
+        const production = productionGuideId();
         const hit = want ? allowed.value.find((s) => s.id === want)
-          : from && from !== "home" && allowed.value.find((s) => s.page.includes(from));
+          : from && (production && allowed.value.find((s) => s.id === production && s.page.includes(from))
+            || from !== "home" && allowed.value.find((s) => s.page.includes(from)));
         if (hit) cur.value = hit.id;
       } catch { failed.value = true; }
       finally { pending.value = false; }
