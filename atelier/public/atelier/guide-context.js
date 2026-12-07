@@ -58,7 +58,7 @@ function settingsContext(main) {
 }
 function pageContext(main, topic) {
   if (!main || !topic) return null;
-  const header = find(main, ".home-title, .r3-ph, .reference-head, .operations-head, .stk-head, .cp-head, .ph-title, h1");
+  const header = find(main, "[data-guide-launcher]") || find(main, ".home-title, .r3-ph, .reference-head, .operations-head, .stk-head, .cp-head, .ph-title, h1");
   return { ...topic, root: main, mount: header?.matches("h1") ? header.parentElement : header, kind: "page" };
 }
 
