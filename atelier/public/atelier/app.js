@@ -5770,7 +5770,18 @@ const GuidePage = {
       window.scrollTo(0, 0);
     };
     const open = (id) => { cur.value = id; lit.value = null; noImage.value = false; focusTitle(); };
-    const back = () => { cur.value = null; focusTitle(); };
+    const back = () => {
+      if (state.query.has("s") || state.query.has("from")) { go("/help"); return; }
+      cur.value = null;
+      focusTitle();
+    };
+    // The sidebar can reopen /help while its component is already showing a lesson or search results.
+    watch(() => state.query, (query) => {
+      if (route.value.name !== "help" || query.has("s") || query.has("from")) return;
+      cur.value = null;
+      q.value = "";
+      group.value = null;
+    });
     const toggleGroup = (label) => { group.value = group.value === label ? null : label; };
     const target = (s) => s.id === "board" && role !== "manager" ? "/orders" : s.go;
     const targetLabel = (s) => `افتح ${GUIDE_DESTINATIONS[target(s)?.split("?")[0]] || "الشاشة"}`;
@@ -8135,7 +8146,7 @@ const App = {
       <a v-for="n in SECTION_NAV.filter(n => !['machines', 'team'].includes(n.key) && (!n.need || state.boot.can[n.need]))" :key="n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+n.path" @click.prevent="go(n.path)"
         :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ t(n.label) }}</span></a>
       <div class="spacer"></div>
-      <a class="nav" data-tour="nav-help" :class="{active: route.name==='help'}" href="/atelier/help" @click.prevent="go(route.name === 'help' ? '/help' : '/help?from=' + route.name)"><Icon name="help"/><span class="lbl">الدليل</span></a>
+      <a class="nav" data-tour="nav-help" :class="{active: route.name==='help'}" :aria-current="route.name === 'help' ? 'page' : null" href="/atelier/help" @click.prevent="go('/help')"><Icon name="help"/><span class="lbl">الدليل</span></a>
       <a v-if="state.boot.can.prices" class="nav" data-tour="nav-settings" :class="{active: route.name==='settings'}" href="/atelier/settings" @click.prevent="go('/settings')"><Icon name="gear"/><span class="lbl">{{ t('nav_settings') }}</span></a>
       <div class="side-size desktop-only"><span>حجم العرض</span><SizeControl cls="who-out"/></div>
       <div class="who-row"><span class="who-av">{{ initials(state.boot.full_name) }}</span><span class="who-txt"><span class="who-name">{{ state.boot.full_name }}</span><span class="who-role">{{ state.boot.can.prices ? t('role_manager') : 'موظف' }}</span></span>
