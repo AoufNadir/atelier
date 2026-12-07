@@ -14,7 +14,9 @@ const URL = process.env.RAQMI_URL || "http://test.localhost:8000";
 const W = 1280, H = 760;
 
 // a point: the start (right side, RTL) of a field, or the middle of a button
+// a step may list several selectors (the first one on screen wins), as the live tour does
 const at = async (p, sel) => {
+  if (Array.isArray(sel)) { for (const one of sel) { const pt = await at(p, one).catch(() => null); if (pt) return pt; } return null; }
   const loc = p.locator(sel);
   const n = await loc.count();
   for (let k = 0; k < n; k++) {
@@ -30,7 +32,8 @@ const at = async (p, sel) => {
 const OPEN = {
   order: (p) => p.locator("[data-tour=new-order]").first().click(),
   card: (p) => p.locator(".tb-cols .tc2").first().click(),
-  customer: (p) => p.locator(".cl-name").first().click(),
+  // the customer profile: the directory's first customer, unless one is already open
+  customer: async (p) => { if (!(await p.locator(".cp-acts").first().isVisible().catch(() => false))) await p.locator("[data-cs]").first().click(); },
 };
 const { default: GUIDE } = await import(path.join(path.dirname(fileURLToPath(import.meta.url)), "../../atelier/public/atelier/guide.js"));
 const SHOTS = GUIDE.filter((a) => a.shot && a.walk);
@@ -56,7 +59,7 @@ for (const s of SHOTS) {
   await p.goto(URL + "/atelier" + (s.shot.path === "/" ? "" : s.shot.path)); await p.waitForTimeout(2500);
   if (s.shot.open) { try { await OPEN[s.shot.open](p); await p.waitForTimeout(1500); } catch (e) { console.log("open failed", s.id, e.message); } }
   const pts = [];
-  for (const w of s.walk) pts.push(await at(p, w.sel).catch(() => null));
+  for (const w of s.walk) pts.push((w.stage || 0) === 0 ? await at(p, w.sel).catch(() => null) : null);
   await p.screenshot({ path: path.join(OUT, s.id + ".png") });
   result[s.id] = { w: W, h: H, points: pts };
   console.log(s.id, JSON.stringify(pts));

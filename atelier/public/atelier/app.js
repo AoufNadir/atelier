@@ -2,8 +2,11 @@
 import { createApp, reactive, ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h, TransitionGroup, provide, inject } from "./vendor/vue.esm-browser.prod.js";
 // Strings follow the app's cache-busting version (?v=…) so text updates are never stale.
 const { default: STR } = await import(`./i18n/ar.js${new URL(import.meta.url).search}`);
-let GUIDE = null; // the user guide loads only when opened
-const loadGuide = async () => (GUIDE ||= (await import(`./guide.js${new URL(import.meta.url).search}`)).default);
+const guideVersion = new URL(import.meta.url).search;
+const { default: ContextGuide } = await import(`./guide-context.js${guideVersion}`);
+const { pageArticles, pageGuide, pageKey, pageWindows } = await import(`./guide-context-data.js${guideVersion}`);
+let GUIDE = null;
+const loadGuide = async () => (GUIDE ||= [...(await import(`./guide.js${guideVersion}`)).default, ...pageArticles]);
 
 const BASE = "/atelier";
 
@@ -101,13 +104,35 @@ const state = reactive({
   collapsed: !!store.get("atelier.sidebarCollapsed"), rev: 0,
 });
 watch(() => state.collapsed, (v) => store.set("atelier.sidebarCollapsed", v));
-function go(path) {
-  history.pushState({}, "", BASE + (path === "/" ? "" : path));
-  state.path = location.pathname; state.query = new URLSearchParams(location.search);
-  window.scrollTo(0, 0);
-  document.getElementById("main")?.focus({ preventScroll: true });
+let guardNavigation = null;
+let routeIndex = history.state?.atelierRouteIndex ?? 0;
+let restoringRoute = false;
+history.replaceState({ ...history.state, atelierRouteIndex: routeIndex }, "");
+function syncRoute() {
+  state.path = location.pathname;
+  state.query = new URLSearchParams(location.search);
 }
-window.addEventListener("popstate", () => { state.path = location.pathname; state.query = new URLSearchParams(location.search); });
+function go(path) {
+  const proceed = () => {
+    history.pushState({ atelierRouteIndex: ++routeIndex }, "", BASE + (path === "/" ? "" : path));
+    syncRoute();
+    window.scrollTo(0, 0);
+    document.getElementById("main")?.focus({ preventScroll: true });
+  };
+  if (!guardNavigation?.(proceed)) proceed();
+}
+window.addEventListener("popstate", (event) => {
+  if (restoringRoute) { restoringRoute = false; return; }
+  const nextIndex = event.state?.atelierRouteIndex;
+  const distance = Number.isInteger(nextIndex) ? nextIndex - routeIndex : 0;
+  if (distance && guardNavigation?.(() => history.go(distance))) {
+    restoringRoute = true;
+    history.go(-distance);
+    return;
+  }
+  routeIndex = nextIndex ?? 0;
+  syncRoute();
+});
 window.addEventListener("online", () => (state.online = true));
 window.addEventListener("offline", () => (state.online = false));
 if (window.visualViewport) {
@@ -245,6 +270,7 @@ const ICONS = {
   out: "M12 5v14M6 13l6 6 6-6",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM21 21l-4.3-4.3",
   back: "M9 6l6 6-6 6",
+  next: "M15 6l-6 6 6 6",
   chev: "M15 6l-6 6 6 6",
   down: "M6 9l6 6 6-6",
   up: "M6 15l6-6 6 6",
@@ -1368,6 +1394,7 @@ const BoardPanel = {
     };
     // Ctrl+V anywhere in the window: a copied image or screenshot becomes an attachment
     const onPaste = (e) => {
+      if (state.tour?.cardTour || document.querySelector(".ctx-guide[open]")) return;
       const imgs = [...(e.clipboardData?.items || [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
       if (!imgs.length) return;
       e.preventDefault();
@@ -1470,7 +1497,12 @@ const BoardPanel = {
     const addFrom = (it) => { const last = f.lines[f.lines.length - 1]; const l = last && !last.text.trim() ? last : (f.lines.push(newLine()), f.lines[f.lines.length - 1]); pick(l, it); };
     const initialOf = (t) => (String(t || "?").trim()[0] || "?").toUpperCase();
     const folderHint = () => setTimeout(() => toast("إن لم يُفتح المجلد فأداة «فتح المجلد» غير مثبتة على هذا الحاسوب — استعمل «نسخ المسار»"), 1500);
-    return { recent, purgeIt, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    // Resume at the window stage on the order that is already open.
+    const productionGuide = computed(() => productionGuideId());
+    const windowTour = () => editing.value
+      ? startGuideTour(productionGuide.value, 1, { currentCard: props.edit })
+      : startGuideTour("sale", 1, { opened: "order-cust" });
+    return { windowTour, productionGuide, recent, purgeIt, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
@@ -1484,10 +1516,11 @@ const BoardPanel = {
         <div v-if="editing" class="tk-hd"><div class="tk-no"><small>بون عمل رقم</small><b class="num">{{ ed ? ticketNo(ed.name) : '…' }}</b></div>
           <div class="tk-meta"><h2 id="od-h">{{ ed && ed.title ? ed.title : 'الطلب' }}</h2><span class="m">{{ ed ? ticketMeta : 'جارٍ التحميل…' }}<em v-if="ed && ticketLate"> · متأخر {{ ticketLate }}</em></span></div></div>
         <template v-if="editing && ed">
-          <span class="spacer"></span>
+          <span class="spacer" data-guide-order-ready></span>
+          <button v-if="productionGuide" type="button" class="cl-btn icon od-more" title="جولة هذه النافذة" aria-label="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
           <span class="od-sv" :class="sv" role="status">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'saved' ? '✓ حُفظ' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : '' }}</span>
           <span class="od-pop-host"><button type="button" class="cl-btn icon od-more" aria-label="خيارات البطاقة" :aria-expanded="hdPop === 'more'" @click.stop="hdPop = hdPop === 'more' ? null : 'more'"><Icon name="more" :size="16"/></button>
-            <div v-if="hdPop === 'more'" class="tm-pop od-pop mx-pop" @click.stop>
+            <div v-if="hdPop === 'more'" class="tm-pop od-pop mx-pop" data-guide-window="order-options" @click.stop>
               <div v-if="!worker" class="mx-grp"><span class="mx-gh">البطاقة</span>
                 <button type="button" class="tm-pop-row mx-row" @click="copyIt"><Icon name="file" :size="15"/><span class="mx-t"><b>نسخ البطاقة</b><small>بطاقة جديدة بنفس البنود، بلا دفعات</small></span></button>
                 <button type="button" class="tm-pop-row mx-row" @click="templateIt"><Icon name="grid" :size="15"/><span class="mx-t"><b>حفظ كقالب</b></span></button>
@@ -1499,6 +1532,7 @@ const BoardPanel = {
         </template>
         <template v-else>
           <img v-if="!editing" class="od-brand" src="/assets/atelier/atelier/icon.svg" alt="" width="36" height="36">
+          <button v-if="!editing && state.boot.can.order" type="button" class="cl-btn sm od-help" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="15"/>جولة هذه النافذة</button>
           <div><h2 id="od-h">طلب جديد</h2><span class="m">{{ f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
         </template>
         <button type="button" class="od-x" aria-label="إغلاق" @click="editing ? closeEdit() : $emit('close')"><Icon name="x" :size="18"/></button></header>
@@ -1584,14 +1618,14 @@ const BoardPanel = {
           </section>
 
           <div class="od-secbar" role="group" aria-label="أقسام إضافية">
-            <button v-for="k in (editing && ed && state.boot.can.finance ? ['desc', 'ck', 'files', 'cost'] : ['desc', 'ck', 'files'])" :key="k" type="button" class="od-sec" :class="{on: isOpen(k), has: secHas(k)}" :aria-pressed="isOpen(k)" @click="toggleSec(k)">
+            <button v-for="k in (editing && ed && state.boot.can.finance ? ['desc', 'ck', 'files', 'cost'] : ['desc', 'ck', 'files'])" :key="k" type="button" class="od-sec" :data-guide-section="k" :class="{on: isOpen(k), has: secHas(k)}" :aria-pressed="isOpen(k)" @click="toggleSec(k)">
               <Icon :name="isOpen(k) ? 'down' : 'plus'" :size="13"/>{{ secLabel(k) }}</button></div>
           <section v-if="isOpen('desc')" class="od-card"><div class="od-ch"><Icon name="file" :size="18"/><b>الوصف</b><button type="button" class="od-fold" aria-label="طي الوصف" title="طي (يبقى المحتوى)" @click="secOpen.desc = false"><Icon name="x" :size="14"/></button><span class="m od-r hint">يظهر في البون والعرض إن فُعّل في الإعدادات</span></div>
             <div class="od-pad"><textarea class="input od-desc" v-model="f.description" rows="3" placeholder="المقاسات، الورق، الكمية، ملاحظات العميل…" aria-label="الوصف"></textarea></div></section>
 
           <section v-if="isOpen('ck')" class="od-card"><div class="od-ch"><Icon name="check" :size="18"/><b>قائمة المهام</b><button type="button" class="od-fold" aria-label="طي قائمة المهام" title="طي (يبقى المحتوى)" @click="secOpen.ck = false"><Icon name="x" :size="14"/></button><span v-if="f.checklist.length" class="m">{{ f.checklist.filter((c) => c.done).length }} / {{ f.checklist.length }}</span>
               <span class="od-r od-pop-host"><button type="button" class="cl-link" @click.stop="openCkTpls">من قالب ▾</button>
-                <div v-if="ckTpls" class="tm-pop od-pop" @click.stop><button v-for="tp in ckTpls" :key="tp.title" type="button" class="tm-pop-row" @click="useCkTpl(tp)">{{ tp.title }} <span class="m">· {{ tp.items.length }}</span></button>
+                <div v-if="ckTpls" class="tm-pop od-pop" data-guide-window="checklist-template" @click.stop><button v-for="tp in ckTpls" :key="tp.title" type="button" class="tm-pop-row" @click="useCkTpl(tp)">{{ tp.title }} <span class="m">· {{ tp.items.length }}</span></button>
                   <span v-if="!ckTpls.length" class="m tm3-hint">لا قوالب بعد.</span>
                   <button v-if="f.checklist.length" type="button" class="tm-pop-row" @click="ckTpls = null; saveCkTpl()">+ احفظ هذه القائمة كقالب</button></div></span></div>
             <div class="od-pad od-ck">
@@ -1599,7 +1633,7 @@ const BoardPanel = {
                 <input class="input lb-in" :class="{done: c.done}" v-model="c.text" :aria-label="'مهمة ' + (i + 1)"><button type="button" class="lb-del" :aria-label="'حذف ' + c.text" @click="f.checklist.splice(i, 1)"><Icon name="x" :size="14"/></button></div>
               <input class="input lb-in" v-model="newItem" placeholder="+ مهمة جديدة ثم Enter" aria-label="مهمة جديدة" @keydown.enter.prevent="addItem"></div></section>
 
-          <section v-if="isOpen('files')" class="od-card"><div class="od-ch"><Icon name="image" :size="18"/><b>المرفقات</b><button type="button" class="od-fold" aria-label="طي المرفقات" title="طي (يبقى المحتوى)" @click="secOpen.files = false"><Icon name="x" :size="14"/></button><span v-if="uploading" class="m">جارٍ الرفع…</span>
+          <section v-if="isOpen('files')" class="od-card" data-guide-attachments><div class="od-ch"><Icon name="image" :size="18"/><b>المرفقات</b><button type="button" class="od-fold" aria-label="طي المرفقات" title="طي (يبقى المحتوى)" @click="secOpen.files = false"><Icon name="x" :size="14"/></button><span v-if="uploading" class="m">جارٍ الرفع…</span>
               <span class="od-r btn-row"><label class="cl-btn sm"><Icon name="image" :size="14"/>تصوير<input type="file" accept="image/*" capture="environment" class="sr-only" @change="onFiles"></label>
                 <label class="cl-btn sm"><Icon name="plus" :size="14"/>إضافة<input ref="fileIn" type="file" multiple class="sr-only" @change="onFiles"></label></span></div>
             <div class="od-pad">
@@ -1651,7 +1685,7 @@ const BoardPanel = {
             <span class="m">المدفوع: {{ money(ed.paid) }}</span>
             <button v-if="state.boot.can.payment && !ed.price_pending && ed.grand_total - ed.paid > 0.005" type="button" class="cl-btn primary" data-g="card-pay" @click="payNow">استلمت دفعة</button>
                       <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn" :aria-expanded="hdPop === 'docs'" @click.stop="hdPop = hdPop === 'docs' ? null : 'docs'"><Icon name="file" :size="16"/>المستندات<Icon name="down" :size="14"/></button>
-            <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop" @click.stop>
+            <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop" data-guide-window="order-docs" @click.stop>
               <div class="mx-quick">
                 <button type="button" :disabled="unpriced > 0" @click="quoteDoc('devis')"><Icon name="file" :size="18"/>عرض سعر</button>
                 <button type="button" :disabled="unpriced > 0" @click="quoteDoc('proforma')"><Icon name="file" :size="18"/>Pro forma</button>
@@ -1783,7 +1817,7 @@ const BoardCard = {
     return { dragStart, sts, inkOn, labelStyle, dueWord, daysFromToday, money, late, lateDays, cur, stText, urgent, otherLabels, today, left };
   },
   template: `
-  <article class="tc tc2 tc4 board-ticket" :class="{busy, 'drop-before': dropBefore, 'is-late': late, 'is-urgent': urgent}" draggable="true" tabindex="0" @dragstart="dragStart($event)" @dragend="$el.classList.remove('is-dragging')" @click="$emit('open', c)" @keydown.enter.self="$emit('open', c)"
+  <article class="tc tc2 tc4 board-ticket" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" :class="{busy, 'drop-before': dropBefore, 'is-late': late, 'is-urgent': urgent}" draggable="true" tabindex="0" @dragstart="dragStart($event)" @dragend="$el.classList.remove('is-dragging')" @click="$emit('open', c)" @keydown.enter.self="$emit('open', c)"
      @contextmenu.prevent.stop="$emit('menu', c, $event)" @mouseenter="$emit('hover', c)" @mouseleave="$emit('hover', null)" @focus="$emit('hover', c)"
     @dragover.prevent.stop="$emit('dropon', c, false)" @drop.prevent.stop="$emit('dropon', c, true)" :aria-label="c.title + ' — ' + c.customer_name">
     <div class="tc-body">
@@ -1922,7 +1956,7 @@ const SizeControl = {
   },
   template: `
   <div class="sz-host"><button type="button" :class="cls || 'cl-btn icon'" class="sz-btn" aria-label="حجم العرض" title="حجم العرض" :aria-expanded="open" @click.stop="open = !open">Aa</button>
-    <div v-if="open" class="sz-pop" role="group" aria-label="حجم العرض" @click.stop><b>حجم العرض</b>
+    <div v-if="open" class="sz-pop" data-guide-window="display-size" role="group" aria-label="حجم العرض" @click.stop><b>حجم العرض</b>
       <div class="who-seg"><button v-for="x in SCALES" :key="x[0]" type="button" dir="ltr" :aria-pressed="sizeState.zoom === x[0]" @click="pick(x[0])">{{ x[1] }}</button></div>
       <span class="m">خاص بك ويبقى معك على أي حاسوب.</span><span class="m">من أي مكان: <bdi dir="ltr">Alt +</bdi> للتكبير، <bdi dir="ltr">Alt −</bdi> للتصغير.</span>
       <label class="sz-hints"><input type="checkbox" :checked="hintState.on" @change="setHints($event.target.checked)">إظهار الشروح<span class="m">للمستخدم الجديد: شرح تحت الحقول</span></label></div></div>`,
@@ -1958,7 +1992,7 @@ const MorningPanel = {
     <div class="mp-head" :class="{line: closed}"><h2 v-if="!closed">صباح الخير — {{ dayName }}</h2>
       <div v-if="closed && d" class="mp-strip" role="group" aria-label="ما يحتاج انتباهك">
         <span v-if="waiting" class="mp-pop-host"><button type="button" class="mp-pill warn" :aria-expanded="pop" @click.stop="pop = !pop">{{ plural(waiting, 'أمر ينتظر قرارك', 'أمران ينتظران قرارك', 'أمور تنتظر قرارك') }} ▾</button>
-          <div v-if="pop" class="mp-pop" @click.stop><div class="mp-pop-h">ينتظر قرارك</div>
+          <div v-if="pop" class="mp-pop" data-guide-window="morning-actions" @click.stop><div class="mp-pop-h">ينتظر قرارك</div>
             <div v-for="(x, i) in d.decisions" :key="i" class="mp-dec" :class="x.tone"><i aria-hidden="true"></i><span class="mp-dec-t"><b>{{ x.title || x.text }}</b><small v-if="x.detail">{{ x.detail }}</small></span>
               <button type="button" class="cl-btn sm" @click="pop = false; go(x.go)">{{ x.action || 'فتح' }}</button></div>
             <div v-if="d.books.differences" class="mp-dec bad"><i aria-hidden="true"></i><span class="mp-dec-t"><b>أرقام لا تتطابق في الحسابات</b><small>{{ d.books.differences }} فروق — يلزم مراجعتها</small></span></div></div></span>
@@ -1994,6 +2028,8 @@ const Board = {
   props: ["startNew", "openCard"], components: { Icon, BoardCard, BoardPanel, Avatar, TransitionGroup, StatusMenu, SizeControl, MorningPanel },
   setup(props) {
     const { s, load } = useLoad(() => call("board2"));
+    const productionGuide = productionGuideId();
+    const boardTour = () => startGuideTour(productionGuide);
     onMounted(load);
     watch(() => state.rev, load);
     const cfg = computed(() => s.data?.config || { columns: [], labels: [], statuses: [] });
@@ -2362,10 +2398,10 @@ const Board = {
     return { openValue, delCol, sumTick, inkOn, urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
       tplAsk, tplName, tplBusy, saveTpl, BOARD_COLORS, money, me, delAsk, delBusy, doDelete, stMenu, openStatus, pickStatus, fopen, more, openCount, s, load, cfg, labels, mine, label, q, view, cols, panel, open, busy, dragging, over, before, moveTo, drop, dropOn, adding, newTitle, addCard, startAdd,
       newCol, addingCol, addColumn, startCol, archivePaid, paidCount, menu, openMenu, act, photoInput, onPhoto, archive, archTab, showArchive, restore,
-      notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
+      productionGuide, boardTour, notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
   },
   template: `
-  <div class="page tb cb">
+  <div class="page tb cb" :data-guide-board="s.loading && !s.data ? 'loading' : s.error ? 'error' : 'ready'">
     <div class="tb-head ph r3-ph">
       <div class="ph-title"><h1>الطلبات</h1></div>
       <dl v-if="s.data" class="workspace-summary orders-summary" aria-label="ملخص الطلبات">
@@ -2386,7 +2422,9 @@ const Board = {
           <p v-if="!notes.due.length && !notes.logs.length" class="m">لا تنبيهات.</p>
           </div></section></div>
       <div class="cl-pop-host"><button type="button" class="cl-btn" :aria-expanded="more" @click.stop="more = !more; fopen = false; bell = false">المزيد ▾</button>
-        <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="more = false; showArchive()"><Icon name="box" :size="16"/>الأرشيف</button>
+        <div v-if="more" class="cl-pop cl-menu" @click.stop>
+          <button v-if="productionGuide" type="button" @click="more = false; boardTour()"><Icon name="help" :size="16"/>جولة هذه الصفحة</button>
+          <button type="button" @click="more = false; showArchive()"><Icon name="box" :size="16"/>الأرشيف</button>
           <button v-if="state.boot.role === 'manager'" type="button" @click="more = false; go('/today')"><Icon name="home" :size="16"/>الرئيسية: ملخص اليوم</button>
           <button v-if="s.data && s.data.manager" type="button" @click="go('/settings?tab=board')"><Icon name="gear" :size="16"/>تخصيص اللوحة</button>
           <template v-if="hiddenCols.length && s.data && s.data.manager"><span class="m tb-more-h">أعمدة مخفية</span>
@@ -2404,7 +2442,7 @@ const Board = {
       <span class="spacer"></span>
       <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="ابحث: عميل، عنوان، رقم"></label>
       <div v-if="s.data" class="cl-pop-host"><button type="button" class="cl-btn" :class="{on: otherFilters.length}" :aria-expanded="fopen" @click.stop="fopen = !fopen; more = false; bell = false"><Icon name="filter" :size="15"/>تصفية<b v-if="otherFilters.length" class="tb-fn">{{ otherFilters.length }}</b></button>
-        <div v-if="fopen" class="cl-pop tb-fpop" role="group" aria-label="تصفية البطاقات" @click.stop>
+        <div v-if="fopen" class="cl-pop tb-fpop" data-guide-window="order-filter" role="group" aria-label="تصفية البطاقات" @click.stop>
           <label class="cl-fgroup"><span>العميل</span><select class="input" v-model="fCust"><option value="">كل العملاء</option><option v-for="o in custOpts" :key="o[0]" :value="o[0]">{{ o[1] }}</option></select></label>
           <label v-if="memberOpts.length" class="cl-fgroup"><span>من يعمل عليه</span><select class="input" v-model="fMember"><option value="">الجميع</option><option v-for="m in memberOpts" :key="m" :value="m">{{ m }}</option></select></label>
           <label class="cl-fgroup"><span>الحالة أو الوسم</span><select class="input" v-model="label"><option value="">الكل</option><optgroup label="الحالة"><option v-for="l in cfg.statuses" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup><optgroup v-if="cfg.labels.length" label="الوسوم"><option v-for="l in cfg.labels" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup></select></label>
@@ -2430,14 +2468,14 @@ const Board = {
     <div v-else-if="view === 'calendar'" class="tb-cal cal2">
       <div class="cal2-body"><div class="cal2-main">
         <section v-if="lateRows.length" class="cal2-late" aria-label="متأخرة"><h3>متأخرة <span class="cal2-n">{{ lateRows.length }}</span><span class="m">— اسحبها إلى يوم جديد</span></h3>
-          <div class="cal2-late-row"><button v-for="c in lateRows" :key="c.name" type="button" class="cal2-ev" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
+          <div class="cal2-late-row"><button v-for="c in lateRows" :key="c.name" type="button" class="cal2-ev" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
             <b>{{ c.title }}</b><span class="m"><span class="cal2-st">{{ colOf(c).name }}</span><span class="cal2-late-d">{{ lateWord(c.due) }}</span><span class="tc-members"><Avatar v-for="m in c.members.slice(0, 2)" :key="m" :name="m"/></span></span></button></div></section>
         <div v-if="calMode === 'week'" class="cal2-week">
           <section v-for="d in days" :key="d.iso" class="cal2-day" :class="{today: d.today, off: d.off, over: over === d.iso}" :aria-label="d.name + ' ' + d.num"
             @dragover.prevent="over = d.iso" @dragleave="over === d.iso && (over = null)" @drop.prevent="dropDay(d.iso)">
             <div class="cal2-dh">{{ d.name }} <span class="cal2-num">{{ d.num }}</span><span v-if="d.off && !d.items.length" class="cal2-off">عطلة</span>
               <span v-else class="cal2-cnt" :class="{full: d.full}" :title="d.full ? 'تجاوز الحد اليومي (' + calCfg.day_limit + ')' : ''">{{ d.items.length }}<template v-if="d.full"> / {{ calCfg.day_limit }}</template></span></div>
-            <div class="cal2-dl"><button v-for="c in d.items" :key="c.name" type="button" class="cal2-ev" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
+            <div class="cal2-dl"><button v-for="c in d.items" :key="c.name" type="button" class="cal2-ev" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
               <b>{{ c.title }}</b><span class="m"><span class="cal2-st">{{ colOf(c).name }}</span>{{ c.due_time || '' }} {{ c.customer_name }}<span class="tc-members"><Avatar v-for="m in c.members.slice(0, 2)" :key="m" :name="m"/></span></span></button></div>
           </section></div>
         <div v-else class="cal2-month">
@@ -2445,12 +2483,12 @@ const Board = {
           <div v-for="d in monthDays" :key="d.iso" class="cal2-mc" :class="{out: d.out, off: d.off, today: d.today, over: over === d.iso}" role="button" tabindex="0" :aria-label="d.name + ' ' + d.num"
             @click="openWeek(d.iso)" @keydown.enter="openWeek(d.iso)" @dragover.prevent="over = d.iso" @dragleave="over === d.iso && (over = null)" @drop.prevent="dropDay(d.iso)">
             <span class="cal2-mn">{{ d.num }}<span v-if="d.items.length" class="cal2-cnt" :class="{full: d.full}">{{ d.items.length }}</span></span>
-            <span v-for="c in d.items.slice(0, 3)" :key="c.name" class="cal2-pill" draggable="true" :style="{'--c': colOf(c).color}" @dragstart.stop="dragging = c" @click.stop="open = c.name">{{ c.title }}</span>
+            <span v-for="c in d.items.slice(0, 3)" :key="c.name" class="cal2-pill" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart.stop="dragging = c" @click.stop="open = c.name">{{ c.title }}</span>
             <span v-if="d.items.length > 3" class="cal2-more">+ {{ d.items.length - 3 }} المزيد</span></div></div>
         <span class="m cal2-hint">اسحب بطاقة إلى يوم لتغيير موعدها. الرقم في رأس اليوم عدد الطلبات، ويصبح برتقاليًا إذا تجاوز الحد اليومي ({{ calCfg.day_limit }}).</span>
       </div>
       <aside class="cal2-side" @dragover.prevent @drop.prevent="dragging = null; over = null"><h3>بلا موعد <span class="cal2-n">{{ undated.length }}</span></h3>
-        <div class="cal2-dl"><button v-for="c in undated" :key="c.name" type="button" class="cal2-ev" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
+        <div class="cal2-dl"><button v-for="c in undated" :key="c.name" type="button" class="cal2-ev" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
           <b>{{ c.title }}</b><span class="m"><span class="cal2-st">{{ colOf(c).name }}</span>{{ c.customer_name }}</span></button>
           <span v-if="!undated.length" class="m">كل الطلبات لها موعد.</span></div>
         <span v-if="undated.length" class="m">اسحب إلى يوم لتعطيه موعدًا.</span>
@@ -2463,7 +2501,7 @@ const Board = {
         <tbody v-for="c in shownCols.filter((x) => x.items.length || !filtersOn)" :key="c.id">
           <tr class="lv-g"><td :colspan="s.data.worker ? 6 : 7"><span class="tb-cdot" :style="{background: c.color}"></span><b class="lv-gn">{{ c.name }}</b><span class="lv-n">{{ c.items.length }}</span>
             <span v-if="!s.data.worker && c.sum" class="lv-sum num">{{ money(c.sum) }}</span></td></tr>
-          <tr v-for="card in c.items" :key="card.name" class="lv-r" tabindex="0" @click="open = card.name" @keydown.enter="open = card.name">
+          <tr v-for="card in c.items" :key="card.name" class="lv-r" :data-guide-ticket="card.per_delivered < 100 ? card.name : null" tabindex="0" @click="open = card.name" @keydown.enter="open = card.name">
             <td><span class="lv-sq" :style="{borderColor: c.color}"></span><b>{{ card.title }}</b></td>
             <td class="m">{{ card.customer_name }}</td>
             <td><span class="tc-members"><Avatar v-for="m in card.members.slice(0, 3)" :key="m" :name="m"/></span></td>
@@ -2509,7 +2547,7 @@ const Board = {
       </div>
     </div>
 
-    <div v-if="menu" class="tm-pop tb-menu" :style="{top: menu.top + 'px', left: menu.left + 'px', maxHeight: menu.maxh ? menu.maxh + 'px' : null}" @click.stop>
+    <div v-if="menu" class="tm-pop tb-menu" data-guide-window="board-card-menu" :style="{top: menu.top + 'px', left: menu.left + 'px', maxHeight: menu.maxh ? menu.maxh + 'px' : null}" @click.stop>
       <template v-if="menu.view === 'status'"><b>الحالات</b><StatusMenu :statuses="cfg.statuses || []" :current="menu.c.status" @pick="menuStatus"/>
         <hr class="tm2-hr"><button type="button" class="tm-pop-row tb-back" @click="menuView(null)">‹ رجوع</button></template>
       <template v-else-if="menu.view === 'members'"><b>الأعضاء</b>
@@ -2548,7 +2586,7 @@ const Board = {
           <button type="button" class="cl-btn" :disabled="delBusy" @click="delAsk = null">إلغاء</button></footer>
       </div>
     </div>
-    <div v-if="colMenu" class="tm-pop tb-menu tb-colmenu" :style="{top: colMenu.top + 'px', left: colMenu.left + 'px'}" @click.stop>
+    <div v-if="colMenu" class="tm-pop tb-menu tb-colmenu" data-guide-window="board-column-menu" :style="{top: colMenu.top + 'px', left: colMenu.left + 'px'}" @click.stop>
       <b class="ellipsis">خيارات «{{ colMenu.col.name }}»</b>
       <template v-if="s.data.manager">
         <form class="tb-cm-name" @submit.prevent="renameCol"><input class="input" v-model="colName" aria-label="اسم العمود" maxlength="60"><button type="submit" class="cl-btn" :disabled="!colName.trim() || colName.trim() === colMenu.col.name">حفظ</button></form>
@@ -2584,7 +2622,7 @@ const Board = {
     <input ref="photoInput" type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" @change="onPhoto">
 
     <div v-if="archive" class="overlay tm-overlay" @click.self="archive = null">
-      <div class="tm tb-archive form2 aligned-form dialog-surface" role="dialog" aria-modal="true" aria-label="الأرشيف">
+      <div class="tm tb-archive form2 aligned-form dialog-surface" role="dialog" aria-modal="true" aria-label="الأرشيف" data-guide-window="order-archive">
         <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span><h2>الأرشيف</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="archive = null"><Icon name="x"/></button></header>
         <div class="dialog-message">
           <div class="pay-methods" role="group" aria-label="نوع الأرشيف"><button type="button" :aria-pressed="archTab==='archived'" @click="showArchive('archived')">مؤرشفة</button><button type="button" :aria-pressed="archTab==='cancelled'" @click="showArchive('cancelled')">ملغاة</button></div>
@@ -2613,7 +2651,7 @@ const ImageViewer = {
     return { i, cur, step, openCard, folderLink, date };
   },
   template: `
-  <div class="overlay iv" role="dialog" aria-modal="true" aria-label="عارض الصور" @click.self="$emit('close')">
+  <div class="overlay iv" role="dialog" aria-modal="true" aria-label="عارض الصور" data-guide-window="image-viewer" @click.self="$emit('close')">
     <button type="button" class="cl-btn icon iv-x" aria-label="إغلاق" @click="$emit('close')"><Icon name="x" :size="20"/></button>
     <button v-if="list.length > 1" type="button" class="cl-btn icon iv-nav prev" aria-label="الصورة السابقة" @click="step(-1)"><Icon name="chev" :size="20"/></button>
     <figure class="iv-fig dialog-surface">
@@ -2954,7 +2992,7 @@ const SimpleCustomers = {
         <div class="cl-head-row">
           <div class="ph-title"><h1>العملاء</h1><div class="r3-meta" v-if="s.data"><b>{{ rows.length }}</b> {{ rows.length === 1 ? 'عميل' : 'عملاء' }}<template v-if="kpi.debtN"> · <span class="bad">{{ kpi.debtN }} عليهم {{ money(kpi.debt) }}</span></template></div></div>
           <div class="btn-row c4-page-actions">
-            <button v-if="state.boot.can.customer" type="button" class="cl-btn primary" @click="state.sheet = {type: 'customer'}"><Icon name="plus" :size="16"/>عميل جديد</button>
+            <button v-if="state.boot.can.customer" type="button" class="cl-btn primary" data-guide-open="customer-new" @click="state.sheet = {type: 'customer'}"><Icon name="plus" :size="16"/>عميل جديد</button>
             <div class="cl-pop-host">
               <button type="button" class="cl-btn icon" aria-label="المزيد" :aria-expanded="more" @click.stop="more = !more; fopen = false"><Icon name="more" :size="18"/></button>
               <div v-if="more" class="cl-pop cl-menu" @click.stop><button type="button" @click="exportList"><Icon name="file" :size="16"/>تصدير القائمة (Excel)</button></div>
@@ -2974,7 +3012,7 @@ const SimpleCustomers = {
                 <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">ابحث عن عميل</span><input type="search" v-model="q" name="customer" placeholder="ابحث بالاسم أو الهاتف…"></label>
                 <div class="cl-pop-host">
                   <button type="button" class="cl-btn icon" aria-label="تصفية العملاء" :class="{on: active.length}" :aria-expanded="fopen" @click.stop="openFilters"><Icon name="filter" :size="16"/></button>
-                  <div v-if="fopen" class="cl-pop cl-filters" @click.stop>
+                  <div v-if="fopen" class="cl-pop cl-filters" data-guide-window="customers-filter" @click.stop>
                     <label class="cl-fgroup"><span>عرض</span><select class="input" aria-label="عرض العملاء" v-model="draft.status"><option v-for="x in STATUSES" :key="x[0]" :value="x[0]">{{ x[1] }}</option></select></label>
                     <div class="cl-fgroup"><span>النوع</span><div class="cl-seg"><button v-for="x in TYPES" :key="x[0]" type="button" :aria-pressed="draft.type === x[0]" @click="draft.type = x[0]">{{ x[1] }}</button></div></div>
                     <label v-if="s.data && s.data.rows.some((c) => (c.tags || []).length)" class="cl-fgroup"><span>التصنيف</span><select class="input" v-model="draft.tag"><option value="">كل التصنيفات</option><option v-for="x in s.data.customer_tags" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
@@ -3019,7 +3057,7 @@ const SimpleCustomers = {
                 </div>
                 <div v-if="d.mobile_no" class="cl-pop-host">
                   <button type="button" class="c4-phone" :aria-expanded="phOpen" @click.stop="phOpen = !phOpen; pmenu = false; stOpen = false"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ d.mobile_no }}</bdi><Icon name="down" :size="12"/></button>
-                  <div v-if="phOpen" class="cl-pop cl-menu c4-phmenu" @click.stop>
+                  <div v-if="phOpen" class="cl-pop cl-menu c4-phmenu" data-guide-window="contact-menu" @click.stop>
                     <a :href="'tel:' + d.mobile_no" @click="phOpen = false"><Icon name="phone" :size="15"/>اتصال</a>
                     <a v-if="waLink(d.mobile_no)" target="_blank" rel="noopener" :href="waLink(d.mobile_no)" @click="phOpen = false"><Icon name="msg" :size="15"/>واتساب</a>
                     <button type="button" @click="copyText(d.mobile_no); phOpen = false"><Icon name="file" :size="15"/>نسخ الرقم</button>
@@ -3036,10 +3074,10 @@ const SimpleCustomers = {
           </div>
           <div class="cp-acts btn-row" role="group" aria-label="إجراءات ملف العميل">
             <button v-if="state.boot.can.order" type="button" class="cl-btn primary" @click="newOrderFor(d)"><Icon name="plus" :size="16"/>طلب جديد</button>
-            <button v-if="state.boot.can.payment" type="button" class="cl-btn" @click="pay">استلمت دفعة</button>
+            <button v-if="state.boot.can.payment" type="button" class="cl-btn" data-g="cust-pay" @click="pay">استلمت دفعة</button>
             <div v-if="d.balance !== undefined" class="cl-pop-host c4-statement">
               <button type="button" class="cl-btn c4-stl" aria-label="كشف الحساب" :aria-expanded="stOpen" @click.stop="stOpen = !stOpen; pmenu = false; phOpen = false"><Icon name="file" :size="16"/><span>كشف الحساب</span></button>
-              <div v-if="stOpen" class="cl-pop cp-stpop" @click.stop>
+              <div v-if="stOpen" class="cl-pop cp-stpop" data-guide-window="statement" @click.stop>
                 <div class="st-h"><b>كشف الحساب</b><span class="muted">{{ d.customer_name }}</span></div>
                 <div class="st-sec"><span class="st-l">الفترة</span>
                   <div class="st-seg"><button v-for="p in ST_PERIODS" :key="p.id" type="button" :aria-pressed="stPeriod() === p.id" @click="setPeriod(p.id)">{{ p.label }}</button></div>
@@ -3052,7 +3090,7 @@ const SimpleCustomers = {
             </div>
             <div class="cl-pop-host c4-profile-more">
               <button type="button" class="cl-btn icon" aria-label="مزيد من إجراءات العميل" :aria-expanded="pmenu" @click.stop="pmenu = !pmenu; stOpen = false; phOpen = false"><Icon name="more" :size="18"/></button>
-              <div v-if="pmenu" class="cl-pop cl-menu mx-pop" @click.stop>
+              <div v-if="pmenu" class="cl-pop cl-menu mx-pop" data-guide-window="customer-actions" @click.stop>
                 <div class="mx-quick">
                   <button v-if="owesNow && waLink(d.mobile_no)" type="button" @click="pmenu = false; startRemind()"><Icon name="msg" :size="18"/>تذكير بالدفع</button>
                   <button v-if="d.can_edit" type="button" @click="pmenu = false; state.sheet = {type: 'customer', name: d.name}"><Icon name="edit" :size="18"/>تعديل البيانات</button></div>
@@ -3115,7 +3153,7 @@ const SimpleCustomers = {
                     <span class="cpf-badge" :class="'k-' + kindOf(r.main)">{{ KIND_LABEL[kindOf(r.main)] }}</span>
                     <span class="btn-row cpf-acts"><a class="cl-btn sm" :href="r.main.file_url" download>تنزيل</a>
                       <span v-if="d.can_edit" class="cl-pop-host"><button type="button" class="cl-btn icon sm" aria-label="خيارات الملف" :aria-expanded="fmenu === r.main.name" @click.stop="fmenu = fmenu === r.main.name ? null : r.main.name"><Icon name="more" :size="16"/></button>
-                        <div v-if="fmenu === r.main.name" class="cl-pop cl-menu cpf-menu" @click.stop>
+                        <div v-if="fmenu === r.main.name" class="cl-pop cl-menu cpf-menu" data-guide-window="customer-file-menu" @click.stop>
                           <span class="cpf-mh">نوع الملف</span>
                           <button v-for="k in FILE_KINDS" :key="k[0]" type="button" :aria-pressed="kindOf(r.main) === k[0]" @click="setKind(r.main, k[0]); fmenu = null"><i class="cpf-dot" :class="'k-' + k[0]"></i>{{ k[1] }}</button>
                           <hr><button type="button" class="bad" @click="delCustFile(r.main)">حذف الملف</button></div></span></span>
@@ -3171,7 +3209,7 @@ const SimpleCustomers = {
                 </div>
               </article>
             </div>
-            <div v-if="shareBox" class="cpg-share" @click.self="shareBox = null"><div class="cpg-sbox form2 aligned-form dialog-surface" role="dialog" aria-label="مشاركة النماذج">
+            <div v-if="shareBox" class="cpg-share" @click.self="shareBox = null"><div class="cpg-sbox form2 aligned-form dialog-surface" role="dialog" aria-label="مشاركة النماذج" data-guide-window="share-gallery">
               <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="image" :size="19"/></span><h2>مشاركة {{ picked.size }} {{ picked.size === 1 ? 'عمل' : 'أعمال' }}</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="shareBox.busy" @click="endShare"><Icon name="x" :size="18"/></button></header>
               <div class="dialog-message"><label class="cpg-chk"><input type="checkbox" v-model="shareBox.prices">إظهار الأسعار</label>
               <label class="cl-fgroup"><span>صالح لمدة</span><select class="input" v-model.number="shareBox.days"><option :value="7">7 أيام</option><option :value="30">30 يومًا</option><option :value="0">بلا انتهاء</option></select></label>
@@ -3454,7 +3492,7 @@ const BoxPage = {
   template: `
   <div class="page bx bx2 workspace-page">
     <div class="stk-head ph2"><div class="ph-title"><h1>صندوقي</h1><span v-if="s.data" class="ph-meta">{{ s.data.name }} · {{ s.data.since ? 'منذ آخر تسليم ' + when(s.data.since) : 'لم تسلّم بعد' }}</span></div><span class="spacer"></span>
-      <button v-if="s.data" type="button" class="cl-btn primary" :disabled="!!s.data.pending || !(s.data.balance > 0)" @click="open">سلّمت الصندوق</button></div>
+      <button v-if="s.data" type="button" class="cl-btn primary" data-g="box-handover" data-guide-open="box-handover" :disabled="!!s.data.pending || !(s.data.balance > 0)" @click="open">سلّمت الصندوق</button></div>
     <div v-if="s.error" class="alert error" style="margin:16px 24px">{{ s.error }}</div>
     <div v-else-if="s.data" class="bx2-body">
       <div v-if="s.data.pending" class="alert warn">سلّمت {{ money(s.data.pending.counted) }} {{ when(s.data.pending.at) }} — بانتظار تأكيد المدير.</div>
@@ -3738,11 +3776,11 @@ const SimpleMoney = {
         <button type="button" aria-label="الشهر التالي" :disabled="s.loading || offset === 0" @click="offset--"><Icon name="chev" :size="16"/></button>
       </div>
       <div class="btn-row money-actions" role="group" aria-label="إجراءات المال">
-        <button v-if="state.boot.can.payment" type="button" class="cl-btn primary" data-g="money-in" @click="pay()">تسجيل دخل</button>
-        <button v-if="state.boot.can.expense" type="button" class="cl-btn" @click="state.sheet = {type: 'expense'}">مصروف</button>
+        <button v-if="state.boot.can.payment" type="button" class="cl-btn primary" data-g="money-in" data-guide-open="payment" @click="pay()">تسجيل دخل</button>
+        <button v-if="state.boot.can.expense" type="button" class="cl-btn" data-guide-open="expense" @click="state.sheet = {type: 'expense'}">مصروف</button>
         <div v-if="d && !s.error && funds.length && state.boot.can.expense" class="cl-pop-host">
           <button ref="actionTrigger" type="button" class="cl-btn" data-g="money-move" :aria-expanded="actionsOpen" aria-controls="mn-actions" @click.stop="actionsOpen = !actionsOpen">حركة أخرى <Icon name="down" :size="14"/></button>
-          <div v-show="actionsOpen" id="mn-actions" class="tm-pop money-menu" @click.stop>
+          <div v-show="actionsOpen" id="mn-actions" class="tm-pop money-menu" data-guide-window="money-menu" @click.stop>
             <button v-for="movement in movements" :key="movement.value" type="button" class="tm-pop-row" :disabled="movement.value === 'transfer' && funds.length < 2" @click="openMovement(movement.value)">{{ movement.title }}</button>
           </div>
         </div>
@@ -3883,7 +3921,7 @@ const SimpleMoney = {
       'movement-detail-dialog aligned-form': panel?.type === 'detail',
       'cheque-collection-dialog aligned-form': panel?.type === 'cheque',
       'handover-review-dialog aligned-form': panel?.type === 'handover' || panel?.type === 'reject'
-    }" aria-labelledby="mn-dialog-title"
+    }" aria-labelledby="mn-dialog-title" :data-guide-window="panel ? 'money-' + (panel.type === 'reject' ? 'handover' : panel.type) : null"
       :aria-describedby="panel?.type === 'cancel' ? 'mn-cancel-note' : panel?.type === 'cheque' ? 'mn-cheque-effect' : panel?.type === 'detail' && panel.item.voucher_no ? 'mn-detail-reference' : null"
       @cancel.prevent="closePanel" @click.self="closePanel">
       <template v-if="panel">
@@ -4265,7 +4303,7 @@ const SuppliersPage = {
       <header class="cl-head ph2"><div class="cl-head-row">
         <div class="ph-title"><h1>الموردون</h1><div v-if="s.data" class="r3-meta"><b>{{ kpi.total }}</b> {{ kpi.total >= 3 && kpi.total <= 10 ? 'موردين' : 'مورد' }}<template v-if="kpi.owe > 0.005"> · <span class="bad">علينا {{ money(kpi.owe) }}</span></template></div></div>
         <div class="btn-row c4-page-actions" role="group" aria-label="إجراءات الموردين">
-          <button type="button" class="cl-btn primary" @click="newSupplier"><Icon name="plus" :size="16"/>مورد جديد</button>
+          <button type="button" class="cl-btn primary" data-guide-open="supplier-new" @click="newSupplier"><Icon name="plus" :size="16"/>مورد جديد</button>
           <div class="cl-pop-host"><button type="button" class="cl-btn icon" aria-label="المزيد" :aria-expanded="menu === 'list'" @click.stop="toggleMenu('list')"><Icon name="more" :size="18"/></button>
             <div v-if="menu === 'list'" class="cl-pop cl-menu" @click.stop><button type="button" @click="exportList"><Icon name="file" :size="16"/>تصدير القائمة (Excel)</button>
               <button type="button" @click="selectFilter('off')">الموردون الموقوفون</button></div></div>
@@ -4278,7 +4316,7 @@ const SuppliersPage = {
             <div class="btn-row">
               <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">ابحث عن مورد</span><input ref="directorySearch" type="search" v-model="q" name="supplier" placeholder="الاسم أو المادة أو الهاتف…"></label>
               <div class="cl-pop-host"><button type="button" class="cl-btn icon" aria-label="تصفية الموردين" :class="{on: filter !== 'all' || sup}" :aria-expanded="menu === 'filters'" @click.stop="toggleMenu('filters')"><Icon name="filter" :size="16"/></button>
-                <div v-if="menu === 'filters'" class="cl-pop cl-menu sp-filters" @click.stop>
+                <div v-if="menu === 'filters'" class="cl-pop cl-menu sp-filters" data-guide-window="suppliers-filter" @click.stop>
                   <button v-for="[key, text] in FILTERS" :key="key" type="button" :aria-pressed="filter === key && !sup" @click="selectFilter(key)">{{ text }}</button>
                   <hr v-if="supplies.length">
                   <button v-for="[name, count] in supplies" :key="name" type="button" :aria-pressed="sup === name" @click="selectSupply(name)">{{ name }} <span class="muted">{{ count }}</span></button>
@@ -4330,7 +4368,7 @@ const SuppliersPage = {
                       <div class="c4-sub"><span>{{ d.supplies || 'مورد' }}</span><span v-if="d.disabled">موقوف</span></div>
                       <div v-if="d.phone" class="cl-pop-host">
                         <button type="button" class="c4-phone" :aria-expanded="menu === 'phone'" @click.stop="toggleMenu('phone')"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ d.phone }}</bdi><Icon name="down" :size="12"/></button>
-                        <div v-if="menu === 'phone'" class="cl-pop cl-menu c4-phmenu" @click.stop>
+                        <div v-if="menu === 'phone'" class="cl-pop cl-menu c4-phmenu" data-guide-window="contact-menu" @click.stop>
                           <a :href="'tel:' + d.phone" @click="closeMenus"><Icon name="phone" :size="15"/>اتصال</a>
                           <a v-if="waLink(d.phone)" target="_blank" rel="noopener" :href="waLink(d.phone)" @click="closeMenus"><Icon name="msg" :size="15"/>واتساب</a>
                         </div>
@@ -4353,7 +4391,7 @@ const SuppliersPage = {
                   <button v-if="state.boot.can.expense" type="button" class="cl-btn sp-po-direct" @click="newPO"><Icon name="plus" :size="15"/>أمر شراء</button>
                   <div class="cl-pop-host c4-profile-more">
                     <button type="button" class="cl-btn icon" aria-label="خيارات المورد" :aria-expanded="menu === 'profile'" @click.stop="toggleMenu('profile')"><Icon name="more" :size="18"/></button>
-                    <div v-if="menu === 'profile'" class="cl-pop cl-menu mx-pop" @click.stop>
+                    <div v-if="menu === 'profile'" class="cl-pop cl-menu mx-pop" data-guide-window="supplier-actions" @click.stop>
                       <button v-if="state.boot.can.expense" type="button" class="sp-po-menu" @click="closeMenus(); newPO()">أمر شراء</button>
                       <button v-if="d.can_edit" type="button" @click="edit"><Icon name="edit" :size="16"/>تعديل بيانات المورد</button>
                       <button v-if="state.boot.role === 'manager'" type="button" class="tm-pop-row mx-row" @click="closeMenus(); state.sheet = {type: 'opening', party_type: 'Supplier', party: d.name, title: d.supplier_name || d.name}"><Icon name="wallet" :size="16"/><span class="mx-t"><b>دين سابق</b><small>ما علينا له من قبل استعمال البرنامج</small></span></button>
@@ -4422,7 +4460,7 @@ const SuppliersPage = {
         </div>
       </div>
     </div>
-    <dialog v-if="form" ref="editor" class="sp-editor form2 aligned-form dialog-surface" :class="{compact: form.kind !== 'edit'}" aria-labelledby="sp-editor-title" @cancel.prevent="closeEditor" @click.self="closeEditor">
+    <dialog v-if="form" ref="editor" class="sp-editor form2 aligned-form dialog-surface" :class="{compact: form.kind !== 'edit'}" aria-labelledby="sp-editor-title" :data-guide-window="form.kind === 'po' ? 'purchase-order' : form.kind === 'inv' ? 'purchase-invoice' : 'sp-editor-title'" @cancel.prevent="closeEditor" @click.self="closeEditor">
       <header class="sp-fh sh-head">
         <span class="pay-icon" aria-hidden="true"><Icon name="factory" :size="19"/></span>
         <h2 id="sp-editor-title">{{ form.kind === 'edit' ? (form.name ? 'تعديل المورد' : 'مورد جديد') : form.kind === 'po' ? 'أمر شراء جديد' : 'فاتورة مورد' }}</h2>
@@ -4631,11 +4669,11 @@ function useSettingsForm(id, read, reset, save, own) {
   return form;
 }
 const SETTINGS_GROUPS = [
-  ["المطبعة", [["setup", "check", "معالج التجهيز"], ["profile", "printer", "بيانات المطبعة"], ["docs", "invoice", "الوثائق والضريبة"], ["import", "file", "استيراد من Excel"]]],
-  ["العمل", [["team", "users", "الفريق والحسابات"], ["columns", "grid", "أعمدة اللوحة"], ["statuses", "tag", "الحالات والوسوم"], ["calendar", "calendar", "التقويم"],
+  ["المطبعة", [["profile", "printer", "بيانات المطبعة"], ["docs", "invoice", "الوثائق والضريبة"], ["setup", "check", "معالج التجهيز"]]],
+  ["فريق العمل والطلبات", [["team", "users", "الفريق والحسابات"], ["columns", "grid", "أعمدة اللوحة"], ["statuses", "tag", "الحالات والوسوم"], ["calendar", "calendar", "التقويم"],
     ["prices", "tag", "الخدمات والأسعار"], ["lists", "grid", "القوائم"]]],
   ["المال", [["funds", "wallet", "الدفع والصناديق"], ["year", "calendar", "السنة المالية والإقفال"]]],
-  ["النظام", [["alerts", "bell", "التنبيهات"], ["mail", "invoice", "البريد"], ["folders", "file", "المجلدات"], ["backup", "box", "النسخ الاحتياطي"]]],
+  ["النظام والبيانات", [["alerts", "bell", "التنبيهات"], ["mail", "invoice", "البريد"], ["folders", "file", "المجلدات"], ["import", "file", "استيراد من Excel"], ["backup", "box", "النسخ الاحتياطي"]]],
 ];
 // settings search: what people type, and where it lives
 const SETTINGS_INDEX = [
@@ -4646,7 +4684,10 @@ const SETTINGS_INDEX = [
   ["أعمدة اللوحة عمود التسليم لون حد", "columns", "أعمدة اللوحة"], ["الحالات الوسوم En attente", "statuses", "الحالات والوسوم"],
   ["التقويم الحد اليومي العطلة الجمعة السبت", "calendar", "التقويم"], ["خدمة سعر الأفراد المؤسسات قائمة الأسعار", "prices", "الخدمات والأسعار"],
   ["وحدات البيع م² سم² قطعة تصنيفات الأوسام مواعيد التسليم أنواع التكلفة الأدوار", "lists", "القوائم"],
-  ["الصناديق طرق الدفع كاش بريدي موب CCP تحويل صك الرصيد الافتتاحي", "funds", "الدفع والصناديق"],
+  ["صندوق الصندوق الصناديق طرق الدفع كاش بريدي موب CCP تحويل صك", "funds", "الدفع والصناديق"],
+  ["رصيد افتتاحي الرصيد الافتتاحي", "funds", "الرصيد الافتتاحي"],
+  ["معالج تجهيز المطبعة الخطوات", "setup", "تجهيز المطبعة"],
+  ["السنة المالية الإقفال إغلاق السنة الميزانية", "year", "السنة المالية والإقفال"],
   ["استيراد Excel نقل العملاء الموردين المواد الأسعار ديون سابقة", "import", "استيراد من Excel"], ["التنبيهات الجرس إسناد ذكر المواعيد", "alerts", "التنبيهات"], ["البريد SMTP رسالة تجريبية", "mail", "البريد"],
   ["المجلدات مجلد العميل البطاقة D:", "folders", "المجلدات"], ["النسخ الاحتياطي نسخة تحميل", "backup", "النسخ الاحتياطي"],
 ];
@@ -4865,34 +4906,67 @@ const SetupPanel = {
 // ------------------------------------------------------------------ first-login tour: the real screen, one button at a time
 const TOURS = {
   manager: [
-    { route: "/", sel: [".mp"], t: "ملخص الصباح", x: "كل صباح هنا: ما يُسلَّم اليوم، المتأخر، الديون، وقرارات تنتظرك. اضغط أي سطر لتفتح ما يخصه." },
-    { route: "/", sel: ["[data-tour=new-order]"], t: "طلب جديد", x: "كل عمل يبدأ من هنا: تختار العميل، تكتب ما يطلبه وسعره، وتسجّل التسبيق إن دفع." },
-    { route: "/", sel: [".tb-cols"], t: "لوحة الطلبات", x: "كل طلب بطاقة. تنتقل البطاقة من عمود إلى آخر كلما تقدّم العمل، وعمود التسليم يُنشئ الفاتورة." },
+    { route: "/today", sel: [".home-title h1"], t: "الرئيسية", x: "هنا تسليمات اليوم والمتأخر والإجراءات المطلوبة. اضغط على عمل لفتح بطاقته." },
+    { route: "/orders", sel: ["[data-tour=new-order]"], t: "طلب جديد", x: "كل عمل يبدأ من هنا: تختار العميل، تكتب ما يطلبه وسعره، وتسجّل التسبيق إن دفع." },
+    { route: "/orders", sel: [".tb-cols"], t: "لوحة الطلبات", x: "كل طلب بطاقة. تنتقل البطاقة من عمود إلى آخر كلما تقدّم العمل، وعمود التسليم يُنشئ الفاتورة." },
     { sel: ["[data-tour=nav-customers]"], t: "العملاء", x: "دين كل عميل وكشف حسابه، ومنه تسجّل «استلمت دفعة»." },
     { sel: ["[data-tour=nav-money]"], t: "المال", x: "الصناديق والمصاريف والتحويلات، وكل حركة دخلت أو خرجت." },
     { sel: ["[data-tour=nav-settings]"], t: "الإعدادات", x: "بيانات المطبعة، الفريق وكلمات السر، الأسعار، ومعالج التجهيز." },
     { sel: ["[data-tour=nav-help]"], t: "الدليل", x: "إن نسيت شيئًا: كل مهمة خطوة بخطوة، ومنه تعيد هذه الجولة متى شئت." },
   ],
   sales: [
-    { route: "/", sel: ["[data-tour=new-order]"], t: "طلب جديد", x: "كل عمل يبدأ من هنا: تختار العميل، تكتب ما يطلبه وسعره، وتسجّل التسبيق إن دفع." },
-    { route: "/", sel: [".tb-cols .tc2", ".tb-cols"], t: "البطاقة", x: "كل طلب بطاقة. اضغطها لترى البنود والملفات والتعليقات، أو لتسجّل دفعة." },
+    { route: "/orders", sel: ["[data-tour=new-order]"], t: "طلب جديد", x: "كل عمل يبدأ من هنا: تختار العميل، تكتب ما يطلبه وسعره، وتسجّل التسبيق إن دفع." },
+    { route: "/orders", sel: [".tb-cols .tc2", ".tb-cols"], t: "البطاقة", x: "كل طلب بطاقة. اضغطها لترى البنود والملفات والتعليقات، أو لتسجّل دفعة." },
     { sel: ["[data-tour=nav-customers]"], t: "العملاء", x: "ابحث عن العميل، ثم «استلمت دفعة» لتسجيل ما دفعه. منه أيضًا كشف حسابه." },
     { sel: ["[data-tour=nav-box]"], t: "صندوقي", x: "ما قبضته نقدًا اليوم. آخر اليوم: عُدّ المال ثم «سلّمت الصندوق» للمدير." },
-    { route: "/", sel: [".search", ".cl-search"], t: "البحث", x: "اكتب اسم عميل أو رقم طلب أو فاتورة. ومن أي صفحة: Ctrl+K." },
+    { route: "/orders", sel: [".search", ".cl-search"], t: "البحث", x: "اكتب اسم عميل أو رقم طلب أو فاتورة. ومن أي صفحة: Ctrl+K." },
     { sel: ["[data-tour=nav-help]"], t: "الدليل", x: "إن نسيت شيئًا: كل مهمة خطوة بخطوة، ومنه تعيد هذه الجولة متى شئت." },
   ],
   worker: [
-    { route: "/", sel: [".tb-cols"], t: "لوحة الطلبات", x: "كل طلب بطاقة في عمود حسب مرحلته. البطاقات المسندة إليك تحمل حرف اسمك." },
-    { route: "/", sel: [".tb-cols .tc2", ".tb-cols"], t: "البطاقة", x: "اضغطها لترى البنود والمقاسات والملفات. أضف ملفك أو صورة العمل أو تعليقًا." },
-    { route: "/", sel: [".tb-cols .tc2-more", ".tb-cols .tc2", ".tb-cols"], t: "نقل البطاقة", x: "عند انتهائك: اسحب البطاقة إلى العمود التالي، أو من هذه القائمة ← «نقل إلى»." },
+    { route: "/orders", sel: [".tb-cols"], t: "لوحة الطلبات", x: "كل طلب بطاقة في عمود حسب مرحلته. البطاقات المسندة إليك تحمل حرف اسمك." },
+    { route: "/orders", sel: [".tb-cols .tc2", ".tb-cols"], t: "البطاقة", x: "اضغطها لترى البنود والمقاسات والملفات. أضف ملفك أو صورة العمل أو تعليقًا." },
+    { route: "/orders", sel: [".tb-cols .tc2-more", ".tb-cols .tc2", ".tb-cols"], t: "نقل البطاقة", x: "عند انتهائك: اسحب البطاقة إلى العمود التالي، أو من هذه القائمة ← «نقل إلى»." },
     { sel: ["[data-tour=nav-help]"], t: "الدليل", x: "إن نسيت شيئًا: كل مهمة خطوة بخطوة، ومنه تعيد هذه الجولة متى شئت." },
   ],
 };
 const tourRole = () => (state.boot?.role === "manager" ? "manager" : state.boot?.role === "sales" ? "sales" : "worker");
+const productionGuideId = () => ({ designer: "design-work", printer: "print-work" })[state.boot?.role];
+const guideRoleMatches = (roles) => roles.includes(state.boot?.role) || roles.includes(tourRole());
+const canReadGuide = (sec) => sec.pageContext ? !!pageGuide(sec.pageContext, state.boot)
+  : guideRoleMatches(sec.roles) || (!sec.cardTour && tourRole() === "manager");
 const startTour = () => { state.tour = { i: 0, steps: TOURS[tourRole()] }; };
+// «أرني على الشاشة»: a guide section played on the real screen. A section with `stages` is a path: a page tour, then
+// the windows it opens; each step knows its stage, so the bubble shows where the user is. Started from the guide, it
+// never counts as the first-login tour, and when it ends the user is back where they were, with any draft kept.
+const guideTourSteps = (sec) => {
+  const stages = sec.stages || [];
+  return (sec.walk || []).filter((w) => !w.roles || guideRoleMatches(w.roles)).map((w) => {
+    const g = w.stage ?? 0, st = stages[g] || {};
+    // a step may say what it opens itself (`open: ""` = nothing yet, e.g. the search before the profile on a phone)
+    return { route: g === 0 && sec.shot ? sec.shot.path : st.route || null, open: w.open !== undefined ? w.open : g === 0 ? sec.shot?.open : st.open, sel: [w.sel].flat(), t: w.t, x: w.d,
+      ex: w.ex, choices: w.choices, stop: w.stop, stage: g, level: st.kind || "page" };
+  });
+};
+async function startGuideTour(id, stage = 0, opts = {}) {
+  const sec = (await loadGuide()).find((x) => x.id === id && canReadGuide(x)); if (!sec) return;
+  if (sec.pageContext) {
+    if (pageKey(route.value.name) !== sec.pageContext) go(sec.go);
+    state.contextGuide = { key: sec.pageContext };
+    return;
+  }
+  const steps = guideTourSteps(sec); if (!steps.length) return;
+  const i = Math.max(0, steps.findIndex((x) => x.stage >= stage));
+  state.tourBack = null;
+  state.tour = { i, steps, guide: true, sec: id, task: sec.task, stages: (sec.stages || []).map((x) => x.t), start: state.path,
+    opened: opts.opened || null, openedSheet: false, sheetBefore: !!state.sheet,
+    cardTour: sec.cardTour, card: opts.currentCard || null, ownsCard: false, minStep: opts.currentCard ? i : 0 };
+}
 const TourLayer = {
+  components: { Icon },
   setup() {
-    const rect = ref(null), mobile = ref(false);
+    const rect = ref(null), mobile = ref(false), blocked = ref("");
+    const tourDialog = ref(null);
+    let focusBefore = null, lastTarget = null, lastStep = null;
     const first = computed(() => String(state.boot?.full_name || "").split(" ")[0]);
     const step = computed(() => state.tour?.steps?.[state.tour.i]);
     const visible = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -4901,38 +4975,135 @@ const TourLayer = {
     const place = () => {
       mobile.value = window.innerWidth < 700;
       if (!step.value) { rect.value = null; return; }
-      const el = find(step.value);
+      const lesson = state.tour, st = step.value;
+      let el = find(st);
+      blocked.value = "";
+      if (lesson.cardTour) {
+        const board = document.querySelector("[data-guide-board]");
+        if (st.level === "page" || !lesson.card) {
+          const ticket = st.level === "page" ? el : find({ sel: ["[data-guide-ticket]"] });
+          lesson.card = ticket?.dataset.guideTicket || null;
+          if (!lesson.card) {
+            blocked.value = board?.dataset.guideBoard === "error" ? "تعذّر تحميل الطلبات. أعد تحميل اللوحة ثم جرّب الجولة."
+              : board?.dataset.guideBoard === "ready" ? "لا توجد بطاقة عمل ظاهرة. جرّب تغيير التصفية أو افتح الجولة من بطاقة مسندة إليك."
+              : "جارٍ تحميل الطلبات…";
+          }
+        }
+        if (st.level === "window" && lesson.card && !state.sheet && board) {
+          lesson.ownsCard = true;
+          state.sheet = { type: "order", edit: lesson.card };
+        }
+        if (st.level === "window" && !document.querySelector("[data-guide-order-ready]")) {
+          blocked.value ||= visibleSel(".od-edit .alert.error") ? "تعذّر فتح بطاقة العمل. عُد إلى اللوحة وحاول فتحها."
+            : "جارٍ تحميل بطاقة العمل…";
+          el = find({ sel: [".od-edit .od-hd", ".tb .ph-title"] });
+        }
+      }
+      if (!el && lesson.cardTour) { rect.value = null; return; }
       if (!el) { waited += 1; if (waited > 8) { waited = 0; move(state.tour.dir || 1, true); } rect.value = null; return; }
       waited = 0;
-      if (!el.dataset.tourSeen) { el.scrollIntoView({ block: "nearest", inline: "nearest" }); el.dataset.tourSeen = "1"; }
+      if (lesson.cardTour ? el !== lastTarget || st !== lastStep : !el.dataset.tourSeen) {
+        el.scrollIntoView({ block: "nearest", inline: "nearest" });
+        if (lesson.cardTour) { lastTarget = el; lastStep = st; } else el.dataset.tourSeen = "1";
+      }
       // the page may be zoomed (text size setting): positions are in zoomed pixels
       const z = zoomOf(), b = el.getBoundingClientRect(), pad = 6, W = window.innerWidth / z, H = window.innerHeight / z;
       const r = { top: b.top / z, left: b.left / z, width: b.width / z, height: b.height / z };
       const top = Math.max(4, r.top - pad), height = Math.min(r.height + pad * 2, H - top - 4);
       rect.value = { top, left: Math.max(4, r.left - pad), width: Math.min(r.width + pad * 2, W - 8), height, low: r.top > H / 2 };
     };
-    const OPENERS = { order: () => { state.sheet = { type: "order" }; }, card: () => document.querySelector(".tb-cols .tc2")?.click(), customer: () => document.querySelector(".cl-name")?.click() };
+    const visibleSel = (q) => [...document.querySelectorAll(q)].some(visible);
+    const OPENERS = { order: () => { state.sheet = { type: "order" }; }, card: () => document.querySelector(".tb-cols .tc2")?.click(),
+      // a customer profile: the one already open, or the first in the directory
+      customer: () => { if (!visibleSel(".cp-acts")) document.querySelector("[data-cs]")?.click(); },
+      // a new order for the customer on screen, through the profile's own «طلب جديد» (the customer comes prefilled)
+      "order-cust": () => { const b = [...document.querySelectorAll(".cp-acts .cl-btn.primary")].find(visible);
+        if (b) b.click(); else state.sheet = { type: "order" }; if (state.tour) state.tour.openedSheet = true; } };
+    const SIBLINGS = { customers: ["customers", "customer"], orders: ["orders", "home", "order", "order-new"], suppliers: ["suppliers", "supplier"] };
+    const onRoute = (r) => { const n = r === "/" ? "home" : r.slice(1); return (SIBLINGS[n] || [n]).includes(route.value.name); };
+    const closeTourCard = (lesson) => {
+      if (lesson.ownsCard && state.sheet?.type === "order" && state.sheet.edit === lesson.card) state.sheet = null;
+      lesson.ownsCard = false;
+    };
     const go2 = () => { const st = step.value; if (!st) return;
-      if (st.route && route.value.name !== (st.route === "/" ? "home" : st.route.slice(1))) go(st.route);
+      if (state.tour.cardTour && st.level === "page") closeTourCard(state.tour);
+      // back to a page step: the window the tour opened closes (its draft stays)
+      if (st.level === "page" && state.tour.openedSheet && state.sheet) { state.sheet = null; state.tour.openedSheet = false; state.tour.opened = null; }
+      if (st.route && !onRoute(st.route)) go(st.route);
       if (st.open && state.tour.opened !== st.open) { state.tour.opened = st.open; setTimeout(() => OPENERS[st.open]?.(), st.route ? 700 : 0); }
       place(); };
-    const move = (n, skipping) => { if (!state.tour) return; state.tour.dir = n; const i = state.tour.i + n;
-      if (i < 0) return; if (i >= state.tour.steps.length) { finish(); return; } state.tour.i = i; if (!skipping) waited = 0; nextTick(go2); };
-    const finish = async () => { state.tour = null; try { await call("tour_mark", { action: "done" }, true); } catch { /* shown again next login */ } state.boot.tour_pending = false; };
+    const jump = (c) => { if (!state.tour) return;
+      if (c.sec) { startGuideTour(c.sec); return; }
+      const i = state.tour.steps.findIndex((x) => x.stage >= c.stage); if (i < 0) return; state.tour.dir = 1; state.tour.i = i; waited = 0; nextTick(go2); };
+    const move = (n, skipping) => {
+      if (!state.tour) return;
+      if (state.tour.cardTour && n > 0 && blocked.value) {
+        if (!blocked.value.startsWith("جارٍ")) finish();
+        return;
+      }
+      state.tour.dir = n;
+      const i = state.tour.i + n;
+      if (i < (state.tour.minStep || 0)) return; if (i >= state.tour.steps.length) { finish(); return; } state.tour.i = i; if (!skipping) waited = 0; nextTick(go2); };
+    const finish = async () => {
+      const t = state.tour; state.tour = null;
+      if (t?.guide) {
+        if (t.cardTour) {
+          closeTourCard(t);
+          if (focusBefore?.isConnected) nextTick(() => focusBefore?.focus({ preventScroll: true }));
+        }
+        if (t.openedSheet && state.sheet) state.sheet = null;
+        // the user stays on the screen the tour showed (the approved preview): the guide is one button away
+        const st = t.steps[t.i] || {}, nextStage = (!t.cardTour || !blocked.value) && t.stages.length && st.stage < t.stages.length - 1 ? st.stage + 1 : null;
+        state.tourBack = { sec: t.sec, task: t.stages[st.stage] || t.task, nextStage, next: nextStage !== null ? t.stages[nextStage] : "", draft: !!store.get("atelier.orderDraft") && t.openedSheet };
+        return;
+      }
+      try { await call("tour_mark", { action: "done" }, true); } catch { /* shown again next login */ } state.boot.tour_pending = false; };
+    const backDraft = () => { state.tourBack = null; state.sheet = { type: "order" }; };
+    const backNext = () => { const b = state.tourBack; state.tourBack = null; startGuideTour(b.sec, b.nextStage); };
+    const backGuide = () => { const b = state.tourBack; state.tourBack = null; go("/help?s=" + b.sec); };
     const later = async () => { state.tour = null; try { await call("tour_mark", { action: "later" }, true); } catch { /* ignore */ } state.boot.tour_pending = false; };
     const begin = () => { state.tour = { i: 0, steps: TOURS[tourRole()] }; nextTick(go2); };
     const bubble = computed(() => {
       const r = rect.value; if (!r || mobile.value) return null;
       const z = zoomOf(), W = window.innerWidth / z, H = window.innerHeight / z;
-      const w = 330, below = r.top + r.height + 12, fitsBelow = below + 190 < H;
+      // the bubble's height from what it holds: it goes below the target if it fits, else above, and never off screen
+      const st = step.value || {}, w = st.choices ? 400 : st.stage !== undefined ? 360 : 330;
+      const h = 170 + (st.stage !== undefined ? 40 : 0) + (st.ex ? 46 : 0) + (st.level === "window" || st.stop ? 56 : 0) + (st.choices ? st.choices.length * 64 : 0) + Math.ceil(String(st.x || "").length / 48) * 24;
+      const below = r.top + r.height + 12, top = below + h < H - 12 ? below : r.top - h - 12 > 12 ? r.top - h - 12 : Math.max(12, H - h - 12);
       const left = Math.min(Math.max(12, r.left + r.width / 2 - w / 2), W - w - 12);
-      return fitsBelow ? { top: below + "px", left: left + "px", width: w + "px" } : { top: Math.max(12, r.top - 200) + "px", left: left + "px", width: w + "px" };
+      return { top: top + "px", left: left + "px", width: w + "px" };
     });
-    const onKey = (e) => { if (!state.tour || state.tour.welcome) return; if (e.key === "Escape") finish(); else if (e.key === "ArrowLeft") move(1); else if (e.key === "ArrowRight") move(-1); };
-    onMounted(() => { timer = setInterval(place, 250); window.addEventListener("keydown", onKey); });
-    onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener("keydown", onKey); });
-    watch(() => state.tour && !state.tour.welcome && state.tour.i, () => nextTick(go2));
-    return { state, rect, step, bubble, mobile, move, finish, later, begin, first };
+    const onKey = (e) => {
+      if (!state.tour || state.tour.welcome) return;
+      if (state.tour.cardTour) {
+        if (e.key === "Tab" && tourDialog.value) {
+          if (!tourDialog.value.contains(document.activeElement)) {
+            e.preventDefault();
+            tourDialog.value.focus();
+          } else keepDialogFocus({ currentTarget: tourDialog.value, shiftKey: e.shiftKey, preventDefault: () => e.preventDefault() });
+        }
+        if (!["Escape", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      if (e.key === "Escape") finish(); else if (e.key === "ArrowLeft") move(1); else if (e.key === "ArrowRight") move(-1);
+    };
+    onMounted(() => { timer = setInterval(place, 250); window.addEventListener("keydown", onKey, true); });
+    onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener("keydown", onKey, true); });
+    watch(() => state.tour, (t) => {
+      if (!t?.cardTour) return;
+      focusBefore = document.activeElement;
+      lastTarget = lastStep = null;
+      nextTick(() => tourDialog.value?.focus({ preventScroll: true }));
+    });
+    watch(() => [state.tour, state.tour?.i], () => nextTick(go2));
+    watch(() => route.value.name, (name) => {
+      if (state.tour?.cardTour && !SIBLINGS.orders.includes(name)) {
+        closeTourCard(state.tour);
+        state.tour = null;
+      }
+    });
+    return { state, rect, step, bubble, mobile, blocked, tourDialog, move, finish, later, begin, first, jump, backDraft, backNext, backGuide };
   },
   template: `
   <div v-if="state.tour && state.tour.welcome" class="overlay tour-wel" role="dialog" aria-modal="true" aria-labelledby="tour-h">
@@ -4941,15 +5112,28 @@ const TourLayer = {
       <div class="btn-row" style="justify-content:center"><button type="button" class="cl-btn primary" @click="begin">ابدأ الجولة</button><button type="button" class="cl-btn" @click="later">لاحقًا</button></div>
       <button type="button" class="cl-link tour-never" @click="finish">لا أحتاجها</button></div>
   </div>
-  <div v-else-if="state.tour && step" class="tour" role="dialog" aria-modal="true" aria-labelledby="tour-t">
+  <div v-else-if="state.tour && step" class="tour" ref="tourDialog" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="tour-t">
     <div v-if="rect" class="tour-hole" :style="{top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', height: rect.height + 'px'}"></div>
     <div v-else class="tour-dim"></div>
     <div class="tour-bub dialog-surface" :class="{sheet: mobile || !bubble, top: (mobile || !bubble) && rect && rect.low}" :style="bubble || {}" aria-live="polite">
-      <small>الخطوة {{ state.tour.i + 1 }} من {{ state.tour.steps.length }}</small><b id="tour-t">{{ step.t }}</b><p>{{ step.x }}</p>
+      <div v-if="state.tour.guide && state.tour.stages.length" class="gt-head"><span class="gt-lvl" :class="{win: step.level === 'window'}">{{ step.level === 'window' ? 'جولة النافذة' : 'جولة الصفحة' }} · {{ state.tour.stages[step.stage] }}</span>
+        <span class="gt-trail" aria-label="مراحل المسار"><template v-for="(n, k) in state.tour.stages" :key="k"><i v-if="k" aria-hidden="true">←</i><b v-if="k === step.stage">{{ n }}</b><span v-else>{{ n }}</span></template></span></div>
+      <small>الخطوة {{ state.tour.i + 1 }} من {{ state.tour.steps.length }}</small><b id="tour-t">{{ blocked ? (step.level === 'page' ? 'الطلبات' : 'بطاقة الطلب') : step.t }}</b><p>{{ blocked || step.x }}</p>
+      <p v-if="step.ex && !blocked" class="gt-ex">{{ step.ex }}</p>
+      <div v-if="step.choices" class="gt-choices"><button v-for="c in step.choices" :key="c.t" type="button" class="gt-choice" @click="jump(c)"><b>{{ c.t }}</b><small>{{ c.d }}</small></button></div>
+      <p v-if="step.level === 'window' || step.stop" class="gt-safe"><Icon name="check" :size="14"/>{{ state.tour.cardTour ? 'هذه جولة للشرح فقط. إجراءات الطلب متاحة بعد إنهاء الجولة.' : step.stop ? 'الجولة تقف هنا ولا تضغط هذا الزر. الحفظ قرارك.' : 'الجولة تعرض فقط ولا تحفظ شيئًا. ما كتبتَه قبلها يبقى مسودة.' }}</p>
       <div class="tour-row"><div class="tour-dots" aria-hidden="true"><i v-for="(x, k) in state.tour.steps" :key="k" :class="{on: k === state.tour.i}"></i></div><span style="flex:1"></span>
-        <button type="button" class="cl-link" @click="finish">إنهاء</button><button v-if="state.tour.i > 0" type="button" class="cl-btn" @click="move(-1)">السابق</button>
-        <button type="button" class="cl-btn primary" @click="move(1)">{{ state.tour.i === state.tour.steps.length - 1 ? 'انتهيت' : 'التالي' }}</button></div>
+        <button type="button" class="cl-link" @click="finish">إنهاء</button><button v-if="state.tour.i > (state.tour.minStep || 0)" type="button" class="cl-btn" @click="move(-1)">السابق</button>
+        <button v-if="!step.choices" type="button" class="cl-btn primary" @click="move(1)" :disabled="blocked.startsWith('جارٍ')">{{ blocked || state.tour.i === state.tour.steps.length - 1 ? 'انتهيت' : 'التالي' }}</button></div>
     </div>
+  </div>
+  <div v-else-if="state.tourBack" class="gt-back" role="status">
+    <span class="gt-ok" aria-hidden="true"><Icon name="check" :size="18"/></span>
+    <div><b>انتهت جولة «{{ state.tourBack.task }}»</b><small>{{ state.tourBack.draft ? 'عدتَ إلى مكانك. ما كتبتَه في الطلب محفوظ كمسودة، ولم يُسجَّل شيء.' : 'عدتَ إلى مكانك، ولم يُسجَّل شيء.' }}</small></div>
+    <div class="btn-row"><button v-if="state.tourBack.draft" type="button" class="cl-btn primary sm" @click="backDraft">تابع المسودة</button>
+      <button v-if="state.tourBack.next" type="button" class="cl-btn sm gt-ghost" @click="backNext">الجولة التالية: {{ state.tourBack.next }}</button>
+      <button type="button" class="cl-btn sm gt-ghost" @click="backGuide">إلى الدليل</button>
+      <button type="button" class="cl-btn icon sm gt-ghost" aria-label="إغلاق" @click="state.tourBack = null"><Icon name="x" :size="16"/></button></div>
   </div>`,
 };
 const guideAsset = (f) => new URL(`./guide/${f}`, import.meta.url).href;
@@ -5341,11 +5525,11 @@ const ProjectsPage = {
           <div><dt>العملاء</dt><dd class="num">{{ summaryCustomers }}</dd></div>
           <div v-if="state.boot.can.finance"><dt>الباقي على العملاء</dt><dd class="num" :class="{bad: summaryOwed > 0.005}">{{ money(summaryOwed) }}</dd></div>
         </dl>
-        <div class="btn-row pj-head-actions"><button v-if="manager" ref="entryButton" type="button" class="cl-btn primary" :disabled="!s.data" @click="openEntry"><Icon name="plus" :size="16"/>مشروع منجز</button>
+        <div class="btn-row pj-head-actions"><button v-if="manager" ref="entryButton" data-guide-open="projects-entry" type="button" class="cl-btn primary" :disabled="!s.data" @click="openEntry"><Icon name="plus" :size="16"/>مشروع منجز</button>
           <button v-if="state.boot.can.order" type="button" class="cl-btn mobile-only" @click="newOrder">مشروع جديد</button></div>
       </header>
       <section class="pj-controls" aria-label="أدوات المشاريع">
-        <div class="pj-stage-tabs" role="group" aria-label="مرحلة المشاريع"><button v-for="[key, label] in PROJ_TABS" :key="key" type="button" :aria-pressed="tab === key" @click="selectTab(key)">{{ label }}<b class="num">{{ counts[key] }}</b></button></div>
+        <div class="pj-stage-tabs" role="group" aria-label="مرحلة المشاريع"><button v-for="[key, label] in PROJ_TABS" :key="key" type="button" :data-guide-open="key === 'archive' ? 'projects-archive' : null" :aria-pressed="tab === key" @click="selectTab(key)">{{ label }}<b class="num">{{ counts[key] }}</b></button></div>
         <div class="pj-tools">
           <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المشاريع</span>
             <input ref="search" type="search" name="project" v-model="q" autocomplete="off" placeholder="ابحث باسم المشروع أو العميل…"></label>
@@ -5353,7 +5537,7 @@ const ProjectsPage = {
             <div class="cl-pop-host pj-cp-host">
               <button ref="clientButton" type="button" class="cl-btn pj-client-trigger" :class="{on: cust || cpOpen}" :aria-expanded="cpOpen" :aria-controls="cpOpen ? 'pj-client-menu' : null" @click.stop="toggleClients">
                 <span>{{ sel ? sel.name : 'كل العملاء' }}</span><Icon name="down" :size="14"/></button>
-              <div v-if="cpOpen" id="pj-client-menu" class="cl-pop pj-cpop" @click.stop>
+              <div v-if="cpOpen" id="pj-client-menu" class="cl-pop pj-cpop" data-guide-window="projects-customer" @click.stop>
                 <input ref="clientSearch" type="search" class="input" v-model="cq" name="customer" placeholder="ابحث عن عميل…" aria-label="ابحث عن عميل" autocomplete="off">
                 <button v-if="cust" type="button" class="pj-crow" @click="pickCustomer('', true)"><span class="pj-av all"><Icon name="grid" :size="15"/></span><span class="pj-cn"><b>كل العملاء</b></span></button>
                 <div class="pj-clist"><button v-for="c in customers" :key="c.customer" type="button" class="pj-crow" :class="{on: cust === c.customer}" @click="pickCustomer(c.customer, true)">
@@ -5423,7 +5607,7 @@ const ProjectsPage = {
               {{ p.owed > 0.005 ? money(p.owed) : settled(p) ? 'خالص' : '—' }}</td>
             <td role="cell" class="pj-mc"><div class="pj-mh"><button type="button" class="cl-btn icon ghost" :aria-label="'خيارات ' + p.title"
               :aria-expanded="menu === rowKey(p)" @click.stop="toggleMenu(rowKey(p), $event)"><Icon name="more" :size="16"/></button>
-              <div v-if="menu === rowKey(p)" class="pj-menu" @click.stop>
+              <div v-if="menu === rowKey(p)" class="pj-menu" data-guide-window="projects-actions" @click.stop>
                 <template v-if="p.kind === 'order'"><a :href="'/atelier?card=' + encodeURIComponent(p.id)" @click.exact.prevent="go('/?card=' + encodeURIComponent(p.id))">فتح البطاقة</a>
                   <a :href="pdfUrl('Sales Order', p.id, 'الورشة — عربي')" target="_blank" rel="noopener" @click="shut">بون الطلب PDF</a></template>
                 <button v-else type="button" @click="openWork(p, $event)">{{ p.archive ? 'فتح بطاقة الأرشيف' : 'فتح العمل السابق' }}</button>
@@ -5434,7 +5618,7 @@ const ProjectsPage = {
         </table></div>
       </div>
     </div>
-    <div v-if="work" class="overlay aw-overlay" @click.self="closeWork" role="dialog" aria-modal="true" aria-labelledby="aw-title"
+    <div v-if="work" class="overlay aw-overlay" @click.self="closeWork" role="dialog" aria-modal="true" aria-labelledby="aw-title" :data-guide-window="image ? 'project-image' : debt ? 'project-debt' : work.project.archive ? 'project-archive' : 'project-history'"
       @keydown.esc.stop.prevent="workEscape" @keydown.tab="keepDialogFocus">
       <section ref="workSheet" class="sheet form2 aw-sheet dialog-surface">
         <div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="image" :size="19"/></span><div><h2 id="aw-title" ref="workHeading" tabindex="-1">{{ image ? 'صورة العمل' : debt ? 'سُلّم بدَين' : work.data?.title || work.project.title }}</h2>
@@ -5487,52 +5671,138 @@ const ProjectsPage = {
   </div>`,
 };
 const GuidePage = {
+  components: { Icon },
   setup() {
-    const all = ref([]), shots = ref({}), q = ref(""), cur = ref(null), lit = ref(0), menu = ref(false);
-    const norm = (x) => String(x || "").toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْ]/g, "");
-    const text = (s) => [s.task, s.title, s.desc, ...(s.walk || []).map((w) => w.t + " " + w.d), ...s.body.map((b) => (Array.isArray(b[1]) ? b[1].flat().join(" ") : b[1]))].join(" ");
-    const mine = (s) => state.boot.role === "manager" || (s.roles || []).includes(state.boot.role === "sales" ? "sales" : "worker");
-    onMounted(async () => { [all.value, shots.value] = await Promise.all([loadGuide(), loadShots()]);
-      const want = state.query.get("s"), from = state.query.get("from");
-      const hit = all.value.find((s) => s.id === want) || (from && all.value.find((s) => s.page.includes(from) && mine(s)));
-      cur.value = (hit || all.value.find((s) => s.id === "start")).id; });
-    const list = computed(() => { const t = norm(q.value.trim()); return all.value.filter((s) => mine(s) && (!t || norm(text(s)).includes(t))); });
-    const groups = computed(() => { const m = new Map(); for (const s of list.value) { if (!m.has(s.group)) m.set(s.group, []); m.get(s.group).push(s); } return [...m.entries()]; });
-    const sec = computed(() => all.value.find((s) => s.id === cur.value));
-    const shot = computed(() => sec.value?.walk && shots.value[sec.value.id]);
-    const open = (id) => { cur.value = id; lit.value = 0; menu.value = false; window.scrollTo(0, 0); };
-    const near = computed(() => { const l = list.value.some((s) => s.id === cur.value) ? list.value : all.value, i = l.findIndex((s) => s.id === cur.value);
-      return { prev: i > 0 ? l[i - 1] : null, next: i >= 0 && i < l.length - 1 ? l[i + 1] : null }; });
-    const forWho = (s) => "لمن: " + ((s.roles || []).length === 3 ? "الجميع" : s.who || "");
-    const parts = (t) => String(t).split(/(«[^»]+»)/).filter(Boolean).map((x) => (x.startsWith("«") ? { k: x } : { t: x }));
-    const showMe = () => { const s = sec.value; if (!s?.walk) return;
-      state.tour = { i: 0, steps: s.walk.map((w, n) => ({ route: s.shot.path, open: s.shot.open, sel: [w.sel], t: w.t, x: w.d })) }; };
-    const printAll = () => { document.body.classList.add("gd-printing"); setTimeout(() => { window.print(); document.body.classList.remove("gd-printing"); }, 50); };
-    const tourAgain = () => { go("/"); setTimeout(startTour, 400); };
-    return { all, q, cur, groups, sec, shot, lit, menu, open, near, forWho, parts, showMe, printAll, tourAgain, guideAsset, go };
+    const all = ref([]), shots = ref({}), q = ref(""), cur = ref(null), group = ref("");
+    const lit = ref(0), printing = ref(false), pending = ref(true), failed = ref(false), content = ref(null);
+    const role = tourRole();
+    const allowed = computed(() => all.value.filter(canReadGuide));
+    const categories = computed(() => [...new Set(allowed.value.map((s) => s.group))]);
+    const quickIds = role === "worker" ? [productionGuideId() || "worker", "screen-orders", "search", "faq"]
+      : role === "manager" ? ["screen-today", "screen-projects", "screen-money", "screen-settings"]
+      : ["sale", "screen-projects", "payments", "box"];
+    const quick = computed(() => quickIds.map((id) => allowed.value.find((s) => s.id === id)).filter(Boolean));
+    const articleIcons = { "screen-today": "home", "screen-projects": "grid", "screen-money": "wallet", "screen-settings": "gear", sale: "users", "design-work": "file", "print-work": "printer", worker: "users", board: "grid", order: "orders", payments: "wallet", partial: "box", docs: "printer", search: "search", faq: "help" };
+    const norm = (v) => v.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
+    const stepsFor = (s) => (s?.walk || []).filter((w) => !w.roles || guideRoleMatches(w.roles));
+    const keywords = { sale: "عميل طلب تسبيق بائع مسار", order: "طلب طلبية", payments: "دفع تحصيل قبض دفعة", partial: "تسليم جزئي", docs: "طباعة فاتورة بون", returns: "إرجاع إلغاء مرتجع" };
+    const matches = computed(() => {
+      const terms = norm(q.value.trim()).split(/\s+/).filter(Boolean);
+      if (!terms.length) return allowed.value.filter((s) => s.group === group.value);
+      const results = [];
+      for (const s of allowed.value) {
+        const title = norm([s.task, s.title, s.desc, keywords[s.id] || ""].join(" "));
+        const body = norm([s.group, ...stepsFor(s).map((w) => w.t + " " + w.d), ...s.body.map((b) => [b[1]].flat(Infinity).join(" "))].join(" "));
+        if (terms.every((word) => title.includes(word) || body.includes(word))) results.push({ s, rank: terms.filter((word) => title.includes(word)).length });
+      }
+      return results.sort((a, b) => b.rank - a.rank).map(({ s }) => s);
+    });
+    const sec = computed(() => allowed.value.find((s) => s.id === cur.value));
+    const walk = computed(() => stepsFor(sec.value));
+    const shot = computed(() => sec.value && walk.value.length && walk.value.length === sec.value.walk.length && shots.value[sec.value.id]);
+    const articles = computed(() => printing.value ? allowed.value : sec.value ? [sec.value] : []);
+    const showLibrary = computed(() => !q.value.trim() && !group.value);
+    const load = async () => {
+      pending.value = true; failed.value = false;
+      try {
+        [all.value, shots.value] = await Promise.all([loadGuide(), loadShots()]);
+        const want = state.query.get("s"), from = state.query.get("from");
+        const production = productionGuideId();
+        const hit = want ? allowed.value.find((s) => s.id === want)
+          : from && (production && allowed.value.find((s) => s.id === production && s.page.includes(from))
+            || allowed.value.find((s) => s.pageContext === pageKey(from))
+            || allowed.value.find((s) => s.page.includes(from)));
+        if (hit) cur.value = hit.id;
+      } catch { failed.value = true; }
+      finally { pending.value = false; }
+    };
+    onMounted(load);
+    const retry = () => location.reload();
+    const focusTitle = async () => { await nextTick(); content.value?.querySelector("[data-guide-title]")?.focus(); };
+    const open = (id) => { cur.value = id; lit.value = 0; focusTitle(); };
+    const openGroup = (name) => { group.value = name; cur.value = null; q.value = ""; focusTitle(); };
+    const parts = (v) => String(v).split(/(«[^»]+»)/).filter(Boolean).map((x) => (x.startsWith("«") ? { k: x } : { t: x }));
+    const target = (s) => s.id === "board" && role !== "manager" ? "/orders" : s.go;
+    const showMe = (stage = 0) => startGuideTour(sec.value.id, stage);
+    const windowLessons = (article) => pageWindows(article.pageContext, state.boot.role);
+    const printAll = async () => {
+      printing.value = true;
+      document.body.classList.add("gd-printing");
+      await nextTick();
+      try { window.print(); }
+      finally { printing.value = false; document.body.classList.remove("gd-printing"); }
+    };
+    const tourAgain = () => startTour();
+    return { articles, quick, articleIcons, categories, content, cur, q, group, matches, sec, walk, shot, lit, pending, failed, retry, open, openGroup, focusTitle, showLibrary, parts, stepsFor, printing, showMe, printAll, tourAgain, target, guideAsset, windowLessons, go };
   },
   template: `
-  <div class="hc workspace-page">
-    <aside class="hc-side" :class="{open: menu}">
-      <div class="hc-brand"><b>مركز المساعدة</b><button type="button" class="hc-menu" :aria-expanded="menu" @click="menu = !menu">كل المقالات ▾</button></div>
-      <input class="input hc-q" v-model="q" placeholder="ابحث: إرجاع، G50، كلمة السر…" aria-label="بحث في المساعدة">
-      <nav class="hc-list" aria-label="المقالات"><template v-for="g in groups" :key="g[0]"><div class="hc-g">{{ g[0] }}</div>
-        <a v-for="s in g[1]" :key="s.id" href="#" class="hc-a" :class="{on: s.id === cur}" :aria-current="s.id === cur ? 'page' : null" @click.prevent="open(s.id)">{{ s.task }}</a></template>
-        <p v-if="!groups.length" class="m hc-none">لا نتائج. جرّب كلمة أخرى.</p></nav>
-      <div class="hc-side-foot"><button type="button" class="cl-link" @click="tourAgain">الجولة التعريفية</button><button type="button" class="cl-link" @click="printAll">طباعة الدليل</button></div>
-    </aside>
-    <section class="hc-main" aria-label="مقالات دليل رقمي">
-      <article v-for="s in all" :key="s.id" class="hc-art" :class="{shown: sec && s.id === sec.id}">
+  <div class="workspace-page reference-page">
+    <header class="reference-head">
+      <h1>دليل العمل</h1>
+      <label class="cl-search reference-search"><Icon name="search" :size="17"/><input type="search" v-model="q" @input="cur = null" aria-label="بحث في الدليل" placeholder="ابحث عن مهمة، مثل تسليم أو دفعة"></label>
+    </header>
+    <p v-if="pending" class="ws-loading" role="status">جارٍ تحميل الدليل…</p>
+    <div v-else-if="failed" class="reference-error alert error" role="alert">تعذّر تحميل الدليل. <button type="button" class="cl-btn sm" @click="retry">إعادة المحاولة</button></div>
+    <div v-else class="reference-layout">
+      <aside class="reference-nav">
+        <nav aria-label="موضوعات الدليل">
+          <button type="button" :aria-pressed="!q.trim() && !group && !cur" @click="openGroup('')">مهام يومية</button>
+          <button v-for="name in categories" :key="name" type="button" :aria-pressed="!q.trim() && (sec ? sec.group === name : group === name)" @click="openGroup(name)">{{ name }}</button>
+        </nav>
+        <details class="reference-extra">
+          <summary>خيارات الدليل</summary>
+          <button type="button" class="cl-link" @click="tourAgain">الجولة التعريفية</button>
+          <button type="button" class="cl-link" @click="printAll">طباعة الدليل</button>
+        </details>
+      </aside>
+      <section ref="content" class="hc-main reference-content" aria-label="مقالات دليل رقمي">
+        <div v-if="!printing && !sec && showLibrary" class="reference-card">
+          <h2 tabindex="-1" data-guide-title>ماذا تريد أن تنجز؟</h2>
+          <div class="guide-quick">
+            <a v-for="s in quick" :key="s.id" :href="'/atelier/help?s=' + s.id" @click.prevent="open(s.id)">
+              <span class="reference-icon"><Icon :name="articleIcons[s.id]" :size="19"/></span>
+              <span><b>{{ s.task }}</b><small>{{ s.desc }}</small></span>
+            </a>
+          </div>
+          <details class="guide-start"><summary>أستخدم رقمي لأول مرة</summary>
+            <a class="reference-row" href="/atelier/help?s=start" @click.prevent="open('start')">أبدأ مع رقمي <Icon name="next" :size="16"/></a>
+            <a class="reference-row" href="/atelier/help?s=phone" @click.prevent="open('phone')">أفتح رقمي من هاتفي <Icon name="next" :size="16"/></a>
+          </details>
+        </div>
+        <div v-else-if="!printing && !sec" class="reference-card">
+          <h2 tabindex="-1" data-guide-title>{{ q.trim() ? 'نتائج البحث' : group }}</h2>
+          <p v-if="!matches.length" role="status">لا توجد نتائج. جرّب اسم الشاشة أو الإجراء.</p>
+          <a v-for="s in matches" :key="s.id" class="reference-row" :href="'/atelier/help?s=' + s.id" @click.prevent="open(s.id)">
+            <span><b>{{ s.task }}</b><small>{{ s.desc }}</small></span><Icon name="next" :size="16"/>
+          </a>
+        </div>
+        <button v-if="sec && !printing" class="cl-link reference-back" type="button" @click="cur = null; focusTitle()">العودة إلى {{ q.trim() ? 'نتائج البحث' : group || 'المهام اليومية' }}</button>
+      <article v-for="s in articles" :key="s.id" class="hc-art" :class="{shown: sec && s.id === sec.id}">
         <div class="hc-crumb">مركز المساعدة · {{ s.group }}</div>
-        <h1>{{ s.task }}</h1>
+        <h2 tabindex="-1" data-guide-title>{{ s.task }}</h2>
         <p class="hc-lead">{{ s.desc }}</p>
-        <div class="btn-row hc-acts"><button v-if="s.walk" type="button" class="cl-btn primary" @click="showMe">أرني على الشاشة</button>
-          <button v-if="s.go" type="button" class="cl-btn" @click="go(s.go)">افتح الشاشة</button><span class="hc-meta">{{ forWho(s) }}</span></div>
-        <div v-if="s.walk && sec && s.id === sec.id" class="hc-walk" :class="{noshot: !shot}">
-          <ol class="hc-steps"><li v-for="(w, n) in s.walk" :key="n" :class="{on: lit === n}" tabindex="0" @mouseenter="lit = n" @focus="lit = n" @click="lit = n">
-            <span class="hc-n">{{ n + 1 }}</span><div><b>{{ w.t }}</b><p>{{ w.d }}</p></div></li></ol>
+        <div v-if="s.stages && !printing" class="gp-path" role="list" aria-label="مراحل المسار">
+          <button v-for="(g, k) in s.stages" :key="k" type="button" role="listitem" class="gp-stage" :class="{win: g.kind === 'window'}" @click="showMe(k)">
+            <span class="gp-n">{{ k + 1 }}</span><span><b>{{ g.t }}</b><em>{{ g.kind === 'window' ? 'جولة نافذة' : 'جولة الصفحة' }} · {{ walk.filter(w => (w.stage || 0) === k).length }} خطوات</em><small>{{ g.d }}</small></span></button></div>
+        <div class="btn-row hc-acts"><button v-if="walk.length" type="button" class="cl-btn primary" @click="showMe(0)">أرني على الشاشة</button>
+          <button v-if="target(s)" type="button" class="cl-btn" @click="go(target(s))">افتح الشاشة</button></div>
+        <div v-if="walk.length && !printing" class="hc-walk" :class="{noshot: !shot}">
+          <ol class="hc-steps"><li v-for="(w, n) in walk" :key="n" :class="{'gp-first': s.stages && (n === 0 || walk[n - 1].stage !== w.stage)}" :data-stage="s.stages && (n === 0 || walk[n - 1].stage !== w.stage) ? (w.stage + 1) + ' · ' + s.stages[w.stage].t + (s.stages[w.stage].kind === 'window' ? ' — جولة نافذة' : '') : null">
+            <button v-if="shot" type="button" :aria-pressed="lit === n" @click="lit = n"><span class="hc-n">{{ n + 1 }}</span><span><b>{{ w.t }}</b><span class="guide-step-text">{{ w.d }}</span></span></button>
+            <div v-else class="guide-step-static"><span class="hc-n">{{ n + 1 }}</span><div><b>{{ w.t }}</b><p>{{ w.d }}</p></div></div></li></ol>
           <figure v-if="shot" class="hc-shot"><img :src="guideAsset(s.id + '.png')" :alt="s.task" loading="lazy" width="1280" height="760">
             <template v-for="(pt, n) in shot.points" :key="n"><button v-if="pt" type="button" class="hc-hs" :class="{on: lit === n}" :style="{left: pt[0] + '%', top: pt[1] + '%'}" :aria-label="'الخطوة ' + (n + 1)" @mouseenter="lit = n" @click="lit = n">{{ n + 1 }}</button></template></figure>
+        </div>
+        <ol v-if="printing && stepsFor(s).length" class="hc-ol"><li v-for="w in stepsFor(s)" :key="w.t"><b>{{ w.t }}</b> · {{ w.d }}</li></ol>
+        <div v-if="s.pageContext && windowLessons(s).length" class="hc-body">
+          <h2>نوافذ الصفحة</h2>
+          <div class="hc-faq">
+            <details v-for="lesson in windowLessons(s)" :key="lesson.name" :open="printing || null">
+              <summary>{{ lesson.name }}</summary>
+              <p>{{ lesson.entry }}</p>
+              <ol class="hc-ol"><li v-for="step in lesson.steps" :key="step.title"><b>{{ step.title }}</b> · {{ step.text }}</li></ol>
+            </details>
+          </div>
         </div>
         <div class="hc-body">
           <template v-for="(b, i) in s.body" :key="i">
@@ -5546,10 +5816,9 @@ const GuidePage = {
             <dl v-else-if="b[0] === 'dl'" class="hc-dl"><template v-for="e in b[1]" :key="e[0]"><dt>{{ e[0] }}</dt><dd>{{ e[1] }}</dd></template></dl>
           </template>
         </div>
-        <nav v-if="sec && s.id === sec.id" class="hc-next" aria-label="التنقل"><a v-if="near.prev" href="#" @click.prevent="open(near.prev.id)">السابق<b>→ {{ near.prev.task }}</b></a><span v-else></span>
-          <a v-if="near.next" href="#" class="nx" @click.prevent="open(near.next.id)">التالي<b>{{ near.next.task }} ←</b></a></nav>
       </article>
-    </section>
+      </section>
+    </div>
   </div>`,
 };
 const SettingsPage = {
@@ -5559,18 +5828,44 @@ const SettingsPage = {
     onMounted(load);
     const forms = reactive(new Map()); provide("stForms", forms);
     const dirtyForms = computed(() => [...forms.values()].filter((x) => x.dirty));
-    const tab = ref({ board: "columns" }[props.start || state.query.get("tab")] || props.start || state.query.get("tab") || "profile");
-    const sq = ref("");
-    const norm = (x) => String(x || "").toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
-    const sres = computed(() => { const q = norm(sq.value.trim()); if (!q) return [];
-      const title = Object.fromEntries(SETTINGS_GROUPS.flatMap((g) => g[1].map((x) => [x[0], x[2]])));
-      return SETTINGS_INDEX.filter((x) => norm(x[0] + " " + x[2]).includes(q)).slice(0, 6).map((x) => ({ tab: x[1], sec: x[2], page: title[x[1]] })); });
-    const goSearch = (x) => { sq.value = ""; if (dirtyForms.value.length && x.tab !== tab.value) { leaveTo.value = x.tab; return; } tab.value = x.tab; nextTick(() => { const el = [...document.querySelectorAll(".st2-lbl b, .st2-body h3, .st2-body b")].find((b) => b.textContent.trim() === x.sec);
-      if (el) { el.scrollIntoView({ block: "center" }); const g = el.closest(".st2-grp") || el.parentElement; g?.classList.add("st2-hl"); setTimeout(() => g?.classList.remove("st2-hl"), 1800); g?.querySelector("input, select, textarea")?.focus(); } }); };
+    const start = props.start || state.query.get("tab");
+    const groupOf = (id) => SETTINGS_GROUPS.find((g) => g[1].some(([key]) => id === key));
+    const tab = ref(start === "board" ? "columns" : groupOf(start) ? start : null);
+    const group = ref(groupOf(tab.value)?.[0] || SETTINGS_GROUPS[0][0]);
+    const entries = computed(() => SETTINGS_GROUPS.find(([name]) => name === group.value)[1]);
+    const sq = ref(""), body = ref(null), heading = ref(null);
+    const norm = (x) => x.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
+    const sres = computed(() => {
+      const terms = norm(sq.value.trim()).split(/\s+/).filter(Boolean);
+      if (!terms.length) return [];
+      const titles = Object.fromEntries(SETTINGS_GROUPS.flatMap((g) => g[1].map(([id, , title]) => [id, title])));
+      return SETTINGS_INDEX.filter(([words, id, section]) => terms.every((word) => norm(words + " " + section + " " + titles[id]).includes(word)))
+        .map(([, tab, sec]) => ({ tab, sec, page: titles[tab] }));
+    });
+    const focusSection = async (section, keywords = "") => {
+      await nextTick();
+      const label = section && [...(body.value?.querySelectorAll(".st2-lbl b, h3, b") || [])].find((el) => el.textContent.trim() === section);
+      if (!label) { heading.value?.focus(); return; }
+      const area = label.closest(".st2-grp") || label.parentElement;
+      area.scrollIntoView({ block: "center" });
+      area.classList.add("st2-hl");
+      setTimeout(() => area.classList.remove("st2-hl"), 1800);
+      const terms = norm(keywords.trim()).split(/\s+/).filter(Boolean);
+      const match = terms.length && [...area.querySelectorAll("label")].find((el) =>
+        terms.every((word) => norm(el.textContent).includes(word)));
+      const field = match?.querySelector("input:not([type=file]), select, textarea");
+      (field || area.querySelector("input:not([type=file]), select, textarea, button"))?.focus({ preventScroll: true });
+    };
     // what a workshop still needs before official invoices
     const READY = [["name_ar", "الاسم"], ["phone", "الهاتف"], ["address", "العنوان"], ["logo", "الشعار"], ["rc", "RC"], ["nif", "NIF"]];
     const ready = computed(() => { const done = READY.filter((x) => String(p[x[0]] || "").trim()); return { items: READY.map((x) => ({ label: x[1], ok: done.includes(x) })), pct: Math.round(done.length / READY.length * 100), missing: READY.length - done.length }; });
-    const navFlag = (k) => (!s.data ? "" : k === "profile" && ready.value.missing ? "ناقص " + ready.value.missing : k === "mail" && !s.data.email?.configured ? "dot" : k === "backup" && !(s.data.backups || []).length ? "dot" : "");
+    const navFlag = (key) => {
+      if (!s.data) return "";
+      if (key === "profile" && ready.value.missing) return "ناقص " + ready.value.missing;
+      if (key === "mail" && !s.data.email?.configured) return "غير مهيّأ";
+      if (key === "backup" && !s.data.backups?.length) return "لا نسخ";
+      return "";
+    };
     const p = reactive({}), docs = reactive({}), alerts = reactive({});
     watch(() => s.data, (v) => { if (v) { Object.assign(p, v.profile); Object.assign(docs, v.docs); Object.assign(alerts, v.alerts); } });
     const busy = ref(null), err = ref(null);
@@ -5617,7 +5912,8 @@ const SettingsPage = {
     const backup = () => run("backup", async () => { s.data.backups = await call("backup_now", {}, true); }, "أُنشئت نسخة احتياطية");
     const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.round(b / 1024) + " KB");
     const sample = computed(() => { const net = 18000, tax = docs.tva ? net * (+docs.tva_rate || 0) / 100 : 0; return { net, tax, total: net + tax }; });
-    const preview = ref(false);
+    const preview = ref(false), previewClose = ref(null);
+    watch(preview, async (open) => { if (open) { await nextTick(); previewClose.value?.focus(); } });
     const mail = reactive({ email_id: "", smtp_server: "", smtp_port: 587, security: "tls", login_id: "", password: "" }), mailTo = ref("");
     watch(() => s.data, (v) => { if (v && v.email) Object.assign(mail, { ...v.email, password: "" }); }, { immediate: true });
     const MAIL_PRESETS = [["Gmail", "smtp.gmail.com", 587, "tls"], ["Outlook", "smtp.office365.com", 587, "tls"], ["Yahoo", "smtp.mail.yahoo.com", 465, "ssl"]];
@@ -5640,14 +5936,40 @@ const SettingsPage = {
     const loaded = (v) => JSON.parse(JSON.stringify(v));
     let base = {};
     const own = [["profile", p, saveProfile], ["docs", docs, saveDocs], ["alerts", alerts, saveAlerts], ["mail", mail, saveMail], ["folders", fold, saveFolders]];
-    const ownForms = own.map(([id, obj, fn]) => useSettingsForm("own:" + id, () => obj, () => Object.assign(obj, base[id] || {}), async () => { await fn(); return !err.value; }, forms));
+    const ownForms = own.map(([id, obj, fn]) => useSettingsForm("own:" + id, () => obj, () => Object.assign(obj, base[id] || {}), async () => {
+      await fn();
+      if (err.value) return false;
+      base[id] = loaded(obj);
+      return true;
+    }, forms));
     watch(() => s.data, () => nextTick(() => { own.forEach(([id, obj]) => (base[id] = loaded(obj))); ownForms.forEach((x) => x?.clean()); }));
     const saving2 = ref(false);
     const saveAll = async () => { saving2.value = true; try { for (const x of dirtyForms.value) { if (!(await x.save())) return false; } return true; } finally { saving2.value = false; } };
     const undoAll = async () => { for (const x of dirtyForms.value) await x.reset(); };
-    const leaveTo = ref(null);
-    const switchTab = (t) => { if (t === tab.value) return; if (dirtyForms.value.length) { leaveTo.value = t; return; } tab.value = t; };
-    const leave = async (how) => { const t = leaveTo.value; leaveTo.value = null; if (how === "save" && !(await saveAll())) return; if (how === "drop") await undoAll(); tab.value = t; };
+    const leaveTo = ref(null), stayButton = ref(null);
+    watch(leaveTo, async (next) => { if (next) { await nextTick(); stayButton.value?.focus(); } });
+    const guard = (proceed) => {
+      if (!dirtyForms.value.length && !saving2.value && !busy.value) return false;
+      if (dirtyForms.value.length && !saving2.value && !busy.value) leaveTo.value = proceed;
+      return true;
+    };
+    const navigate = (proceed) => { if (!guard(proceed)) proceed(); };
+    const openTab = (id, section, keywords) => {
+      const show = () => {
+        tab.value = id; group.value = groupOf(id)[0]; sq.value = "";
+        focusSection(section, keywords);
+      };
+      if (tab.value === id) show(); else navigate(show);
+    };
+    const openGroup = (name) => navigate(() => { group.value = name; tab.value = null; sq.value = ""; focusSection(); });
+    const goSearch = (result) => openTab(result.tab, result.sec, sq.value);
+    const leave = async (how) => {
+      const proceed = leaveTo.value;
+      leaveTo.value = null;
+      if (how === "save" && !(await saveAll())) return;
+      if (how === "drop") await undoAll();
+      proceed?.();
+    };
     // changed-field highlight: each field remembers its saved value; a field that differs is tinted until saved or undone
     const valOf = (el) => (el.type === "checkbox" || el.type === "radio" ? String(el.checked) : el.value);
     const FIELDS = ".st2-body input:not([type=search]):not([type=file]), .st2-body select, .st2-body textarea";
@@ -5658,34 +5980,55 @@ const SettingsPage = {
     watch([tab, () => s.data], () => setTimeout(markOrig, 350));
     onMounted(() => setTimeout(markOrig, 900));
     const onUnload = (e) => { if (dirtyForms.value.length) { e.preventDefault(); e.returnValue = ""; } };
-    onMounted(() => window.addEventListener("beforeunload", onUnload)); onBeforeUnmount(() => window.removeEventListener("beforeunload", onUnload));
-    return { onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, switchTab, leave, sq, sres, goSearch, ready, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, preview, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
+    onMounted(() => { guardNavigation = guard; window.addEventListener("beforeunload", onUnload); });
+    onBeforeUnmount(() => {
+      if (guardNavigation === guard) guardNavigation = null;
+      window.removeEventListener("beforeunload", onUnload);
+    });
+    return { keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, preview, previewClose, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
       LIST_DEFS, addToTeam, renameFund, setMode, newFund, newMode, addFund, removeFund, addMode, removeMode, backup, size, sample, fig, ago, state, go };
   },
   template: `
-  <div class="cl st2 workspace-page">
-    <nav class="st2-nav" aria-label="أقسام الإعدادات">
-      <div class="st2-search"><Icon name="search" :size="15"/><input v-model="sq" placeholder="ابحث في الإعدادات" aria-label="ابحث في الإعدادات" @keydown.enter.prevent="sres[0] && goSearch(sres[0])"></div>
-      <div v-if="sq.trim()" class="st2-res"><button v-for="x in sres" :key="x.tab + x.sec" type="button" @click="goSearch(x)">{{ x.sec }}<small>{{ x.page }}</small></button>
-        <span v-if="!sres.length" class="muted">لا نتيجة.</span></div>
-      <select class="input st2-msel" :value="tab" aria-label="قسم الإعدادات" @change="switchTab($event.target.value)">
-        <optgroup v-for="g in SETTINGS_GROUPS" :key="g[0]" :label="g[0]"><option v-for="x in g[1]" :key="x[0]" :value="x[0]">{{ x[2] }}</option></optgroup></select>
-      <template v-for="g in SETTINGS_GROUPS" :key="g[0]">
-        <span class="st2-group">{{ g[0] }}</span>
-        <button v-for="x in g[1]" :key="x[0]" type="button" :aria-current="tab === x[0] ? 'page' : null" @click="switchTab(x[0])"><Icon :name="x[1]" :size="17"/>{{ x[2] }}
-          <span v-if="navFlag(x[0]) === 'dot'" class="st2-dot" title="يحتاج انتباهًا"></span><span v-else-if="navFlag(x[0])" class="st2-flag">{{ navFlag(x[0]) }}</span></button>
-      </template>
-    </nav>
-    <div class="cl-main">
-      <header class="cl-head st2-head">
-        <div class="cl-head-row"><div style="min-width:0"><h1>{{ meta.title }}</h1></div><span class="spacer"></span>
-          <button v-if="tab === 'profile' || tab === 'docs'" type="button" class="cl-btn" @click="preview = true"><Icon name="file" :size="16"/>معاينة الفاتورة</button>
-          <button v-if="tab === 'prices' && state.boot.can.prices" type="button" class="cl-btn primary" @click="state.sheet = {type: 'item'}"><Icon name="plus" :size="16"/>خدمة جديدة</button>
-</div>
-      </header>
-      <div v-if="s.loading && !s.data" class="ws-loading">جارٍ التحميل…</div>
-      <div v-else-if="s.error" class="alert error" style="margin:20px 32px">{{ s.error }}</div>
-      <div v-else class="st2-body" @input="onEdit" @change="onEdit">
+  <div class="st2 workspace-page reference-page settings-reference">
+    <header class="reference-head">
+      <div><h1>إعدادات المطبعة</h1><p>بيانات المطبعة والفريق وطريقة العمل</p></div>
+      <div class="reference-searchbox">
+        <label class="cl-search reference-search"><Icon name="search" :size="17"/><input type="search" v-model="sq" placeholder="ابحث عن إعداد، مثل الهاتف أو الصندوق" aria-label="ابحث في الإعدادات" @keydown.enter.prevent="sres[0] && goSearch(sres[0])" @keydown.esc="sq = ''"></label>
+        <div v-if="sq.trim()" class="reference-results">
+          <button v-for="x in sres" :key="x.tab + x.sec" type="button" class="reference-row" @click="goSearch(x)">
+            <span><b>{{ x.sec }}</b><small v-if="x.page !== x.sec">{{ x.page }}</small></span><Icon name="next" :size="16"/>
+          </button>
+          <p v-if="!sres.length" role="status">لا توجد نتائج.</p>
+        </div>
+      </div>
+    </header>
+    <div class="reference-layout">
+      <aside class="reference-nav">
+        <nav aria-label="أقسام الإعدادات">
+          <button v-for="[name] in SETTINGS_GROUPS" :key="name" type="button" :aria-pressed="group === name" @click="openGroup(name)">{{ name }}</button>
+        </nav>
+      </aside>
+      <section class="reference-content settings-content" aria-label="محتوى الإعدادات">
+        <div v-if="!tab" class="reference-card">
+          <h2 ref="heading" tabindex="-1">{{ group }}</h2>
+          <button v-for="[id, icon, title] in entries" :key="id" type="button" class="reference-row" @click="openTab(id)">
+            <span class="reference-icon"><Icon :name="icon" :size="18"/></span>
+            <span><b>{{ title }}</b><small>{{ settingsMeta[id][1] }}</small></span>
+            <small v-if="navFlag(id)" class="reference-flag">{{ navFlag(id) }}</small>
+            <Icon name="next" :size="16"/>
+          </button>
+        </div>
+        <template v-else>
+          <header class="reference-card settings-detail-head">
+            <button type="button" class="cl-link reference-back" @click="openGroup(group)">العودة إلى {{ group }}</button>
+            <div class="settings-detail-title"><div><h2 ref="heading" tabindex="-1">{{ meta.title }}</h2><p>{{ meta.desc }}</p></div>
+              <button v-if="tab === 'profile' || tab === 'docs'" type="button" class="cl-btn" @click="preview = true"><Icon name="file" :size="16"/>معاينة الفاتورة</button>
+              <button v-if="tab === 'prices' && state.boot.can.prices" type="button" class="cl-btn primary" @click="state.sheet = {type: 'item'}"><Icon name="plus" :size="16"/>خدمة جديدة</button>
+            </div>
+          </header>
+          <div v-if="!s.data && !s.error" class="ws-loading" role="status">جارٍ التحميل…</div>
+          <div v-else-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
+          <div v-else ref="body" class="st2-body" :data-guide-settings="tab" :inert="saving2" @input="onEdit" @change="onEdit">
         <div v-if="err" class="alert error" role="alert">{{ err }}</div>
 
         <div v-if="tab === 'profile'" class="st2-ready"><b>جاهزية المطبعة</b><span class="st2-rbar"><i :style="{width: ready.pct + '%'}"></i></span><b>{{ ready.pct }}%</b>
@@ -5842,7 +6185,7 @@ const SettingsPage = {
 
         <YearPanel v-else-if="tab === 'year'"/>
         <ImportPanel v-else-if="tab === 'import'"/>
-        <SetupPanel v-else-if="tab === 'setup'" @open="tab = $event"/>
+        <SetupPanel v-else-if="tab === 'setup'" @open="openTab"/>
         <div v-else-if="tab === 'backup'" class="st2-card">
           <div class="st2-grp"><div class="st2-lbl"><b>النسخ الاحتياطي</b><span>نسخة كاملة من البيانات والملفات. احفظ نسخة خارج الجهاز من حين لآخر.</span></div>
             <div class="st2-fields"><button type="button" class="cl-btn primary" style="align-self:flex-start" :disabled="busy === 'backup'" @click="backup">{{ busy === 'backup' ? 'جارٍ إنشاء النسخة…' : 'إنشاء نسخة الآن' }}</button>
@@ -5850,11 +6193,14 @@ const SettingsPage = {
               <span v-if="!s.data.backups.length" class="muted">لا نسخ بعد.</span></div></div>
         </div>
       </div>
+        </template>
+      </section>
     </div>
 
-    <div v-if="preview" class="overlay tm-overlay" @click.self="preview = false">
-      <div class="st2-preview dialog-surface" role="dialog" aria-modal="true" aria-label="معاينة الفاتورة">
-        <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="invoice" :size="19"/></span><h2>معاينة الفاتورة</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="preview = false"><Icon name="x" :size="18"/></button></header>
+    <Teleport to="body">
+    <div v-if="preview" class="overlay tm-overlay settings-overlay" @keydown.tab="keepDialogFocus" @click.self="preview = false" @keydown.esc.stop="preview = false">
+      <div class="st2-preview dialog-surface" role="dialog" aria-modal="true" aria-label="معاينة الفاتورة" data-guide-window="invoice-preview">
+        <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="invoice" :size="19"/></span><h2>معاينة الفاتورة</h2><button ref="previewClose" type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="preview = false"><Icon name="x" :size="18"/></button></header>
         <div class="st-paper" style="box-shadow:none;margin:18px">
           <div class="st-ph"><div><b class="st-pn">{{ p.name_ar || 'اسم المطبعة' }}</b><span v-if="p.name_fr" dir="ltr">{{ p.name_fr }}</span><span v-if="p.address || p.city">{{ [p.address, p.city].filter(Boolean).join('، ') }}</span>
               <span v-if="p.phone" dir="ltr">{{ p.phone }}<template v-if="p.phone2"> · {{ p.phone2 }}</template></span>
@@ -5870,17 +6216,20 @@ const SettingsPage = {
         </div>
       </div>
     </div>
+    </Teleport>
     <div v-if="dirtyForms.length" class="st2-savebar" role="status">لديك {{ dirtyForms.length === 1 ? 'تغيير غير محفوظ' : 'تغييرات غير محفوظة في ' + dirtyForms.length + ' أقسام' }}
-      <button type="button" class="cl-btn sm st2-ghost" :disabled="saving2" @click="undoAll">تراجع</button><button type="button" class="cl-btn primary sm" :disabled="saving2" @click="saveAll">{{ saving2 ? 'جارٍ الحفظ…' : 'حفظ' }}</button></div>
-    <div v-if="leaveTo" class="overlay tm3-confirm tb-confirm" role="alertdialog" aria-modal="true" aria-labelledby="st-leave-h" @click.self="leaveTo = null">
+      <button type="button" class="cl-btn sm st2-ghost" :disabled="saving2" @click="undoAll">تراجع</button><button type="button" class="cl-btn primary sm" :disabled="saving2" @click="saveAll">{{ saving2 ? 'جارٍ الحفظ…' : 'حفظ التغييرات' }}</button></div>
+    <Teleport to="body">
+    <div v-if="leaveTo" class="overlay tm3-confirm tb-confirm settings-overlay" @keydown.tab="keepDialogFocus" role="alertdialog" aria-modal="true" aria-labelledby="st-leave-h" @click.self="leaveTo = null" @keydown.esc.stop="leaveTo = null">
       <div class="tm3-cbox form2 aligned-form dialog-surface">
         <header class="sh-head"><span class="pay-icon"><Icon name="alert" :size="19"/></span><h2 id="st-leave-h">تغييرات غير محفوظة</h2>
           <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="leaveTo = null"><Icon name="x" :size="18"/></button></header>
         <div class="dialog-message"><p>لم تحفظ تعديلاتك في هذا القسم. ماذا تريد قبل الانتقال؟</p></div>
         <footer class="sh-foot btn-row"><button type="button" class="cl-btn primary" @click="leave('save')">حفظ والانتقال</button>
-          <button type="button" class="cl-btn danger" @click="leave('drop')">تجاهل</button><button type="button" class="cl-btn" @click="leaveTo = null">البقاء</button></footer>
+          <button type="button" class="cl-btn danger" @click="leave('drop')">تجاهل</button><button type="button" ref="stayButton" class="cl-btn" @click="leaveTo = null">البقاء</button></footer>
       </div>
     </div>
+    </Teleport>
   </div>`,
 };
 
@@ -6021,7 +6370,7 @@ const TvaReport = {
         <tr><td>المشتريات والخدمات (قابلة للخصم) <span class="m">({{ d.purchases }})</span></td><td class="n">{{ money(d.purchases_net) }}</td><td class="n">{{ money(-d.deductible) }}</td></tr>
         <tr class="yp-tot"><td>المبلغ للتصريح</td><td></td><td class="n">{{ money(d.due) }}</td></tr></tbody></table>
       <p v-if="d.paid" class="alert info" style="margin-top:10px">صُرّح بهذا الشهر وسُدّد — {{ d.paid }}</p>
-      <div v-else-if="paying" class="tv-pay"><span>يخرج {{ money(d.due) }} من:</span><div class="seg" role="group" aria-label="الطريقة"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></div>
+      <div v-else-if="paying" class="tv-pay" data-guide-window="tax-payment"><span>يخرج {{ money(d.due) }} من:</span><div class="seg" role="group" aria-label="الطريقة"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></div>
         <div class="btn-row"><button type="button" class="cl-btn" @click="paying = false">رجوع</button><button type="button" class="cl-btn primary" :disabled="busy || !mode" @click="pay">تسجيل التسديد</button></div></div>
       <div class="btn-row" style="justify-content:flex-end;margin-top:12px"><button type="button" class="cl-btn" @click="csv">Excel</button><button v-if="!d.paid && d.due > 0.005 && !paying" type="button" class="cl-btn primary" @click="mode = ''; paying = true">سدّدتُ G50…</button></div>
     </template>
@@ -6106,7 +6455,7 @@ const ReportsPage2 = {
             <button v-for="p in PERIODS" :key="p[0]" type="button" :aria-pressed="p[0] === 'custom' ? custom || period === 'custom' : !custom && period === p[0]" @click="setPeriod(p[0])">{{ p[1] }}</button>
           </div>
         </div>
-        <form v-if="custom && rtab !== 'tva'" class="reports-dates" @submit.prevent="applyCustom">
+        <form v-if="custom && rtab !== 'tva'" class="reports-dates" data-guide-window="report-period" @submit.prevent="applyCustom">
           <label class="cl-fgroup"><span>من</span><input type="date" class="input" v-model="from"></label>
           <label class="cl-fgroup"><span>إلى</span><input type="date" class="input" :min="from || null" v-model="to"></label>
           <button type="submit" class="cl-btn primary" :disabled="!from || !to || from > to">عرض</button>
@@ -6832,7 +7181,7 @@ const CalcPage = {
         const so = f.order || await call("calc_order", { data: payload(), customer: f.customer || null, rate: moneyValue(f.rate) }, true);
         f.order = so;
         if (f.kind === "devis") { const q = await call("card_quote", { order: so, kind: "devis" }, true); if (win) win.location = pdfUrl("Quotation", q, "الورشة — عربي"); }
-        sheet.value = null; toast(f.kind === "devis" ? "أُنشئ الطلب وعرض السعر" : "أُنشئ الطلب"); go("/order/" + so);
+        sheet.value = null; toast(f.kind === "devis" ? "أُنشئ الطلب وعرض السعر" : "أُنشئ الطلب"); go("/orders/" + encodeURIComponent(so));
       } catch (e) { if (win) win.close(); f.error = e.message; } finally { busy.value = null; }
     };
     return { go, s, reload, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
@@ -6920,7 +7269,7 @@ const CalcPage = {
     <Teleport to="body">
     <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="calc-request-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog calc-request" @submit.prevent="submitOrder"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="file" :size="19"/></span><div><h2 id="calc-request-title">{{ sheet.kind === 'devis' ? 'إنشاء عرض سعر' : 'إنشاء طلب' }}</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="!!busy"><Icon name="x" :size="18"/></button></div>
       <div v-if="sheet.error" class="alert error" role="alert">{{ sheet.error }}
-        <a v-if="sheet.order" :href="'/atelier/order/' + encodeURIComponent(sheet.order)" @click.prevent="go('/order/' + encodeURIComponent(sheet.order))">فتح الطلب المسجّل</a></div>
+        <a v-if="sheet.order" :href="'/atelier/orders/' + encodeURIComponent(sheet.order)" @click.prevent="go('/orders/' + encodeURIComponent(sheet.order))">فتح الطلب المسجّل</a></div>
       <div class="field"><label for="calc-cust">العميل</label><select id="calc-cust" class="input" :disabled="!!sheet.order || !!busy" v-model="sheet.customer" @change="pickCustomer"><option value="">زبون نقدي</option><option v-for="x in customers" :key="x.name" :value="x.name">{{ x.customer_name }}</option></select></div>
       <div class="field"><label for="calc-rate">السعر لكل {{ unitName }} (دج)</label><input data-amount inputmode="text" id="calc-rate" class="input num" :disabled="!!sheet.order || !!busy" v-model="sheet.rate"><span class="muted">مقترح حسب نوع العميل. المجموع: {{ money(moneyValue(sheet.rate) * units) }}</span></div>
       <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy === 'order' || !(moneyValue(sheet.rate) > 0)">{{ busy === 'order' ? 'جارٍ…' : sheet.order ? 'إعادة إنشاء عرض السعر' : 'إنشاء' }}</button><button type="button" class="cl-btn" @click="sheet = null" :disabled="!!busy">إلغاء</button></div>
@@ -6990,7 +7339,7 @@ const ListPicker = {
   template: `
   <div ref="root" class="lp" :class="{'lp-up': up}">
     <button type="button" class="input lp-box" :disabled="disabled" :aria-expanded="open" @click="open = !open; ed = null"><i v-if="modelValue && withColor" class="lp-dot" :style="{background: color(modelValue)}"></i><span :class="{'lp-ph': !modelValue}">{{ modelValue ? label : emptyLabel || placeholder }}</span><span class="lp-car" aria-hidden="true"></span></button>
-    <div v-if="open && !ed" class="lp-pop">
+    <div v-if="open && !ed" class="lp-pop" data-guide-window="list-options">
       <div class="lp-s"><input class="input" v-model="q" placeholder="ابحث أو اكتب اسمًا جديدًا" aria-label="بحث" @keydown.enter.prevent="shown.length === 1 ? pick(shown[0]._v) : (canEdit && q.trim() && !exact ? edit(null) : null)"></div>
       <div v-if="emptyLabel && !q" class="lp-row" :class="{on: !modelValue}"><span class="lp-ck">{{ !modelValue ? '✓' : '' }}</span><button type="button" class="lp-pill lp-none" @click="pick('')">{{ emptyLabel }}</button></div>
       <div v-for="x in (q ? [] : fixed || [])" :key="'f' + x._v" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>
@@ -7005,12 +7354,12 @@ const ListPicker = {
       <p v-if="!shown.length" class="lp-h">لا {{ noun }} بهذا الاسم</p>
       <button v-if="canEdit" type="button" class="lp-new" :class="{hot: q.trim() && !exact}" @click="edit(null)">{{ q.trim() && !exact ? '+ إنشاء «' + q.trim() + '»' : '+ ' + noun + ' جديد' }}</button>
 </div>
-    <form v-if="open && ed && ed.mode === 'del'" class="lp-pop lp-edit" @submit.prevent="del">
+    <form v-if="open && ed && ed.mode === 'del'" class="lp-pop lp-edit" data-guide-window="list-delete" @submit.prevent="del">
       <b class="lp-t">حذف {{ noun }} «{{ ed.old }}»؟</b>
       <div v-if="canMove" class="lp-warn">{{ moveTxt }} <select v-model="ed.move" aria-label="تُنقل إلى"><option v-if="!adapter" value="">{{ withWay ? 'القسم التلقائي حسب النوع' : 'بلا ' + noun }}</option><option v-else value="">{{ rows.filter((y) => y._v !== ed.oldV)[0] ? rows.filter((y) => y._v !== ed.oldV)[0].name : '' }} (تلقائيًا)</option><option v-for="x in rows.filter((y) => y._v !== ed.oldV)" :key="x.name" :value="adapter ? x._v : x.name">{{ x.name }}</option></select></div>
       <p v-else class="lp-h" style="margin:0">يُحذف من القائمة فقط؛ ما سُجّل سابقًا يبقى كما هو.</p>
       <div class="btn-row lp-btns"><span class="spacer"></span><button type="button" class="cl-btn sm" @click="ed = null">تراجع</button><button type="submit" class="cl-btn sm danger" :disabled="busy">حذف</button></div></form>
-    <form v-if="open && ed && ed.mode !== 'del'" class="lp-pop lp-edit" @submit.prevent="save">
+    <form v-if="open && ed && ed.mode !== 'del'" class="lp-pop lp-edit" data-guide-window="list-edit" @submit.prevent="save">
       <b class="lp-t">{{ ed.old ? 'تعديل «' + ed.old + '»' : noun + ' جديد' }}</b>
       <input class="input" v-model="ed.name" aria-label="الاسم" placeholder="الاسم">
       <div v-if="withColor" class="lp-sw" role="group" aria-label="اللون"><button v-for="c in LIST_COLORS" :key="c" type="button" :aria-pressed="ed.color === c" :aria-label="c" :style="{background: c}" @click="ed.color = c"></button></div>
@@ -7290,8 +7639,8 @@ const StockPage = {
         <div v-if="s.data.can_value"><dt>قيمة المخزون</dt><dd class="num">{{ money(totalValue) }}</dd></div>
       </dl>
       <div v-if="s.data?.can_buy" class="workspace-actions btn-row">
-        <button type="button" class="cl-btn" @click="open('add')"><Icon name="plus" :size="16"/>مادة جديدة</button>
-        <button type="button" class="cl-btn primary" @click="newBill()"><Icon name="plus" :size="16"/>شراء</button></div>
+        <button type="button" class="cl-btn" data-guide-open="stock-new" @click="open('add')"><Icon name="plus" :size="16"/>مادة جديدة</button>
+        <button type="button" class="cl-btn primary" data-guide-open="stock-bill" @click="newBill()"><Icon name="plus" :size="16"/>شراء</button></div>
     </header>
     <div class="operations-body">
       <div v-if="s.error" class="alert error operations-error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
@@ -7322,7 +7671,7 @@ const StockPage = {
             <button v-else-if="canOpen(i) && s.data.can_issue && s.data.can_close" type="button" class="cl-btn sm stk-act" :disabled="!(i.cfg.closed > 0)" :title="i.cfg.closed > 0 ? 'السابقة انتهت وفتحت جديدة' : 'لا ' + packWord(i) + ' مغلقة مسجّلة'" @click="openPack(i)">انتهت ال{{ packWord(i) }}</button>
             <button v-else-if="s.data.can_issue" type="button" class="cl-btn sm stk-act" @click="i.qty > 0 ? open('issue', i) : toast('لا كمية في المخزون للصرف — سجّل شراءً أولًا', 'error')">صرف</button>
             <button type="button" class="cl-btn sm stk-more-btn" :aria-label="'إجراءات أخرى لـ ' + i.item_name" :aria-expanded="rowMenu === i.item_code" @click.stop="rowMenu = rowMenu === i.item_code ? null : i.item_code">▾</button>
-            <div v-if="rowMenu === i.item_code" class="tm-pop stk-more" @click.stop>
+            <div v-if="rowMenu === i.item_code" class="tm-pop stk-more" data-guide-window="stock-actions" @click.stop>
               <button v-if="s.data.can_buy" type="button" class="tm-pop-row stk-buy" @click="newBill(i)">شراء هذه المادة</button>
               <button v-if="s.data.can_issue && wayOf(i) !== 'bottle' && canOpen(i)" type="button" class="tm-pop-row" @click="rowMenu = null; i.qty > 0 ? open('issue', i) : toast('لا كمية في المخزون للصرف — سجّل شراءً أولًا', 'error')">صرف يدوي</button>
               <button type="button" class="tm-pop-row" @click="rowMenu = null; open('count', i)">جرد</button><template v-if="s.data.can_buy"><button type="button" class="tm-pop-row" @click="rowMenu = null; open('edit', i)">تعديل</button><button type="button" class="tm-pop-row tm3-danger" @click="rowMenu = null; remove(i)">حذف</button></template></div></div></td></tr></template></template>
@@ -7569,7 +7918,7 @@ const TodayPage = {
       <div class="home-title"><h1>الرئيسية</h1><time v-if="d" :datetime="d.date">{{ today }}</time></div>
       <div class="btn-row home-actions">
         <button v-if="state.boot.can.payment" type="button" class="cl-btn primary" @click="state.sheet = {type: 'payment'}"><Icon name="wallet" :size="16"/>استلمت دفعة</button>
-        <button v-if="state.boot.can.finance" type="button" class="cl-btn" @click="state.sheet = {type: 'expense'}">مصروف</button>
+        <button v-if="state.boot.can.finance" type="button" class="cl-btn" data-guide-open="expense" @click="state.sheet = {type: 'expense'}">مصروف</button>
       </div>
     </header>
     <div v-if="s.error" class="alert error home-load" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
@@ -7650,7 +7999,7 @@ const TodayPage = {
 };
 
 const App = {
-  components: { AskLayer, TodayPage, ProjectsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { ContextGuide, AskLayer, TodayPage, ProjectsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const loadBoot = async () => {
@@ -7715,7 +8064,7 @@ const App = {
       <a v-for="n in SECTION_NAV.filter(n => !['machines', 'team'].includes(n.key) && (!n.need || state.boot.can[n.need]))" :key="n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+n.path" @click.prevent="go(n.path)"
         :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ t(n.label) }}</span></a>
       <div class="spacer"></div>
-      <a class="nav" data-tour="nav-help" :class="{active: route.name==='help'}" href="/atelier/help" @click.prevent="go('/help?from=' + route.name)"><Icon name="help"/><span class="lbl">الدليل</span></a>
+      <a class="nav" data-tour="nav-help" :class="{active: route.name==='help'}" href="/atelier/help" @click.prevent="go(route.name === 'help' ? '/help' : '/help?from=' + route.name)"><Icon name="help"/><span class="lbl">الدليل</span></a>
       <a v-if="state.boot.can.prices" class="nav" data-tour="nav-settings" :class="{active: route.name==='settings'}" href="/atelier/settings" @click.prevent="go('/settings')"><Icon name="gear"/><span class="lbl">{{ t('nav_settings') }}</span></a>
       <div class="side-size desktop-only"><span>حجم العرض</span><SizeControl cls="who-out"/></div>
       <div class="who-row"><span class="who-av">{{ initials(state.boot.full_name) }}</span><span class="who-txt"><span class="who-name">{{ state.boot.full_name }}</span><span class="who-role">{{ state.boot.can.prices ? t('role_manager') : 'موظف' }}</span></span>
@@ -7739,6 +8088,7 @@ const App = {
         <Board v-else-if="route.name==='order'" :key="'order-' + route.id" :open-card="route.id"/>
         <SimpleCustomers v-else-if="route.name==='customers' || route.name==='customer'" :key="state.path + state.query" :open-id="route.id"/>
         <div v-else-if="['money', 'reports', 'suppliers', 'supplier', 'calc', 'prices'].includes(route.name) && !state.boot.can.finance" class="noaccess"><h1>هذه الصفحة للمدير</h1><p class="muted">{{ ({money: 'المال والصناديق', reports: 'التقارير', suppliers: 'الموردون وديونهم', supplier: 'ملف المورد وديونه', calc: 'حاسبة التكلفة', prices: 'قائمة الأسعار والتكاليف والهوامش'})[route.name] }} للمدير فقط.</p><button type="button" class="cl-btn primary" @click="go('/')">العودة إلى الطلبات</button></div>
+        <div v-else-if="['settings', 'team', 'board-settings'].includes(route.name) && !state.boot.can.prices" class="noaccess"><h1>هذه الصفحة للمدير</h1><p class="muted">إعدادات المطبعة والفريق للمدير فقط.</p><button type="button" class="cl-btn primary" @click="go('/')">العودة إلى الطلبات</button></div>
         <SimpleMoney v-else-if="route.name==='money'"/>
         <BoxPage v-else-if="route.name==='box'"/>
         <SuppliersPage v-else-if="route.name==='suppliers' || route.name==='supplier'" :key="state.path" :open-id="route.id"/>
@@ -7757,13 +8107,14 @@ const App = {
     <nav class="bottom-nav" :aria-label="t('app_name')">
       <a v-if="state.boot.role === 'manager'" href="/atelier/today" :class="{active: route.name==='today'}" @click.prevent="go('/today')"><Icon name="home"/>{{ t('nav_home') }}</a>
       <a href="/atelier/orders" data-tour="nav-orders" :class="{active: ['home','orders','order'].includes(route.name)}" @click.prevent="go('/orders')"><Icon name="orders"/>{{ t('nav_orders') }}</a>
-      <a class="fab" data-tour="new-order" href="/atelier/orders/new" @click.prevent="state.sheet = {type: 'order'}"><span class="fab-circle"><Icon name="plus" :size="22"/></span><span class="lbl">{{ t('new_order') }}</span></a>
-      <a href="/atelier/customers" data-tour="nav-customers" :class="{active: ['customer','customers'].includes(route.name)}" @click.prevent="go('/customers')"><Icon name="users"/>{{ t('nav_customers') }}</a>
+      <a v-if="state.boot.can.order" class="fab" data-tour="new-order" href="/atelier/orders/new" @click.prevent="state.sheet = {type: 'order'}"><span class="fab-circle"><Icon name="plus" :size="22"/></span><span class="lbl">{{ t('new_order') }}</span></a>
+      <a v-if="state.boot.can.customer" href="/atelier/customers" data-tour="nav-customers" :class="{active: ['customer','customers'].includes(route.name)}" @click.prevent="go('/customers')"><Icon name="users"/>{{ t('nav_customers') }}</a>
       <a v-if="state.boot.can.finance" href="/atelier/money" data-tour="nav-money" :class="{active: route.name==='money'}" @click.prevent="go('/money')"><Icon name="wallet"/>{{ t('nav_money_simple') }}</a>
       <a v-else-if="state.boot.can.box" href="/atelier/box" data-tour="nav-box" :class="{active: route.name==='box'}" @click.prevent="go('/box')"><Icon name="wallet"/>{{ t('nav_box') }}</a>
     </nav>
 
     <TourLayer/>
+    <ContextGuide :route-name="route.name" :boot="state.boot" :request="state.contextGuide" :busy="!!state.tour"/>
     <AskLayer/>
     <PaymentSheet v-if="state.sheet && state.sheet.type==='payment'" :key="state.sheet.edit || 'new-payment'" :opts="state.sheet"/>
     <ExpenseSheet v-if="state.sheet && state.sheet.type==='expense'" :opts="state.sheet"/>
@@ -7775,7 +8126,7 @@ const App = {
     <SupplierPaySheet v-if="state.sheet && state.sheet.type==='spay'" :key="state.sheet.invoice" :opts="state.sheet"/>
     <CancelSheet v-if="state.sheet && state.sheet.type==='cancel'" :key="'cx' + state.sheet.order" :opts="state.sheet"/>
     <ReturnSheet v-if="state.sheet && state.sheet.type==='return'" :key="'rt' + state.sheet.order" :opts="state.sheet"/>
-    <div v-if="state.palette" class="overlay pal-ov" role="dialog" aria-modal="true" aria-label="بحث" @click.self="state.palette = false"><div class="pal-box form2 dialog-surface"><header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="search" :size="19"/></span><h2>بحث</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق البحث" @click="state.palette = false"><Icon name="x" :size="18"/></button></header><div class="dialog-message"><SearchBox :in-palette="true"/></div></div></div>
+    <div v-if="state.palette" class="overlay pal-ov" role="dialog" aria-modal="true" aria-label="بحث" data-guide-window="search-palette" @click.self="state.palette = false"><div class="pal-box form2 dialog-surface"><header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="search" :size="19"/></span><h2>بحث</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق البحث" @click="state.palette = false"><Icon name="x" :size="18"/></button></header><div class="dialog-message"><SearchBox :in-palette="true"/></div></div></div>
     <PartialSheet v-if="state.sheet && state.sheet.type==='partial'" :key="'pd' + state.sheet.order" :opts="state.sheet"/>
     <OpeningSheet v-if="state.sheet && state.sheet.type==='opening'" :key="'op' + state.sheet.party" :opts="state.sheet"/>
     <div v-if="state.subsheet" class="subsheet-layer"><PaymentSheet v-if="state.subsheet.type === 'payment'" :opts="state.subsheet"/><ItemSheet v-else :opts="state.subsheet"/></div>
