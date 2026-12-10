@@ -1437,7 +1437,7 @@ def money3(offset=0):
 				m.ref = None
 	payables = frappe.db.sql(
 		"""select pi.name, pi.supplier, pi.supplier_name, pi.outstanding_amount amount, pi.due_date,
-		(select pii.description from `tabPurchase Invoice Item` pii where pii.parent=pi.name limit 1) what
+		(select coalesce(nullif(pii.description, ''), pii.item_name) from `tabPurchase Invoice Item` pii where pii.parent=pi.name order by pii.idx limit 1) what
 		from `tabPurchase Invoice` pi where pi.docstatus=1 and pi.company=%s and pi.outstanding_amount > 0.005 order by pi.due_date asc""", company, as_dict=True)
 	return {
 		"month": str(start), "offset": cint(offset),
@@ -2829,11 +2829,11 @@ def supplier2(name):
 	s.check_permission("read")
 	invoices = frappe.db.sql("""select pi.name, pi.posting_date, pi.due_date, pi.grand_total, pi.outstanding_amount, pi.bill_no,
 		(select so.name from `tabPurchase Invoice Item` x join `tabSales Order` so on so.project=x.project where x.parent=pi.name and ifnull(x.project, '')!='' limit 1) order_name,
-		(select pii.description from `tabPurchase Invoice Item` pii where pii.parent=pi.name limit 1) what
+		(select coalesce(nullif(pii.description, ''), pii.item_name) from `tabPurchase Invoice Item` pii where pii.parent=pi.name order by pii.idx limit 1) what
 		from `tabPurchase Invoice` pi where pi.supplier=%s and pi.docstatus=1 order by pi.posting_date desc limit 100""", name, as_dict=True)
 	orders = frappe.db.sql("""select po.name, po.transaction_date, po.schedule_date, po.grand_total, po.per_billed, po.per_received, po.status,
 		(select so.name from `tabPurchase Order Item` x join `tabSales Order` so on so.project=x.project where x.parent=po.name and ifnull(x.project, '')!='' limit 1) order_name,
-		(select poi.description from `tabPurchase Order Item` poi where poi.parent=po.name limit 1) what
+		(select coalesce(nullif(poi.description, ''), poi.item_name) from `tabPurchase Order Item` poi where poi.parent=po.name order by poi.idx limit 1) what
 		from `tabPurchase Order` po where po.supplier=%s and po.docstatus=1 order by po.transaction_date desc limit 100""", name, as_dict=True)
 	items = frappe.db.sql("""select pii.item_name, coalesce(pii.description, pii.item_name) what, sum(pii.qty) qty, sum(pii.base_net_amount) amount, max(pi.posting_date) last
 		from `tabPurchase Invoice Item` pii join `tabPurchase Invoice` pi on pi.name=pii.parent where pi.supplier=%s and pi.docstatus=1

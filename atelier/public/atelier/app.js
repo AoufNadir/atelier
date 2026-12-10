@@ -1156,7 +1156,7 @@ const BuyField = {
 // A material line's picker in the supplier's purchase windows: this supplier's materials first (last price), then the
 // rest; «+ مادة جديدة» when nothing matches. Picking fills the line's material and its last price.
 const MatPick = {
-  props: ["line", "mats"], emits: ["pick", "create"],
+  props: ["line", "mats", "supplier"], emits: ["pick", "create"],
   setup(props, { emit }) {
     const open = ref(false), hi = ref(-1);
     const norm = (t) => String(t || "").trim().toLowerCase();
@@ -1189,11 +1189,72 @@ const MatPick = {
       <template v-if="groups.mine.length"><div class="buy-head">اشتريتها من هذا المورد</div>
         <div v-for="m in groups.mine" :key="m.item_code" class="buy-row" :class="{hi: flat.indexOf(m) === hi}" role="option" @mousedown.prevent="pick(m)">
           <span class="buy-main"><span class="buy-text" dir="auto">{{ m.item_name }}</span><span class="buy-meta">{{ money(m.last.rate) }} / {{ unit({uom: m.last.uom}) }} · {{ date(m.last.date) }}</span></span></div></template>
-      <template v-if="groups.rest.length"><div class="buy-head">كل المواد</div>
+      <template v-if="groups.rest.length"><div class="buy-head">{{ groups.mine.length ? 'كل المواد' : 'المواد' }}</div>
         <div v-for="m in groups.rest" :key="m.item_code" class="buy-row" :class="{hi: flat.indexOf(m) === hi}" role="option" @mousedown.prevent="pick(m)">
-          <span class="buy-main"><span class="buy-text" dir="auto">{{ m.item_name }}</span><span class="buy-meta">لم تُشترَ منه بعد · وحدتها {{ unit(m) }}</span></span></div></template>
+          <span class="buy-main"><span class="buy-text" dir="auto">{{ m.item_name }}</span><span class="buy-meta">{{ supplier ? 'لم تُشترَ منه بعد · ' : '' }}وحدتها {{ unit(m) }}</span></span></div></template>
       <button v-if="canNew" type="button" class="buy-new" @mousedown.prevent="open = false; emit('create', line.q.trim())">+ مادة جديدة باسم «{{ line.q.trim() }}»</button>
     </div>
+  </div>`,
+};
+
+// a material line of a purchase (supplier page and stock page): {item_code, q, n, price, create, uom_fixed?, po_detail?}
+const qnum = (v) => +String(v ?? "").replace(",", ".") || 0;
+const matFind = (mats, l) => (mats || []).find((m) => m.item_code === l.item_code);
+const matLinePack = (mats, l) => { const m = matFind(mats, l); return !m ? null : l.uom_fixed ? (m.pack && m.pack.name === l.uom_fixed ? m.pack : null) : m.pack; };
+const matLineUnit = (mats, l) => { if (l.uom_fixed) return uom(l.uom_fixed); const m = matFind(mats, l); return m ? (m.pack ? m.pack.name : uom(m.uom)) : ""; };
+const matLastRate = (m) => { if (!m?.last) return null; const r = m.last.rate;
+  if (m.pack) return m.last.uom === m.pack.name ? r : m.last.uom === m.uom ? r * m.pack.qty : null;
+  return m.last.uom === m.uom ? r : null; };
+const matLineTotal = (l) => qnum(l.n) * (moneyValue(l.price) || 0);
+const matNewLine = (o = {}) => ({ item_code: "", q: "", n: "", price: "", create: null, ...o });
+const matNewCreate = (name) => ({ name: name || "", way: "count", unit: "قطعة", width: "", length: "", busy: false });
+// what the purchase adds to the stock, one row per material
+const matStockIn = (mats, lines) => lines.filter((l) => l.item_code && qnum(l.n) > 0).map((l) => { const m = matFind(mats, l), p = matLinePack(mats, l), n = qnum(l.n), u = matLineUnit(mats, l);
+  return { key: l.item_code + (l.po_detail || ""), name: m?.item_name || l.q, add: `+${n} ${u}` + (p ? ` (${+(n * p.qty).toFixed(2)} ${uom(m.uom)})` : ""),
+    left: l.left && n < l.left ? ` · ${+(l.left - n).toFixed(2)} تبقى منتظرة في الأمر` : "" }; });
+const matPayload = (mats, lines) => JSON.stringify(lines.filter((l) => l.item_code && qnum(l.n) > 0).map((l) => ({ item_code: l.item_code, qty: qnum(l.n), rate: moneyValue(l.price),
+  uom: l.uom_fixed || matLinePack(mats, l)?.name || null, po_detail: l.po_detail || null })));
+const matCheck = (lines) => { const ok = lines.filter((l) => l.item_code && qnum(l.n) > 0);
+  if (lines.some((l) => !l.item_code && l.q.trim())) throw new Error("اختر المادة من القائمة، أو أضفها كمادة جديدة");
+  if (!ok.length) throw new Error("أضف مادة واحدة على الأقل بعددها");
+  if (ok.some((l) => !(moneyValue(l.price) > 0))) throw new Error("اكتب سعر كل مادة"); };
+const MatLine = {
+  props: ["line", "mats", "removable", "reload", "supplier"], emits: ["remove"], components: { MatPick },
+  setup(props) {
+    const m = computed(() => matFind(props.mats, props.line));
+    const unit = computed(() => matLineUnit(props.mats, props.line));
+    const hint = computed(() => { const x = m.value; if (!x) return ""; const p = matLinePack(props.mats, props.line), parts = [], r = matLastRate(x);
+      if (r !== null) parts.push(`آخر مرة منه: ${money(r)} / ${unit.value} · ${date(x.last.date)}`);
+      parts.push(`في المخزون الآن ${+((p ? x.qty / p.qty : x.qty).toFixed(2))} ${unit.value}`);
+      return parts.join(" · "); });
+    const pick = (x) => { const l = props.line; l.item_code = x.item_code; l.q = x.item_name; l.create = null; const r = matLastRate(x); if (r !== null && !l.price) l.price = r; };
+    const create = async () => { const l = props.line, c = l.create; if (!c.name.trim()) return;
+      if (c.way === "roll" && !(qnum(c.width) > 0 && qnum(c.length) > 0)) { toast("اكتب عرض اللفّة وطولها", "error"); return; }
+      c.busy = true;
+      try {
+        const packs = c.way === "roll" ? { width: qnum(c.width), length: qnum(c.length), pack: "لفّة", pack_qty: +(qnum(c.width) * qnum(c.length)).toFixed(3) } : {};
+        const code = await call("add_material", { name: c.name.trim(), uom: c.way === "count" ? (c.unit.trim() || "قطعة") : "", min_qty: 0, family: c.way, packs: JSON.stringify(packs) }, true);
+        const list = await props.reload(); const x = (list || props.mats || []).find((y) => y.item_code === code);
+        if (x) pick(x); toast("أُضيفت المادة إلى المخزون");
+      } catch (e) { toast(e.message, "error"); } finally { if (l.create) l.create.busy = false; } };
+    return { m, unit, hint, pick, create, money, matLineTotal, matNewCreate };
+  },
+  template: `
+  <div class="sp-mat-body">
+    <MatPick v-if="!line.uom_fixed" :line="line" :mats="mats" :supplier="supplier" @pick="pick" @create="line.create = matNewCreate($event)" />
+    <div v-else class="input stk-ro sp-mat-name" dir="auto">{{ line.q }}</div>
+    <div v-if="line.create" class="sp-mat-new">
+      <b>مادة جديدة في المخزون</b>
+      <input class="input" v-model="line.create.name" dir="auto" aria-label="اسم المادة" placeholder="اسم المادة">
+      <div class="pay-methods three-options" role="group" aria-label="كيف تُحسب"><button type="button" :aria-pressed="line.create.way === 'roll'" @click="line.create.way = 'roll'">لفّة (م²)</button><button type="button" :aria-pressed="line.create.way === 'bottle'" @click="line.create.way = 'bottle'">قارورة / علبة</button><button type="button" :aria-pressed="line.create.way === 'count'" @click="line.create.way = 'count'">بالعدد</button></div>
+      <div v-if="line.create.way === 'roll'" class="sp-mat-pair"><div class="stk-suf"><input class="input" inputmode="decimal" v-model="line.create.width" aria-label="عرض اللفّة"><em>العرض م</em></div><div class="stk-suf"><input class="input" inputmode="decimal" v-model="line.create.length" aria-label="طول اللفّة"><em>الطول م</em></div></div>
+      <div v-else-if="line.create.way === 'count'" class="stk-suf"><input class="input" v-model="line.create.unit" aria-label="وحدة العدّ"><em>وحدة العدّ</em></div>
+      <div class="btn-row"><button type="button" class="cl-btn sm primary" :disabled="line.create.busy || !line.create.name.trim()" @click="create">إضافة المادة</button><button type="button" class="cl-btn sm" @click="line.create = null">إلغاء</button></div>
+    </div>
+    <div class="sp-mat-pair"><div class="stk-suf"><input class="input" inputmode="decimal" v-model="line.n" aria-label="العدد"><em>{{ unit || 'العدد' }}</em></div>
+      <div class="stk-suf"><input data-amount inputmode="text" class="input" v-model="line.price" aria-label="سعر الواحدة"><em>{{ unit ? 'دج / ' + unit : 'دج للواحدة' }}</em></div></div>
+    <span class="sp-mat-hint"><span>المجموع <b>{{ money(matLineTotal(line)) }}</b><template v-if="line.ordered"> · طُلب {{ line.ordered }} {{ unit }}</template><template v-if="hint"> · {{ hint }}</template></span>
+      <button v-if="removable" type="button" class="cl-link" @click="$emit('remove')">حذف</button></span>
   </div>`,
 };
 
@@ -4212,7 +4273,7 @@ const SimpleMoney = {
 };
 // ------------------------------------------------------------------ suppliers
 const SuppliersPage = {
-  props: ["openId"], components: { Icon, Avatar, BuyField, MatPick },
+  props: ["openId"], components: { Icon, Avatar, BuyField, MatLine },
   setup(props) {
     const { s, load } = useLoad(() => call("suppliers2"));
     onMounted(load);
@@ -4313,44 +4374,14 @@ const SuppliersPage = {
     }, "حُفظ المورد");
     // materials (they enter the stock) or a service / expense; a material purchase order enters the stock when received
     const mats = ref(null);
-    const loadMats = async (force) => { if (mats.value && !force) return; try { mats.value = await call("supplier_materials", { supplier: d.value.name }); } catch { mats.value = mats.value || []; } };
-    const qn = (v) => +String(v ?? "").replace(",", ".") || 0;
-    const newLine = () => ({ item_code: "", q: "", n: "", price: "", create: null });
-    const matOf = (l) => (mats.value || []).find((m) => m.item_code === l.item_code);
-    const lineUnit = (l) => { if (l.uom_fixed) return uom(l.uom_fixed); const m = matOf(l); return m ? (m.pack ? m.pack.name : uom(m.uom)) : ""; };
-    const linePack = (l) => { const m = matOf(l); return !m ? null : l.uom_fixed ? (m.pack && m.pack.name === l.uom_fixed ? m.pack : null) : m.pack; };
-    const lastRate = (m) => { if (!m?.last) return null; const r = m.last.rate;
-      if (m.pack) return m.last.uom === m.pack.name ? r : m.last.uom === m.uom ? r * m.pack.qty : null;
-      return m.last.uom === m.uom ? r : null; };
-    const lineTotal = (l) => qn(l.n) * (moneyValue(l.price) || 0);
-    const lastHint = (l) => { const m = matOf(l); if (!m) return ""; const p = linePack(l), parts = [];
-      if (lastRate(m) !== null) parts.push(`آخر مرة منه: ${money(lastRate(m))} / ${lineUnit(l)} · ${date(m.last.date)}`);
-      parts.push(`في المخزون الآن ${+((p ? m.qty / p.qty : m.qty).toFixed(2))} ${lineUnit(l)}`);
-      return parts.join(" · "); };
-    const pickMat = (l, m) => { l.item_code = m.item_code; l.q = m.item_name; l.create = null; const r = lastRate(m); if (r !== null && !l.price) l.price = r; };
-    const startCreate = (l, name) => { l.create = { name: name || l.q || "", way: "count", unit: "قطعة", width: "", length: "", busy: false }; };
-    const createMat = async (l) => { const c = l.create; if (!c.name.trim()) return;
-      if (c.way === "roll" && !(qn(c.width) > 0 && qn(c.length) > 0)) { toast("اكتب عرض اللفّة وطولها", "error"); return; }
-      c.busy = true;
-      try {
-        const packs = c.way === "roll" ? { width: qn(c.width), length: qn(c.length), pack: "لفّة", pack_qty: +(qn(c.width) * qn(c.length)).toFixed(3) } : {};
-        const code = await call("add_material", { name: c.name.trim(), uom: c.way === "count" ? (c.unit.trim() || "قطعة") : "", min_qty: 0, family: c.way, packs: JSON.stringify(packs) }, true);
-        await loadMats(true); const m = (mats.value || []).find((x) => x.item_code === code);
-        if (m) pickMat(l, m); toast("أُضيفت المادة إلى المخزون");
-      } catch (e) { toast(e.message, "error"); } finally { if (l.create) l.create.busy = false; } };
-    const matLines = computed(() => (form.value?.lines || []).filter((l) => l.item_code && qn(l.n) > 0));
-    const matNet = computed(() => matLines.value.reduce((a, l) => a + lineTotal(l), 0));
-    const matTax = computed(() => Math.round(matNet.value * (+form.value?.tva || 0)) / 100);
-    const matTotal = computed(() => matNet.value + matTax.value);
-    const stockIn = computed(() => matLines.value.map((l) => { const m = matOf(l), p = linePack(l), n = qn(l.n);
-      return { key: l.item_code + (l.po_detail || ""), name: m?.item_name || l.q, add: `+${n} ${lineUnit(l)}` + (p ? ` (${+(n * p.qty).toFixed(2)} ${uom(m.uom)})` : ""),
-        left: l.left && n < l.left ? ` · ${+(l.left - n).toFixed(2)} تبقى منتظرة في الأمر` : "" }; }));
-    const payload = (f) => JSON.stringify(matLines.value.map((l) => ({ item_code: l.item_code, qty: qn(l.n), rate: moneyValue(l.price), uom: l.uom_fixed || linePack(l)?.name || null, po_detail: l.po_detail || null })));
-    const checkLines = (f) => {
-      if (f.lines.some((l) => !l.item_code && l.q.trim())) throw new Error("اختر المادة من القائمة، أو أضفها كمادة جديدة");
-      if (!matLines.value.length) throw new Error("أضف مادة واحدة على الأقل بعددها");
-      if (matLines.value.some((l) => !(moneyValue(l.price) > 0))) throw new Error("اكتب سعر كل مادة");
-    };
+    const loadMats = async (force) => { if (mats.value && !force) return mats.value; try { mats.value = await call("supplier_materials", { supplier: d.value.name }); } catch { mats.value = mats.value || []; } return mats.value; };
+    const newLine = matNewLine;
+    const matTotals = computed(() => { const lines = form.value?.lines || [], net = lines.filter((l) => l.item_code).reduce((a, l) => a + matLineTotal(l), 0);
+      const tax = Math.round(net * (+form.value?.tva || 0)) / 100; return { net, tax, total: net + tax }; });
+    const matNet = computed(() => matTotals.value.net), matTax = computed(() => matTotals.value.tax), matTotal = computed(() => matTotals.value.total);
+    const stockIn = computed(() => matStockIn(mats.value, form.value?.lines || []));
+    const payload = (f) => matPayload(mats.value, f.lines);
+    const checkLines = (f) => matCheck(f.lines);
     const setMode = (m) => { form.value.mode = m; if (m === "mat") loadMats(); };
     const fixedAccount = () => (d.value.accounts || []).find((a) => a.name === form.value?.account);
     const payAmount = computed(() => { const v = readAmount(form.value?.paid); return v === null ? 0 : v; });
@@ -4392,6 +4423,11 @@ const SuppliersPage = {
       }
       await load();
     }, "سُجّلت فاتورة المورد");
+    const cancelInvoice = async (inv) => { closeMenus();
+      const reason = await ask(`إلغاء الفاتورة ${inv.bill_no || inv.name}؟ يُلغى دينها${inv.what ? " («" + inv.what + "»)" : ""}، وإن كانت مواد تخرج كميتها من المخزون. يبقى أثرها في السجل.`, { input: "سبب الإلغاء", ok: "ألغِ الفاتورة", danger: true });
+      if (!reason || !String(reason).trim()) return;
+      await run("cancel", async () => { await call("cancel_supplier_invoice", { name: inv.name, reason: String(reason).trim() }, true); await open(d.value.name, true); await load(); }, "أُلغيت الفاتورة");
+    };
     const payInvoice = (inv) => {
       state.sheet = { type: "spay", invoice: inv.name, outstanding: inv.outstanding_amount, supplier_name: d.value.supplier_name, ref: inv.bill_no || inv.name };
     };
@@ -4442,7 +4478,7 @@ const SuppliersPage = {
     if (sel.value) open(sel.value);
     return { moneyValue, s, load, sel, d, err, busy, q, filter, sup, menu, form, hf, FILTERS, historyFilters, title, directory, directorySearch, editor, closeEditor,
       closeMenus, toggleMenu, selectFilter, selectSupply, filterOverview, supplierUrl, moveFocus, open, closeSupplier, lastWord, all, kpi, change,
-      supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO, usedBuy, usedBuyAccount, mats, newLine, lineUnit, lineTotal, lastHint, pickMat, startCreate, createMat, matTotal, matNet, matTax, stockIn, setMode, fixedAccount, pickPayMode, payAmount, invTotal, moneyValue,
+      supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO, usedBuy, cancelInvoice, usedBuyAccount, mats, newLine, loadMats, matNewCreate, matTotal, matNet, matTax, stockIn, setMode, fixedAccount, pickPayMode, payAmount, invTotal, moneyValue,
       newInvoice, saveInvoice, payInvoice, toggleDisabled, history, openPOs, openInvoices, oldest, overdue, nextDue, initials,
       waLink, money, fig, date, dueWord, state, go };
   },
@@ -4576,7 +4612,10 @@ const SuppliersPage = {
                     <td :data-label="x.kind === 'po' ? 'موعد الاستلام' : 'الاستحقاق'"><template v-if="x.due && (x.kind === 'po' || x.left > 0.005)"><span v-if="x.kind === 'po'" class="sp-receive muted">استلام </span>{{ date(x.due) }}</template><span v-else class="muted">—</span></td>
                     <td data-label="المبلغ"><bdi>{{ fig(x.amount) }}</bdi></td>
                     <td data-label="الباقي"><bdi v-if="x.left > 0.005" class="bad">{{ fig(x.left) }}</bdi><span v-else-if="x.kind === 'inv'" class="ok">مدفوع</span><span v-else class="muted">—</span></td>
-                    <td v-if="x.kind === 'inv' && x.left > 0.005 && state.boot.can.payment" class="sp-action"><button type="button" class="cl-btn sm" :aria-label="'دفع فاتورة ' + (x.ref || x.key)" @click="payInvoice(x.src)">دفع</button></td>
+                    <td v-if="x.kind === 'inv' && ((x.left > 0.005 && state.boot.can.payment) || state.boot.role === 'manager')" class="sp-action"><div class="btn-row sp-act-row">
+                      <button v-if="x.left > 0.005 && state.boot.can.payment" type="button" class="cl-btn sm" :aria-label="'دفع فاتورة ' + (x.ref || x.key)" @click="payInvoice(x.src)">دفع</button>
+                      <div v-if="state.boot.role === 'manager'" class="cl-pop-host"><button type="button" class="cl-btn sm icon" :aria-label="'خيارات الفاتورة ' + (x.ref || x.key)" :aria-expanded="menu === 'inv:' + x.key" @click.stop="toggleMenu('inv:' + x.key)"><Icon name="more" :size="16"/></button>
+                        <div v-if="menu === 'inv:' + x.key" class="cl-pop cl-menu" @click.stop><button type="button" class="tm3-danger" @click="cancelInvoice(x.src)"><Icon name="x" :size="16"/>إلغاء الفاتورة</button></div></div></div></td>
                     <td v-else-if="x.kind === 'po'" class="sp-action"><button type="button" class="cl-btn sm" @click="newInvoice(x.src)">{{ x.src.stock ? 'استلمت السلعة' : 'سجّل فاتورته' }}</button></td>
                     <td v-else class="sp-action sp-action-empty"></td>
                   </tr></tbody></table></div>
@@ -4638,23 +4677,8 @@ const SuppliersPage = {
           <template v-if="form.mode === 'mat'">
             <label class="cl-fgroup"><span>موعد الاستلام</span><input class="input" type="date" v-model="form.schedule_date"></label>
             <div v-for="(l, k) in form.lines" :key="k" class="cl-fgroup sp-mat"><span>المادة {{ form.lines.length > 1 ? k + 1 : '' }}</span>
-            <div class="sp-mat-body">
-              <MatPick v-if="!form.receive" :line="l" :mats="mats" @pick="pickMat(l, $event)" @create="startCreate(l, $event)" />
-              <div v-else class="input stk-ro sp-mat-name" dir="auto">{{ l.q }}</div>
-              <div v-if="l.create" class="sp-mat-new">
-                <b>مادة جديدة في المخزون</b>
-                <input class="input" v-model="l.create.name" dir="auto" aria-label="اسم المادة">
-                <div class="pay-methods three-options" role="group" aria-label="كيف تُحسب"><button type="button" :aria-pressed="l.create.way === 'roll'" @click="l.create.way = 'roll'">لفّة (م²)</button><button type="button" :aria-pressed="l.create.way === 'bottle'" @click="l.create.way = 'bottle'">قارورة / علبة</button><button type="button" :aria-pressed="l.create.way === 'count'" @click="l.create.way = 'count'">بالعدد</button></div>
-                <div v-if="l.create.way === 'roll'" class="sp-mat-pair"><div class="stk-suf"><input class="input" inputmode="decimal" v-model="l.create.width" aria-label="عرض اللفّة"><em>العرض م</em></div><div class="stk-suf"><input class="input" inputmode="decimal" v-model="l.create.length" aria-label="طول اللفّة"><em>الطول م</em></div></div>
-                <div v-else-if="l.create.way === 'count'" class="stk-suf"><input class="input" v-model="l.create.unit" aria-label="وحدة العدّ"><em>وحدة العدّ</em></div>
-                <div class="btn-row"><button type="button" class="cl-btn sm primary" :disabled="l.create.busy || !l.create.name.trim()" @click="createMat(l)">إضافة المادة</button><button type="button" class="cl-btn sm" @click="l.create = null">إلغاء</button></div>
-              </div>
-              <div class="sp-mat-pair"><div class="stk-suf"><input class="input" inputmode="decimal" v-model="l.n" aria-label="العدد"><em>{{ lineUnit(l) || 'العدد' }}</em></div>
-                <div class="stk-suf"><input data-amount inputmode="text" class="input" v-model="l.price" aria-label="سعر الواحدة"><em>{{ lineUnit(l) ? 'دج / ' + lineUnit(l) : 'دج للواحدة' }}</em></div></div>
-              <span class="sp-mat-hint"><span>المجموع <b>{{ money(lineTotal(l)) }}</b><template v-if="l.ordered"> · طُلب {{ l.ordered }} {{ lineUnit(l) }}</template><template v-if="lastHint(l)"> · {{ lastHint(l) }}</template></span>
-                <button v-if="form.lines.length > 1" type="button" class="cl-link" @click="form.lines.splice(k, 1)">حذف</button></span>
-            </div></div>
-          <div v-if="!form.receive" class="cl-fgroup"><span></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="form.lines.push(newLine())">+ مادة أخرى</button><button type="button" class="cl-link" @click="form.lines.push(newLine()); startCreate(form.lines[form.lines.length - 1], '')">+ مادة جديدة (ليست في المخزون بعد)</button></div></div>
+            <MatLine :line="l" :mats="mats" :supplier="d.name" :removable="form.lines.length > 1" :reload="() => loadMats(true)" @remove="form.lines.splice(k, 1)" /></div>
+          <div v-if="!form.receive" class="cl-fgroup"><span></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="form.lines.push(newLine())">+ مادة أخرى</button><button type="button" class="cl-link" @click="form.lines.push(newLine({ create: matNewCreate('') }))">+ مادة جديدة (ليست في المخزون بعد)</button></div></div>
             <div class="cl-fgroup"><span>ملخّص الأمر</span><dl class="pay-summary"><div class="pay-result"><dt>المجموع</dt><dd>{{ money(matTotal) }}</dd></div></dl></div>
             <div class="cl-fgroup"><span>لا يتغير المخزون الآن</span><div class="sp-in wait">الأمر وعد بالشراء فقط. حين تصل السلعة اضغط «استلمت السلعة» في سطر الأمر، فتدخل الكمية إلى المخزون ويُسجَّل الدين.</div></div>
           </template>
@@ -4673,23 +4697,8 @@ const SuppliersPage = {
             <label class="cl-fgroup"><span>رقم فاتورته</span><input class="input" v-model="form.bill_no" dir="ltr"></label>
             <label class="cl-fgroup"><span>{{ form.receive ? 'تاريخ الاستلام' : 'التاريخ' }}</span><input class="input" type="date" v-model="form.date"></label>
             <div v-for="(l, k) in form.lines" :key="k" class="cl-fgroup sp-mat"><span>المادة {{ form.lines.length > 1 ? k + 1 : '' }}</span>
-            <div class="sp-mat-body">
-              <MatPick v-if="!form.receive" :line="l" :mats="mats" @pick="pickMat(l, $event)" @create="startCreate(l, $event)" />
-              <div v-else class="input stk-ro sp-mat-name" dir="auto">{{ l.q }}</div>
-              <div v-if="l.create" class="sp-mat-new">
-                <b>مادة جديدة في المخزون</b>
-                <input class="input" v-model="l.create.name" dir="auto" aria-label="اسم المادة">
-                <div class="pay-methods three-options" role="group" aria-label="كيف تُحسب"><button type="button" :aria-pressed="l.create.way === 'roll'" @click="l.create.way = 'roll'">لفّة (م²)</button><button type="button" :aria-pressed="l.create.way === 'bottle'" @click="l.create.way = 'bottle'">قارورة / علبة</button><button type="button" :aria-pressed="l.create.way === 'count'" @click="l.create.way = 'count'">بالعدد</button></div>
-                <div v-if="l.create.way === 'roll'" class="sp-mat-pair"><div class="stk-suf"><input class="input" inputmode="decimal" v-model="l.create.width" aria-label="عرض اللفّة"><em>العرض م</em></div><div class="stk-suf"><input class="input" inputmode="decimal" v-model="l.create.length" aria-label="طول اللفّة"><em>الطول م</em></div></div>
-                <div v-else-if="l.create.way === 'count'" class="stk-suf"><input class="input" v-model="l.create.unit" aria-label="وحدة العدّ"><em>وحدة العدّ</em></div>
-                <div class="btn-row"><button type="button" class="cl-btn sm primary" :disabled="l.create.busy || !l.create.name.trim()" @click="createMat(l)">إضافة المادة</button><button type="button" class="cl-btn sm" @click="l.create = null">إلغاء</button></div>
-              </div>
-              <div class="sp-mat-pair"><div class="stk-suf"><input class="input" inputmode="decimal" v-model="l.n" aria-label="العدد"><em>{{ lineUnit(l) || 'العدد' }}</em></div>
-                <div class="stk-suf"><input data-amount inputmode="text" class="input" v-model="l.price" aria-label="سعر الواحدة"><em>{{ lineUnit(l) ? 'دج / ' + lineUnit(l) : 'دج للواحدة' }}</em></div></div>
-              <span class="sp-mat-hint"><span>المجموع <b>{{ money(lineTotal(l)) }}</b><template v-if="l.ordered"> · طُلب {{ l.ordered }} {{ lineUnit(l) }}</template><template v-if="lastHint(l)"> · {{ lastHint(l) }}</template></span>
-                <button v-if="form.lines.length > 1" type="button" class="cl-link" @click="form.lines.splice(k, 1)">حذف</button></span>
-            </div></div>
-          <div v-if="!form.receive" class="cl-fgroup"><span></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="form.lines.push(newLine())">+ مادة أخرى</button><button type="button" class="cl-link" @click="form.lines.push(newLine()); startCreate(form.lines[form.lines.length - 1], '')">+ مادة جديدة (ليست في المخزون بعد)</button></div></div>
+            <MatLine :line="l" :mats="mats" :supplier="d.name" :removable="form.lines.length > 1" :reload="() => loadMats(true)" @remove="form.lines.splice(k, 1)" /></div>
+          <div v-if="!form.receive" class="cl-fgroup"><span></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="form.lines.push(newLine())">+ مادة أخرى</button><button type="button" class="cl-link" @click="form.lines.push(newLine({ create: matNewCreate('') }))">+ مادة جديدة (ليست في المخزون بعد)</button></div></div>
             <div class="cl-fgroup"><span>TVA على الفاتورة</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="+form.tva === t" @click="form.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
             <div class="cl-fgroup"><span>ملخّص الفاتورة</span><dl class="pay-summary"><template v-if="+form.tva"><div><dt>خارج الرسم</dt><dd>{{ money(matNet) }}</dd></div><div><dt>TVA {{ form.tva }}% (قابلة للخصم)</dt><dd>{{ money(matTax) }}</dd></div></template><div class="pay-result"><dt>{{ +form.tva ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd>{{ money(matTotal) }}</dd></div></dl></div>
             <div v-if="stockIn.length" class="cl-fgroup"><span>يدخل المخزون عند التسجيل</span><div class="sp-in"><ul><li v-for="x in stockIn" :key="x.key"><b dir="auto">{{ x.name }}</b><span>{{ x.add }}{{ x.left }}</span></li></ul></div></div>
@@ -7686,7 +7695,7 @@ function useOperationsDialogFocus() {
 
 const StockPage = {
   emits: ["back"],
-  components: { Icon, SizeControl, ListPicker },
+  components: { Icon, SizeControl, ListPicker, MatLine },
   setup() {
     const { s, load } = useLoad(() => call("stock"));
     onMounted(load); watch(() => state.rev, load);
@@ -7757,29 +7766,33 @@ const StockPage = {
     // «+ شراء»: one supplier invoice with several materials; «دفعت الآن» = full, part or 0 (the rest stays owed)
     const bill = ref(null);
     const packOf = (i) => { const c = i?.cfg || {}, w = wayOf(i); return (w === "roll" || w === "count") && c.pack_qty > 0 ? { name: w === "roll" ? "لفّة" : c.pack || "رزمة", qty: c.pack_qty } : null; };
+    // the materials list of the purchase window: the chosen supplier's materials first, with their last price
+    const billMats = ref([]);
+    const loadBillMats = async () => { try { billMats.value = await call("supplier_materials", { supplier: bill.value?.supplier || "" }); } catch { billMats.value = billMats.value || []; } return billMats.value; };
+    watch(() => bill.value?.supplier, (v, old) => { if (bill.value && v !== old) loadBillMats(); });
     const newBill = (item) => { rowMenu.value = null; loadSuppliers();
       bill.value = { supplier: "", bill_no: "", date: todayISO(), mode: "", paid: "", due: "", busy: false, err: null, tva: 0,
-        lines: [{ item_code: item?.item_code || "", n: "", price: "" }] }; };
+        lines: [matNewLine(item ? { item_code: item.item_code, q: item.item_name } : {})] }; loadBillMats(); };
+    const billStockIn = computed(() => matStockIn(billMats.value, bill.value?.lines || []));
     const billItem = (l) => (s.data?.items || []).find((i) => i.item_code === l.item_code);
     const billUnit = (l) => { const i = billItem(l); return i ? (packOf(i)?.name || uom(i.uom)) : ""; };
     // the supplier's invoice: prices before tax, then its TVA (recoverable, booked apart from the material's cost)
-    const billNet = computed(() => (bill.value?.lines || []).reduce((a, l) => a + (+String(l.n).replace(",", ".") || 0) * (moneyValue(l.price) || 0), 0));
+    const billNet = computed(() => (bill.value?.lines || []).filter((l) => l.item_code).reduce((a, l) => a + matLineTotal(l), 0));
     const billTax = computed(() => Math.round(billNet.value * (+bill.value?.tva || 0)) / 100);
     const billTotal = computed(() => billNet.value + billTax.value);
     const billPaid = computed(() => readAmount(bill.value?.paid));
     const setBillDebt = () => { bill.value.paid = "0"; bill.value.mode = ""; };
     const modeLabel = (v) => (state.boot.modes || []).find((m) => m.value === v)?.label || v;
     const saveBill = async () => { const b = bill.value; if (b.busy) return; b.busy = true; b.err = null;
-      try { const lines = b.lines.filter((l) => l.item_code && +l.n > 0).map((l) => { const i = billItem(l), p = packOf(i);
-          return { item_code: l.item_code, qty: +String(l.n).replace(",", "."), rate: moneyValue(l.price), uom: p ? p.name : null }; });
+      try {
         if (!b.supplier) throw new Error("اختر المورد");
-        if (!lines.length) throw new Error("أضف مادة واحدة على الأقل");
-        if (lines.some((l) => !(l.rate > 0))) throw new Error("أدخل سعرًا صالحًا لكل مادة");
+        matCheck(b.lines);
+        const lines = matPayload(billMats.value, b.lines);
         const amount = billPaid.value;
         if (amount === null) throw new Error("أدخل المبلغ المدفوع أو اختر آجل");
         if (!(amount >= 0) || (amount > 0 && amount < 0.005) || cents(amount) > cents(billTotal.value)) throw new Error("المبلغ المدفوع غير صالح");
         if (amount > 0 && !validMode(b.mode)) throw new Error("اختر طريقة الدفع");
-        const r = await call("purchase_bill", { supplier: b.supplier, lines: JSON.stringify(lines), bill_no: b.bill_no, posting_date: b.date, paid: cents(amount), mode: amount > 0 ? b.mode : null, due_date: r0(b), tva_rate: +b.tva || 0 }, true);
+        const r = await call("purchase_bill", { supplier: b.supplier, lines, bill_no: b.bill_no, posting_date: b.date, paid: cents(amount), mode: amount > 0 ? b.mode : null, due_date: r0(b), tva_rate: +b.tva || 0 }, true);
         toast(r.owed > 0.005 ? `سُجّل الشراء — يبقى دين ${money(r.owed)}` : "سُجّل الشراء ودُفع"); bill.value = null; await load(); if (selItem.value) pick(selItem.value); }
       catch (e) { b.err = e.message; } finally { if (bill.value) bill.value.busy = false; } };
     const r0 = (b) => (billTotal.value - billPaid.value > 0.005 && b.due ? b.due : null);
@@ -7917,7 +7930,7 @@ const StockPage = {
       try { await call("remove_material", { item_code: i.item_code }, true); toast("حُذفت المادة"); await load(); } catch (e) { toast(e.message, "error"); }
     };
     const MOVE = { "Purchase Invoice": "شراء", "Stock Entry": "صرف", "Stock Reconciliation": "جرد" };
-    return { ...details, dialog, keepDialogFocus, selectMaterial, moneyValue, setBillDebt, countUnits, packNames, sColor, sections, secOf, secValue, groups, folded, tabWay, state, tone, bill, packOf, newBill, billItem, billUnit, billTotal, billNet, billTax, billPaid, modeLabel, saveBill, quickSupplierBill, closedOf, staleClosed, openLeft, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, uom, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { ...details, dialog, keepDialogFocus, selectMaterial, moneyValue, setBillDebt, countUnits, packNames, sColor, sections, secOf, secValue, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, loadBillMats, billStockIn, matNewLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, modeLabel, saveBill, quickSupplierBill, closedOf, staleClosed, openLeft, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, uom, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -8000,13 +8013,9 @@ const StockPage = {
           <button type="button" class="cl-link" style="align-self:flex-start;font-size:12px" @click="quickSupplierBill">+ مورد جديد</button></div>
         <div class="field"><label for="bl-n">رقم فاتورته</label><input id="bl-n" class="input" v-model="bill.bill_no" dir="ltr"></div>
         <div class="field"><label for="bl-d">التاريخ</label><input id="bl-d" class="input" type="date" v-model="bill.date"></div></div>
-      <table class="stk-bl"><thead><tr><th>المادة</th><th>العدد</th><th>سعر الواحدة</th><th class="n">المجموع</th><th></th></tr></thead><tbody>
-        <tr v-for="(l, k) in bill.lines" :key="k"><td data-caption="المادة"><select class="input" v-model="l.item_code" aria-label="المادة"><option value="" disabled>اختر المادة</option><option v-for="i in s.data.items" :key="i.item_code" :value="i.item_code">{{ i.item_name }}</option></select></td>
-          <td data-caption="العدد"><div class="stk-suf"><input class="input" inputmode="decimal" v-model="l.n" aria-label="العدد"><em>{{ billUnit(l) }}</em></div></td>
-          <td data-caption="سعر الواحدة"><div class="stk-suf"><input data-amount inputmode="text" class="input" v-model="l.price" aria-label="سعر الواحدة"><em>دج</em></div></td>
-          <td class="n" data-caption="المجموع"><b>{{ money((+String(l.n).replace(',', '.') || 0) * (moneyValue(l.price) || 0)) }}</b></td>
-          <td><button v-if="bill.lines.length > 1" type="button" class="cl-btn icon sm" aria-label="حذف السطر" @click="bill.lines.splice(k, 1)">×</button></td></tr></tbody></table>
-      <button type="button" class="cl-link" style="align-self:flex-start" @click="bill.lines.push({item_code: '', n: '', price: ''})">+ مادة أخرى</button>
+      <div v-for="(l, k) in bill.lines" :key="k" class="field sp-mat"><span class="label">المادة {{ bill.lines.length > 1 ? k + 1 : '' }}</span>
+        <MatLine :line="l" :mats="billMats" :supplier="bill.supplier" :removable="bill.lines.length > 1" :reload="loadBillMats" @remove="bill.lines.splice(k, 1)" /></div>
+      <div class="field"><span class="label"></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="bill.lines.push(matNewLine())">+ مادة أخرى</button><button type="button" class="cl-link" @click="bill.lines.push(matNewLine({ create: { name: '', way: 'count', unit: 'قطعة', width: '', length: '', busy: false } }))">+ مادة جديدة (ليست في المخزون بعد)</button></div></div>
       <div class="field"><span class="label">TVA على الفاتورة</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="+bill.tva === t" @click="bill.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
       <div class="field pay-account"><span class="label" id="bill-summary">ملخّص الفاتورة</span>
         <dl class="pay-summary" aria-labelledby="bill-summary">
@@ -8014,6 +8023,7 @@ const StockPage = {
           <div class="pay-result"><dt>{{ +bill.tva ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd>{{ money(billTotal) }}</dd></div>
         </dl>
       </div>
+      <div v-if="billStockIn.length" class="field"><span class="label">يدخل المخزون عند التسجيل</span><div class="sp-in"><ul><li v-for="x in billStockIn" :key="x.key"><b dir="auto">{{ x.name }}</b><span>{{ x.add }}</span></li></ul></div></div>
       <div class="stk-pay"><div class="stk-g3"><div class="field"><label for="bl-p">دفعت الآن</label><div class="stk-suf"><input data-amount inputmode="text" id="bl-p" class="input" v-model="bill.paid"><em>دج</em></div></div>
           <div class="field"><span class="label">الطريقة</span><div class="pay-methods" role="group" aria-label="طريقة الدفع"><button type="button" :aria-pressed="billPaid === 0" @click="setBillDebt">آجل</button><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="billPaid > 0 && bill.mode === m.value" :disabled="!(billPaid > 0)" @click="bill.mode = m.value">{{ m.label }}</button></div></div></div>
         <div v-if="billPaid !== null" class="field"><span class="label">أثر الدفع</span><p class="stk-payres"><template v-if="billPaid > 0">يخرج <b>{{ money(billPaid) }}</b><template v-if="bill.mode"> ({{ modeLabel(bill.mode) }})</template></template><template v-else>لا يخرج شيء الآن</template>

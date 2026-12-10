@@ -332,6 +332,26 @@ def _cancel_payment_doc(pe, reason, *, outgoing=None):
 
 
 @frappe.whitelist(methods=["POST"])
+def cancel_supplier_invoice(name, reason=""):
+	"""A supplier invoice recorded by mistake: cancelled (its history kept), its debt and, for materials, its stock reversed.
+	Not while a payment is still on it: that payment is cancelled first, from «المال»."""
+	_manager()
+	reason = (reason or "").strip()[:140]
+	if not reason:
+		frappe.throw(_("اكتب سبب الإلغاء"))
+	pi = frappe.get_doc("Purchase Invoice", name)
+	if pi.docstatus != 1:
+		frappe.throw(_("هذه الفاتورة ليست مسجّلة أو أُلغيت من قبل"))
+	paid = frappe.db.sql("""select distinct p.name from `tabPayment Entry Reference` r join `tabPayment Entry` p on p.name=r.parent
+		where r.reference_doctype='Purchase Invoice' and r.reference_name=%s and p.docstatus=1""", name, pluck=True)
+	if paid:
+		frappe.throw(_("على هذه الفاتورة دفعة ({0}). ألغِ الدفعة أولًا من «المال»، ثم ألغِ الفاتورة.").format("، ".join(paid)))
+	pi.cancel()
+	pi.add_comment("Comment", _("أُلغيت الفاتورة: {0}").format(reason))
+	return {"cancelled": pi.name, "supplier": pi.supplier}
+
+
+@frappe.whitelist(methods=["POST"])
 def cancel_payment(name, reason=""):
 	"""Reverse a mistaken payment while retaining its ledger history."""
 	_manager()

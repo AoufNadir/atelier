@@ -51,3 +51,17 @@ class TestSupplierMaterials(unittest.TestCase):
 		if acc:
 			self.assertEqual(d["last_account"], acc)
 			self.assertEqual(simple.supplier_buys(self.sup)[0]["account"], acc)
+
+	def test_cancel_supplier_invoice(self):
+		from atelier import returns
+
+		r = materials.purchase_bill(self.sup, json.dumps([{"item_code": self.code, "qty": 1, "rate": 4500, "uom": "لفّة"}]), paid="1000", mode="Cash")
+		self.assertEqual(self.stock(), 50)
+		with self.assertRaises(frappe.ValidationError):  # a payment is still on it
+			returns.cancel_supplier_invoice(r["invoice"], "خطأ")
+		frappe.get_doc("Payment Entry", r["payment"]).cancel()
+		with self.assertRaises(frappe.ValidationError):  # a reason is required
+			returns.cancel_supplier_invoice(r["invoice"], " ")
+		returns.cancel_supplier_invoice(r["invoice"], "خطأ في التسجيل")
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", r["invoice"], "docstatus"), 2)
+		self.assertEqual(self.stock(), 0)
