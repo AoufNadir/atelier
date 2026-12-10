@@ -1368,7 +1368,7 @@ def money3(offset=0):
 			from `tabPayment Entry` where company=%s and docstatus=2 and posting_date between %s and %s
 			and ((payment_type='Receive' and paid_to in %s) or (payment_type='Pay' and paid_from in %s))
 			order by posting_date desc, creation desc limit 200""", (company, start, end, cash, cash), as_dict=True)
-		moves = sorted(moves + cancelled, key=lambda m: (m.posting_date, m.created), reverse=True)[:200]
+		moves = sorted(moves + cancelled, key=lambda m: (m.posting_date, m.created), reverse=True)
 	_transfer_amounts(moves, cash, accs)
 	for m in moves:
 		m.title = m.get("title") or _title(m)
@@ -1621,15 +1621,29 @@ def transfer_funds(from_account, to_account, amount, note=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def pay_supplier(invoice, mode_of_payment=None, amount=None):
+def pay_supplier(invoice, mode_of_payment=None, amount=None, expected_outstanding=None):
 	"""Pay what is left on a supplier invoice, or only part of it (amount)."""
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
 	if not frappe.has_permission("Payment Entry", "create"):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
-	doc = frappe.get_doc("Purchase Invoice", invoice, for_update=True)
+	stale_balance = _("تغيّر الباقي على الفاتورة. أغلق نافذة الدفع وحدّث الصفحة قبل المحاولة من جديد.")
+	try:
+		doc = frappe.get_doc("Purchase Invoice", invoice, for_update=True)
+	except frappe.QueryDeadlockError:
+		# MariaDB can reject the lock if a concurrent payment changed this row after the first read.
+		frappe.throw(stale_balance)
 	if doc.docstatus != 1 or doc.company != api._company():
 		frappe.throw(_("اختر فاتورة مورد معتمدة تخص هذه الشركة"))
+	doc.check_permission("read")
+	outstanding = flt(doc.outstanding_amount)
+	if outstanding <= 0.005:
+		frappe.throw(_("هذه الفاتورة خالصة بالفعل. أعد فتح فاتورة المورد لتحديث الباقي."))
+	# ERPNext builds the payment from a regular read, which can still see an older transaction snapshot.
+	visible_status, visible_outstanding = frappe.db.get_value("Purchase Invoice", invoice, ["docstatus", "outstanding_amount"]) or (None, None)
+	if (visible_status != doc.docstatus or abs(flt(visible_outstanding) - outstanding) > 0.005
+			or (expected_outstanding is not None and abs(api._amount(expected_outstanding) - outstanding) > 0.005)):
+		frappe.throw(stale_balance)
 	api._require_payment_mode(mode_of_payment)
 	pe = get_payment_entry("Purchase Invoice", invoice, bank_account=api._cash_account(mode_of_payment, api._company()))
 	pe.mode_of_payment = mode_of_payment
@@ -1645,6 +1659,8 @@ def pay_supplier(invoice, mode_of_payment=None, amount=None):
 			r.allocated_amount = min(amount, flt(r.outstanding_amount))
 		if hasattr(pe, "set_amounts"):
 			pe.set_amounts()
+	if not any(flt(ref.allocated_amount) > 0 for ref in pe.references) or flt(pe.unallocated_amount) > 0.005:
+		frappe.throw(_("تعذّر تخصيص كامل الدفعة لهذه الفاتورة. راجع حالة الفاتورة قبل تسجيل الدفع."))
 	api.ensure_funds(pe.paid_from, pe.paid_amount)
 	pe.posting_date = nowdate()
 	pe.reference_no = pe.reference_no or "—"

@@ -5393,6 +5393,10 @@ main#main>*{animation:r2fade 140ms ease both}
 }
 .money-card-head h2, .money-fold summary > span { margin: 0; font-size: var(--fs-section); font-weight: 800; }
 .money-card-head small { color: var(--ink-3); font-size: var(--fs-cap); overflow-wrap: anywhere; }
+.money-ledger-actions { min-width: 0; align-items: center; gap: var(--s2); }
+.money-ledger-actions small { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.money-cancelled-filter.cl-btn { flex: none; white-space: nowrap; }
+.money-cancelled-filter.cl-btn[aria-pressed="true"] { background: var(--primary-weak); color: var(--primary-hover); border-color: var(--primary); }
 .money-page .ok { color: var(--success); }
 .money-page .bad { color: var(--danger); }
 .money-page .warn { color: var(--warning); }

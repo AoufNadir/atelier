@@ -113,6 +113,42 @@ class TestSupplierMaterials(unittest.TestCase):
 		corrected = frappe.get_doc("Purchase Invoice", new)
 		self.assertEqual((corrected.amended_from, corrected.grand_total, corrected.items[0].purchase_order), (inv, 1000, po))
 
+	def test_supplier_payment_rejects_a_stale_invoice_balance(self):
+		from erpnext.accounts.utils import get_balance_on
+
+		cash = api._cash_account("Cash", api._company())
+		balance = get_balance_on(cash)
+		line = {"item_code": self.code, "qty": 1, "rate": 4500, "uom": "لفّة"}
+		invoice = materials.purchase_bill(self.sup, [line], paid=0)["invoice"]
+		simple.pay_supplier(invoice, "Cash", 1000, expected_outstanding=4500)
+		with self.assertRaises(frappe.ValidationError):
+			simple.pay_supplier(invoice, "Cash", 1000, expected_outstanding=4500)
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", invoice, "outstanding_amount"), 3500)
+		self.assertEqual(get_balance_on(cash), balance - 1000)
+		self.assertEqual(frappe.db.count("Payment Entry Reference", {
+			"reference_doctype": "Purchase Invoice", "reference_name": invoice, "docstatus": 1,
+		}), 1)
+
+		simple.pay_supplier(invoice, "Cash", 3500, expected_outstanding=3500)
+		with self.assertRaises(frappe.ValidationError):
+			simple.pay_supplier(invoice, "Cash")
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", invoice, "outstanding_amount"), 0)
+		self.assertEqual(get_balance_on(cash), balance - 4500)
+		self.assertEqual(self.stock(), 50)
+
+	def test_supplier_payment_cannot_post_unallocated_when_invoice_is_on_hold(self):
+		from erpnext.accounts.utils import get_balance_on
+
+		cash = api._cash_account("Cash", api._company())
+		balance = get_balance_on(cash)
+		line = {"item_code": self.code, "qty": 1, "rate": 4500, "uom": "لفّة"}
+		invoice = materials.purchase_bill(self.sup, [line], paid=0)["invoice"]
+		frappe.db.set_value("Purchase Invoice", invoice, "on_hold", 1)
+		with self.assertRaisesRegex(frappe.ValidationError, "تعذّر تخصيص كامل الدفعة"):
+			simple.pay_supplier(invoice, "Cash", 1000, expected_outstanding=4500)
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", invoice, "outstanding_amount"), 4500)
+		self.assertEqual(get_balance_on(cash), balance)
+
 	def test_reverse_paid_purchase_as_one_operation(self):
 		from erpnext.accounts.utils import get_balance_on
 

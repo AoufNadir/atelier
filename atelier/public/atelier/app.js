@@ -3737,8 +3737,9 @@ const SimpleMoney = {
     const monthFmt = new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { month: "long", year: "numeric" });
     const month = computed(() => d.value ? monthFmt.format(parseDate(d.value.month)) : "");
     const kind = ref("all"), q = ref(""), fundSel = ref(null), debtTab = ref("customers");
-    const mainKinds = [["all", "الكل"], ["in", "دخل"], ["out", "مصاريف"], ["transfer", "تحويلات"]];
-    const moreKinds = [["owner", "سحب شخصي / إيداع"], ["handover", "تسليم صناديق"], ["cancelled", "دفعات ملغاة"]];
+    const mainKinds = [["all", "المسجّلة"], ["in", "دخل"], ["out", "مصاريف"], ["transfer", "تحويلات"]];
+    const moreKinds = [["owner", "سحب شخصي / إيداع"], ["handover", "تسليم صناديق"]];
+    const cancelledCount = computed(() => (d.value?.moves || []).filter((m) => m.cancelled && (!fundSel.value || m.account === fundSel.value)).length);
     const otherKind = computed(() => moreKinds.some(([key]) => key === kind.value) ? kind.value : "");
     const kindLabels = { cancelled: "ملغاة", in: "دخل", out: "مصروف", transfer: "تحويل", owner: "المالك", handover: "تسليم صندوق" };
     const funds = computed(() => d.value?.funds || []);
@@ -3751,7 +3752,8 @@ const SimpleMoney = {
     const moves = computed(() => {
       const search = q.value.trim().toLowerCase();
       return (d.value?.moves || []).filter((m) =>
-        (kind.value === "all" || (m.cancelled ? kind.value === "cancelled" : m.kind === kind.value)) && (!fundSel.value || m.account === fundSel.value)
+        (m.cancelled ? kind.value === "cancelled" : kind.value === "all" || m.kind === kind.value)
+        && (!fundSel.value || m.account === fundSel.value)
         && (!search || [m.title, m.category, m.order_title, m.by, m.ref, m.fund, m.voucher_no].some((part) => String(part || "").toLowerCase().includes(search))));
     });
     const days = computed(() => {
@@ -3947,7 +3949,7 @@ const SimpleMoney = {
     const markCheque = () => perform("clear_cheque", { name: panel.value.item.name }, "سُجّل تحصيل الصك");
 
     return { s, load, d, offset, month, kind, q, fundSel, debtTab, mainKinds, moreKinds, otherKind, kindLabels, funds, fundLabel, fundNote,
-      days, dayLabel, signed, moveAmount, dateTime, exportMoves, moves, owed, owe, chequeTotal, catTotal, catShare, incomeChange,
+      days, dayLabel, signed, moveAmount, dateTime, exportMoves, moves, cancelledCount, owed, owe, chequeTotal, catTotal, catShare, incomeChange,
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, selectedMovement, panelTitle, openMovement, chooseMovementKind, movementFrom, movementTo, movementAmount, sameMovementAccount,
       validMovement, saveMovement, cashFunds, openClose, expected, countedAmount, validCount, difference, diffText, saveClosing,
@@ -4013,7 +4015,13 @@ const SimpleMoney = {
         <section class="money-card money-ledger" aria-labelledby="mn-ledger-title">
           <div class="money-card-head">
             <h2 id="mn-ledger-title">الحركات</h2>
-            <small aria-live="polite">{{ fundSel ? fundLabel(fundSel) : 'كل الصناديق' }} · {{ moves.length }}</small>
+            <div class="btn-row money-ledger-actions">
+              <small aria-live="polite">{{ fundSel ? fundLabel(fundSel) : 'كل الصناديق' }} · {{ moves.length }}</small>
+              <button v-if="cancelledCount || kind === 'cancelled'" type="button" class="cl-btn sm money-cancelled-filter"
+                :aria-pressed="kind === 'cancelled'" @click="kind = kind === 'cancelled' ? 'all' : 'cancelled'">
+                الدفعات الملغاة <span class="num">{{ cancelledCount }}</span>
+              </button>
+            </div>
           </div>
           <div class="money-tools" role="group" aria-label="تصفية الحركات">
             <div class="money-tabs" role="group" aria-label="الأنواع الأساسية">
@@ -7399,20 +7407,20 @@ const SupplierPaySheet = {
     const problem = computed(() => (String(amount.value).trim() === "" ? "اكتب المبلغ" : !(typed.value >= 0.005) ? "المبلغ يجب أن يكون أكبر من صفر"
       : cents(typed.value) > left ? `المبلغ أكبر من الباقي للمورد (${money(left)})` : null));
     const out = computed(() => (problem.value ? 0 : cents(typed.value)));
-    const close = () => (state.sheet = null);
+    const close = () => { if (!busy.value) state.sheet = null; };
     const save = async () => { if (busy.value || problem.value || !validMode(mode.value)) return; busy.value = true; err.value = null;
       const paid = out.value;
-      try { await call("pay_supplier", { invoice: o.invoice, mode_of_payment: mode.value, amount: paid }, true);
+      try { await call("pay_supplier", { invoice: o.invoice, mode_of_payment: mode.value, amount: paid, expected_outstanding: left }, true);
         toast(left - paid > 0.005 ? `سُجّل الدفع — يبقى للمورد ${money(left - paid)}` : "سُجّل الدفع — خالص");
         state.rev++;
-        if (state.sheet === o) close(); }
+        if (state.sheet === o) state.sheet = null; }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
     return { o, left, amount, modes, mode, out, problem, busy, err, close, save, money };
   },
   components: { Icon },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="spay-title"><form class="sheet form2 aligned-form dialog-surface sp-pay-sheet" @submit.prevent="save">
-    <div class="sh-head"><span class="pay-icon"><Icon name="wallet" :size="19"/></span><div><h2 id="spay-title">دفع للمورد</h2><span class="muted">{{ o.supplier_name }}<template v-if="o.ref"> · {{ o.ref }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
+    <div class="sh-head"><span class="pay-icon"><Icon name="wallet" :size="19"/></span><div><h2 id="spay-title">دفع للمورد</h2><span class="muted">{{ o.supplier_name }}<template v-if="o.ref"> · {{ o.ref }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body solo"><div class="f2-main">
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
       <div class="field f2-amt"><label for="sp-a">المبلغ</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="sp-a" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="!!problem" :aria-describedby="problem ? 'sp-problem' : null"><span class="pay-currency" aria-hidden="true">دج</span></div><span v-if="problem" id="sp-problem" class="error-text">{{ problem }}</span></div>
@@ -7429,7 +7437,7 @@ const SupplierPaySheet = {
         </dl>
       </div>
     </div></div>
-    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !!problem || !mode">تسجيل الدفع</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !!problem || !mode">تسجيل الدفع</button><button type="button" class="cl-btn" :disabled="busy" @click="close">إلغاء</button></div>
   </form></div>`,
 };
 // an amount typed by hand: spaces and thousands separators are ignored; a comma followed by 1–2 digits at the end is the decimal mark (100,50)

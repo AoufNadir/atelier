@@ -356,8 +356,14 @@ def _effect(plan, *, lock=False):
 				and item_code=%s and warehouse=%s and voucher_type='Stock Reconciliation' and is_cancelled=0
 				and timestamp(posting_date, posting_time)>=%s limit 1""", (company, row.item_code, row.warehouse, row.oldest))
 			closed_pack = materials._cycles_ok() and frappe.db.exists("Material Cycle", {"item": row.item_code, "creation": [">=", row.oldest]})
-			if later_count or closed_pack:
-				frappe.throw(_("للمادة «{0}» جرد أو إغلاق عبوة بعد الحركة. راجع الكمية الفعلية ودورة المادة قبل التصحيح.").format(item))
+			blockers = []
+			if later_count:
+				blockers.append(_("الجرد {0}").format(later_count[0][0]))
+			if closed_pack:
+				blockers.append(_("دورة العبوة {0}").format(closed_pack))
+			if blockers:
+				frappe.throw(_("يتعذّر تصحيح حركة «{0}» في «{1}». راجع {2} والكمية الفعلية للمادة.").format(
+					item, row.warehouse, "، ".join(blockers)))
 		before = materials._on_hand(row.item_code, row.warehouse)
 		qty = flt(row.qty)
 		if plan.kind == "stock_count" and not qty:
