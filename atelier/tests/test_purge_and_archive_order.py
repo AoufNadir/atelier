@@ -101,3 +101,65 @@ class TestUndeliver(unittest.TestCase):
 		returns.undeliver_order(so, self.work)
 		self.assertEqual(returns._paid_on(so), 1000)
 		self.assertEqual(self._owes(), -1000)
+
+	def test_correct_paid_invoice_and_delivery_keeps_original_advance(self):
+		from erpnext.accounts.utils import get_balance_on
+		from atelier import api
+
+		cash = api._cash_account("Cash", api._company())
+		balance = get_balance_on(cash)
+		so = self._delivered(advance=1000, mode="Cash")
+		inv = returns._invoice_of(so)
+		dn = frappe.db.get_value("Delivery Note Item", {"against_sales_order": so, "docstatus": 1}, "parent")
+		pe = api.record_payment(self.cust, 2000, "Cash", sales_order=so)
+		review = api.correction_preview("sales_invoice", inv)
+		result = api.reverse_mistaken_record("sales_invoice", inv, review["token"], "تسليم سُجّل بالخطأ")
+		self.assertEqual(result["cancelled"], [pe, inv, dn])
+		self.assertEqual(frappe.db.get_value("Sales Order", so, "per_delivered"), 0)
+		self.assertEqual(frappe.db.get_value("Sales Order", so, "docstatus"), 1)
+		self.assertEqual(returns._paid_on(so), 1000)
+		self.assertEqual(self._owes(), -1000)
+		self.assertEqual(get_balance_on(cash), balance + 1000)
+
+	def test_correct_entire_paid_order_restores_funds_and_selected_stock(self):
+		from erpnext.accounts.utils import get_balance_on
+		from atelier import api, materials
+
+		cash = api._cash_account("Cash", api._company())
+		balance = get_balance_on(cash)
+		code = materials.add_material("Undo Order Stock ZZ", "قطعة", family="count")
+		materials.stock_count(code, 10, rate=20)
+		so = self._delivered(advance=1000, mode="Cash")
+		inv = returns._invoice_of(so)
+		pe = api.record_payment(self.cust, 2000, "Cash", sales_order=so)
+		issue = materials.issue_order_materials(so, [{"item_code": code, "qty": 4}])[0]
+		review = api.correction_preview("sale", so, {"stock": True})
+		self.assertIn((6, 10), [(row["before"], row["after"]) for row in review["rows"]])
+		result = api.reverse_mistaken_record("sale", so, review["token"], "كامل العملية سُجلت بالخطأ", {"stock": True})
+		self.assertTrue({pe, inv, so, issue}.issubset(result["cancelled"]))
+		self.assertEqual(frappe.db.get_value("Sales Order", so, "docstatus"), 2)
+		self.assertEqual(frappe.db.get_value("Sales Invoice", inv, "docstatus"), 2)
+		self.assertEqual(self._owes(), 0)
+		self.assertEqual(get_balance_on(cash), balance)
+		self.assertEqual(materials._on_hand(code, materials.store_for(api._company())), 10)
+
+	def test_shared_payment_requires_review_for_partial_delivery(self):
+		from atelier import api
+
+		so = simple.quick_order({"customer": self.cust, "subject": "تسليم جزئي", "lines": [{"text": "x", "qty": 2, "rate": 1000}]})["sales_order"]
+		row = frappe.get_doc("Sales Order", so).items[0].name
+		first = simple.partial_deliver(so, {row: 1})
+		second = simple.partial_deliver(so, {row: 1})
+		pe = api.record_payment(self.cust, 2000, "Cash", sales_order=so)
+		with self.assertRaisesRegex(frappe.ValidationError, "مشتركة"):
+			api.correction_preview("delivery_note", second["delivery_note"])
+
+		review = api.correction_preview("payment", pe)
+		api.reverse_mistaken_record("payment", pe, review["token"], "قبض سُجل بالخطأ")
+		self.assertEqual(frappe.db.get_value("Sales Invoice", first["invoice"], "outstanding_amount"), 1000)
+		review = api.correction_preview("delivery_note", second["delivery_note"])
+		api.reverse_mistaken_record("delivery_note", second["delivery_note"], review["token"], "عكس التسليم الثاني")
+		self.assertEqual(frappe.db.get_value("Sales Order", so, "per_delivered"), 50)
+		self.assertEqual(frappe.db.get_value("Delivery Note", first["delivery_note"], "docstatus"), 1)
+		self.assertEqual(frappe.db.get_value("Sales Invoice", first["invoice"], "docstatus"), 1)
+		self.assertEqual(frappe.db.get_value("Sales Invoice", second["invoice"], "docstatus"), 2)

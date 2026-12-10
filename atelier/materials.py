@@ -643,8 +643,11 @@ def skip_materials(order):
 def issue_order_materials(order, rows):
 	"""One confirmation per order. All lines succeed together, or none is issued."""
 	_need("Stock Entry")
+	api.lock_order(order)
 	so = frappe.get_doc("Sales Order", order)
 	so.check_permission("write")
+	if so.docstatus == 2:
+		frappe.throw(_("سبق إلغاء هذا الطلب"))
 	if cint(so.get("atelier_materials_done")):
 		frappe.throw(_("خُصمت مواد هذا الطلب من قبل"))
 	issued = [stock_issue(r["item_code"], r["qty"], order, _("مواد طلب {0}").format(order)) for r in frappe.parse_json(rows) or [] if r.get("item_code") and flt(r.get("qty")) > 0]
@@ -959,16 +962,21 @@ def supplier_materials(supplier):
 
 @frappe.whitelist(methods=["POST"])
 def create_material_po(supplier, lines, schedule_date=None):
+	return _create_material_po(supplier, lines, schedule_date)
+
+
+def _create_material_po(supplier, lines, schedule_date=None, *, original=None):
 	"""A purchase order for materials: nothing enters the stock yet; it enters when the goods are received."""
 	_need("Purchase Order")
 	if not supplier or not frappe.db.exists("Supplier", supplier):
 		frappe.throw(_("اختر المورد"))
 	company, store = api._company(), store_for(api._company())
-	day = max(str(schedule_date or nowdate()), nowdate())
+	transaction_date = str(original.transaction_date) if original else nowdate()
+	day = max(str(schedule_date or transaction_date), transaction_date)
 	rows, _packs = _material_rows(lines, store)
 	for r in rows:
 		r["schedule_date"] = day
-	po = frappe.get_doc({"doctype": "Purchase Order", "supplier": supplier, "company": company, "transaction_date": nowdate(),
+	po = frappe.get_doc({"doctype": "Purchase Order", "supplier": supplier, "company": company, "transaction_date": transaction_date, "amended_from": original.name if original else None,
 		"schedule_date": day, "set_warehouse": store, "items": rows})
 	po.insert()
 	po.submit()
@@ -977,6 +985,10 @@ def create_material_po(supplier, lines, schedule_date=None):
 
 @frappe.whitelist(methods=["POST"])
 def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=0, purchase_order=None):
+	return _purchase_bill(supplier, lines, bill_no, posting_date, paid, mode, due_date, tva_rate, purchase_order)
+
+
+def _purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=0, purchase_order=None, *, original=None):
 	"""One supplier invoice with several materials, each in its roll / ream / unit; «دفعت الآن» pays it in full,
 	in part or not at all (the rest stays owed to the supplier)."""
 	_need("Purchase Invoice")
@@ -992,9 +1004,9 @@ def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, m
 	company, store = api._company(), store_for(api._company())
 	rows, packs = _material_rows(lines, store)
 	if purchase_order:  # receiving a purchase order: each line points to its order line, so the order knows what arrived
-		po = frappe.get_doc("Purchase Order", purchase_order)
+		po = frappe.get_doc("Purchase Order", purchase_order, for_update=True)
 		po.check_permission("read")
-		if po.docstatus != 1 or po.supplier != supplier:
+		if po.docstatus != 1 or po.supplier != supplier or po.company != company:
 			frappe.throw(_("أمر الشراء غير صالح"))
 		if posting_date and str(posting_date) < str(po.transaction_date):  # received the day it was ordered at the earliest
 			posting_date = str(po.transaction_date)
@@ -1003,9 +1015,12 @@ def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, m
 			r = mine.get(l.get("po_detail"))
 			if r and r.item_code == row["item_code"]:
 				row.update({"purchase_order": po.name, "po_detail": r.name, "project": r.project})
-	inv = frappe.get_doc({"doctype": "Purchase Invoice", "disable_rounded_total": 1, "supplier": supplier, "company": company,
+	inv_data = {"doctype": "Purchase Invoice", "disable_rounded_total": 1, "supplier": supplier, "company": company,
 		"posting_date": posting_date or nowdate(), "set_posting_time": 1 if posting_date else 0,
-		"due_date": due_date or None, "update_stock": 1, "set_warehouse": store, "bill_no": (bill_no or "").strip() or None, "items": rows})
+		"due_date": due_date or None, "update_stock": 1, "set_warehouse": store, "bill_no": (bill_no or "").strip() or None, "items": rows}
+	if original:
+		inv_data.update({"amended_from": original.name, "posting_time": original.posting_time, "set_posting_time": 1})
+	inv = frappe.get_doc(inv_data)
 	rate = flt(tva_rate)
 	if rate < 0 or rate > 100:
 		frappe.throw(_("نسبة TVA غير صحيحة"))

@@ -732,6 +732,7 @@ def card(name):
 		# designers and production see what to make, never the prices
 		"lines": [{**l, "rate": None, "amount": None} for l in _card_lines(so)] if worker else _card_lines(so), "lines_locked": _lines_locked(name),
 		"money": not worker,
+		"correction_docs": api._order_docs(so) if _is_manager() and not worker and so.docstatus < 2 else [],
 		"materials_pending": bool(flt(so.per_delivered) >= 100 and not cint(so.get("atelier_materials_done")) and _uses_materials(so)),
 	}
 
@@ -1421,6 +1422,10 @@ def money3(offset=0):
 			m.moved = flt(frappe.db.sql("""select sum(gle.debit) from `tabGL Entry` gle where gle.voucher_no=%s and gle.is_cancelled=0
 				and gle.account in %s""", (m.voucher_no, cash))[0][0])
 		if m.voucher_type == "Journal Entry":
+			if app_role() == "manager" and m.kind == "out" and not m.cancelled:
+				from atelier.corrections import is_simple_expense
+
+				m.can_correct_expense = is_simple_expense(frappe.get_doc("Journal Entry", m.voucher_no))
 			if owner and frappe.db.exists("Journal Entry Account", {"parent": m.voucher_no, "account": owner}):
 				m.kind, m.category = "owner", (_("سحب شخصي") if m.amount < 0 else _("إيداع من المالك"))
 			elif (frappe.db.get_value("Journal Entry", m.voucher_no, "user_remark") or "").startswith(_("تسليم صندوق")):
@@ -1622,6 +1627,9 @@ def pay_supplier(invoice, mode_of_payment=None, amount=None):
 
 	if not frappe.has_permission("Payment Entry", "create"):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+	doc = frappe.get_doc("Purchase Invoice", invoice, for_update=True)
+	if doc.docstatus != 1 or doc.company != api._company():
+		frappe.throw(_("اختر فاتورة مورد معتمدة تخص هذه الشركة"))
 	api._require_payment_mode(mode_of_payment)
 	pe = get_payment_entry("Purchase Invoice", invoice, bank_account=api._cash_account(mode_of_payment, api._company()))
 	pe.mode_of_payment = mode_of_payment
@@ -2856,6 +2864,15 @@ def supplier2(name):
 		x.order_title = titles.get(x.order_name) if x.order_name else None
 	payments = frappe.db.sql("""select name, posting_date, paid_amount, mode_of_payment, reference_no from `tabPayment Entry`
 		where docstatus=1 and party_type='Supplier' and party=%s order by posting_date desc limit 100""", name, as_dict=True)
+	by_payment = {p.name: p for p in payments}
+	for payment in payments:
+		payment.invoices = []
+	if by_payment:
+		for row in frappe.db.sql("""select distinct r.parent, pi.name, pi.bill_no from `tabPayment Entry Reference` r
+			join `tabPurchase Invoice` pi on pi.name=r.reference_name
+			where r.parent in %s and r.reference_doctype='Purchase Invoice' order by pi.name""", [list(by_payment)], as_dict=True):
+			by_payment[row.parent].invoices.append({"name": row.name, "bill_no": row.bill_no})
+
 	year = str(frappe.utils.getdate(nowdate()).year) + "-01-01"
 	return {"name": s.name, "supplier_name": s.supplier_name, "supplies": s.get("atelier_supplies") or "", "phone": s.get("atelier_phone") or "",
 		"email": s.get("atelier_email") or "", "address": s.get("atelier_address") or "", "tax_id": s.tax_id or "", "rc": s.get("atelier_rc") or "",
@@ -2954,14 +2971,19 @@ def forget_supplier_buy(supplier, description):
 
 @frappe.whitelist(methods=["POST"])
 def create_purchase_order(supplier, description, amount, order=None, schedule_date=None):
+	return _create_purchase_order(supplier, description, amount, order, schedule_date)
+
+
+def _create_purchase_order(supplier, description, amount, order=None, schedule_date=None, *, original=None):
 	"""A purchase order to a supplier (outside work, paper…). Charged to an order's project when one is given."""
 	if not frappe.has_permission("Purchase Order", "create"):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	if flt(amount) <= 0 or not (description or "").strip():
 		frappe.throw(_("اكتب ما نطلبه والمبلغ"))
-	day = max(str(schedule_date or nowdate()), nowdate())
+	transaction_date = str(original.transaction_date) if original else nowdate()
+	day = max(str(schedule_date or transaction_date), transaction_date)
 	line = {**_external_line(description, amount, order), "schedule_date": day}
-	po = frappe.get_doc({"doctype": "Purchase Order", "supplier": supplier, "company": api._company(), "transaction_date": nowdate(), "schedule_date": day,
+	po = frappe.get_doc({"doctype": "Purchase Order", "supplier": supplier, "company": api._company(), "transaction_date": transaction_date, "amended_from": original.name if original else None, "schedule_date": day,
 		"project": line.get("project"), "items": [line]})
 	po.insert()
 	po.submit()
@@ -2970,6 +2992,10 @@ def create_purchase_order(supplier, description, amount, order=None, schedule_da
 
 @frappe.whitelist(methods=["POST"])
 def create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None):
+	return _create_supplier_invoice(supplier, description, amount, account, order, bill_no, due_date, purchase_order, paid, mode)
+
+
+def _create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None, *, original=None):
 	"""A supplier invoice: from one of its purchase orders, or direct with an expense type."""
 	_need_buying()
 	if not frappe.has_permission("Purchase Invoice", "create"):
@@ -2978,12 +3004,22 @@ def create_supplier_invoice(supplier, description, amount, account=None, order=N
 		from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_invoice
 		pi = make_purchase_invoice(purchase_order)
 		pi.disable_rounded_total = 1  # owe exactly what the supplier billed (no rounding to the dinar)
+		if original:
+			if flt(amount) <= 0 or len(pi.items) != 1 or not flt(pi.items[0].qty):
+				frappe.throw(_("تعذّر تعديل مبلغ الفاتورة المرتبطة بأمر الشراء"))
+			line = pi.items[0]
+			line.rate = flt(amount) / flt(line.qty)
 	else:
 		if flt(amount) <= 0 or not (description or "").strip():
 			frappe.throw(_("اكتب البيان والمبلغ"))
 		line = _external_line(description, amount, order, account)
 		pi = frappe.get_doc({"doctype": "Purchase Invoice", "disable_rounded_total": 1, "supplier": supplier, "company": api._company(), "posting_date": nowdate(),
 			"project": line.get("project"), "items": [line]})
+	if original:
+		pi.amended_from = original.name
+		pi.posting_date = original.posting_date
+		pi.posting_time = original.posting_time
+		pi.set_posting_time = 1
 	pi.bill_no = (bill_no or "").strip() or None
 	if due_date:
 		pi.due_date = due_date

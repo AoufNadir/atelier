@@ -1,9 +1,10 @@
 import json
 import unittest
+from unittest.mock import patch
 
 import frappe
 
-from atelier import api, materials, simple  # noqa: F401  (api first: it imports materials)
+from atelier import api, materials, returns, simple
 
 
 class TestSupplierMaterials(unittest.TestCase):
@@ -61,8 +62,6 @@ class TestSupplierMaterials(unittest.TestCase):
 			self.assertEqual(simple.supplier_buys(self.sup)[0]["account"], acc)
 
 	def test_cancel_supplier_invoice(self):
-		from atelier import returns
-
 		r = materials.purchase_bill(self.sup, json.dumps([{"item_code": self.code, "qty": 1, "rate": 4500, "uom": "لفّة"}]), paid="1000", mode="Cash")
 		self.assertEqual(self.stock(), 50)
 		with self.assertRaises(frappe.ValidationError):  # a payment is still on it
@@ -73,3 +72,77 @@ class TestSupplierMaterials(unittest.TestCase):
 		returns.cancel_supplier_invoice(r["invoice"], "خطأ في التسجيل")
 		self.assertEqual(frappe.db.get_value("Purchase Invoice", r["invoice"], "docstatus"), 2)
 		self.assertEqual(self.stock(), 0)
+		self.assertEqual(materials._cfg_of(self.code)["closed"], 0)
+
+	def test_correct_and_cancel_service_order(self):
+		name = simple.create_purchase_order(self.sup, "Pose ZZ", 1000)
+		form = returns.supplier_purchase_for_edit("po", name)
+		self.assertEqual((form["mode"], form["description"], form["amount"]), ("svc", "Pose ZZ", 1000))
+		new = returns.correct_supplier_purchase("po", name, form["modified"], {"description": "Pose corrigée", "amount": 1200}, "تصحيح")
+		order = frappe.get_doc("Purchase Order", new)
+		self.assertEqual((order.amended_from, order.grand_total, order.items[0].description), (name, 1200, "Pose corrigée"))
+		self.assertEqual(frappe.db.get_value("Purchase Order", name, "docstatus"), 2)
+		returns.cancel_supplier_order(new, "أُلغي الطلب")
+		self.assertEqual(frappe.db.get_value("Purchase Order", new, "docstatus"), 2)
+
+	def test_correct_stock_invoice_keeps_receipt_link_and_pack_count(self):
+		line = {"item_code": self.code, "qty": 3, "rate": 4500, "uom": "لفّة"}
+		po = materials.create_material_po(self.sup, [line])
+		detail = frappe.get_doc("Purchase Order", po).items[0].name
+		line.update(qty=2, po_detail=detail)
+		inv = materials.purchase_bill(self.sup, [line], paid=0, purchase_order=po)["invoice"]
+		with self.assertRaises(frappe.ValidationError):
+			returns.cancel_supplier_order(po, "طلب مرتبط بفاتورة")
+		form = returns.supplier_purchase_for_edit("inv", inv)
+		self.assertEqual((form["receive"], form["lines"][0]["left"]), (po, 3))
+		line["qty"] = 1
+		new = returns.correct_supplier_purchase("inv", inv, form["modified"], {"lines": [line], "bill_no": "SM-11", "paid": 0}, "تصحيح الكمية")
+		corrected = frappe.get_doc("Purchase Invoice", new)
+		self.assertEqual((corrected.amended_from, corrected.items[0].po_detail, corrected.bill_no), (inv, detail, "SM-11"))
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", inv, "docstatus"), 2)
+		self.assertEqual(self.stock(), 50)
+		self.assertEqual(materials._cfg_of(self.code)["closed"], 1)
+		self.assertEqual(frappe.db.get_value("Purchase Order Item", detail, "received_qty"), 1)
+
+	def test_correct_service_invoice_linked_to_order(self):
+		po = simple.create_purchase_order(self.sup, "Pose ZZ", 1000)
+		inv = simple.create_supplier_invoice(self.sup, "Pose ZZ", 1000, purchase_order=po, paid=0)
+		form = returns.supplier_purchase_for_edit("inv", inv)
+		self.assertEqual(form["purchase_order"], po)
+		new = returns.correct_supplier_purchase("inv", inv, form["modified"], {"amount": 1000, "bill_no": "SM-12", "paid": 0}, "تصحيح السعر")
+		corrected = frappe.get_doc("Purchase Invoice", new)
+		self.assertEqual((corrected.amended_from, corrected.grand_total, corrected.items[0].purchase_order), (inv, 1000, po))
+
+	def test_reverse_paid_purchase_as_one_operation(self):
+		from erpnext.accounts.utils import get_balance_on
+
+		cash = api._cash_account("Cash", api._company())
+		balance = get_balance_on(cash)
+		line = {"item_code": self.code, "qty": 1, "rate": 1200, "uom": "لفّة"}
+		po = materials.create_material_po(self.sup, [line])
+		line["po_detail"] = frappe.get_doc("Purchase Order", po).items[0].name
+		bill = materials.purchase_bill(self.sup, [line], bill_no="SM-ROLL", paid=1200, mode="Cash", purchase_order=po)
+		payment = next(p for p in simple.supplier2(self.sup)["payments"] if p.name == bill["payment"])
+		self.assertEqual(payment.invoices, [{"name": bill["invoice"], "bill_no": "SM-ROLL"}])
+		options = {"item": self.code, "purchase_order": True}
+		review = api.correction_preview("purchase", bill["invoice"], options)
+		self.assertIn((50, 0), [(row["before"], row["after"]) for row in review["rows"]])
+		with self.assertRaises(frappe.ValidationError):
+			api.reverse_mistaken_record("purchase", bill["invoice"], "obsolete", "تصحيح", options)
+		self.assertEqual(frappe.db.get_value("Payment Entry", bill["payment"], "docstatus"), 1)
+		with patch.object(returns, "_cancel_supplier_purchase", side_effect=frappe.ValidationError("فشل إلغاء الفاتورة")):
+			with self.assertRaises(frappe.ValidationError):
+				api.reverse_mistaken_record("purchase", bill["invoice"], review["token"], "تصحيح", options)
+		self.assertEqual(frappe.db.get_value("Payment Entry", bill["payment"], "docstatus"), 1)
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", bill["invoice"], "docstatus"), 1)
+		self.assertEqual(self.stock(), 50)
+		review = api.correction_preview("purchase", bill["invoice"], options)
+
+		out = api.reverse_mistaken_record("purchase", bill["invoice"], review["token"], "تصحيح", options)
+		self.assertEqual(out["cancelled"], [bill["payment"], bill["invoice"], po])
+		self.assertEqual(frappe.db.get_value("Payment Entry", bill["payment"], "docstatus"), 2)
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", bill["invoice"], "docstatus"), 2)
+		self.assertEqual(frappe.db.get_value("Purchase Order", po, "docstatus"), 2)
+		self.assertEqual(frappe.db.get_value("Item", self.code, "disabled"), 1)
+		self.assertEqual(self.stock(), 0)
+		self.assertEqual(get_balance_on(cash), balance)

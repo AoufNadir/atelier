@@ -331,24 +331,145 @@ def _cancel_payment_doc(pe, reason, *, outgoing=None):
 	return {"cancelled": pe.name, "party": pe.party_name}
 
 
-@frappe.whitelist(methods=["POST"])
-def cancel_supplier_invoice(name, reason=""):
-	"""A supplier invoice recorded by mistake: cancelled (its history kept), its debt and, for materials, its stock reversed.
-	Not while a payment is still on it: that payment is cancelled first, from «المال»."""
+def _supplier_purchase(kind, name, *, lock=False):
 	_manager()
+	doctype = {"po": "Purchase Order", "inv": "Purchase Invoice"}.get(kind)
+	if not doctype:
+		frappe.throw(_("نوع المستند غير صالح"))
+	doc = frappe.get_doc(doctype, name, for_update=lock)
+	doc.check_permission("read")
+	if doc.company != api._company():
+		frappe.throw(_("هذا المستند يخص شركة أخرى"), frappe.PermissionError)
+	if doc.docstatus != 1:
+		frappe.throw(_("هذا المستند غير مسجّل أو أُلغي من قبل"))
+	if kind == "po" and (flt(doc.per_billed) > 0 or flt(doc.per_received) > 0):
+		frappe.throw(_("على أمر الشراء استلام أو فاتورة. صحّح المستند المرتبط أولًا، ثم عُد إلى أمر الشراء."))
+	if kind == "inv":
+		paid = frappe.db.sql("""select distinct p.name from `tabPayment Entry Reference` r join `tabPayment Entry` p on p.name=r.parent
+			where r.reference_doctype='Purchase Invoice' and r.reference_name=%s and p.docstatus=1""", name, pluck=True)
+		if paid:
+			frappe.throw(_("على هذه الفاتورة دفعة ({0}). ألغِ الدفعة أولًا من تبويب «الدفعات»، ثم عُد إلى الفاتورة.").format("، ".join(paid)))
+	return doc
+
+
+def _linked_purchase_prices_fixed():
+	if not frappe.db.get_single_value("Buying Settings", "maintain_same_rate"):
+		return False
+	settings = frappe.get_cached_doc("Buying Settings")
+	return settings.maintain_same_rate_action == "Stop" and settings.role_to_override_stop_action not in frappe.get_roles()
+
+
+def _supplier_purchase_form(kind, doc):
+	from atelier import materials, production
+
+	external = production._external_item()
+	service = len(doc.items) == 1 and doc.items[0].item_code == external
+	stock = doc.update_stock if kind == "inv" else bool(doc.items and all(row.item_code != external for row in doc.items))
+	tax = doc.taxes[0] if len(doc.taxes) == 1 else None
+	vat = kind == "inv" and stock and tax and tax.charge_type == "On Net Total" and tax.rate in (9, 19) and (tax.description or "").startswith("TVA ")
+	if (not stock and not service) or (doc.taxes and not vat) or flt(doc.discount_amount) or flt(doc.additional_discount_percentage):
+		frappe.throw(_("هذه العملية فيها بنود أو رسوم خاصة. عدّلها من ERPNext للمحافظة على تفاصيلها."))
+	if kind == "inv" and (doc.is_return or doc.is_paid or any(row.purchase_receipt for row in doc.items)):
+		frappe.throw(_("هذه الفاتورة مرتبطة بقيد خاص. عدّلها من ERPNext للمحافظة على تفاصيلها."))
+	if stock and {row.warehouse for row in doc.items} != {materials.store_for(doc.company)}:
+		frappe.throw(_("هذه العملية تخص مخزنًا آخر. عدّلها من ERPNext للمحافظة على مكان المواد."))
+	orders = {row.purchase_order for row in doc.items if kind == "inv" and row.purchase_order}
+	if len(orders) > 1 or (orders and any(not row.purchase_order for row in doc.items)):
+		frappe.throw(_("هذه الفاتورة تجمع أكثر من عملية شراء. عدّلها من ERPNext."))
+	po = next(iter(orders), None)
+	line = doc.items[0]
+	sale = frappe.db.get_value("Sales Order", {"project": line.project}, ["name", "atelier_subject", "customer_name"], as_dict=True) if line.project else None
+	lines = []
+	if stock:
+		for row in doc.items:
+			detail = row.po_detail if po else None
+			ordered, received = frappe.db.get_value("Purchase Order Item", detail, ["qty", "received_qty"]) if detail else (0, 0)
+			lines.append({"item_code": row.item_code, "q": row.item_name, "n": flt(row.qty), "price": flt(row.rate), "uom_fixed": row.uom,
+				"po_detail": detail, "ordered": flt(ordered), "left": max(flt(row.qty), flt(ordered) - flt(received) + flt(row.qty)),
+				"create": None})
+	return {"kind": kind, "mode": "svc" if service else "mat", "original": doc.name, "modified": str(doc.modified),
+		"description": line.description or line.item_name, "amount": flt(doc.grand_total), "order": sale.name if sale else "",
+		"original_order": sale, "lines": lines, "account": (line.expense_account or "") if kind == "inv" else "",
+		"schedule_date": str(doc.schedule_date) if kind == "po" and doc.schedule_date else "",
+		"bill_no": (doc.bill_no or "") if kind == "inv" else "",
+		"date": str(doc.posting_date) if kind == "inv" else "", "due_date": str(doc.due_date) if kind == "inv" and doc.due_date else "",
+		"tva": flt(tax.rate) if vat else 0, "paid": "", "pay_mode": "", "pick_account": False,
+		"purchase_order": po if service else None, "receive": po if stock else None,
+		"price_locked": bool(po and _linked_purchase_prices_fixed())}
+
+
+def _cancel_supplier_purchase(doc, reason):
+	from atelier import materials
+
 	reason = (reason or "").strip()[:140]
 	if not reason:
-		frappe.throw(_("اكتب سبب الإلغاء"))
-	pi = frappe.get_doc("Purchase Invoice", name)
-	if pi.docstatus != 1:
-		frappe.throw(_("هذه الفاتورة ليست مسجّلة أو أُلغيت من قبل"))
-	paid = frappe.db.sql("""select distinct p.name from `tabPayment Entry Reference` r join `tabPayment Entry` p on p.name=r.parent
-		where r.reference_doctype='Purchase Invoice' and r.reference_name=%s and p.docstatus=1""", name, pluck=True)
-	if paid:
-		frappe.throw(_("على هذه الفاتورة دفعة ({0}). ألغِ الدفعة أولًا من «المال»، ثم ألغِ الفاتورة.").format("، ".join(paid)))
-	pi.cancel()
-	pi.add_comment("Comment", _("أُلغيت الفاتورة: {0}").format(reason))
-	return {"cancelled": pi.name, "supplier": pi.supplier}
+		frappe.throw(_("اكتب سبب الإلغاء أو التصحيح"))
+	doc.cancel()
+	if doc.doctype == "Purchase Invoice" and doc.update_stock and not doc.is_return and frappe.db.has_column("Item", "atelier_packs"):
+		for row in sorted(doc.items, key=lambda row: row.item_code):
+			cfg, stock_uom = frappe.db.get_value("Item", row.item_code, ["atelier_packs", "stock_uom"], for_update=True)
+			pack = materials.material_cfg(cfg)
+			qty = flt(row.qty)
+			if row.uom != stock_uom and row.uom == pack["pack"] and qty > 0 and abs(qty - round(qty)) < 1e-9:
+				pack["closed"] = max(0, pack["closed"] - round(qty))
+				materials._save_cfg(row.item_code, pack)
+	doc.add_comment("Comment", _("أُلغي المستند: {0}").format(reason))
+	return {"cancelled": doc.name, "supplier": doc.supplier}
+
+
+@frappe.whitelist()
+def supplier_purchase_for_edit(kind, name):
+	return _supplier_purchase_form(kind, _supplier_purchase(kind, name))
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_supplier_order(name, reason=""):
+	return _cancel_supplier_purchase(_supplier_purchase("po", name, lock=True), reason)
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_supplier_invoice(name, reason=""):
+	return _cancel_supplier_purchase(_supplier_purchase("inv", name, lock=True), reason)
+
+
+@frappe.whitelist(methods=["POST"])
+def correct_supplier_purchase(kind, name, modified, changes, reason):
+	"""Reverse the original and submit its amendment within the same request transaction."""
+	from atelier import materials, simple
+
+	doc = _supplier_purchase(kind, name, lock=True)
+	if str(doc.modified) != modified:
+		frappe.throw(_("تغيّر هذا المستند بعد فتحه. افتحه للتعديل من جديد."))
+	current = _supplier_purchase_form(kind, doc)
+	changes = frappe.parse_json(changes)
+	stock = current["mode"] == "mat"
+	if current["price_locked"] and not stock and abs(flt(changes.get("amount")) - current["amount"]) > 0.005:
+		frappe.throw(_("السعر معتمد في أمر الشراء. ألغِ الفاتورة ثم صحّح أمر الشراء، وسجّل فاتورته مجددًا."))
+	service = {k: changes.get(k) for k in ("description", "amount", "order")}
+	if kind == "po":
+		if stock:
+			create = materials._create_material_po
+			args = {"lines": changes.get("lines")}
+		else:
+			create, args = simple._create_purchase_order, service
+		args["schedule_date"] = changes.get("schedule_date")
+	else:
+		args = {k: changes.get(k) for k in ("bill_no", "due_date", "paid", "mode")}
+		if stock:
+			create = materials._purchase_bill
+			args.update({"lines": changes.get("lines"), "posting_date": changes.get("posting_date") or doc.posting_date,
+				"tva_rate": changes.get("tva_rate"), "purchase_order": current["receive"]})
+		else:
+			create = simple._create_supplier_invoice
+			args.update(service, account=changes.get("account"), purchase_order=current["purchase_order"])
+	frappe.db.savepoint("atelier_amend_purchase")
+	try:
+		_cancel_supplier_purchase(doc, reason)
+		result = create(doc.supplier, **args, original=doc)
+	except Exception:
+		frappe.db.rollback(save_point="atelier_amend_purchase")
+		raise
+	return result["invoice"] if isinstance(result, dict) else result
 
 
 @frappe.whitelist(methods=["POST"])
@@ -385,7 +506,7 @@ def payment_cancel_effect(name):
 			owed += sum(flt(o.grand_total) * (1 - flt(o.per_billed) / 100) for o in api._order_rows(
 				{"customer": pe.party, "docstatus": 1, "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0) if not o.price_pending)
 		rows.append({"label": (_("دين {0}") if pe.party_type == "Customer" else _("ما علينا لـ{0}")).format(pe.party_name or pe.party),
-			"before": round(owed, 2), "after": round(owed + amount, 2), "up": True})
+			"before": round(owed, 2), "after": round(owed + (amount if (pe.party_type == "Customer") == receive else -amount), 2), "up": True})
 	account = pe.paid_to if receive else pe.paid_from
 	if account and frappe.db.get_value("Account", account, "account_type") in ("Cash", "Bank"):
 		have = flt(get_balance_on(account))

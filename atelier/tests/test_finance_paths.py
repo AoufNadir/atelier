@@ -50,6 +50,26 @@ class TestFinancePaths(unittest.TestCase):
 		frappe.db.rollback(save_point="fin_test")
 		frappe.local.message_log = []
 
+	def test_reverse_mistaken_expense_and_stock_count(self):
+		from erpnext.accounts.utils import get_balance_on
+		from atelier import materials
+
+		cash = api._cash_account("Cash", api._company())
+		balance = get_balance_on(cash)
+		expense = api.record_expense(api.expense_options()["accounts"][0].name, 120, "Cash", "مصروف اختباري")["name"]
+		review = api.correction_preview("expense", expense)
+		api.reverse_mistaken_record("expense", expense, review["token"], "تصحيح")
+		self.assertEqual(get_balance_on(cash), balance)
+
+		item = materials.add_material("Correction Count ZZ", "قطعة", family="count")
+		warehouse = materials.store_for(api._company())
+		materials.stock_count(item, 10, rate=20)
+		count = materials.stock_count(item, 7)
+		review = api.correction_preview("stock_count", count)
+		self.assertIn((7, 10), [(row["before"], row["after"]) for row in review["rows"]])
+		api.reverse_mistaken_record("stock_count", count, review["token"], "تصحيح")
+		self.assertEqual(materials._on_hand(item, warehouse), 10)
+
 	def test_advance_is_deducted_on_delivery(self):
 		so = _order(3000, advance=1000)
 		inv = frappe.get_doc("Sales Invoice", _deliver(so))

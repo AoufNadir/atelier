@@ -100,7 +100,7 @@ function useLoad(fn) {
 const state = reactive({
   palette: false,
   path: location.pathname, query: new URLSearchParams(location.search),
-  boot: null, toast: null, sheet: null, online: navigator.onLine, keyboard: false, editing: false,
+  boot: null, toast: null, sheet: null, correction: null, online: navigator.onLine, keyboard: false, editing: false,
   collapsed: !!store.get("atelier.sidebarCollapsed"), rev: 0,
 });
 watch(() => state.collapsed, (v) => store.set("atelier.sidebarCollapsed", v));
@@ -610,7 +610,7 @@ const BeforeAfterTable = {
     <table :aria-labelledby="labelledBy">
       <thead><tr><th scope="col">البند</th><th scope="col">قبل</th><th scope="col">بعد</th></tr></thead>
       <tbody><tr v-for="row in rows" :key="row.label">
-        <th scope="row">{{ row.label }}</th><td><bdi>{{ row.before }}</bdi></td><td><bdi>{{ row.after }}</bdi></td>
+        <th scope="row">{{ row.label }}</th><td><bdi>{{ row.before }}</bdi></td><td :class="row.afterClass"><bdi>{{ row.after }}</bdi></td>
       </tr></tbody>
     </table>
   </div>`,
@@ -1224,7 +1224,7 @@ const matCheck = (lines) => { const ok = lines.filter((l) => l.item_code && qnum
   if (!ok.length) throw new Error("أضف مادة واحدة على الأقل بعددها");
   if (ok.some((l) => !(moneyValue(l.price) > 0))) throw new Error("اكتب سعر كل مادة"); };
 const MatLine = {
-  props: ["line", "mats", "removable", "reload", "supplier"], emits: ["remove"], components: { MatPick },
+  props: ["line", "mats", "removable", "reload", "supplier", "priceLocked"], emits: ["remove"], components: { MatPick },
   setup(props) {
     const m = computed(() => matFind(props.mats, props.line));
     const sourceUnit = computed(() => matLineUnit(props.mats, props.line));
@@ -1261,7 +1261,7 @@ const MatLine = {
     </div>
     <div class="sp-mat-pair">
       <label class="sp-mat-measure"><span>الكمية</span><span class="sp-mat-control"><input class="input" inputmode="decimal" v-model="line.n"><small v-if="unit" aria-hidden="true">{{ unit }}</small></span></label>
-      <label class="sp-mat-measure"><span>سعر الوحدة</span><span class="sp-mat-control"><input data-amount inputmode="text" class="input" v-model="line.price"><small aria-hidden="true">دج</small></span></label>
+      <label class="sp-mat-measure"><span>سعر الوحدة</span><span class="sp-mat-control"><input data-amount inputmode="text" class="input" v-model="line.price" :readonly="priceLocked"><small aria-hidden="true">دج</small></span></label>
     </div>
     <p v-if="isNumericStockUnit(sourceUnit)" class="warn sp-mat-notice">وحدة المادة مسجّلة بالرقم «<bdi>{{ sourceUnit }}</bdi>». راجعها من المخزون ← تعديل المادة.</p>
     <span class="sp-mat-hint"><span>المجموع <b>{{ money(matLineTotal(line)) }}</b><template v-if="line.ordered"> · طُلب {{ line.ordered }} {{ unit }}</template><template v-if="hint"> · {{ hint }}</template></span>
@@ -1580,9 +1580,8 @@ const BoardPanel = {
       if (target?.deliver && !(await ask(`تسليم «${f.subject || ed.value?.title || ""}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`, { rows: deliveryRows(ed.value?.grand_total, ed.value?.paid) }))) { colRevert = true; f.column = old; return; }
       if (!target?.deliver && ed.value?.per_delivered > 0) {
         if (state.boot.role !== "manager") { toast("إرجاع التسليم للإدارة فقط", "error"); colRevert = true; f.column = old; return; }
-        if (!(await ask(`إرجاع «${f.subject || ed.value?.title || ""}» إلى «${target?.name}»؟\nتُلغى فاتورته وبون تسليمه (يبقيان ملغيين في السجل)، ويعود الطلب قيد العمل. ما دُفع مسبقًا يبقى على الطلب.`))) { colRevert = true; f.column = old; return; }
-        try { await call("undeliver_order", { name: props.edit, column: c }, true); toast(`أُرجع إلى «${target?.name}»`); state.rev++; }
-        catch (e) { toast(e.message, "error"); colRevert = true; f.column = old; }
+        const result = await correctionReview("delivery", props.edit, { column: c, subject: ed.value.title });
+        if (!result) { colRevert = true; f.column = old; }
         return;
       }
       await run(() => call("move_card", { name: props.edit, column: c }, true));
@@ -1597,10 +1596,19 @@ const BoardPanel = {
     const stages = computed(() => boardCols.value.filter((c) => !c.archive));
     const stageAt = computed(() => Math.max(0, stages.value.findIndex((c) => c.id === f.column)));
     const nextStage = computed(() => { const n = stages.value[stageAt.value + 1]; return n && !n.deliver ? n : null; });
-    // an order made by mistake, even delivered and invoiced: everything it created goes (refused if money was taken)
-    const purgeIt = async () => { hdPop.value = null;
-      if (!(await ask(`حذف الطلب «${f.subject || ed.value?.title || ""}» نهائيًا؟\n\nيُحذف الطلب مع فاتورته وبون تسليمه، ويعود حساب العميل كما كان قبل إنشائه.\nلا يمكن التراجع عن هذا. استعمله فقط لطلب أُنشئ بالخطأ.`))) return;
-      try { await call("purge_mistaken_order", { name: props.edit }, true); toast("حُذف الطلب نهائيًا"); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
+    const correctCard = async (kind, name) => {
+      hdPop.value = null;
+      const result = await correctionReview(kind, name, { subject: ed.value?.title });
+      if (result && kind === "sale") emit("close");
+      if (result?.column && f.column !== result.column) {
+        colRevert = true;
+        f.column = result.column;
+      }
+    };
+    const correctionDocs = computed(() => (ed.value?.correction_docs || []).map((d) => ({
+      ...d, kind: d.doctype === "Sales Invoice" ? "sales_invoice" : d.doctype === "Delivery Note" ? "delivery_note" : "payment",
+      title: d.doctype === "Sales Invoice" ? "فاتورة" : d.doctype === "Delivery Note" ? "بون تسليم" : "دفعة",
+    })));
     const closeEdit = async () => { if (ready.value && sv.value !== "error") await flush(); emit("close"); };
     // header actions of an opened card
     const hdPop = ref(null);
@@ -1662,7 +1670,7 @@ const BoardPanel = {
     const windowTour = () => editing.value
       ? startGuideTour(productionGuide.value, 1, { currentCard: props.edit })
       : startGuideTour("sale", 1, { opened: "order-cust" });
-    return { windowTour, productionGuide, recent, purgeIt, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { windowTour, productionGuide, recent, correctCard, correctionDocs, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
@@ -1688,7 +1696,7 @@ const BoardPanel = {
               <div v-if="ed.can_delete || !worker" class="mx-foot">
                 <button v-if="ed.can_delete" type="button" class="tm-pop-row mx-row tm3-danger" @click="deleteIt"><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف البطاقة</b></span></button>
                 <button v-else type="button" class="tm-pop-row mx-row tm3-danger" disabled><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف البطاقة</b><small>غير متاح: سُلِّمت أو قُبضت عليها دفعة. استعمل «أرشفة».</small></span></button>
-                <button v-if="!ed.can_delete && state.boot.admin" type="button" class="tm-pop-row mx-row tm3-danger" @click="purgeIt"><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف الطلب المُنشأ بالخطأ</b><small>للمدير فقط · يلغي الفاتورة وبون التسليم</small></span></button></div></div></span>
+                <button v-if="state.boot.role === 'manager' && ed.docstatus < 2" type="button" class="tm-pop-row mx-row tm3-danger" @click="correctCard('sale', ed.name)"><Icon name="back" :size="15"/><span class="mx-t"><b>تصحيح طلب سُجّل بالخطأ</b><small>راجع أثره على العميل والصندوق والمخزون</small></span></button></div></div></span>
         </template>
         <template v-else>
           <img v-if="!editing" class="od-brand" src="/assets/atelier/atelier/icon.svg" alt="" width="36" height="36">
@@ -1855,6 +1863,9 @@ const BoardPanel = {
               <div v-if="editing && state.boot.can.deliver && !ed.price_pending && !(ed.per_delivered >= 100)" class="mx-grp"><span class="mx-gh">التسليم</span>
                 <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'partial', order: ed.name, title: f.subject || ed.title}"><Icon name="check" :size="15"/><span class="mx-t"><b>تسليم جزء من الطلب</b><small>يُصدر بون تسليم وفاتورة للجزء المسلَّم فقط</small></span></button></div>
               <template v-if="state.boot.role === 'manager' && editing">
+                <div v-if="correctionDocs.length" class="mx-grp"><span class="mx-gh">المستندات المسجّلة</span>
+                  <button v-for="doc in correctionDocs" :key="doc.name" type="button" class="tm-pop-row mx-row" @click="correctCard(doc.kind, doc.name)">
+                    <Icon name="edit" :size="15"/><span class="mx-t"><b>تصحيح {{ doc.title }}</b><small><bdi>{{ doc.name }}</bdi> · {{ date(doc.posting_date) }}</small></span></button></div>
                 <div class="mx-grp"><span class="mx-gh">بعد التسليم</span>
                   <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'return', order: ed.name, title: f.subject || ed.title}"><Icon name="back" :size="15"/><span class="mx-t"><b>إرجاع / فاتورة دائنة</b><small>يُنقص دين العميل بقيمة المُرجَع</small></span></button></div>
                 <div class="mx-foot"><button type="button" class="tm-pop-row mx-row tm3-danger" @click="hdPop = null; state.sheet = {type: 'cancel', order: ed.name, title: f.subject || ed.title}"><Icon name="x" :size="15"/><span class="mx-t"><b>إلغاء الطلب</b><small>تراجع العميل: تُعرض عليك قبل التأكيد كل الآثار</small></span></button></div></template></div></span>
@@ -2378,10 +2389,7 @@ const Board = {
       // a delivered card moved back to work: the delivery is undone (management only)
       if (c.column !== col && c.per_delivered > 0 && !toCol0?.deliver) {
         if (!s.data?.manager) { toast("إرجاع التسليم للإدارة فقط", "error"); return; }
-        if (!(await ask(`إرجاع «${c.title}» إلى «${toCol0?.name}»؟\nتُلغى فاتورته وبون تسليمه (يبقيان ملغيين في السجل)، ويعود الطلب قيد العمل. ما دُفع مسبقًا يبقى على الطلب.`))) return;
-        busy.value = c.name;
-        try { await call("undeliver_order", { name: c.name, column: col }, true); toast(`أُرجع إلى «${toCol0?.name}»`); state.rev++; await load(); }
-        catch (e) { toast(e.message, "error"); } finally { busy.value = null; }
+        await correctionReview("delivery", c.name, { column: col, subject: c.title });
         return;
       }
       busy.value = c.name;
@@ -2909,6 +2917,11 @@ const SimpleCustomers = {
       rows.value.map((c) => [c.customer_name, c.customer_type === "Company" ? "مؤسسة" : "فرد", c.mobile_no || "", c.orders || 0, c.last_order || "", (c.balance || 0).toFixed(2)])); };
     const newOrderFor = (c) => { state.sheet = { type: "order", customer: { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type, mobile_no: c.mobile_no } }; };
     const pay = () => (state.sheet = { type: "payment", customer: { name: d.value.name, customer_name: d.value.customer_name } });
+    const financeDocLabels = { "Sales Invoice": "فاتورة", "Delivery Note": "بون تسليم", "Payment Entry": "دفعة" };
+    const financeDocKinds = { "Sales Invoice": "sales_invoice", "Delivery Note": "delivery_note", "Payment Entry": "payment" };
+    const customerFinance = computed(() => (d.value?.documents || []).filter((doc) => doc.docstatus === 1 && !doc.is_return && financeDocKinds[doc.doctype]));
+    const correctCustomerDoc = (doc) => correctionReview(financeDocKinds[doc.doctype], doc.name, { subject: d.value.customer_name });
+    const editCustomerReceipt = (doc) => { state.sheet = { type: "payment", edit: doc.name }; };
     // profile
     const pmenu = ref(false), merging = ref(null), editNote = ref(false), note = ref(""), remind = ref(null), phOpen = ref(false), jobLimit = ref(20);
     const closeMenus = () => { pmenu.value = false; more.value = false; stOpen.value = false; fmenu.value = null; phOpen.value = false; };
@@ -3137,7 +3150,7 @@ const SimpleCustomers = {
     const ageBar = computed(() => { const tot = ageing.value.reduce((a, r) => a + r[2], 0) || 1;
       return ageing.value.map((r, i) => ({ k: r[0], t: r[1], v: r[2], w: (r[2] / tot) * 100, c: ["#94A3B8", "#F59E0B", "#EA580C", "#C0174C"][i] })); });
     if (sel.value) open(sel.value);
-    return { phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
+    return { customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
       s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
       doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, ST_PERIODS, setPeriod, stPeriod, statementUrl, sendStatement, STATE_DOT,
@@ -3182,7 +3195,7 @@ const SimpleCustomers = {
                 </div>
               </div>
               <div class="c4-seg" role="group" aria-label="عرض العملاء">
-                <button type="button" :aria-pressed="f.status === 'all'" @click="f.status = 'all'">الكل {{ kpi.total }}</button>
+                <button type="button" :aria-pressed="f.status === 'all'" @click="f.status = 'all'"><span>الكل</span><small>{{ kpi.total }}</small></button>
                 <button type="button" :aria-pressed="f.status === 'debt'" @click="f.status = 'debt'">عليهم دين {{ kpi.debtN }}</button>
               </div>
               <div v-if="active.some(a => a.k === 'tag')" class="cl-active c4-directory-tags">
@@ -3381,7 +3394,18 @@ const SimpleCustomers = {
                 <button type="button" class="cl-btn sm" @click="endShare">تم</button></div></div></div>
           </div>
         </section>
-
+        <details v-if="state.boot.role === 'manager' && customerFinance.length" class="cp-card cp-hist customer-finance">
+          <summary>الفواتير والدفعات</summary>
+          <ul class="customer-finance-list">
+            <li v-for="doc in customerFinance" :key="doc.name">
+              <div><b>{{ financeDocLabels[doc.doctype] }} <bdi>{{ doc.name }}</bdi></b><small>{{ date(doc.date) }} · {{ money(doc.amount) }}</small></div>
+              <div class="btn-row">
+                <button v-if="doc.payment_type === 'Receive'" type="button" class="cl-btn sm" :aria-label="'تعديل ' + doc.name" @click="editCustomerReceipt(doc)">تعديل</button>
+                <button type="button" class="cl-btn sm" :aria-label="'تصحيح ' + doc.name" @click="correctCustomerDoc(doc)">تصحيح</button>
+              </div>
+            </li>
+          </ul>
+        </details>
         </div>
         <aside class="cp-side">
         <div v-if="showNote" class="cl-note cp-sidenote">
@@ -3878,6 +3902,10 @@ const SimpleMoney = {
     };
 
     const showMove = (item) => openPanel({ type: "detail", item });
+    const correctExpense = async (item) => {
+      const corrected = await correctionReview("expense", item.voucher_no, { subject: item.title });
+      if (corrected && panel.value?.type === "detail") closePanel();
+    };
     const canCancel = (m) => state.boot.role === "manager" && !m.cancelled && m.voucher_type === "Payment Entry";
     const canEditPayment = (m) => canCancel(m) && m.customer_receipt;
     const editPayment = (m) => {
@@ -3923,7 +3951,7 @@ const SimpleMoney = {
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, selectedMovement, panelTitle, openMovement, chooseMovementKind, movementFrom, movementTo, movementAmount, sameMovementAccount,
       validMovement, saveMovement, cashFunds, openClose, expected, countedAmount, validCount, difference, diffText, saveClosing,
-      showMove, canCancel, canEditPayment, editPayment, openCancelPayment, backFromCancellation, cancelEffectRows, canConfirmCancellation, cancelPayment,
+      showMove, correctExpense, canCancel, canEditPayment, editPayment, openCancelPayment, backFromCancellation, cancelEffectRows, canConfirmCancellation, cancelPayment,
       pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, t, go };
   },
   template: `
@@ -4240,7 +4268,7 @@ const SimpleMoney = {
               </dl></dd>
             </div>
           </dl>
-          <footer class="sh-foot btn-row"><button v-if="canEditPayment(panel.item)" type="button" class="cl-btn primary" @click="editPayment(panel.item)">تعديل الدفعة</button><button v-if="canCancel(panel.item)" type="button" class="cl-btn danger" @click="openCancelPayment(panel.item)">إلغاء الدفعة</button><button type="button" class="cl-btn" @click="closePanel">إغلاق</button></footer>
+          <footer class="sh-foot btn-row"><button v-if="canEditPayment(panel.item)" type="button" class="cl-btn primary" @click="editPayment(panel.item)">تعديل الدفعة</button><button v-if="canCancel(panel.item)" type="button" class="cl-btn danger" @click="openCancelPayment(panel.item)">إلغاء الدفعة</button><button v-if="panel.item.can_correct_expense" type="button" class="cl-btn danger" @click="correctExpense(panel.item)">تصحيح المصروف</button><button type="button" class="cl-btn" @click="closePanel">إغلاق</button></footer>
         </template>
         <template v-else-if="panel.type === 'cheque'">
           <dl class="f2-main money-readout">
@@ -4291,24 +4319,24 @@ const SuppliersPage = {
     const sel = ref(props.openId || state.query.get("s") || null), d = ref(null), err = ref(null), busy = ref(null);
     const q = ref(""), filter = ref("all"), sup = ref(""), menu = ref(null), form = ref(null), hf = ref("open");
     const title = ref(null), directory = ref(null), directorySearch = ref(null), editor = ref(null);
-    const invoiceMenu = ref(null), invoiceActions = ref(null);
+    const purchaseMenu = ref(null), purchaseActions = ref(null);
     const FILTERS = [["all", "الموردون النشطون"], ["owe", "علينا لهم"], ["late", "متأخر الدفع"], ["off", "الموقوفون"]];
-    const hideInvoiceMenu = () => { invoiceMenu.value = null; };
-    const closeMenus = () => { menu.value = null; hideInvoiceMenu(); };
-    const toggleMenu = (key) => { hideInvoiceMenu(); menu.value = menu.value === key ? null : key; };
-    const dismissInvoiceMenu = () => {
-      const trigger = invoiceMenu.value?.trigger;
-      hideInvoiceMenu();
+    const hidePurchaseMenu = () => { purchaseMenu.value = null; };
+    const closeMenus = () => { menu.value = null; hidePurchaseMenu(); };
+    const toggleMenu = (key) => { hidePurchaseMenu(); menu.value = menu.value === key ? null : key; };
+    const dismissPurchaseMenu = () => {
+      const trigger = purchaseMenu.value?.trigger;
+      hidePurchaseMenu();
       trigger?.focus({ preventScroll: true });
     };
-    const placeInvoiceMenu = () => {
-      const trigger = invoiceMenu.value?.trigger;
-      const panel = invoiceActions.value;
+    const placePurchaseMenu = () => {
+      const trigger = purchaseMenu.value?.trigger;
+      const panel = purchaseActions.value;
       if (!trigger || !panel) return;
       const rect = trigger.getBoundingClientRect();
       const table = trigger.closest(".cp-tbl-wrap")?.getBoundingClientRect();
       if (!trigger.isConnected || rect.bottom <= Math.max(0, table?.top || 0) || rect.top >= Math.min(window.innerHeight, table?.bottom ?? window.innerHeight)) {
-        hideInvoiceMenu();
+        hidePurchaseMenu();
         return;
       }
       const zoom = zoomOf(), margin = 8, gap = 6;
@@ -4320,26 +4348,26 @@ const SuppliersPage = {
       panel.style.top = `${Math.max(margin, top)}px`;
       panel.style.visibility = "visible";
     };
-    const toggleInvoiceMenu = async (invoice, event) => {
+    const togglePurchaseMenu = async (row, event) => {
       const trigger = event.currentTarget;
-      const wasOpen = invoiceMenu.value?.trigger === trigger;
+      const wasOpen = purchaseMenu.value?.trigger === trigger;
       closeMenus();
       if (wasOpen) return;
-      invoiceMenu.value = { invoice, trigger };
+      purchaseMenu.value = { row, trigger };
       await nextTick();
-      if (invoiceMenu.value?.trigger !== trigger) return;
-      placeInvoiceMenu();
-      if (invoiceMenu.value) invoiceActions.value?.querySelector("button")?.focus({ preventScroll: true });
+      if (purchaseMenu.value?.trigger !== trigger) return;
+      placePurchaseMenu();
+      if (purchaseMenu.value) purchaseActions.value?.querySelector("button")?.focus({ preventScroll: true });
     };
     onMounted(() => {
       window.addEventListener("click", closeMenus);
-      window.addEventListener("scroll", placeInvoiceMenu, true);
-      window.addEventListener("resize", hideInvoiceMenu);
+      window.addEventListener("scroll", placePurchaseMenu, true);
+      window.addEventListener("resize", hidePurchaseMenu);
     });
     onBeforeUnmount(() => {
       window.removeEventListener("click", closeMenus);
-      window.removeEventListener("scroll", placeInvoiceMenu, true);
-      window.removeEventListener("resize", hideInvoiceMenu);
+      window.removeEventListener("scroll", placePurchaseMenu, true);
+      window.removeEventListener("resize", hidePurchaseMenu);
     });
     const selectFilter = (key) => { filter.value = key; sup.value = ""; closeMenus(); };
     const selectSupply = (name) => { filter.value = "all"; sup.value = sup.value === name ? "" : name; closeMenus(); };
@@ -4398,7 +4426,7 @@ const SuppliersPage = {
       return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 4); });
     const shown = computed(() => rows.value.filter((x) => !sup.value || (x.atelier_supplies || "").includes(sup.value)));
     const owedCount = computed(() => active.value.filter((x) => x.owe > 0.005).length);
-    const selectedFilter = computed(() => sup.value || (["late", "off"].includes(filter.value) ? FILTERS.find(([key]) => key === filter.value)[1] : ""));
+    const selectedFilter = computed(() => sup.value || (filter.value === "off" ? FILTERS.find(([key]) => key === filter.value)[1] : ""));
     const week = computed(() => { const l = active.value.filter((x) => x.week > 0.005); return { amount: l.reduce((a, x) => a + x.week, 0), who: l.map((x) => x.supplier_name) }; });
     const selectedRow = computed(() => all.value.find((row) => row.name === sel.value));
     const exportList = () => {
@@ -4413,7 +4441,7 @@ const SuppliersPage = {
       if (busy.value) return;
       const name = sel.value;
       busy.value = key; err.value = null;
-      try { await fn(); toast(msg); }
+      try { await fn(); if (msg) toast(msg); }
       catch (e) { if (sel.value === name) err.value = e.message; else toast(e.message, "error"); }
       finally { busy.value = null; }
     };
@@ -4430,7 +4458,15 @@ const SuppliersPage = {
     }, "حُفظ المورد");
     // materials (they enter the stock) or a service / expense; a material purchase order enters the stock when received
     const mats = ref(null);
-    const loadMats = async (force) => { if (mats.value && !force) return mats.value; try { mats.value = await call("supplier_materials", { supplier: d.value.name }); } catch { mats.value = mats.value || []; } return mats.value; };
+    let matsSupplier;
+    const loadMats = async (force) => {
+      const supplier = d.value.name;
+      if (matsSupplier !== supplier) { matsSupplier = supplier; mats.value = null; }
+      if (mats.value && !force) return mats.value;
+      const items = await call("supplier_materials", { supplier }).catch(() => []);
+      if (matsSupplier === supplier) mats.value = items;
+      return items;
+    };
     const newLine = matNewLine;
     const matTotals = computed(() => { const lines = form.value?.lines || [], net = lines.filter((l) => l.item_code).reduce((a, l) => a + matLineTotal(l), 0);
       const tax = Math.round(net * (+form.value?.tva || 0)) / 100; return { net, tax, total: net + tax }; });
@@ -4446,16 +4482,25 @@ const SuppliersPage = {
     const usedBuyAccount = (x) => { if (form.value && x.account) form.value.account = x.account; };
     const newPO = () => { const mode = d.value.last_kind || "mat"; if (mode === "mat") loadMats();
       form.value = { kind: "po", mode, description: "", amount: "", order: "", schedule_date: "", lines: [newLine()] }; };
-    const savePO = () => run("po", async () => {
-      const name = d.value.name, f = form.value;
-      if (f.mode === "mat") { checkLines(f); await call("create_material_po", { supplier: name, lines: payload(f), schedule_date: f.schedule_date || null }, true); }
-      else await call("create_purchase_order", { supplier: name, description: f.description, amount: cents(moneyValue(f.amount)), order: f.order || null, schedule_date: f.schedule_date || null }, true);
+    const savePurchase = (f, method, args) => f.original
+      ? call("correct_supplier_purchase", { kind: f.kind, name: f.original, modified: f.modified, changes: JSON.stringify(args), reason: f.reason.trim() }, true)
+      : call(method, args, true);
+    const refreshPurchases = async (name, f, tab) => {
       if (sel.value === name) {
-        if (form.value === f) { form.value = null; hf.value = "po"; }
+        if (form.value === f) { form.value = null; hf.value = tab; }
         await open(name, true);
       }
       await load();
-    }, "أُرسل طلب الشراء");
+    };
+    const savePO = () => run("po", async () => {
+      const name = d.value.name, f = form.value;
+      const args = { supplier: name, schedule_date: f.schedule_date || null };
+      if (f.mode === "mat") {
+        checkLines(f);
+        await savePurchase(f, "create_material_po", { ...args, lines: payload(f) });
+      } else await savePurchase(f, "create_purchase_order", { ...args, description: f.description, amount: cents(moneyValue(f.amount)), order: f.order || null });
+      await refreshPurchases(name, f, "po");
+    }, form.value.original ? "حُفظ تعديل أمر الشراء" : "أُرسل أمر الشراء");
     const usedBuy = (x) => { if (form.value && x.amount) form.value.amount = x.amount; };
     const newInvoice = (po) => {
       const base = { kind: "inv", description: "", amount: "", account: d.value.last_account || "", order: "", bill_no: "", due_date: "", date: todayISO(), tva: 0, paid: "", pay_mode: "", purchase_order: null, receive: null, pick_account: false };
@@ -4465,25 +4510,42 @@ const SuppliersPage = {
       const mode = d.value.last_kind || "mat"; if (mode === "mat") loadMats();
       form.value = { ...base, mode, lines: [newLine()] };
     };
+    const editPurchase = (row) => {
+      dismissPurchaseMenu();
+      return run("prepare", async () => {
+        const supplier = d.value.name;
+        const record = await call("supplier_purchase_for_edit", { kind: row.kind, name: row.key });
+        if (d.value?.name !== supplier) return;
+        if (record.mode === "mat") loadMats();
+        form.value = { ...record, reason: "" };
+      });
+    };
     const saveInvoice = () => run("inv", async () => {
       const name = d.value.name, f = form.value, paid = payAmount.value;
       if (paid < 0 || paid > invTotal.value + 0.005) throw new Error("المبلغ المدفوع غير صالح");
       if (paid > 0 && !validMode(f.pay_mode)) throw new Error("اختر طريقة الدفع");
-      const debt = invTotal.value - paid > 0.005 ? f.due_date || null : null;
-      if (f.mode === "mat") { checkLines(f);
-        await call("purchase_bill", { supplier: name, lines: payload(f), bill_no: f.bill_no, posting_date: f.date || null, paid: cents(paid), mode: paid > 0 ? f.pay_mode : null, due_date: debt, tva_rate: +f.tva || 0, purchase_order: f.receive }, true); }
-      else await call("create_supplier_invoice", { supplier: name, description: f.description, amount: cents(moneyValue(f.amount)), account: f.account || null, order: f.order || null, bill_no: f.bill_no, due_date: debt, purchase_order: f.purchase_order, paid: cents(paid), mode: paid > 0 ? f.pay_mode : null }, true);
-      if (sel.value === name) {
-        if (form.value === f) { form.value = null; hf.value = "open"; }
-        await open(name, true);
+      const args = { supplier: name, bill_no: f.bill_no, paid: cents(paid), mode: paid > 0 ? f.pay_mode : null,
+        due_date: invTotal.value - paid > 0.005 ? f.due_date || null : null };
+      if (f.mode === "mat") {
+        checkLines(f);
+        await savePurchase(f, "purchase_bill", { ...args, lines: payload(f), posting_date: f.date || null, tva_rate: +f.tva || 0, purchase_order: f.receive });
+      } else await savePurchase(f, "create_supplier_invoice", { ...args, description: f.description, amount: cents(moneyValue(f.amount)), account: f.account || null, order: f.order || null, purchase_order: f.purchase_order });
+      await refreshPurchases(name, f, "invoices");
+    }, form.value.original ? "حُفظ تعديل الفاتورة" : "سُجّلت فاتورة المورد");
+    const cancelPurchase = async (row) => {
+      dismissPurchaseMenu();
+      const supplier = d.value.name;
+      if (row.kind !== "po") {
+        await correctionReview(row.kind === "payment" ? "payment" : "purchase", row.key, { subject: row.ref || row.what });
+        return;
       }
-      await load();
-    }, "سُجّلت فاتورة المورد");
-    const cancelInvoice = async (inv) => {
-      dismissInvoiceMenu();
-      const reason = await ask(`إلغاء الفاتورة ${inv.bill_no || inv.name}؟ يُلغى دينها${inv.what ? " («" + inv.what + "»)" : ""}، وإن كانت مواد تخرج كميتها من المخزون. يبقى أثرها في السجل.`, { input: "سبب الإلغاء", ok: "ألغِ الفاتورة", danger: true });
-      if (!reason || !String(reason).trim()) return;
-      await run("cancel", async () => { await call("cancel_supplier_invoice", { name: inv.name, reason: String(reason).trim() }, true); await open(d.value.name, true); await load(); }, "أُلغيت الفاتورة");
+      const reason = await ask(`إلغاء أمر الشراء ${row.ref || row.key}؟ يُحفظ أثره في السجل.`, { input: "سبب الإلغاء", ok: "تأكيد الإلغاء", danger: true });
+      if (!reason || d.value?.name !== supplier) return;
+      await run("cancel", async () => {
+        await call("cancel_supplier_order", { name: row.key, reason: reason.trim() }, true);
+        if (sel.value === supplier) await open(supplier, true);
+        await load();
+      }, "تم الإلغاء");
     };
     const payInvoice = (inv) => {
       state.sheet = { type: "spay", invoice: inv.name, outstanding: inv.outstanding_amount, supplier_name: d.value.supplier_name, ref: inv.bill_no || inv.name };
@@ -4501,11 +4563,16 @@ const SuppliersPage = {
       if (!d.value) return [];
       const inv = (d.value.invoices || []).map((i) => ({ key: i.name, kind: "inv", date: i.posting_date, what: i.what || (i.bill_no ? "فاتورة " + i.bill_no : i.name), ref: i.bill_no,
         order: i.order_name, order_title: i.order_title, amount: i.grand_total, left: i.outstanding_amount, due: i.due_date, late: i.late, src: i }));
-      const po = (d.value.orders || []).filter((o) => o.per_billed < 100).map((o) => ({ key: o.name, kind: "po", date: o.transaction_date, what: o.what || o.name, ref: o.name,
+      const po = (d.value.orders || []).map((o) => ({ key: o.name, kind: "po", date: o.transaction_date, what: o.what || o.name, ref: o.name,
         order: o.order_name, order_title: o.order_title, amount: o.grand_total, left: null, due: o.schedule_date, src: o }));
-      return [...inv, ...po].filter((x) => hf.value === "all" || (hf.value === "open" ? x.kind === "inv" && x.left > 0.005 : x.kind === "po"))
+      return [...inv, ...po].filter((x) => hf.value === "all" || (hf.value === "open" ? x.kind === "inv" && x.left > 0.005 : hf.value === "invoices" ? x.kind === "inv" : x.kind === "po"))
         .sort((a, b) => hf.value === "open" ? (a.due || "9999").localeCompare(b.due || "9999") || String(b.date).localeCompare(String(a.date))
           : String(b.date).localeCompare(String(a.date)));
+    });
+    const customerOrders = computed(() => {
+      const orders = d.value?.open_orders || [];
+      const previous = form.value?.original_order;
+      return previous && !orders.some((order) => order.name === previous.name) ? [previous, ...orders] : orders;
     });
     const openPOs = computed(() => (d.value?.orders || []).filter((o) => o.per_billed < 100).length);
     const openInvoices = computed(() => (d.value?.invoices || []).filter((i) => i.outstanding_amount > 0.005));
@@ -4516,7 +4583,8 @@ const SuppliersPage = {
     const nextDue = computed(() => openByDue.value.find((i) => i.due_date && !i.late));
     const historyFilters = computed(() => [
       ["open", "الفواتير المفتوحة", openInvoices.value.length],
-      ["po", "أوامر الشراء", openPOs.value],
+      ["invoices", "الفواتير", d.value?.invoices?.length || 0],
+      ["po", "أوامر الشراء", d.value?.orders?.length || 0],
       ["payments", "الدفعات", d.value?.payments?.length || 0],
       ["all", "الكل", null],
     ]);
@@ -4534,9 +4602,9 @@ const SuppliersPage = {
     });
     if (sel.value) open(sel.value);
     return { moneyValue, s, load, sel, d, err, busy, q, filter, sup, menu, form, hf, FILTERS, historyFilters, title, directory, directorySearch, editor, closeEditor,
-      invoiceMenu, invoiceActions, toggleInvoiceMenu, dismissInvoiceMenu,
+      purchaseMenu, purchaseActions, togglePurchaseMenu, dismissPurchaseMenu,
       closeMenus, toggleMenu, selectFilter, selectSupply, filterOverview, supplierUrl, moveFocus, open, closeSupplier, lastWord, all, kpi, change,
-      supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO, usedBuy, cancelInvoice, usedBuyAccount, mats, newLine, loadMats, matNewCreate, matTotal, matNet, matTax, stockIn, setMode, fixedAccount, pickPayMode, payAmount, invTotal, moneyValue,
+      supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO, usedBuy, editPurchase, cancelPurchase, customerOrders, usedBuyAccount, mats, newLine, loadMats, matNewCreate, matTotal, matNet, matTax, stockIn, setMode, fixedAccount, pickPayMode, payAmount, invTotal, moneyValue,
       newInvoice, saveInvoice, payInvoice, toggleDisabled, history, openPOs, openInvoices, oldest, overdue, nextDue, initials, matCanRemove, matRemoveLine,
       waLink, money, fig, date, dueWord, state, go };
   },
@@ -4565,10 +4633,10 @@ const SuppliersPage = {
                   <button v-for="[name, count] in supplies" :key="name" type="button" :aria-pressed="sup === name" @click="selectSupply(name)">{{ name }} <span class="muted">{{ count }}</span></button>
                 </div></div>
             </div>
-            <div class="c4-seg" role="group" aria-label="عرض الموردين">
-              <button type="button" :aria-pressed="filter === 'all' && !sup" @click="selectFilter('all')">الكل {{ kpi.total }}</button>
-              <button type="button" :aria-pressed="filter === 'owe'" @click="selectFilter('owe')">علينا لهم {{ owedCount }}</button>
-              <button type="button" :aria-pressed="filter === 'late'" @click="selectFilter('late')">متأخر {{ kpi.lateN }}</button>
+            <div class="sp-history-filters" role="group" aria-label="عرض الموردين">
+              <button type="button" :aria-pressed="filter === 'all' && !sup" @click="selectFilter('all')"><span>الكل</span><small>{{ kpi.total }}</small></button>
+              <button type="button" :aria-pressed="filter === 'owe'" @click="selectFilter('owe')"><span>علينا لهم</span><small>{{ owedCount }}</small></button>
+              <button type="button" :aria-pressed="filter === 'late'" @click="selectFilter('late')"><span>متأخر</span><small>{{ kpi.lateN }}</small></button>
             </div>
             <button v-if="selectedFilter" type="button" class="cl-chip sp-filter-chip" :aria-label="'إلغاء: ' + selectedFilter" @click="selectFilter('all')">{{ selectedFilter }}<Icon name="x" :size="13"/></button>
           </div>
@@ -4647,35 +4715,40 @@ const SuppliersPage = {
           <div class="cp-2col">
             <div class="cp-main">
               <section class="cp-card cp-hist sp-record" aria-label="التعاملات">
-                <div class="cp-hist-head"><h2>التعاملات</h2><div class="c4-seg" role="group" aria-label="عرض التعاملات">
-                  <button v-for="[key, text, count] in historyFilters" :key="key" type="button" :aria-label="count === null ? text : text + ' ' + count" :aria-pressed="hf === key" @click="hf = key">{{ text }}<span v-if="count !== null" class="sp-tab-count">{{ count }}</span></button>
+                <div class="cp-hist-head"><h2>التعاملات</h2><div class="sp-history-filters" role="group" aria-label="عرض التعاملات">
+                  <button v-for="[key, text, count] in historyFilters" :key="key" type="button" :aria-label="count === null ? text : text + ' ' + count" :aria-pressed="hf === key" @click="closeMenus(); hf = key"><span>{{ text }}</span><small v-if="count !== null" aria-hidden="true">{{ count }}</small></button>
                 </div></div>
                 <div v-if="hf === 'payments'" class="cp-tbl-wrap">
                   <div v-if="!d.payments.length" class="muted cp-pad">لا دفعات مسجّلة لهذا المورد.</div>
                   <table v-else class="cl-table cp-tbl c4-tbl sp-pays" aria-label="دفعات المورد">
-                    <thead><tr><th scope="col">التاريخ</th><th scope="col">المرجع</th><th scope="col">الطريقة</th><th scope="col">المبلغ</th></tr></thead>
+                    <thead><tr><th scope="col">التاريخ</th><th scope="col">الدفعة</th><th scope="col">الفاتورة</th><th scope="col">الطريقة</th><th scope="col">المبلغ</th><th v-if="state.boot.role === 'manager'" scope="col"><span class="sr-only">الإجراءات</span></th></tr></thead>
                     <tbody><tr v-for="p in d.payments" :key="p.name" class="sp-payment"><td data-label="التاريخ">{{ date(p.posting_date) }}</td>
-                      <td data-label="المرجع"><bdi>{{ p.reference_no || p.name }}</bdi></td><td data-label="الطريقة">{{ state.boot.modes.find(m => m.value === p.mode_of_payment)?.label || p.mode_of_payment || '—' }}</td>
-                      <td data-label="المبلغ">{{ money(p.paid_amount || p.amount || 0) }}</td></tr></tbody>
+                      <td data-label="الدفعة"><bdi>{{ p.name }}</bdi><small v-if="p.reference_no && p.reference_no !== '—'" class="cl-sub"><bdi>{{ p.reference_no }}</bdi></small></td>
+                      <td data-label="الفاتورة"><template v-if="p.invoices?.length"><bdi v-for="doc in p.invoices" :key="doc.name" class="sp-pay-ref">{{ doc.bill_no || doc.name }}</bdi></template><span v-else class="muted">غير مخصّصة</span></td>
+                      <td data-label="الطريقة">{{ state.boot.modes.find(m => m.value === p.mode_of_payment)?.label || p.mode_of_payment || '—' }}</td>
+                      <td data-label="المبلغ">{{ money(p.paid_amount || p.amount || 0) }}</td>
+                      <td v-if="state.boot.role === 'manager'" class="sp-action"><button type="button" class="cl-btn sm" :aria-expanded="purchaseMenu?.row.key === p.name" :aria-label="'خيارات الدفعة ' + p.name" @click.stop="togglePurchaseMenu({ kind: 'payment', key: p.name, ref: p.reference_no }, $event)"><Icon name="more" :size="16"/>إجراءات</button></td></tr></tbody>
                   </table>
                 </div>
-                <div v-else-if="!history.length" class="muted cp-pad">{{ hf === 'all' ? 'لا تعامل بعد. سجّل أمر شراء أو فاتورة مورد.' : hf === 'open' ? 'لا فواتير مفتوحة.' : 'لا أوامر شراء مفتوحة.' }}</div>
+                <div v-else-if="!history.length" class="muted cp-pad">{{ hf === 'all' ? 'لا تعامل بعد. سجّل أمر شراء أو فاتورة مورد.' : hf === 'open' ? 'لا فواتير مفتوحة.' : hf === 'invoices' ? 'لا فواتير مسجّلة.' : 'لا أوامر شراء مسجّلة.' }}</div>
                 <div v-else class="cp-tbl-wrap"><table class="cl-table cp-tbl c4-tbl sp-tbl" aria-label="فواتير المورد وأوامر الشراء">
                   <colgroup><col class="sp-label-col"><col class="sp-state-col"><col class="sp-date-col"><col class="sp-money-col"><col class="sp-money-col"><col class="sp-action-col"></colgroup>
                   <thead><tr><th scope="col">البيان</th><th scope="col">الحالة</th><th scope="col">{{ hf === 'open' ? 'الاستحقاق' : hf === 'po' ? 'موعد الاستلام' : 'الموعد' }}</th><th scope="col">المبلغ</th><th scope="col">الباقي</th><th scope="col"><span class="sr-only">إجراء</span></th></tr></thead>
                   <tbody><tr v-for="x in history" :key="x.kind + x.key" class="sp-activity">
                     <th scope="row"><b>{{ x.what }}</b><span class="cl-sub">{{ x.kind === 'inv' ? 'فاتورة' : 'أمر شراء' }} <bdi>{{ x.ref || x.key }}</bdi> · {{ date(x.date) }}</span>
                       <a v-if="x.order" :href="'/atelier/?card=' + encodeURIComponent(x.order)" @click.exact.prevent="go('/?card=' + encodeURIComponent(x.order))" class="cp-final">{{ x.order_title || x.order }}</a></th>
-                    <td><span class="sp-state" :class="x.kind === 'po' ? 'warn' : x.left <= 0.005 ? 'ok' : x.late ? 'bad' : 'current'">{{ x.kind === 'po' ? (x.src.per_billed > 0 ? 'مفوتر جزئيًا' : 'بانتظار الفاتورة') : x.left <= 0.005 ? 'مدفوعة' : x.late ? 'متأخرة ' + x.late + ' يومًا' : 'مفتوحة' }}</span></td>
+                    <td><span class="sp-state" :class="x.kind === 'po' ? (x.src.per_billed >= 100 ? 'ok' : 'warn') : x.left <= 0.005 ? 'ok' : x.late ? 'bad' : 'current'">{{ x.kind === 'po' ? (x.src.per_billed >= 100 ? 'مفوتر' : x.src.per_billed > 0 ? 'مفوتر جزئيًا' : 'بانتظار الفاتورة') : x.left <= 0.005 ? 'مدفوعة' : x.late ? 'متأخرة ' + x.late + ' يومًا' : 'مفتوحة' }}</span></td>
                     <td :data-label="x.kind === 'po' ? 'موعد الاستلام' : 'الاستحقاق'"><template v-if="x.due && (x.kind === 'po' || x.left > 0.005)"><span v-if="x.kind === 'po'" class="sp-receive muted">استلام </span>{{ date(x.due) }}</template><span v-else class="muted">—</span></td>
                     <td data-label="المبلغ"><bdi>{{ fig(x.amount) }}</bdi></td>
                     <td data-label="الباقي"><bdi v-if="x.left > 0.005" class="bad">{{ fig(x.left) }}</bdi><span v-else-if="x.kind === 'inv'" class="ok">مدفوع</span><span v-else class="muted">—</span></td>
-                    <td v-if="x.kind === 'inv' && ((x.left > 0.005 && state.boot.can.payment) || state.boot.role === 'manager')" class="sp-action"><div class="btn-row sp-act-row">
-                      <button v-if="x.left > 0.005 && state.boot.can.payment" type="button" class="cl-btn sm" :aria-label="'دفع فاتورة ' + (x.ref || x.key)" @click="payInvoice(x.src)">دفع</button>
-                      <button v-if="state.boot.role === 'manager'" type="button" class="cl-btn sm icon" :aria-label="'خيارات الفاتورة ' + (x.ref || x.key)" :aria-expanded="invoiceMenu?.invoice.name === x.key" :aria-controls="invoiceMenu?.invoice.name === x.key ? 'sp-invoice-actions' : null" @click.stop="toggleInvoiceMenu(x.src, $event)"><Icon name="more" :size="16"/></button>
-                    </div></td>
-                    <td v-else-if="x.kind === 'po'" class="sp-action"><button type="button" class="cl-btn sm" @click="newInvoice(x.src)">{{ x.src.stock ? 'استلمت السلعة' : 'سجّل فاتورته' }}</button></td>
-                    <td v-else class="sp-action sp-action-empty"></td>
+                    <td class="sp-action" :class="{'sp-action-empty': x.kind === 'inv' && x.left <= 0.005 && state.boot.role !== 'manager'}">
+                      <div class="btn-row sp-act-row">
+                        <button v-if="x.kind === 'inv' && x.left > 0.005 && state.boot.can.payment" type="button" class="cl-btn sm" :aria-label="'دفع فاتورة ' + (x.ref || x.key)" @click="payInvoice(x.src)">دفع</button>
+                        <button v-if="x.kind === 'po' && x.src.per_billed < 100" type="button" class="cl-btn sm" @click="newInvoice(x.src)">{{ x.src.stock ? 'استلمت السلعة' : 'سجّل فاتورته' }}</button>
+                        <button v-if="state.boot.role === 'manager'" type="button" class="cl-btn sm sp-row-options" :aria-label="(x.kind === 'inv' ? 'خيارات الفاتورة ' : 'خيارات أمر الشراء ') + (x.ref || x.key)" :aria-expanded="purchaseMenu?.row.key === x.key"
+                          :aria-controls="purchaseMenu?.row.key === x.key ? 'sp-purchase-actions' : null" @click.stop="togglePurchaseMenu(x, $event)"><Icon name="more" :size="16"/><span>إجراءات</span></button>
+                      </div>
+                    </td>
                   </tr></tbody></table></div>
               </section>
             </div>
@@ -4707,15 +4780,16 @@ const SuppliersPage = {
       </div>
     </div>
     <Teleport to="body">
-      <div v-if="invoiceMenu" :key="invoiceMenu.invoice.name" ref="invoiceActions" id="sp-invoice-actions" class="cl-menu sp-invoice-menu" role="group" aria-label="إجراءات الفاتورة" @click.stop @keydown.esc.stop.prevent="dismissInvoiceMenu">
-        <button type="button" class="tm3-danger" @click="cancelInvoice(invoiceMenu.invoice)"><Icon name="x" :size="16"/>إلغاء الفاتورة</button>
+      <div v-if="purchaseMenu" :key="purchaseMenu.row.key" ref="purchaseActions" id="sp-purchase-actions" class="cl-menu sp-invoice-menu" role="group" aria-label="إجراءات التعامل" @click.stop @keydown.esc.stop.prevent="dismissPurchaseMenu">
+        <button v-if="purchaseMenu.row.kind !== 'payment'" type="button" @click="editPurchase(purchaseMenu.row)"><Icon name="edit" :size="16"/>{{ purchaseMenu.row.kind === 'po' ? 'تعديل أمر الشراء' : 'تعديل الفاتورة' }}</button>
+        <button type="button" class="tm3-danger" @click="cancelPurchase(purchaseMenu.row)"><Icon name="x" :size="16"/>{{ purchaseMenu.row.kind === 'po' ? 'إلغاء أمر الشراء' : purchaseMenu.row.kind === 'payment' ? 'إلغاء الدفعة' : 'إلغاء الفاتورة' }}</button>
       </div>
     </Teleport>
     <dialog v-if="form" ref="editor" class="sp-editor form2 aligned-form dialog-surface" :class="{compact: form.kind !== 'edit', wide: form.kind !== 'edit'}" aria-labelledby="sp-editor-title" :data-guide-window="form.kind === 'po' ? 'purchase-order' : form.kind === 'inv' ? 'purchase-invoice' : 'sp-editor-title'" @cancel.prevent="closeEditor" @click.self="closeEditor">
       <header class="sp-fh sh-head">
         <span class="pay-icon" aria-hidden="true"><Icon name="factory" :size="19"/></span>
-        <div class="sp-fh-t"><h2 id="sp-editor-title">{{ form.kind === 'edit' ? (form.name ? 'تعديل المورد' : 'مورد جديد') : form.kind === 'po' ? 'أمر شراء جديد' : form.receive ? 'استلام أمر الشراء ' + form.receive : 'فاتورة مورد' }}</h2>
-          <span v-if="form.kind !== 'edit'" class="sp-fh-sub">{{ d.supplier_name }}</span></div>
+        <div class="sp-fh-t"><h2 id="sp-editor-title">{{ form.kind === 'edit' ? (form.name ? 'تعديل المورد' : 'مورد جديد') : form.kind === 'po' ? (form.original ? 'تعديل أمر الشراء' : 'أمر شراء جديد') : form.original ? 'تعديل فاتورة المورد' : form.receive ? 'استلام أمر الشراء ' + form.receive : 'فاتورة مورد' }}</h2>
+          <span v-if="form.kind !== 'edit'" class="sp-fh-sub">{{ d.supplier_name }}<template v-if="form.original"> · <bdi>{{ form.original }}</bdi></template></span></div>
         <button type="button" class="cl-btn icon ghost" :disabled="!!busy" aria-label="إغلاق" @click="closeEditor"><Icon name="x" :size="18"/></button>
       </header>
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
@@ -4736,7 +4810,7 @@ const SuppliersPage = {
 
       <form v-else-if="form.kind === 'po'" class="cp-form sp-form-active" @submit.prevent="savePO">
         <div class="cp-form-grid">
-          <div v-if="!form.receive && !form.purchase_order" class="cl-fgroup"><span>ماذا اشتريت</span><div class="pay-methods" role="group" aria-label="ماذا اشتريت"><button type="button" :aria-pressed="form.mode === 'mat'" @click="setMode('mat')">مواد تدخل المخزون</button><button type="button" :aria-pressed="form.mode === 'svc'" @click="setMode('svc')">خدمة أو مصروف</button></div></div>
+          <div v-if="!form.original && !form.receive && !form.purchase_order" class="cl-fgroup"><span>ماذا اشتريت</span><div class="pay-methods" role="group" aria-label="ماذا اشتريت"><button type="button" :aria-pressed="form.mode === 'mat'" @click="setMode('mat')">مواد تدخل المخزون</button><button type="button" :aria-pressed="form.mode === 'svc'" @click="setMode('svc')">خدمة أو مصروف</button></div></div>
           <template v-if="form.mode === 'mat'">
             <label class="cl-fgroup"><span>موعد الاستلام</span><input class="input" type="date" v-model="form.schedule_date"></label>
             <div v-for="(l, k) in form.lines" :key="k" class="cl-fgroup sp-mat"><span>المادة {{ form.lines.length > 1 ? k + 1 : '' }}</span>
@@ -4749,18 +4823,20 @@ const SuppliersPage = {
             <label class="cl-fgroup"><span>ما نطلبه *</span><BuyField v-model="form.description" :supplier="d.name" autofocus placeholder="اكتب أو اختر مما اشتريناه منه" @pick="usedBuy" /></label>
             <label class="cl-fgroup"><span>المبلغ *</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="pay-currency" aria-hidden="true">دج</span></div></label>
             <label class="cl-fgroup"><span>موعد الاستلام</span><input class="input" type="date" v-model="form.schedule_date"></label>
-            <label class="cl-fgroup"><span>لأي طلب (تُحسب في ربحه)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
-          </template></div>
-        <div class="sp-ft sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'po' || (form.mode === 'mat' ? !(matTotal > 0) : !form.description.trim() || !(moneyValue(form.amount) >= 0.005))">إرسال أمر الشراء</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
+            <label class="cl-fgroup"><span>لأي طلب (تُحسب في ربحه)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in customerOrders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
+          </template>
+          <label v-if="form.original" class="cl-fgroup"><span>سبب التصحيح *</span><input class="input" maxlength="140" required v-model="form.reason"></label>
+        </div>
+        <div class="sp-ft sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'po' || (form.mode === 'mat' ? !(matTotal > 0) : !form.description.trim() || !(moneyValue(form.amount) >= 0.005))">{{ form.original ? 'حفظ التعديل' : 'إرسال أمر الشراء' }}</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
       </form>
       <form v-else class="cp-form sp-form-active" @submit.prevent="saveInvoice">
         <div class="cp-form-grid">
-          <div v-if="!form.receive && !form.purchase_order" class="cl-fgroup"><span>ماذا اشتريت</span><div class="pay-methods" role="group" aria-label="ماذا اشتريت"><button type="button" :aria-pressed="form.mode === 'mat'" @click="setMode('mat')">مواد تدخل المخزون</button><button type="button" :aria-pressed="form.mode === 'svc'" @click="setMode('svc')">خدمة أو مصروف</button></div></div>
+          <div v-if="!form.original && !form.receive && !form.purchase_order" class="cl-fgroup"><span>ماذا اشتريت</span><div class="pay-methods" role="group" aria-label="ماذا اشتريت"><button type="button" :aria-pressed="form.mode === 'mat'" @click="setMode('mat')">مواد تدخل المخزون</button><button type="button" :aria-pressed="form.mode === 'svc'" @click="setMode('svc')">خدمة أو مصروف</button></div></div>
           <template v-if="form.mode === 'mat'">
             <label class="cl-fgroup"><span>رقم فاتورته</span><input class="input" v-model="form.bill_no" dir="ltr"></label>
             <label class="cl-fgroup"><span>{{ form.receive ? 'تاريخ الاستلام' : 'التاريخ' }}</span><input class="input" type="date" v-model="form.date"></label>
             <div v-for="(l, k) in form.lines" :key="k" class="cl-fgroup sp-mat"><span>المادة {{ form.lines.length > 1 ? k + 1 : '' }}</span>
-            <MatLine :line="l" :mats="mats" :supplier="d.name" :removable="form.receive ? form.lines.length > 1 : matCanRemove(form.lines, l)" :reload="() => loadMats(true)" @remove="matRemoveLine(form.lines, k)" /></div>
+            <MatLine :line="l" :mats="mats" :supplier="d.name" :price-locked="form.price_locked" :removable="form.receive ? form.lines.length > 1 : matCanRemove(form.lines, l)" :reload="() => loadMats(true)" @remove="matRemoveLine(form.lines, k)" /></div>
           <div v-if="!form.receive" class="cl-fgroup"><span></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="form.lines.push(newLine())">+ مادة أخرى</button><button type="button" class="cl-link" @click="form.lines.push(newLine({ create: matNewCreate('') }))">+ مادة جديدة (ليست في المخزون بعد)</button></div></div>
             <div class="cl-fgroup"><span>TVA على الفاتورة</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="+form.tva === t" @click="form.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
             <div class="cl-fgroup"><span>ملخّص الفاتورة</span><dl class="pay-summary"><template v-if="+form.tva"><div><dt>خارج الرسم</dt><dd>{{ money(matNet) }}</dd></div><div><dt>TVA {{ form.tva }}% (قابلة للخصم)</dt><dd>{{ money(matTax) }}</dd></div></template><div class="pay-result"><dt>{{ +form.tva ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd>{{ money(matTotal) }}</dd></div></dl></div>
@@ -4770,19 +4846,26 @@ const SuppliersPage = {
             <template v-if="!form.purchase_order">
               <label class="cl-fgroup"><span>البيان *</span><BuyField v-model="form.description" :supplier="d.name" autofocus @pick="usedBuy($event); usedBuyAccount($event)" /></label>
               <label class="cl-fgroup"><span>المبلغ *</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="pay-currency" aria-hidden="true">دج</span></div></label>
-              <label class="cl-fgroup"><span>لأي طلب (اختياري)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
+              <label class="cl-fgroup"><span>لأي طلب (اختياري)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in customerOrders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
             </template>
-            <div v-else class="cl-fgroup"><span>أمر الشراء</span><span class="muted">{{ form.description }} · {{ money(form.amount) }}</span></div>
+            <template v-else>
+              <div class="cl-fgroup"><span>أمر الشراء</span><span class="muted">{{ form.description }}<template v-if="!form.original"> · {{ money(form.amount) }}</template></span></div>
+              <label v-if="form.original" class="cl-fgroup"><span>المبلغ *</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.amount" :readonly="form.price_locked"><span class="pay-currency" aria-hidden="true">دج</span></div></label>
+            </template>
             <label class="cl-fgroup"><span>رقم فاتورة المورد</span><input class="input" v-model="form.bill_no" dir="ltr" :autofocus="!!form.purchase_order"></label>
             <div v-if="!form.purchase_order && d.accounts.length" class="cl-fgroup"><span>يُحسب في التقارير تحت</span>
               <select v-if="form.pick_account" class="input" v-model="form.account"><option value="">المصاريف العامة</option><option v-for="a in d.accounts" :key="a.name" :value="a.name">{{ a.account_name }}</option></select>
               <p v-else class="stk-payres sp-acc"><b>{{ fixedAccount()?.account_name || 'المصاريف العامة' }}</b><span v-if="form.account && form.account === d.last_account" class="muted"> · آخر نوع استُعمل مع هذا المورد</span> <button type="button" class="cl-link" @click="form.pick_account = true">تغيير</button></p></div>
           </template>
+          <p v-if="form.price_locked" class="muted sp-mat-notice">السعر معتمد في أمر الشراء. لتصحيحه، ألغِ الفاتورة ثم عدّل أمر الشراء.</p>
           <div class="cl-fgroup sp-pay-first"><span>دفعت الآن</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.paid" placeholder="0"><span class="pay-currency" aria-hidden="true">دج</span></div></div>
           <div class="cl-fgroup"><span>الطريقة</span><div class="pay-methods" role="group" aria-label="طريقة الدفع"><button type="button" :aria-pressed="!(payAmount > 0)" @click="form.paid = ''; form.pay_mode = ''">آجل</button><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="payAmount > 0 && form.pay_mode === m.value" @click="pickPayMode(m.value)">{{ m.label }}</button></div></div>
           <div class="cl-fgroup"><span>أثر الدفع</span><p class="stk-payres"><template v-if="payAmount > 0">يخرج <b>{{ money(payAmount) }}</b></template><template v-else>لا يخرج شيء الآن</template><template v-if="invTotal - payAmount > 0.005"> · يبقى دين للمورد <b class="warn">{{ money(invTotal - payAmount) }}</b></template><template v-else-if="payAmount > 0"> · لا يبقى دين</template></p></div>
-          <label v-if="invTotal - payAmount > 0.005" class="cl-fgroup"><span>يُدفع قبل (اختياري)</span><input class="input" type="date" v-model="form.due_date"></label></div>
-        <div class="sp-ft sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'inv' || (form.mode === 'mat' ? !(matTotal > 0) : !form.purchase_order && (!form.description.trim() || !(moneyValue(form.amount) >= 0.005)))">{{ form.receive ? 'تسجيل الاستلام' : 'تسجيل الفاتورة' }}</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
+          <label v-if="invTotal - payAmount > 0.005" class="cl-fgroup"><span>يُدفع قبل (اختياري)</span><input class="input" type="date" v-model="form.due_date"></label>
+          <div v-if="form.original" class="cl-fgroup"><span>أثر التصحيح</span><p class="stk-payres">يُلغى القيد الأصلي ويُحفظ قيد مصحّح مرتبط به.</p></div>
+          <label v-if="form.original" class="cl-fgroup"><span>سبب التصحيح *</span><input class="input" maxlength="140" required v-model="form.reason"></label>
+        </div>
+        <div class="sp-ft sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'inv' || (form.mode === 'mat' ? !(matTotal > 0) : (!form.purchase_order && !form.description.trim()) || ((!form.purchase_order || form.original) && !(moneyValue(form.amount) >= 0.005)))">{{ form.original ? 'حفظ التعديل' : form.receive ? 'تسجيل الاستلام' : 'تسجيل الفاتورة' }}</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
       </form>
     </dialog>
   </div>`,
@@ -7776,10 +7859,15 @@ const StockPage = {
       if (same.length) return (w === "count" && !paper && same.length > 1 ? same[same.length - 1] : same[0]).name;
       return l[l.length - 1].name; };
     watch(sections, (l) => { if (way.value !== "all" && !l.some((x) => x.name === way.value)) way.value = "all"; }, { immediate: true });
-    const items = computed(() => (s.data?.items || []).filter((i) => i.item_name.toLowerCase().includes(q.value.trim().toLowerCase()) && (!onlyLow.value || i.low) && (way.value === "all" || secOf(i) === way.value)));
+    const matching = computed(() => {
+      const search = q.value.trim().toLowerCase();
+      return (s.data?.items || []).filter((i) => i.item_name.toLowerCase().includes(search) && (way.value === "all" || secOf(i) === way.value));
+    });
+    const lowMatching = computed(() => matching.value.filter((i) => i.low));
+    const items = computed(() => onlyLow.value ? lowMatching.value : matching.value);
     const secItems = (n) => (s.data?.items || []).filter((i) => secOf(i) === n);
     const sColor = (n) => secColor(sections.value, n);
-    const secValue = (n) => secItems(n).reduce((a, i) => a + (+i.value || 0), 0);
+    const sectionValue = computed(() => way.value === "all" ? null : secItems(way.value).reduce((a, i) => a + (+i.value || 0), 0));
     const folded = reactive({});
     const groups = computed(() => (way.value === "all" ? sections.value.map((x) => ({ name: x.name, head: true, items: items.value.filter((i) => secOf(i) === x.name) }))
       .filter((g) => g.items.length || (!q.value.trim() && !onlyLow.value)) : [{ name: way.value, head: false, items: items.value }]));
@@ -7818,12 +7906,19 @@ const StockPage = {
       if (w === "roll") return c.width > 0 && c.length > 0 ? `لفّة ${num(c.width)} × ${num(c.length)} م = ${num(+(c.width * c.length).toFixed(2))} م²` : "تُحسب بالمتر المربع";
       if (w === "bottle") return (INK_COLORS.find((x) => x[1].toLowerCase() === (c.color || "").toLowerCase()) || [""])[0] || "قارورة";
       return [c.kind, c.gsm ? num(c.gsm) + " غ" : "", c.size, c.pack && c.pack_qty ? `${c.pack} = ${num(c.pack_qty)} ${stockUnitLabel(i.uom)}` : stockUnitLabel(i.uom)].filter(Boolean).join(" · "); };
-    const qtySub = (i) => { const c = i.cfg || {}, w = wayOf(i), parts = [];
-      if (c.pack_qty > 0) { const left = openLeft(i), pw = w === "roll" ? "لفّة" : c.pack || "رزمة";
-        if (staleClosed(i)) parts.push(`≈ ${num(+(i.qty / c.pack_qty).toFixed(1))} ${pw} · صحّح عدد المغلقة من «جرد»`);
-        else parts.push(`${num(closedOf(i))} ${pw} مغلقة + المفتوحة ≈ ${qn(i, left)}${w === "roll" && c.width ? " (" + num(Math.floor(left / c.width)) + " م طولًا)" : ""}`); }
-      else if (w === "roll" && rollLen(i) !== null) parts.push(`≈ ${num(Math.floor(rollLen(i)))} م طولًا`);
-      return parts.join(" · "); };
+    const qtySub = (i) => {
+      if (i.qty <= 0) return "";
+      const c = i.cfg || {}, w = wayOf(i);
+      if (!canOpen(i)) return w === "roll" && rollLen(i) !== null ? `≈ ${num(Math.floor(rollLen(i)))} م طولًا` : "";
+      const word = packWord(i), left = openLeft(i), closed = closedOf(i), parts = [];
+      if (staleClosed(i)) return `≈ ${num(+(i.qty / c.pack_qty).toFixed(1))} ${word} · صحّح عدد المغلقة من «جرد»`;
+      if (closed) parts.push(`${num(closed)} ${word} مغلقة`);
+      if (hasOpenStock(i)) {
+        const length = w === "roll" && c.width ? ` (${num(Math.floor(left / c.width))} م طولًا)` : "";
+        parts.push(`المفتوحة ≈ ${qn(i, left)} ${stockUnitLabel(i.uom)}${length}`);
+      }
+      return parts.join(" · ");
+    };
     const packWord = (i) => (wayOf(i) === "roll" ? "لفّة" : i.cfg?.pack || "رزمة");
     const canOpen = (i) => (wayOf(i) === "roll" || wayOf(i) === "count") && i.cfg?.pack_qty > 0;
     // «+ شراء»: one supplier invoice with several materials; «دفعت الآن» = full, part or 0 (the rest stays owed)
@@ -7886,6 +7981,8 @@ const StockPage = {
     const closedOf = (i) => Math.max(0, Math.min(i.cfg?.closed || 0, i.cfg?.pack_qty ? Math.floor(i.qty / i.cfg.pack_qty) : 0));
     const tone = (i) => (i.qty <= 0 ? "t-out" : i.low ? "t-low" : "");
     const openLeft = (i) => Math.max(0, i.qty - closedOf(i) * (i.cfg?.pack_qty || 0));
+    const hasOpenStock = (i) => openLeft(i) > 1e-6;
+    const sealedStock = (i) => closedOf(i) > 0 && !hasOpenStock(i);
     const staleClosed = (i) => i.cfg?.pack_qty > 0 && openLeft(i) > i.cfg.pack_qty + 1e-6;
     const openPct = (i) => Math.max(0, Math.min(100, i.cfg?.pack_qty ? (openLeft(i) / i.cfg.pack_qty) * 100 : 0));
     const fitBottle = async (i) => { rowMenu.value = null; if (i.qty < 1) return toast("لا قارورة في المخزون — سجّل شراءً أولًا", "error");
@@ -7999,8 +8096,16 @@ const StockPage = {
       if (!(await ask(`إيقاف «${i.item_name}»؟ ستختفي من قائمة المواد وتبقى حركاتها في السجل.`, { ok: "إيقاف المادة", danger: true }))) return;
       try { await call("remove_material", { item_code: i.item_code }, true); toast("أُوقفت المادة"); await load(); } catch (e) { toast(e.message, "error"); }
     };
+    const stockCorrectionKind = (type) => ({ "Purchase Invoice": "purchase", "Stock Entry": "stock_issue", "Stock Reconciliation": "stock_count" })[type];
+    const correctStock = async (movement) => {
+      const item = selItem.value;
+      const kind = stockCorrectionKind(movement.voucher_type);
+      if (!item || !kind) return;
+      const result = await correctionReview(kind, movement.voucher_no, { item: kind === "purchase" ? item.item_code : undefined, subject: item.item_name });
+      if (result && !result.item && sel.value === item.item_code) await pick(item);
+    };
     const MOVE = { "Purchase Invoice": "شراء", "Stock Entry": "صرف", "Stock Reconciliation": "جرد" };
-    return { ...details, dialog, keepDialogFocus, selectMaterial, moneyValue, setBillDebt, countUnits, packNames, sColor, sections, secOf, secValue, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, modeLabel, saveBill, quickSupplierBill, closedOf, staleClosed, openLeft, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { ...details, dialog, keepDialogFocus, selectMaterial, moneyValue, setBillDebt, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -8021,13 +8126,23 @@ const StockPage = {
       <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل المخزون…</div>
       <div v-if="s.data" class="stk stk-grid catalog-grid" :class="{open: selItem, 'detail-open': detailOpen && selItem}">
         <section class="mn-card stk-card catalog-list" ref="catalogList" aria-labelledby="stock-list-title">
-          <div class="operations-panel-head"><h2 id="stock-list-title">المواد</h2><span class="muted">{{ items.length }} نتيجة</span></div>
+          <div class="operations-panel-head"><h2 id="stock-list-title">المواد</h2><div class="stock-results muted">
+            <span role="status">{{ items.length }} نتيجة</span>
+            <span v-if="s.data.can_value && sectionValue !== null">قيمة القسم <b>{{ money(sectionValue) }}</b></span>
+          </div></div>
           <div class="catalog-tools stock-tools">
-            <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المواد</span><input type="search" v-model="q" placeholder="ابحث عن مادة"></label>
-            <div class="operations-tabs stock-sections" role="tablist" aria-label="أقسام المخزون"><button type="button" role="tab" :aria-selected="way === 'all'" @click="way = 'all'">الكل <small>{{ s.data.items.length }}</small></button>
-        <button v-for="x in sections" :key="x.name" type="button" role="tab" :aria-selected="way === x.name" @click="way = x.name"><i class="stk-dot" :style="{background: sColor(x.name)}" aria-hidden="true"></i>{{ x.name }} <small>{{ wayCount(x.name) }}<template v-if="s.data.can_value && way === x.name"> · {{ money(secValue(x.name)) }}</template></small></button>
-        </div>
-            <button v-if="low.length || onlyLow" type="button" class="fchip late stock-low-filter" :aria-pressed="onlyLow" @click="onlyLow = !onlyLow">ينقص قريبًا<b class="num">{{ low.length }}</b><span v-if="onlyLow" class="fchip-x" aria-hidden="true">×</span></button>
+            <div class="stock-search-row">
+              <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المواد</span><input type="search" v-model="q" placeholder="ابحث عن مادة"></label>
+              <button type="button" class="cl-btn stock-low-filter" :aria-pressed="onlyLow" :disabled="!onlyLow && !lowMatching.length" @click="onlyLow = !onlyLow">
+                <Icon name="alert" :size="15"/>تحت الحد الأدنى <b class="num">{{ lowMatching.length }}</b>
+              </button>
+            </div>
+            <div class="stock-sections" role="group" aria-label="أقسام المخزون">
+              <button type="button" :aria-pressed="way === 'all'" @click="way = 'all'">الكل <small>{{ s.data.items.length }}</small></button>
+              <button v-for="x in sections" :key="x.name" type="button" :aria-pressed="way === x.name" @click="way = x.name">
+                <i class="stk-dot" :style="{background: sColor(x.name)}" aria-hidden="true"></i><span>{{ x.name }}</span><small>{{ wayCount(x.name) }}</small>
+              </button>
+            </div>
           </div>
           <table class="cl-table stk-table"><thead><tr><th>{{ tabWay === 'bottle' ? 'اللون' : tabWay === 'roll' ? 'اللفّة' : tabWay === 'count' && way === sections[0].name ? 'الورق' : 'المادة' }}</th><th>المتوفر</th><th class="n">الحد الأدنى</th><th v-if="s.data.can_value" class="n">القيمة</th><th class="n"><span class="sr-only">إجراء</span></th></tr></thead>
         <tbody><template v-for="(g, gi) in groups" :key="g.name"><tr v-if="g.head && gi > 0" class="stk-gap" aria-hidden="true"><td :colspan="s.data.can_value ? 5 : 4"></td></tr><tr v-if="g.head" class="stk-sec" tabindex="0" :aria-expanded="!folded[g.name]" @click="folded[g.name] = !folded[g.name]" @keydown.enter="folded[g.name] = !folded[g.name]">
@@ -8035,10 +8150,10 @@ const StockPage = {
           <tr v-if="g.head && !folded[g.name] && !g.items.length" class="stk-none"><td :colspan="s.data.can_value ? 5 : 4">لا مواد في هذا القسم</td></tr>
           <template v-if="!folded[g.name]"><tr v-for="i in g.items" :key="i.item_code" :class="{low: i.low, sel: sel === i.item_code}" class="stk-row stk-item" @click="selectMaterial(i)">
           <td><button type="button" class="catalog-item" :data-item="i.item_code" @click.stop="selectMaterial(i)"><i v-if="i.cfg && i.cfg.color" class="stk-ink" :style="{background: i.cfg.color}"></i>{{ i.item_name }}<span class="stk-how" aria-hidden="true">{{ STOCK_WAYS[wayOf(i)].label }}</span></button><span class="m stk-sub">{{ subOf(i) }}</span></td>
-          <td data-caption="المتوفر"><div class="stk-lvl"><span v-if="canOpen(i)" class="stk-packs" :class="tone(i)" aria-hidden="true"><i v-for="k in Math.min(6, closedOf(i))" :key="k" class="pk"></i><b v-if="closedOf(i) > 6" class="m">+{{ closedOf(i) - 6 }}</b><i class="pk open"><u :style="{height: openPct(i) + '%'}"></u></i></span>
-            <span v-else-if="wayOf(i) === 'bottle'" class="stk-packs" :class="tone(i)" aria-hidden="true"><i v-for="k in Math.min(6, Math.floor(i.qty))" :key="k" class="pk"></i><b v-if="i.qty > 6" class="m">+{{ Math.floor(i.qty) - 6 }}</b><i v-if="!(i.qty >= 1)" class="pk open"></i></span>
-            <span v-else class="stk-meter" :class="tone(i)" aria-hidden="true"><i :style="{width: level(i) + '%'}"></i></span><span class="stk-qv"><b class="stk-qty" :class="{bad: i.low}">{{ qn(i, i.qty) }} <small>{{ stockUnitLabel(i.uom) }}</small></b><span v-if="qtySub(i)" class="m stk-pk">{{ qtySub(i) }}</span></span></div></td>
-          <td data-caption="الحد الأدنى" class="n"><span class="m">{{ i.safety_stock ? qn(i, i.safety_stock) + ' ' + stockUnitLabel(i.uom) : '—' }}</span></td>
+          <td data-caption="المتوفر"><div class="stk-lvl"><span v-if="canOpen(i)" class="stk-packs" aria-hidden="true"><i v-for="k in Math.min(6, closedOf(i))" :key="k" class="pk"></i><b v-if="closedOf(i) > 6" class="m">+{{ closedOf(i) - 6 }}</b><i v-if="hasOpenStock(i) || !closedOf(i)" class="pk open"><u :style="{height: openPct(i) + '%'}"></u></i></span>
+            <span v-else-if="wayOf(i) === 'bottle'" class="stk-packs" aria-hidden="true"><i v-for="k in Math.min(6, Math.floor(i.qty))" :key="k" class="pk"></i><b v-if="i.qty > 6" class="m">+{{ Math.floor(i.qty) - 6 }}</b><i v-if="!(i.qty >= 1)" class="pk open"></i></span>
+            <span v-else class="stk-meter" :class="tone(i)" aria-hidden="true"><i :style="{width: level(i) + '%'}"></i></span><span class="stk-qv"><b class="stk-qty">{{ qn(i, i.qty) }} <small>{{ stockUnitLabel(i.uom) }}</small></b><span v-if="qtySub(i)" class="m stk-pk">{{ qtySub(i) }}</span></span></div></td>
+          <td data-caption="الحد الأدنى" class="n"><div class="stock-limit-cell"><span class="m">{{ i.safety_stock ? qn(i, i.safety_stock) + ' ' + stockUnitLabel(i.uom) : '—' }}</span><span v-if="i.low" class="stock-limit-note">تحت الحد الأدنى</span></div></td>
           <td data-caption="القيمة" v-if="s.data.can_value" class="n money">{{ money(i.value) }}</td>
           <td data-actions class="n" @click.stop><div class="btn-row stk-acts">
             <button v-if="wayOf(i) === 'bottle' && s.data.can_issue" type="button" class="cl-btn sm stk-act" :disabled="i.qty < 1" @click="fitBottle(i)">ركّبت قارورة</button>
@@ -8055,8 +8170,9 @@ const StockPage = {
         <div class="stk-sh"><h2 id="stock-detail-title">{{ selItem.item_name }}</h2><span class="stk-how">{{ STOCK_WAYS[wayOf(selItem)].label }}</span></div>
         <button v-if="s.data.can_buy" type="button" class="cl-link stk-edit-detail" @click="open('edit', selItem)">تعديل المادة</button>
         <span v-if="ledger && ledger.last_buy" class="m stk-small">آخر شراء {{ date(ledger.last_buy.posting_date) }}<template v-if="ledger.last_buy.rate != null"> · {{ money(ledger.last_buy.rate) }} لكل {{ ledger.last_buy.conversion_factor > 1 ? stockUnitLabel(ledger.last_buy.uom) : stockUnitLabel(selItem.uom) }}<template v-if="ledger.last_buy.conversion_factor > 1 && ledger.last_buy.stock_rate"> ({{ money(ledger.last_buy.stock_rate) }} لكل {{ stockUnitLabel(selItem.uom) }})</template></template> · {{ ledger.last_buy.supplier_name }}</span>
-        <div v-if="canOpen(selItem)" class="stk-big"><span class="stk-gauge"><u :style="{height: openPct(selItem) + '%'}"></u></span>
-          <div><b>{{ qn(selItem, selItem.qty) }} {{ stockUnitLabel(selItem.uom) }}</b><span>{{ staleClosed(selItem) ? 'صحّح عدد ال' + packWord(selItem) + ' المغلقة من «جرد»' : closedOf(selItem) + ' ' + packWord(selItem) + ' مغلقة + المفتوحة ≈ ' + qn(selItem, openLeft(selItem)) }}</span></div></div>
+        <div v-if="canOpen(selItem)" class="stk-big"><span class="stk-gauge" :class="{sealed: sealedStock(selItem)}" aria-hidden="true"><u :style="{height: (sealedStock(selItem) ? 100 : openPct(selItem)) + '%'}"></u></span>
+          <div><b>{{ qn(selItem, selItem.qty) }} {{ stockUnitLabel(selItem.uom) }}</b><span v-if="qtySub(selItem)">{{ qtySub(selItem) }}</span></div></div>
+        <div v-if="selItem.low" class="stock-detail-limit"><span class="stock-limit-note">تحت الحد الأدنى</span><span>{{ qn(selItem, selItem.safety_stock) }} {{ stockUnitLabel(selItem.uom) }}</span></div>
         <div class="stk-facts"><div v-if="!canOpen(selItem)"><span>المتوفر</span><b>{{ qn(selItem, selItem.qty) }} {{ stockUnitLabel(selItem.uom) }}</b></div>
           <div><span>يكفي لـ</span><b>{{ ledger && !ledger.error ? lasts(selItem) : '…' }}</b></div>
           <div><span>استُهلك هذا الشهر</span><b>{{ ledger && !ledger.error ? qn(selItem, ledger.month_used) + ' ' + stockUnitLabel(selItem.uom) : '…' }}</b></div>
@@ -8069,11 +8185,12 @@ const StockPage = {
           <div v-for="(o, k) in selItem.cfg.opens.slice().reverse().slice(0, 5)" :key="k"><span class="m">{{ date(o.date) }}</span><span>{{ packWord(selItem) }} · استُهلكت {{ qn(selItem, o.size) }} {{ stockUnitLabel(selItem.uom) }}</span>
             <span :class="o.gap > 0.01 ? 'bad' : 'm'">{{ o.gap > 0.01 ? 'منها تالف ' + qn(selItem, o.gap) : o.gap < -0.01 ? 'أقل من المسجّل بـ ' + qn(selItem, -o.gap) : 'مطابق' }}</span></div></div>
         <div v-if="!ledger" class="m stk-small">جارٍ التحميل…</div><div v-else-if="ledger.error" class="alert error operations-error" role="alert">{{ ledger.error }} <button type="button" class="cl-btn sm" @click="pick(selItem)">إعادة المحاولة</button></div>
-        <table v-else class="cl-table stk-led"><thead><tr><th>التاريخ</th><th>الحركة</th><th class="n">الكمية</th><th class="n">الرصيد</th></tr></thead>
+        <table v-else class="cl-table stk-led"><thead><tr><th>التاريخ</th><th>الحركة</th><th class="n">الكمية</th><th class="n">الرصيد</th><th v-if="state.boot.role === 'manager'"><span class="sr-only">إجراء</span></th></tr></thead>
           <tbody><tr v-for="(m, k) in ledger.rows" :key="k"><td class="m">{{ date(m.posting_date) }}</td>
             <td><span class="stk-tag" :class="MOVE_TAG[m.voucher_type]">{{ MOVE[m.voucher_type] || m.voucher_type }}</span> <a v-if="m.order" class="cl-link" href="#" @click.prevent="go('/?card=' + encodeURIComponent(m.order))">{{ m.order_title }}</a><span v-else-if="m.note" class="m">{{ m.note }}</span></td>
-            <td class="n" dir="ltr" :class="m.voucher_type === 'Stock Reconciliation' ? '' : m.actual_qty < 0 ? 'stk-minus' : 'stk-plus'">{{ (m.actual_qty < 0 ? '−' : '+') + qn(selItem, Math.abs(m.actual_qty)) }}</td><td class="n">{{ qn(selItem, m.qty_after_transaction) }}</td></tr>
-            <tr v-if="!ledger.rows.length"><td colspan="4" class="m" style="text-align:center">لا حركات بعد.</td></tr></tbody></table>
+            <td class="n" dir="ltr" :class="m.voucher_type === 'Stock Reconciliation' ? '' : m.actual_qty < 0 ? 'stk-minus' : 'stk-plus'">{{ (m.actual_qty < 0 ? '−' : '+') + qn(selItem, Math.abs(m.actual_qty)) }}</td><td class="n">{{ qn(selItem, m.qty_after_transaction) }}</td>
+            <td v-if="state.boot.role === 'manager'"><button v-if="stockCorrectionKind(m.voucher_type)" type="button" class="cl-link" :aria-label="'تصحيح ' + m.voucher_no" @click="correctStock(m)">تصحيح</button></td></tr>
+            <tr v-if="!ledger.rows.length"><td :colspan="state.boot.role === 'manager' ? 5 : 4" class="m" style="text-align:center">لا حركات بعد.</td></tr></tbody></table>
       </aside></div>
 
     </div>
@@ -8235,6 +8352,105 @@ const AskLayer = {
     </form></dialog>`,
 };
 
+const CORRECTION_TITLES = {
+  purchase: "تصحيح فاتورة مورد", sale: "تصحيح بون طلب", delivery: "تصحيح تسليم",
+  sales_invoice: "تصحيح فاتورة عميل", delivery_note: "تصحيح بون تسليم",
+  stock_issue: "تصحيح صرف مادة", stock_count: "تصحيح جرد", payment: "تصحيح دفعة", expense: "تصحيح مصروف",
+};
+const correctionReview = (kind, name, details = {}) => new Promise((resolve) => {
+  if (state.correction) { resolve(false); return; }
+  state.correction = { kind, name, ...details, resolve };
+});
+const CorrectionSheet = {
+  props: ["request"], components: { Icon, BeforeAfterTable },
+  setup(props) {
+    const dialog = ref(null), review = ref(null), choices = ref({}), reason = ref(""), error = ref("");
+    const loading = ref(true), saving = ref(false), cancelOrder = ref(false), stopItem = ref(false), restoreStock = ref(false);
+    const request = props.request, title = CORRECTION_TITLES[request.kind];
+    const options = computed(() => ({
+      ...(request.column ? { column: request.column } : {}),
+      ...(cancelOrder.value ? { purchase_order: true } : {}),
+      ...(stopItem.value ? { item: request.item } : {}),
+      ...(restoreStock.value ? { stock: true } : {}),
+    }));
+    const format = (value, unit) => unit === "money" ? money(value) : unit ? num(value) + " " + stockUnitLabel(unit) : value;
+    const rows = computed(() => (review.value?.rows || []).map((row) => ({
+      label: row.label, before: format(row.before, row.unit), after: format(row.after, row.unit),
+      afterClass: row.after === "ملغى" || row.after === "موقوفة" ? "bad" : "",
+    })));
+    let generation = 0, trigger;
+    const preview = async () => {
+      const id = ++generation, data = JSON.stringify(options.value);
+      review.value = null; loading.value = true; error.value = "";
+      try {
+        const result = await call("correction_preview", { kind: request.kind, name: request.name, options: data });
+        if (generation !== id) return;
+        review.value = result;
+        choices.value = result.can;
+      } catch (e) {
+        if (generation === id) error.value = e.message;
+      } finally {
+        if (generation === id) loading.value = false;
+      }
+    };
+    watch(options, preview);
+    onMounted(() => {
+      trigger = document.activeElement;
+      dialog.value.showModal();
+      preview();
+    });
+    const close = (result = false) => {
+      ++generation;
+      dialog.value?.close();
+      state.correction = null;
+      trigger?.focus({ preventScroll: true });
+      request.resolve(result);
+    };
+    const dismiss = () => { if (!saving.value) close(); };
+    const apply = async () => {
+      if (!review.value || loading.value || saving.value || !reason.value.trim()) return;
+      saving.value = true; error.value = "";
+      try {
+        const result = await call("reverse_mistaken_record", { kind: request.kind, name: request.name, token: review.value.token,
+          options: JSON.stringify(options.value), reason: reason.value.trim() }, true);
+        state.rev++;
+        toast("تم تصحيح العملية");
+        close(result);
+      } catch (e) { error.value = e.message; review.value = null; }
+      finally { saving.value = false; }
+    };
+    return { dialog, request, title, rows, review, choices, reason, error, loading, saving, cancelOrder, stopItem, restoreStock, dismiss, preview, apply };
+  },
+  template: `
+    <dialog ref="dialog" class="form2 aligned-form dialog-surface ask-dialog ask-comparison-dialog correction-dialog" aria-labelledby="correction-title"
+      @cancel.prevent="dismiss" @click.self="dismiss">
+      <form @submit.prevent="apply">
+        <header class="sh-head ask-h">
+          <span class="ask-ic bad" aria-hidden="true"><Icon name="back" :size="18"/></span>
+          <div class="ask-comparison-title"><h2 id="correction-title">{{ title }}</h2><small><bdi>{{ request.name }}</bdi><template v-if="request.subject"> · {{ request.subject }}</template></small></div>
+          <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="saving" @click="dismiss"><Icon name="x" :size="18"/></button>
+        </header>
+        <div class="dialog-message">
+          <p class="muted">راجع الأثر قبل عكس القيود التي سُجّلت بالخطأ.</p>
+          <fieldset v-if="choices.purchase_order || choices.stock || request.item" class="correction-choices" :disabled="saving">
+            <legend>المستندات المرتبطة</legend>
+            <label v-if="choices.purchase_order"><input type="checkbox" v-model="cancelOrder" @change="!cancelOrder && (stopItem = false)"> إلغاء أمر الشراء المرتبط أيضًا</label>
+            <label v-if="request.item"><input type="checkbox" v-model="stopItem" :disabled="choices.purchase_order && !cancelOrder"> إيقاف المادة بعد التصحيح</label>
+            <label v-if="choices.stock"><input type="checkbox" v-model="restoreStock"> عكس صرف المواد المسجّل بالخطأ</label>
+          </fieldset>
+          <p v-if="loading" role="status" class="muted">جارٍ حساب الأثر…</p>
+          <div v-if="error" role="alert" class="alert error">{{ error }} <button type="button" class="cl-link" @click="preview">أعد المعاينة</button></div>
+          <BeforeAfterTable v-if="review" :rows="rows" labelled-by="correction-title"/>
+          <label v-if="review || saving" class="cl-fgroup"><span>سبب التصحيح *</span><input class="input" maxlength="140" v-model="reason" :disabled="saving" required></label>
+        </div>
+        <footer class="sh-foot btn-row">
+          <button type="submit" class="cl-btn r3-dng" :disabled="!review || loading || saving || !reason.trim()">{{ saving ? 'جارٍ التصحيح…' : 'تأكيد التصحيح' }}</button>
+          <button type="button" class="cl-btn" :disabled="saving" @click="dismiss">تراجع</button>
+        </footer>
+      </form>
+    </dialog>`,
+};
+
 // ------------------------------------------------------------------ «الرئيسية» (the manager's first screen)
 const TodayPage = {
   components: { Icon },
@@ -8372,7 +8588,7 @@ const TodayPage = {
 };
 
 const App = {
-  components: { ContextGuide, AskLayer, TodayPage, ProjectsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { ContextGuide, AskLayer, CorrectionSheet, TodayPage, ProjectsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const loadBoot = async () => {
@@ -8497,6 +8713,7 @@ const App = {
     <OutsourceSheet v-if="state.sheet && state.sheet.type==='outsource'" :opts="state.sheet"/>
     <CollectSheet v-if="state.sheet && state.sheet.type==='collect'" :key="state.sheet.order" :opts="state.sheet"/>
     <SupplierPaySheet v-if="state.sheet && state.sheet.type==='spay'" :key="state.sheet.invoice" :opts="state.sheet"/>
+    <CorrectionSheet v-if="state.correction" :request="state.correction"/>
     <CancelSheet v-if="state.sheet && state.sheet.type==='cancel'" :key="'cx' + state.sheet.order" :opts="state.sheet"/>
     <ReturnSheet v-if="state.sheet && state.sheet.type==='return'" :key="'rt' + state.sheet.order" :opts="state.sheet"/>
     <div v-if="state.palette" class="overlay pal-ov" role="dialog" aria-modal="true" aria-label="بحث" data-guide-window="search-palette" @click.self="state.palette = false"><div class="pal-box form2 dialog-surface"><header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="search" :size="19"/></span><h2>بحث</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق البحث" @click="state.palette = false"><Icon name="x" :size="18"/></button></header><div class="dialog-message"><SearchBox :in-palette="true"/></div></div></div>
