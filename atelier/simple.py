@@ -2838,6 +2838,16 @@ def supplier2(name):
 	items = frappe.db.sql("""select pii.item_name, coalesce(pii.description, pii.item_name) what, sum(pii.qty) qty, sum(pii.base_net_amount) amount, max(pi.posting_date) last
 		from `tabPurchase Invoice Item` pii join `tabPurchase Invoice` pi on pi.name=pii.parent where pi.supplier=%s and pi.docstatus=1
 		group by what order by amount desc limit 30""", name, as_dict=True)
+	ext = production._external_item()
+	if orders:
+		lines = frappe.db.sql("""select name, parent, item_code, item_name, uom, qty, received_qty, rate from `tabPurchase Order Item`
+			where parent in %s and item_code != %s order by idx""", [[o.name for o in orders], ext], as_dict=True)
+		for o in orders:
+			o.lines = [{"po_detail": l.name, "item_code": l.item_code, "item_name": l.item_name, "uom": l.uom, "ordered": flt(l.qty),
+				"left": max(0, flt(l.qty) - flt(l.received_qty)), "rate": flt(l.rate)} for l in lines if l.parent == o.name]
+			o.stock = bool(o.lines)
+	last_account = frappe.db.sql("""select i.expense_account from `tabPurchase Invoice Item` i join `tabPurchase Invoice` d on d.name=i.parent
+		where d.supplier=%s and d.docstatus=1 and i.item_code=%s and ifnull(i.expense_account, '')!='' order by d.posting_date desc, d.creation desc limit 1""", (name, ext))
 	for i in invoices:
 		i.late = max(0, (frappe.utils.getdate(nowdate()) - frappe.utils.getdate(i.due_date)).days) if i.due_date and flt(i.outstanding_amount) > 0.005 else 0
 	titles = dict(frappe.db.sql("select name, atelier_subject from `tabSales Order` where name in %s",
@@ -2853,7 +2863,9 @@ def supplier2(name):
 		"owe": sum(flt(i.outstanding_amount) for i in invoices), "invoices": invoices, "orders": orders, "items": items, "payments": payments,
 		"year_paid": sum(flt(p.paid_amount) for p in payments if str(p.posting_date) >= year),
 		"year_bought": sum(flt(i.grand_total) for i in invoices if str(i.posting_date) >= year),
-		"can_edit": bool(frappe.has_permission("Supplier", "write", s)), "accounts": api.expense_options()["accounts"] if api._can("Journal Entry", "create") else [],
+		"can_edit": bool(frappe.has_permission("Supplier", "write", s)), "accounts": api.expense_options()["accounts"] if api._can("Journal Entry", "create") else [], "last_account": last_account[0][0] if last_account else None,
+		"last_kind": "svc" if (frappe.db.sql("""select i.item_code from `tabPurchase Invoice Item` i join `tabPurchase Invoice` d on d.name=i.parent
+			where d.supplier=%s and d.docstatus=1 order by d.posting_date desc, d.creation desc limit 1""", name) or [[None]])[0][0] == ext else "mat",
 		"open_orders": frappe.get_list("Sales Order", filters={"docstatus": ["<", 2], "project": ["is", "set"], "status": ["not in", ["Closed", "Completed"]]},
 			fields=["name", "atelier_subject", "customer_name"], order_by="creation desc", limit=80)}
 
@@ -2910,12 +2922,12 @@ def supplier_buys(supplier):
 	if not (frappe.has_permission("Purchase Order", "read") or api._can("Purchase Invoice")):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	rows = frappe.db.sql("""
-		select i.description, i.amount, d.transaction_date as day, d.creation from `tabPurchase Order Item` i
-			join `tabPurchase Order` d on d.name = i.parent where d.supplier = %(s)s and d.docstatus = 1
+		select i.description, i.amount, d.transaction_date as day, d.creation, null as account from `tabPurchase Order Item` i
+			join `tabPurchase Order` d on d.name = i.parent where d.supplier = %(s)s and d.docstatus = 1 and i.item_code = %(x)s
 		union all
-		select i.description, i.amount, d.posting_date as day, d.creation from `tabPurchase Invoice Item` i
-			join `tabPurchase Invoice` d on d.name = i.parent where d.supplier = %(s)s and d.docstatus = 1 and d.is_return = 0
-		order by creation desc limit 400""", {"s": supplier}, as_dict=True)
+		select i.description, i.amount, d.posting_date as day, d.creation, i.expense_account as account from `tabPurchase Invoice Item` i
+			join `tabPurchase Invoice` d on d.name = i.parent where d.supplier = %(s)s and d.docstatus = 1 and d.is_return = 0 and i.item_code = %(x)s
+		order by creation desc limit 400""", {"s": supplier, "x": production._external_item()}, as_dict=True)
 	hidden, out = _buys_hidden(supplier), {}
 	for r in rows:
 		text = " ".join(frappe.utils.strip_html(r.description or "").split())
@@ -2923,8 +2935,9 @@ def supplier_buys(supplier):
 		if not text or key in hidden:
 			continue
 		if key not in out:
-			out[key] = {"description": text, "amount": flt(r.amount), "date": str(r.day), "n": 0}
+			out[key] = {"description": text, "amount": flt(r.amount), "date": str(r.day), "n": 0, "account": None}
 		out[key]["n"] += 1
+		out[key]["account"] = out[key]["account"] or r.account
 	return list(out.values())[:40]
 
 
@@ -2956,7 +2969,7 @@ def create_purchase_order(supplier, description, amount, order=None, schedule_da
 
 
 @frappe.whitelist(methods=["POST"])
-def create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None):
+def create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None):
 	"""A supplier invoice: from one of its purchase orders, or direct with an expense type."""
 	_need_buying()
 	if not frappe.has_permission("Purchase Invoice", "create"):
@@ -2974,8 +2987,17 @@ def create_supplier_invoice(supplier, description, amount, account=None, order=N
 	pi.bill_no = (bill_no or "").strip() or None
 	if due_date:
 		pi.due_date = due_date
+	pay = api._amount(paid) if paid not in (None, "") else 0
+	if pay < 0:
+		frappe.throw(_("المبلغ المدفوع لا يكون سالبًا"))
+	if pay > 0:
+		api._require_payment_mode(mode)
 	pi.insert()
+	if pay > flt(pi.grand_total) + 0.005:
+		frappe.throw(_("المبلغ المدفوع أكبر من قيمة الفاتورة"))
 	pi.submit()
+	if pay > 0.005:
+		pay_supplier(pi.name, mode, min(pay, flt(pi.grand_total)))
 	return pi.name
 
 

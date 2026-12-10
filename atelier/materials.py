@@ -888,21 +888,8 @@ def deductible_tva_account(company):
 		frappe.db.get_value("Account", {"company": company, "account_type": "Tax", "root_type": "Asset", "is_group": 0})
 
 
-@frappe.whitelist(methods=["POST"])
-def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=0):
-	"""One supplier invoice with several materials, each in its roll / ream / unit; «دفعت الآن» pays it in full,
-	in part or not at all (the rest stays owed to the supplier)."""
-	_need("Purchase Invoice")
-	if paid in (None, ""):
-		frappe.throw(_("أدخل المبلغ المدفوع أو اختر الشراء الآجل"))
-	pay = api._amount(paid)
-	if pay < 0:
-		frappe.throw(_("المبلغ المدفوع لا يكون سالبًا"))
-	if pay > 0:
-		api._require_payment_mode(mode)
-	if not supplier or not frappe.db.exists("Supplier", supplier):
-		frappe.throw(_("اختر المورد"))
-	company, store = api._company(), store_for(api._company())
+def _material_rows(lines, store):
+	"""Stock lines [{item_code, qty, rate, uom}] → invoice / order rows in their roll / ream / unit."""
 	rows, packs = [], []
 	for l in frappe.parse_json(lines) or []:
 		if not l.get("item_code") or flt(l.get("qty")) <= 0:
@@ -927,6 +914,87 @@ def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, m
 		rows.append(row)
 	if not rows:
 		frappe.throw(_("أضف مادة واحدة على الأقل"))
+	return rows, packs
+
+
+def _way(family, uom):
+	return family if family in FAMILIES else "roll" if uom in ("م²", "m²", "m2") else "count"
+
+
+@frappe.whitelist()
+def supplier_materials(supplier):
+	"""Materials for the supplier's purchase windows: the ones bought from this supplier first (last price per roll /
+	ream / unit and its date), then all the others. Each with its purchase unit and what is in stock now."""
+	if not (frappe.has_permission("Purchase Order", "create") or frappe.has_permission("Purchase Invoice", "create")):
+		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+	fam = ", item.atelier_family" if _has("atelier_family") else ""
+	cfg = ", item.atelier_packs" if _has("atelier_packs") else ""
+	items = frappe.db.sql(f"""select item.name item_code, item.item_name, item.stock_uom uom{fam}{cfg},
+		(select sum(actual_qty) from tabBin b where b.item_code=item.name) qty
+		from tabItem item where item.is_stock_item=1 and item.disabled=0 order by item.item_name""", as_dict=True)
+	last = {}
+	for r in frappe.db.sql("""select i.item_code, i.rate, i.uom, d.posting_date day from `tabPurchase Invoice Item` i
+		join `tabPurchase Invoice` d on d.name=i.parent where d.supplier=%s and d.docstatus=1 and d.is_return=0
+		order by d.posting_date desc, d.creation desc limit 500""", supplier, as_dict=True):
+		last.setdefault(r.item_code, r)
+	out = []
+	for i in items:
+		c = material_cfg(i.get("atelier_packs"))
+		w = _way(i.get("atelier_family"), i.uom)
+		pack = {"name": "لفّة" if w == "roll" else c["pack"] or "رزمة", "qty": c["pack_qty"]} if w in ("roll", "count") and c["pack_qty"] > 0 else None
+		b = last.get(i.item_code)
+		out.append({"item_code": i.item_code, "item_name": i.item_name, "uom": i.uom, "qty": flt(i.qty), "pack": pack,
+			"last": {"rate": flt(b.rate), "uom": b.uom, "date": str(b.day)} if b else None})
+	bought = sorted([x for x in out if x["last"]], key=lambda x: x["last"]["date"], reverse=True)
+	return bought + [x for x in out if not x["last"]]
+
+
+@frappe.whitelist(methods=["POST"])
+def create_material_po(supplier, lines, schedule_date=None):
+	"""A purchase order for materials: nothing enters the stock yet; it enters when the goods are received."""
+	_need("Purchase Order")
+	if not supplier or not frappe.db.exists("Supplier", supplier):
+		frappe.throw(_("اختر المورد"))
+	company, store = api._company(), store_for(api._company())
+	day = max(str(schedule_date or nowdate()), nowdate())
+	rows, _packs = _material_rows(lines, store)
+	for r in rows:
+		r["schedule_date"] = day
+	po = frappe.get_doc({"doctype": "Purchase Order", "supplier": supplier, "company": company, "transaction_date": nowdate(),
+		"schedule_date": day, "set_warehouse": store, "items": rows})
+	po.insert()
+	po.submit()
+	return po.name
+
+
+@frappe.whitelist(methods=["POST"])
+def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=0, purchase_order=None):
+	"""One supplier invoice with several materials, each in its roll / ream / unit; «دفعت الآن» pays it in full,
+	in part or not at all (the rest stays owed to the supplier)."""
+	_need("Purchase Invoice")
+	if paid in (None, ""):
+		frappe.throw(_("أدخل المبلغ المدفوع أو اختر الشراء الآجل"))
+	pay = api._amount(paid)
+	if pay < 0:
+		frappe.throw(_("المبلغ المدفوع لا يكون سالبًا"))
+	if pay > 0:
+		api._require_payment_mode(mode)
+	if not supplier or not frappe.db.exists("Supplier", supplier):
+		frappe.throw(_("اختر المورد"))
+	company, store = api._company(), store_for(api._company())
+	rows, packs = _material_rows(lines, store)
+	if purchase_order:  # receiving a purchase order: each line points to its order line, so the order knows what arrived
+		po = frappe.get_doc("Purchase Order", purchase_order)
+		po.check_permission("read")
+		if po.docstatus != 1 or po.supplier != supplier:
+			frappe.throw(_("أمر الشراء غير صالح"))
+		if posting_date and str(posting_date) < str(po.transaction_date):  # received the day it was ordered at the earliest
+			posting_date = str(po.transaction_date)
+		mine = {r.name: r for r in po.items}
+		for row, l in zip(rows, [l for l in (frappe.parse_json(lines) or []) if l.get("item_code") and flt(l.get("qty")) > 0]):
+			r = mine.get(l.get("po_detail"))
+			if r and r.item_code == row["item_code"]:
+				row.update({"purchase_order": po.name, "po_detail": r.name, "project": r.project})
 	inv = frappe.get_doc({"doctype": "Purchase Invoice", "disable_rounded_total": 1, "supplier": supplier, "company": company,
 		"posting_date": posting_date or nowdate(), "set_posting_time": 1 if posting_date else 0,
 		"due_date": due_date or None, "update_stock": 1, "set_warehouse": store, "bill_no": (bill_no or "").strip() or None, "items": rows})
