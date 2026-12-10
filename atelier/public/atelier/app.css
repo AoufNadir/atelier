@@ -4674,6 +4674,17 @@ main#main>*{animation:r2fade 140ms ease both}
 .sp-state.warn { color: var(--warning); background: var(--warning-weak); }
 .sp-state.current { color: var(--primary-hover); background: var(--primary-weak); }
 .sp-pays td { white-space: normal; overflow-wrap: anywhere; }
+.sp-invoice-menu {
+  position: fixed; z-index: 90; visibility: hidden;
+  min-width: 176px; max-width: calc(100vw / var(--zoom, 1) - 16px);
+  border: 1px solid var(--menu-line); border-radius: var(--r);
+  background: var(--surface); box-shadow: var(--menu-shadow);
+}
+.sp-invoice-menu > button { min-height: 40px; }
+.supplier-page .c4-info { grid-template-columns: minmax(0, 1fr); }
+.sp-contact .cp-kv { align-items: start; }
+.sp-contact .cp-kv > span { flex: none; white-space: nowrap; }
+.sp-contact .cp-kv > b { flex: 1; white-space: normal; overflow-wrap: anywhere; overflow: visible; }
 .sp-editor {
   width: min(760px, calc(100% - var(--s6)));
   max-height: calc(100dvh / var(--zoom, 1) - var(--s6)); padding: 0;
@@ -4688,7 +4699,20 @@ main#main>*{animation:r2fade 140ms ease both}
 .dialog-surface .sp-mat > span:first-child { padding-block-start: 10px; }
 .dialog-surface .sp-mat + .sp-mat { border-block-start: 1px dashed var(--workspace-line, var(--line)); padding-block-start: var(--s2); }
 .sp-mat-body { display: grid; gap: 8px; min-width: 0; }
-.sp-mat-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sp-mat-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sp-mat-measure { display: grid; gap: 4px; min-width: 0; font-size: var(--fs-cap); color: var(--ink-2); }
+.sp-mat-control {
+  display: flex; align-items: center; gap: var(--s1); min-width: 0;
+  border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface);
+}
+.sp-mat-control:focus-within { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-weak); }
+.sp-mat-control .input { flex: 1 1 0; width: 0; min-width: 0; border: 0; background: transparent; }
+.sp-mat-control .input:focus { outline: none; box-shadow: none; }
+.sp-mat-control small { max-inline-size: 47%; margin-inline-end: var(--s2); color: var(--ink-3); font-size: var(--fs-cap); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-mat-notice { margin: 0; font-size: var(--fs-cap); }
+.sp-mat-hint .cl-link { flex: none; }
+.stk-edit-detail { align-self: flex-start; }
+.stk-unit-note { margin: 0; }
 .dialog-surface .sp-mat-pair .stk-suf .input, .dialog-surface .sp-mat-pair .stk-suf input[data-amount] { padding-left: 84px; padding-right: 12px; }
 .sp-mat-name { display: flex; align-items: center; min-height: var(--pay-control); }
 .sp-mat-hint { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; color: var(--ink-3); }

@@ -23,6 +23,14 @@ class TestSupplierMaterials(unittest.TestCase):
 	def stock(self):
 		return frappe.db.sql("select ifnull(sum(actual_qty), 0) from tabBin where item_code=%s", self.code)[0][0]
 
+	def test_quantity_cannot_be_used_as_a_material_unit(self):
+		for unit in ("1", "١", "1.5"):
+			with self.subTest(unit=unit), self.assertRaises(frappe.ValidationError):
+				materials.add_material("SM Invalid Unit ZZ", unit, family="count")
+		with self.assertRaises(frappe.ValidationError):
+			materials.update_material(self.code, "SM Vinyle ZZ", family="count", uom="١")
+		self.assertEqual(frappe.db.get_value("Item", self.code, "stock_uom"), "م²")
+
 	def test_order_then_receive_part(self):
 		po = materials.create_material_po(self.sup, json.dumps([{"item_code": self.code, "qty": 3, "rate": 4500, "uom": "لفّة"}]))
 		self.assertEqual(self.stock(), 0)

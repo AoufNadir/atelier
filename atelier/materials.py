@@ -1,6 +1,7 @@
 """Workshop materials: one store, three moves. Each move is a standard ERPNext document."""
 import json
 import math
+import re
 
 import frappe
 from frappe import _
@@ -136,6 +137,11 @@ def _pack_uom(item_code, pack, factor):
 	item.save()
 
 
+def _validate_material_uom(unit):
+	if re.fullmatch(r"[\d\s.,،٫٬+−/-]+", unit) and re.search(r"\d", unit):
+		frappe.throw(_("اختر اسم وحدة مثل «قطعة» أو «ورقة». تُكتب الكمية في حقلها."))
+
+
 @frappe.whitelist(methods=["POST"])
 def add_material(name, uom, min_qty=0, family=None, packs=None):
 	_need("Item")
@@ -144,7 +150,8 @@ def add_material(name, uom, min_qty=0, family=None, packs=None):
 		frappe.throw(_("اكتب اسم المادة"))
 	if frappe.db.exists("Item", {"item_name": name, "disabled": 0}):
 		frappe.throw(_("يوجد بند بهذا الاسم"))
-	uom = WAYS.get(family) or (uom or "قطعة").strip()
+	uom = WAYS.get(family) or (uom or "").strip() or "قطعة"
+	_validate_material_uom(uom)
 	if not frappe.db.exists("UOM", uom):
 		frappe.get_doc({"doctype": "UOM", "uom_name": uom, "must_be_whole_number": 1 if family in ("count", "bottle") else 0}).insert(ignore_permissions=True)
 	if not frappe.db.exists("Item Group", GROUP):
@@ -170,7 +177,8 @@ def update_material(item_code, name, min_qty=0, family=None, packs=None, uom=Non
 	unit = WAYS.get(family) or ((uom or "").strip() if family == "count" else None)
 	if unit and unit != frappe.db.get_value("Item", item_code, "stock_uom"):
 		if frappe.db.exists("Stock Ledger Entry", {"item_code": item_code, "is_cancelled": 0}):
-			frappe.throw(_("لهذه المادة حركات مسجّلة، فلا يمكن تغيير طريقتها. أنشئ مادة جديدة."))
+			frappe.throw(_("وحدة المادة مرتبطة بحركات مخزون. إذا كان الشراء مسجّلًا بالخطأ، ألغِ قيد دفع فاتورته إن وُجد، ثم ألغِ الفاتورة قبل تعديل الوحدة."))
+		_validate_material_uom(unit)
 		if not frappe.db.exists("UOM", unit):
 			frappe.get_doc({"doctype": "UOM", "uom_name": unit, "must_be_whole_number": 1 if family in ("count", "bottle") else 0}).insert(ignore_permissions=True)
 		vals["stock_uom"] = unit
@@ -186,7 +194,7 @@ def remove_material(item_code):
 	_need("Item")
 	_material(item_code)
 	if flt(frappe.db.sql("select sum(actual_qty) from tabBin where item_code=%s", item_code)[0][0]) > 0:
-		frappe.throw(_("ما زالت لهذه المادة كمية. صفّرها بالجرد أولًا"))
+		frappe.throw(_("توجد كمية لهذه المادة في المخزون. إذا كان الشراء مسجّلًا بالخطأ، صحّح فاتورته أولًا."))
 	frappe.db.set_value("Item", item_code, "disabled", 1)
 	return True
 
