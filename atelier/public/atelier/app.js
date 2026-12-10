@@ -1109,6 +1109,50 @@ const CustomerField = {
   </div>`,
 };
 
+// What we buy from a supplier: typing filters what was bought from them before (past purchase orders and supplier
+// invoices, last amount first); picking one fills the text and its last amount. × hides a suggestion for good.
+const BuyField = {
+  props: ["modelValue", "supplier", "autofocus", "placeholder"], emits: ["update:modelValue", "pick"],
+  setup(props, { emit }) {
+    const all = ref([]), open = ref(false), hi = ref(-1);
+    const load = async () => { try { all.value = (await call("supplier_buys", { supplier: props.supplier })) || []; } catch { all.value = []; } };
+    load();
+    const norm = (t) => String(t || "").trim().toLowerCase();
+    const list = computed(() => {
+      const q = norm(props.modelValue), words = q.split(/\s+/).filter(Boolean);
+      return all.value.filter((x) => norm(x.description) !== q && words.every((w) => norm(x.description).includes(w))).slice(0, 8);
+    });
+    watch(list, () => { hi.value = -1; });
+    const pick = (x) => { emit("update:modelValue", x.description); emit("pick", x); open.value = false; };
+    const forget = async (x) => {
+      try { all.value = await call("forget_supplier_buy", { supplier: props.supplier, description: x.description }, true); toast("أُزيل من الاقتراحات"); }
+      catch (e) { toast(e.message || "تعذّر الحذف", "error"); }
+    };
+    const key = (e) => {
+      if (!open.value || !list.value.length) { if (e.key === "ArrowDown") open.value = true; return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); hi.value = (hi.value + 1) % list.value.length; }
+      else if (e.key === "ArrowUp") { e.preventDefault(); hi.value = (hi.value - 1 + list.value.length) % list.value.length; }
+      else if (e.key === "Enter" && hi.value >= 0) { e.preventDefault(); pick(list.value[hi.value]); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); open.value = false; }
+    };
+    const blur = () => setTimeout(() => (open.value = false), 150);
+    return { list, open, hi, pick, forget, key, blur, emit, money, date };
+  },
+  template: `
+  <div class="cf buy-field">
+    <input class="input" :value="modelValue" @input="emit('update:modelValue', $event.target.value); open = true" :autofocus="autofocus" :placeholder="placeholder"
+      dir="auto" autocomplete="off" role="combobox" :aria-expanded="open && list.length > 0" @focus="open = true" @click="open = true" @blur="blur" @keydown="key">
+    <div v-if="open && list.length" class="cf-list buy-list" role="listbox" aria-label="اشتريناه من هذا المورد من قبل">
+      <div class="buy-head">اشتريناه منه من قبل</div>
+      <div v-for="(x, i) in list" :key="x.description" class="buy-row" :class="{hi: i === hi}" role="option" :aria-selected="i === hi" @mousedown.prevent="pick(x)">
+        <span class="buy-main"><span class="buy-text" dir="auto" :title="x.description">{{ x.description }}</span>
+          <span class="buy-meta"><span class="num">{{ money(x.amount) }}</span> · آخر مرة {{ date(x.date) }}</span></span>
+        <button type="button" class="buy-x" title="إزالة من الاقتراحات" aria-label="إزالة من الاقتراحات" @mousedown.prevent.stop="forget(x)">×</button>
+      </div>
+    </div>
+  </div>`,
+};
+
 // order lines measured by their unit, shared by the new-order window and the card window
 const unitOfName = (n) => (state.boot.units || []).find((u) => u.name === n) || { calc: "count" };
 // changing m² ↔ cm² (or m ↔ cm) keeps the same piece and the same total: sizes and the unit price are converted
@@ -4124,7 +4168,7 @@ const SimpleMoney = {
 };
 // ------------------------------------------------------------------ suppliers
 const SuppliersPage = {
-  props: ["openId"], components: { Icon, Avatar },
+  props: ["openId"], components: { Icon, Avatar, BuyField },
   setup(props) {
     const { s, load } = useLoad(() => call("suppliers2"));
     onMounted(load);
@@ -4233,6 +4277,7 @@ const SuppliersPage = {
       }
       await load();
     }, "أُرسل طلب الشراء");
+    const usedBuy = (x) => { if (form.value && x.amount) form.value.amount = x.amount; };
     const newInvoice = (po) => { form.value = { kind: "inv", description: po ? po.what : "", amount: po ? po.grand_total : "", account: d.value.accounts[0]?.name || "", order: "", bill_no: "", due_date: "", purchase_order: po ? po.name : null }; };
     const saveInvoice = () => run("inv", async () => {
       const name = d.value.name, f = form.value;
@@ -4293,7 +4338,7 @@ const SuppliersPage = {
     if (sel.value) open(sel.value);
     return { moneyValue, s, load, sel, d, err, busy, q, filter, sup, menu, form, hf, FILTERS, historyFilters, title, directory, directorySearch, editor, closeEditor,
       closeMenus, toggleMenu, selectFilter, selectSupply, filterOverview, supplierUrl, moveFocus, open, closeSupplier, lastWord, all, kpi, change,
-      supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO,
+      supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO, usedBuy,
       newInvoice, saveInvoice, payInvoice, toggleDisabled, history, openPOs, openInvoices, oldest, overdue, nextDue, initials,
       waLink, money, fig, date, dueWord, state, go };
   },
@@ -4484,7 +4529,7 @@ const SuppliersPage = {
 
       <form v-else-if="form.kind === 'po'" class="cp-form sp-form-active" @submit.prevent="savePO">
         <div class="cp-form-grid">
-          <label class="cl-fgroup"><span>ما نطلبه *</span><input class="input" v-model="form.description" autofocus placeholder="مثلًا: طباعة أوفست 5000 مطوية"></label>
+          <label class="cl-fgroup"><span>ما نطلبه *</span><BuyField v-model="form.description" :supplier="d.name" autofocus placeholder="اكتب أو اختر مما اشتريناه منه" @pick="usedBuy" /></label>
           <label class="cl-fgroup"><span>المبلغ *</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="pay-currency" aria-hidden="true">دج</span></div></label>
           <label class="cl-fgroup"><span>موعد الاستلام</span><input class="input" type="date" v-model="form.schedule_date"></label>
           <label class="cl-fgroup"><span>لأي طلب (تُحسب في ربحه)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label></div>
@@ -4493,7 +4538,7 @@ const SuppliersPage = {
       <form v-else class="cp-form sp-form-active" @submit.prevent="saveInvoice">
         <div class="cp-form-grid">
           <template v-if="!form.purchase_order">
-            <label class="cl-fgroup"><span>البيان *</span><input class="input" v-model="form.description" autofocus></label>
+            <label class="cl-fgroup"><span>البيان *</span><BuyField v-model="form.description" :supplier="d.name" autofocus @pick="usedBuy" /></label>
             <label class="cl-fgroup"><span>المبلغ *</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="pay-currency" aria-hidden="true">دج</span></div></label>
             <label class="cl-fgroup"><span>النوع</span><select class="input" v-model="form.account"><option v-for="a in d.accounts" :key="a.name" :value="a.name">{{ a.account_name }}</option></select></label>
             <label class="cl-fgroup"><span>لأي طلب (اختياري)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in d.open_orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>

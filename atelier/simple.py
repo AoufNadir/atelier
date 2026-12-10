@@ -2898,6 +2898,47 @@ def _external_line(description, amount, order=None, account=None):
 	return row
 
 
+def _buys_hidden(supplier):
+	return set(_jl(frappe.db.get_default("atelier_buys_hidden:" + supplier)))
+
+
+@frappe.whitelist()
+def supplier_buys(supplier):
+	"""What was bought from this supplier before (purchase orders and supplier invoices), newest first, with the last
+	amount: the purchase windows suggest them so a recurring purchase is not typed again. A new description becomes a
+	suggestion once its order or invoice is saved; one the workshop removed stays hidden."""
+	if not (frappe.has_permission("Purchase Order", "read") or api._can("Purchase Invoice")):
+		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+	rows = frappe.db.sql("""
+		select i.description, i.amount, d.transaction_date as day, d.creation from `tabPurchase Order Item` i
+			join `tabPurchase Order` d on d.name = i.parent where d.supplier = %(s)s and d.docstatus = 1
+		union all
+		select i.description, i.amount, d.posting_date as day, d.creation from `tabPurchase Invoice Item` i
+			join `tabPurchase Invoice` d on d.name = i.parent where d.supplier = %(s)s and d.docstatus = 1 and d.is_return = 0
+		order by creation desc limit 400""", {"s": supplier}, as_dict=True)
+	hidden, out = _buys_hidden(supplier), {}
+	for r in rows:
+		text = " ".join(frappe.utils.strip_html(r.description or "").split())
+		key = text.lower()
+		if not text or key in hidden:
+			continue
+		if key not in out:
+			out[key] = {"description": text, "amount": flt(r.amount), "date": str(r.day), "n": 0}
+		out[key]["n"] += 1
+	return list(out.values())[:40]
+
+
+@frappe.whitelist(methods=["POST"])
+def forget_supplier_buy(supplier, description):
+	"""Remove a suggestion from the purchase windows (past orders and invoices are not touched)."""
+	if not (frappe.has_permission("Purchase Order", "create") or api._can("Purchase Invoice")):
+		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+	hidden = _buys_hidden(supplier)
+	hidden.add(" ".join((description or "").split()).lower())
+	frappe.db.set_default("atelier_buys_hidden:" + supplier, json.dumps(sorted(hidden), ensure_ascii=False))
+	return supplier_buys(supplier)
+
+
 @frappe.whitelist(methods=["POST"])
 def create_purchase_order(supplier, description, amount, order=None, schedule_date=None):
 	"""A purchase order to a supplier (outside work, paper…). Charged to an order's project when one is given."""
