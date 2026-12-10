@@ -1922,7 +1922,8 @@ def apply_tva(so):
 
 
 STAFF_ROLES = ["Sales User", "Projects User", "Stock User", "Purchase User"]
-MANAGER_ROLES = STAFF_ROLES + ["Sales Manager", "Accounts User", "Accounts Manager", "Item Manager", "Purchase Manager", "Projects Manager", "Sales Master Manager"]  # Sales Master Manager: the price list (Item Price)
+MANAGER_ROLES = STAFF_ROLES + ["Sales Manager", "Accounts User", "Accounts Manager", "Item Manager", "Purchase Manager", "Projects Manager", "Sales Master Manager",
+	"Purchase Master Manager", "Stock Manager"]  # price list (Item Price); new suppliers (Supplier create); stock count (Stock Reconciliation)
 # The workshop's four roles. Manager sees everything; sales works on orders, customers and payments but never
 # cost or profit; designer and printer see only the cards they are on, without prices.
 ROLE_GRANTS = {

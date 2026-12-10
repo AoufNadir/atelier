@@ -7,3 +7,4 @@
 atelier.patches.arabic_status_names
 atelier.patches.stage_status_names
 atelier.patches.manager_price_role
+atelier.patches.manager_master_roles
