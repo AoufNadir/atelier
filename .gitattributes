@@ -3,3 +3,6 @@
 *.py text eol=lf
 *.yml text eol=lf
 *.ps1 text eol=crlf
+
+# Compiled PrintFlow distribution (rebuild with tools/printflow-studio/build.sh).
+atelier/public/atelier/printflow-studio/assets/* -diff
