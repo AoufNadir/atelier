@@ -1,0 +1,26 @@
+{
+ "doctype": "DocType",
+ "name": "Atelier Purchase Request",
+ "module": "Atelier",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "field_order": ["company", "requested_by", "item", "qty", "uom", "conversion_factor", "needed_by", "reason", "status", "reviewed_by", "review_note", "purchase_order"],
+ "fields": [
+  {"fieldname": "company", "label": "الشركة", "fieldtype": "Link", "options": "Company", "reqd": 1, "search_index": 1},
+  {"fieldname": "requested_by", "label": "صاحب الطلب", "fieldtype": "Link", "options": "User", "reqd": 1, "search_index": 1},
+  {"fieldname": "item", "label": "المادة", "fieldtype": "Link", "options": "Item", "reqd": 1},
+  {"fieldname": "qty", "label": "الكمية", "fieldtype": "Float", "reqd": 1},
+  {"fieldname": "uom", "label": "الوحدة", "fieldtype": "Link", "options": "UOM", "reqd": 1},
+  {"fieldname": "conversion_factor", "label": "معامل التحويل", "fieldtype": "Float", "reqd": 1},
+  {"fieldname": "needed_by", "label": "مطلوبة قبل", "fieldtype": "Date"},
+  {"fieldname": "reason", "label": "السبب أو رقم الطلب", "fieldtype": "Small Text"},
+  {"fieldname": "status", "label": "الحالة", "fieldtype": "Select", "options": "Pending\nNeeds Details\nRejected\nOrdered", "default": "Pending", "reqd": 1, "search_index": 1},
+  {"fieldname": "reviewed_by", "label": "المراجع", "fieldtype": "Link", "options": "User"},
+  {"fieldname": "review_note", "label": "ملاحظة المراجعة", "fieldtype": "Small Text"},
+  {"fieldname": "purchase_order", "label": "أمر الشراء", "fieldtype": "Link", "options": "Purchase Order"}
+ ],
+ "permissions": [{"role": "System Manager", "read": 1, "report": 1}],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

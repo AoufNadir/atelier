@@ -973,9 +973,10 @@ def create_material_po(supplier, lines, schedule_date=None):
 	return _create_material_po(supplier, lines, schedule_date)
 
 
-def _create_material_po(supplier, lines, schedule_date=None, *, original=None):
+def _create_material_po(supplier, lines, schedule_date=None, *, original=None, approved_request=None):
 	"""A purchase order for materials: nothing enters the stock yet; it enters when the goods are received."""
-	_need("Purchase Order")
+	if not approved_request:
+		_need("Purchase Order")
 	if not supplier or not frappe.db.exists("Supplier", supplier):
 		frappe.throw(_("اختر المورد"))
 	company, store = api._company(), store_for(api._company())
@@ -986,8 +987,10 @@ def _create_material_po(supplier, lines, schedule_date=None, *, original=None):
 		r["schedule_date"] = day
 	po = frappe.get_doc({"doctype": "Purchase Order", "supplier": supplier, "company": company, "transaction_date": transaction_date, "amended_from": original.name if original else None,
 		"schedule_date": day, "set_warehouse": store, "items": rows})
-	po.insert()
+	po.insert(ignore_permissions=bool(approved_request))
 	po.submit()
+	if approved_request:
+		po.add_comment("Comment", _("أُنشئ من طلب الشراء الداخلي {0}").format(approved_request))
 	return po.name
 
 

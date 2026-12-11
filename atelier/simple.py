@@ -1852,10 +1852,12 @@ def settings():
 	_manager_only()
 	company = api._company()
 	from atelier.production import _team
+	from atelier.purchase_requests import REVIEW_ROLE
 	users = frappe.get_all("User", filters={"user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]},
 		fields=["name", "full_name", "enabled", "last_login"], order_by="full_name asc")
 	for u in users:
 		u.role = app_role(u.name)
+		u.purchase_reviewer = REVIEW_ROLE in frappe.get_roles(u.name)
 		u.member = next((m["name"] for m in _team() if m.get("user") == u.name), None)
 	accs = frappe.get_all("Account", filters={"company": company, "account_type": ["in", ["Cash", "Bank"]], "is_group": 0, "disabled": 0},
 		fields=["name", "account_name", "account_type"])
@@ -2055,7 +2057,7 @@ def password_by_link(key, password):
 
 
 @frappe.whitelist(methods=["POST"])
-def save_user(email, full_name, role="sales", enabled=1):
+def save_user(email, full_name, role="sales", enabled=1, purchase_reviewer=None):
 	"""Create or update a login for a team member. No password is set here: a reset link is returned for the person to choose one."""
 	_manager_only()
 	email = (email or "").strip().lower()
@@ -2075,6 +2077,14 @@ def save_user(email, full_name, role="sales", enabled=1):
 	user.set("roles", [r for r in user.roles if r.role not in MANAGER_ROLES])
 	for r in ROLE_GRANTS[role]:
 		user.append("roles", {"role": r})
+	if purchase_reviewer is not None:
+		from atelier.purchase_requests import REVIEW_ROLE
+		user.set("roles", [r for r in user.roles if r.role != REVIEW_ROLE])
+		if cint(purchase_reviewer):
+			if not frappe.db.exists("Role", REVIEW_ROLE):
+				frappe.get_doc({"doctype": "Role", "role_name": REVIEW_ROLE, "desk_access": 0}).insert(
+					ignore_permissions=True, ignore_if_duplicate=True)
+			user.append("roles", {"role": REVIEW_ROLE})
 	user.save(ignore_permissions=True)
 	frappe.db.set_default("atelier_role", role, parent=user.name)
 	link = _here(user._reset_password(send_email=False)) if new else None

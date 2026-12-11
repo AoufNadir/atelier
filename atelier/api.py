@@ -151,6 +151,7 @@ def _setup_pending():
 
 @frappe.whitelist()
 def boot():
+	from atelier.purchase_requests import can_review, staff
 	from atelier.simple import WORKERS, app_role
 
 	company = _company()
@@ -191,6 +192,8 @@ def boot():
 			"finance": _can("GL Entry", "read"),
 			"cost": _can("Cost Estimate", "read"),
 			"stock": _can("Bin", "read") and role != "designer",
+			"purchase_requests": staff(),
+			"review_purchase_requests": can_review(),
 		},
 		"role": role, "worker": worker, "ui_scale": ui_scale(),
 		"admin": frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles(),
@@ -1690,3 +1693,12 @@ from atelier.projects import set_program_start  # noqa: E402, F401
 from atelier.quick_order import read_order_line  # noqa: E402, F401
 from atelier.home import home_today  # noqa: E402, F401
 from atelier.login_help import mail_ready  # noqa: E402, F401
+
+from atelier.purchase_requests import (  # noqa: E402, F401
+	clarify_purchase_request,
+	purchase_request_form,
+	purchase_request_suppliers,
+	purchase_requests,
+	review_purchase_request,
+	submit_purchase_request,
+)
