@@ -1,0 +1,223 @@
+"""Stock consumption for a PrintFlow production layout, in millimetres."""
+
+import heapq
+import json
+import math
+import re
+from bisect import bisect_left, insort
+from collections import Counter
+
+import frappe
+from frappe import _
+from frappe.utils import flt
+
+from atelier import montage
+
+VERSION = 1
+SHEET_SIZES = {"A4": (210, 297), "A3": (297, 420), "SRA3": (320, 450)}
+
+
+def sheet_size(label):
+	label = label.strip().upper()
+	if label in SHEET_SIZES:
+		return SHEET_SIZES[label]
+	match = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*[X×*]\s*(\d+(?:[.,]\d+)?)(?:\s*(MM|CM|مم|سم))?", label)
+	if match:
+		scale = 1 if match[3] in ("MM", "مم") else 10
+		return tuple(float(x.replace(",", ".")) * scale for x in match.groups()[:2])
+	return ()
+
+
+def catalog(company, codes=None):
+	from atelier import materials
+
+	store = materials.store_for(company)
+	if not store or not frappe.db.has_column("Item", "atelier_family"):
+		return {}
+	condition = "and i.name in %(codes)s" if codes else ""
+	rows = frappe.db.sql(f"""select i.name, i.item_name, i.atelier_family, i.atelier_packs, i.stock_uom,
+			u.must_be_whole_number, b.actual_qty, b.reserved_qty
+		from `tabItem` i join `tabUOM` u on u.name=i.stock_uom
+		left join `tabBin` b on b.item_code=i.name and b.warehouse=%(store)s
+		where i.disabled=0 and i.is_stock_item=1 {condition}
+		order by i.item_name, i.name""", {"store": store, "codes": tuple(codes or ())}, as_dict=True)
+	items = {}
+	for row in rows:
+		cfg = materials.material_cfg(row.atelier_packs)
+		kind = "roll" if row.atelier_family == "roll" and row.stock_uom == "م²" else "sheet"
+		if kind == "roll":
+			size = (round(cfg["width"] * 1000, 3), round(cfg["length"] * 1000, 3)) if cfg["width"] > 0 else ()
+		else:
+			size = sheet_size(cfg["size"]) if row.atelier_family in ("count", None, "") and row.must_be_whole_number else ()
+		if size:
+			items[row.name] = {"item_code": row.name, "item_name": row.item_name, "kind": kind, "uom": row.stock_uom,
+				"width_mm": size[0], "height_mm": size[1],
+				"available": max(0, flt(row.actual_qty) - max(0, flt(row.reserved_qty)))}
+	return items
+
+
+def _invalid():
+	frappe.throw(_("المخطط لا يطابق قياس الخامة أو كمية الإنتاج. راجع التوزيع والخامة."))
+
+
+def _amount(value, low=0, high=1_000_000, *, integer=False):
+	return montage._number(value, "قياسات المونتاج", low, high, integer=integer)
+
+
+def _check_trims(rectangles):
+	"""Sweep down the sheet. Active trim intervals may touch but cannot overlap."""
+	active, edges = [], []
+	for top, bottom, left, right in sorted(rectangles):
+		while edges and edges[0][0] <= top + 0.004:
+			_, interval = heapq.heappop(edges)
+			active.remove(interval)
+		index = bisect_left(active, (left,))
+		if ((index > 0 and active[index - 1][1] > left + 0.004)
+				or (index < len(active) and active[index][0] < right - 0.004)):
+			_invalid()
+		interval = (left, right)
+		insort(active, interval)
+		heapq.heappush(edges, (bottom, interval))
+
+
+def _geometry(raw, width, height):
+	groups = raw.get("designs")
+	pieces = raw.get("pieces")
+	if not isinstance(groups, list) or not 1 <= len(groups) <= 10 or not isinstance(pieces, list) or not 1 <= len(pieces) <= 10000:
+		_invalid()
+	designs = {}
+	for group in groups:
+		if not isinstance(group, list) or len(group) != 3:
+			_invalid()
+		w, h, qty = group
+		designs[len(designs)] = (_amount(w, 0.001), _amount(h, 0.001), _amount(qty, 1, integer=True))
+	counts = Counter()
+	trims = []
+	bottom = 0
+	for piece in pieces:
+		if not isinstance(piece, list) or len(piece) not in (8, 10):
+			_invalid()
+		group, x, y, w, h, right, tail, rotated, *extra = piece
+		group = _amount(group, 0, len(groups) - 1, integer=True)
+		x, y, w, h, right, tail = (_amount(n, -0.001) for n in (x, y, w, h, right, tail))
+		dw, dh, _ = designs[group]
+		if not isinstance(rotated, bool) or (w, h) != ((dh, dw) if rotated else (dw, dh)):
+			_invalid()
+		left, top = (_amount(n) for n in (extra or (0, 0)))
+		if (min(right, tail) < 0 or x - left < -0.004 or y - top < -0.004
+				or x + w + right > width + 0.004 or y + h + tail > height + 0.004):
+			_invalid()
+		bottom = max(bottom, y + h + tail)
+		counts[group] += 1
+		trims.append((y, y + h, x, x + w))
+	_check_trims(trims)
+	runs = _amount(raw.get("runs"), 1, integer=True)
+	if any(counts[i] * runs < shape[2] for i, shape in designs.items()):
+		_invalid()
+	return designs[0], runs, bottom
+
+
+def _paper(item, width, height):
+	return item and item["kind"] == "sheet" and sorted((width, height)) == sorted((item["width_mm"], item["height_mm"]))
+
+
+def _sheet_row(item, qty):
+	return {**item, "need": qty}
+
+
+def _booklet(raw, width, height, item, cover):
+	book = raw.get("book")
+	if not isinstance(book, dict):
+		_invalid()
+	w, h = (_amount(book.get(key), 0.001) for key in ("pageWidthMm", "pageHeightMm"))
+	copies = _amount(book.get("copies"), 1, integer=True)
+	pages = _amount(book.get("pageCount"), 4, 512, integer=True)
+	bleed = _amount(book.get("bleedMm"))
+	margins = book.get("margins")
+	if not isinstance(margins, dict) or book.get("binding") not in ("left", "right"):
+		_invalid()
+	left, right, top, bottom = (_amount(margins.get(key)) for key in ("left", "right", "top", "bottom"))
+	usable_w, usable_h = width - left - right, height - top - bottom
+	spread_w, spread_h = w * 2 + bleed * 2, h + bleed * 2
+	if not ((spread_w <= usable_w + 0.002 and spread_h <= usable_h + 0.002)
+			or (spread_h <= usable_w + 0.002 and spread_w <= usable_h + 0.002)):
+		_invalid()
+	per_book = math.ceil(pages / 4)
+	rows = []
+	if cover:
+		if not _paper(cover, width, height) or cover["item_code"] == item["item_code"] or per_book < 2:
+			_invalid()
+		per_book -= 1
+		rows.append(_sheet_row(cover, copies))
+	return (w, h, copies), [_sheet_row(item, per_book * copies), *rows]
+
+
+def plan(raw, company):
+	"""Validate the shop's media and derive consumption from the saved production geometry."""
+	if not isinstance(raw, dict) or raw.get("studio") != VERSION or len(json.dumps(raw)) > 2_000_000:
+		_invalid()
+	kind, code = raw.get("kind"), raw.get("item_code")
+	cover_code = raw.get("cover_code")
+	if kind not in ("roll", "digital", "offset", "booklet") or not isinstance(code, str) or (cover_code and (not isinstance(cover_code, str) or kind != "booklet")):
+		_invalid()
+	items = catalog(company, [code, cover_code] if cover_code else [code])
+	item = items.get(code)
+	if not item or (cover_code and cover_code not in items):
+		frappe.throw(_("اختر خامة نشطة من المخزون لها مقاس محدد."))
+	width, height = (_amount(raw.get(key), 0.001) for key in ("sheet_width", "sheet_height"))
+	length = None
+	if kind == "roll":
+		primary, runs, bottom = _geometry(raw, width, height)
+		machine = montage._machine(company)
+		if item["kind"] != "roll" or width != item["width_mm"] or width > machine["width_mm"]:
+			_invalid()
+		block_end = _amount(raw.get("block_end") or 0, 0, height)
+		end = block_end or min(height, bottom + _amount(raw.get("tail") or 0))
+		if end + 0.002 < bottom or (item["height_mm"] and end > item["height_mm"] + 0.002):
+			_invalid()
+		length = end * runs
+		area = width * length / 1_000_000
+		rows = [{**item, "need": math.ceil(round(area * 1000, 8)) / 1000, "draw": round(area, 9)}]
+	else:
+		if not _paper(item, width, height):
+			_invalid()
+		machine = {"name": str(raw.get("machine") or "")[:100]}
+		if kind == "booklet":
+			primary, rows = _booklet(raw, width, height, item, items.get(cover_code))
+		else:
+			primary, runs, _ = _geometry(raw, width, height)
+			rows = [_sheet_row(item, runs)]
+	w, h, qty = primary
+	return {"input": raw, "kind": kind, "item_name": item["item_name"], "machine": machine,
+		"width_mm": w, "height_mm": h, "qty": qty, "length_mm": length,
+		"consumed_m2": rows[0].get("draw"), "stock": [
+			{k: v for k, v in row.items() if k != "available"} for row in rows]}
+
+
+def purchase(plan, company):
+	prices = []
+	for row in plan["stock"]:
+		last = montage._purchase(row["item_code"], company)
+		prices.append({"item_code": row["item_code"], "date": str(last.posting_date) if last else None,
+			"rate": flt(last.rate) if last else None,
+			"cost": round(flt(last.rate) * row.get("draw", row["need"]), 2) if last else None})
+	return prices
+
+
+def fits_line(plan, line):
+	from atelier.simple import units
+
+	unit = next((u for u in units() if u["name"] == line.get("atelier_unit")), None)
+	if not unit or line.get("atelier_material") != plan["input"]["item_code"]:
+		return False
+	if plan["kind"] != "roll":
+		return unit["calc"] == "count" and flt(line.get("qty")) == plan["qty"]
+	scale = 10 if unit.get("scale") == "cm" else 1000
+	return (unit["calc"] == "area" and flt(line.get("atelier_pieces")) == plan["qty"]
+		and round(flt(line.get("atelier_width")) * scale, 3) == plan["width_mm"]
+		and round(flt(line.get("atelier_height")) * scale, 3) == plan["height_mm"])
+
+
+def stock_valid(row, current):
+	return current and all(row[key] == current[key] for key in ("kind", "width_mm", "uom")) and (
+		row["kind"] == "roll" or row["height_mm"] == current["height_mm"])

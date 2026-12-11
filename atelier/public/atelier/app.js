@@ -1310,8 +1310,28 @@ const lineSpec = (l) => { // a small proportional drawing of the piece
 const newLine = () => ({ text: "", item_code: null, unit: (state.boot.units || [])[0]?.name || "قطعة", width: "", height: "", length: "", qty: 1, rate: "", auto: false, category: "", focus: false, material: "", per: 1, matOpen: false });
 // stock materials for the optional «المادة» under a line, loaded once per page
 const montageMm = (v, scale) => Math.round(+v * scale * 1000) / 1000;
-const montageMatches = (plan, l, scale) => plan && scale &&
-  plan.input.width_mm === montageMm(l.width, scale) && plan.input.height_mm === montageMm(l.height, scale) && plan.input.qty === +l.qty;
+const montageMatches = (plan, l, scale) => {
+  if (!plan?.input) return false;
+  const shape = plan.input.studio ? plan : plan.input;
+  return shape.qty === +l.qty && (plan.input.studio && plan.kind !== "roll"
+    ? !scale : !!scale && shape.width_mm === montageMm(l.width, scale) && shape.height_mm === montageMm(l.height, scale));
+};
+const montageSummary = (p) => p.stock
+  ? p.stock.map((r) => `${r.item_name} · ${num(r.need)} ${uom(r.uom)}`).join(" + ")
+  : `${p.item_name} · ${num(p.length_mm / 1000)} م سحب · ${num(p.consumed_m2)} م²`;
+function draftFromMontage(plan, offerMode) {
+  if (!state.boot.can.order) return;
+  if (state.sheet) { toast("أغلق النافذة الحالية قبل فتح مستند من المونتاج.", "error"); return; }
+  const unit = state.boot.units.find((u) => u.calc === (plan.kind === "roll" ? "area" : "count") &&
+    !["ساعة", "خدمة"].includes(u.name));
+  if (!unit) { toast("أضف وحدة بيع مناسبة من الإعدادات.", "error"); return; }
+  const scale = unit.scale === "cm" ? 10 : 1000;
+  state.sheet = { type: "order", offerMode, fill: { montage: {
+    ...newLine(), text: plan.input.state.stickers[0]?.name || (plan.kind === "booklet" ? "طباعة كتيّب" : "طباعة " + plan.item_name),
+    unit: unit.name, width: plan.width_mm / scale, height: plan.height_mm / scale,
+    qty: plan.qty, material: plan.input.item_code, montage: plan, matOpen: true,
+  } } };
+}
 const matState = reactive({ list: null, loading: false, pricing: null });
 const loadMats = async () => { if (matState.list || matState.loading) return; matState.loading = true;
   try { const [st, pr] = await Promise.all([call("stock"), call("pricing_info").catch(() => null)]); matState.list = st.items || []; matState.pricing = pr; } catch { matState.list = []; } finally { matState.loading = false; } };
@@ -1517,15 +1537,20 @@ const BoardPanel = {
     const openMat = (l) => { l.matOpen = true; loadMats(); };
     const montageScale = (l) => calcOf(l) === "area" ? (unitOf(l).scale === "cm" ? 10 : 1000) : 0;
     const validMontage = (l) => l.montage?.input?.item_code === l.material && montageMatches(l.montage, l, montageScale(l));
-    const startMontage = (l, i, anchor) => {
+    const startMontage = (l, i, anchor, readOnly = false) => {
       const scale = montageScale(l);
       openMontage({
-        label: `بند ${i + 1} · ${l.text.trim() || f.subject || "طلب جديد"}`,
-        back: "العودة إلى الطلب", action: "اعتماد والعودة إلى البند",
+        label: `${isOffer.value ? "عرض سعر" : "طلب"} · بند ${i + 1} · ${l.text.trim()}`,
+        kind: matKind(l), target: isOffer.value ? "offer" : "order", readOnly,
+        back: isOffer.value ? "العودة إلى عرض السعر" : "العودة إلى الطلب",
         input: { ...l.montage?.input, item_code: l.material, width_mm: montageMm(l.width, scale),
           height_mm: montageMm(l.height, scale), qty: +l.qty },
-        accept: ({ plan, purchase }) => {
-          l.width = plan.input.width_mm / scale; l.height = plan.input.height_mm / scale; l.qty = plan.input.qty;
+        accept: readOnly ? null : ({ plan, purchase }) => {
+          if (scale) {
+            l.width = (plan.width_mm ?? plan.input.width_mm) / scale;
+            l.height = (plan.height_mm ?? plan.input.height_mm) / scale;
+          }
+          l.qty = plan.qty ?? plan.input.qty;
           l.material = plan.input.item_code; l.montage = { ...plan, purchase }; l.matOpen = true;
           loadMats();
         },
@@ -1536,14 +1561,20 @@ const BoardPanel = {
       const waste = (m.cfg?.waste || 0) / 100, k = matKind(l);
       const area = (+l.width || 0) * (+l.height || 0) * (+l.qty || 0) * (unitOf(l).scale === "cm" ? 0.0001 : 1);
       const montage = validMontage(l) ? l.montage : null;
-      const need = montage ? montage.consumed_m2 : k === "roll" ? +(area * (1 + waste)).toFixed(2) : Math.ceil(((+l.qty || 0) / Math.max(1, +l.per || 1)) * (1 + waste));
+      const primary = montage?.stock?.[0];
+      const need = primary ? primary.need : montage ? montage.consumed_m2 : k === "roll" ? +(area * (1 + waste)).toFixed(2) : Math.ceil(((+l.qty || 0) / Math.max(1, +l.per || 1)) * (1 + waste));
       const unitCost = montage ? montage.purchase?.rate || 0 : m.qty > 0 ? m.value / m.qty : 0;
+      const prices = montage?.prices;
+      const cost = primary ? (prices?.length && prices.every((p) => p.cost !== null)
+        ? prices.reduce((sum, p) => sum + p.cost, 0) : null) : need * unitCost;
+      const ok = primary ? montage.stock.every((r) => (matState.list.find((item) => item.item_code === r.item_code)?.qty || 0) >= r.need) : need <= m.qty;
       // cost of one sold unit of this line (m², or one piece) and the lowest price for the target margin
       const pr = matState.pricing, real = !montage && pr?.real?.[m.item_code], base = real || unitCost, scale = unitOf(l).scale === "cm" ? 0.0001 : 1;
-      const perUnit = montage ? (montage.purchase ? (base * need / area + (pr?.ink_per_m2 || 0)) * scale : 0)
-        : k === "roll" ? (base * (1 + waste) + (pr?.ink_per_m2 || 0)) * scale : (base * (1 + waste)) / Math.max(1, +l.per || 1);
+      const ink = pr?.ink_per_m2 || 0;
+      const perUnit = montage ? (cost != null && cost > 0 ? k === "roll" ? (cost / area + ink) * scale : cost / +l.qty : 0)
+        : k === "roll" ? (base * (1 + waste) + ink) * scale : (base * (1 + waste)) / Math.max(1, +l.per || 1);
       const target = pr?.target ?? 30, min = perUnit > 0 ? perUnit / (1 - target / 100) : 0, rate = parseAmount(l.rate) || 0;
-      return { need, has: m.qty, ok: need <= m.qty, short: +(need - m.qty).toFixed(2), unit: uom(m.uom), cost: need * unitCost, waste: m.cfg?.waste || 0,
+      return { need, has: m.qty, ok, short: +(need - m.qty).toFixed(2), unit: uom(m.uom), cost, waste: m.cfg?.waste || 0,
         perUnit, min: Math.ceil(min), target, low: rate > 0 && min > 0 && rate < min, margin: rate > 0 && perUnit > 0 ? Math.round((1 - perUnit / rate) * 100) : null, real: !!real }; };
     const measure = (l) => { const c = calcOf(l), q = +l.qty || 0;
       return c === "area" ? (+l.width || 0) * (+l.height || 0) * q : c === "length" ? (+l.length || 0) * q : q; };
@@ -1579,8 +1610,10 @@ const BoardPanel = {
       f.lines = doc.lines.map((l) => ({ ...newLine(), ...l, unit: l.unit || newLine().unit, matOpen: !!l.material }));
       extra.value = doc.extra ?? ""; margin.value = doc.margin ?? ""; savedSignature.value = offerSignature();
     };
+    const montageProblem = () => filled.value.some((l) => l.montage?.input?.studio && !validMontage(l));
     const saveOffer = async () => {
       if (!canChangeOffer.value) return;
+      if (montageProblem()) { error.value = "تغيّرت بيانات بند. حدّث مونتاجه أو أزله قبل الحفظ."; return; }
       if (total.value === null || !(total.value > 0)) { error.value = "أكمل قياسات وكميات وأسعار البنود قبل حفظ العرض."; return; }
       if (canQuoteCost.value && extra.value !== "" && !(Number.isFinite(readAmount(extra.value)) && readAmount(extra.value) >= 0)) { error.value = "أدخل مبلغ تكاليف صحيحًا."; return; }
       if (canQuoteCost.value && margin.value !== "" && !(+margin.value >= 0 && +margin.value < 100)) { error.value = "أدخل هامش ربح أقل من 100٪."; return; }
@@ -1632,6 +1665,7 @@ const BoardPanel = {
       if (!f.customer && !newName.value) return (error.value = "اكتب اسم العميل");
       if (!f.customer && !validCustomerType(f.type)) return (error.value = "اختر نوع العميل");
       if (isOffer.value) return saveOffer();
+      if (montageProblem()) { error.value = "تغيّرت بيانات بند. حدّث مونتاجه أو أزله قبل الحفظ."; return; }
       if (!f.customer && !validPhone(f.phone)) return (error.value = "أدخل رقم هاتف صالحًا للتواصل");
       if (!filled.value.length) return (error.value = "اكتب ماذا يريد العميل");
       miss.column = startColumns.value.length > 0 && !f.column; miss.status = boardStatuses.value.length > 0 && !f.status.length;
@@ -1699,6 +1733,11 @@ const BoardPanel = {
       } catch (e) { error.value = e.message; }
     });
     onMounted(() => {
+      if (props.fill?.montage) {
+        f.lines[0] = { ...props.fill.montage };
+        loadMats();
+        if (props.offerMode) return;
+      }
       if (props.edit || props.offerMode || props.offerName) return;
       const d = store.get(DRAFT);
       if (d && d.f && Date.now() - (d.at || 0) < 30 * 86400000) {
@@ -1742,6 +1781,7 @@ const BoardPanel = {
     const saveMeta = () => run(() => call("update_card", { name: props.edit, changes: JSON.stringify({ title: f.subject.trim() || props.edit, status: f.status, labels: f.labels, members: members.value, description: f.description, checklist: f.checklist, due_time: f.due ? f.due_time || "" : "", due: f.due || null }) }, true));
     const saveLinesNow = () => {
       if (ro.value || !ready.value) return;
+      if (montageProblem()) { sv.value = "pending"; svMsg.value = "حدّث مونتاج البند أو أزله قبل الحفظ."; return; }
       const bad = !filled.value.length ? "أبقِ بندًا واحدًا على الأقل" : invalidLineRate.value ? "السعر غير صحيح" : filled.value.some((l) => !(+l.qty > 0)) ? "الكمية غير صحيحة"
         : (() => { const x = filled.value.find((l) => (calcOf(l) === "area" && !(+l.width > 0 && +l.height > 0)) || (calcOf(l) === "length" && !(+l.length > 0))); return x ? `أكمل مقاس البند «${x.text.trim()}»` : ""; })() || "";
       if (bad) { sv.value = "pending"; svMsg.value = bad; return; }
@@ -1857,6 +1897,7 @@ const BoardPanel = {
     onMounted(() => document.addEventListener("click", closeHd)); onBeforeUnmount(() => { document.removeEventListener("click", closeHd); Object.values(timers).forEach(clearTimeout); });
     async function saveEdit() {
       error.value = null; const d = ed.value; if (!d) return;
+      if (montageProblem()) return (error.value = "حدّث مونتاج البند أو أزله قبل الحفظ.");
       if (!filled.value.length) return (error.value = "أبقِ بندًا واحدًا على الأقل");
       if (invalidLineRate.value) return (error.value = "السعر غير صحيح");
       if (filled.value.some((l) => !(+l.qty > 0))) return (error.value = "الكمية غير صحيحة");
@@ -1902,7 +1943,7 @@ const BoardPanel = {
       ? startGuideTour(productionGuide.value, 1, { currentCard: props.edit })
       : startGuideTour("sale", 1, { opened: "order-cust" });
     return { windowTour, productionGuide, recent, correctCard, correctionDocs, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
-      sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
+      sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
       canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, recommended, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
@@ -1999,15 +2040,16 @@ const BoardPanel = {
                 <div v-if="!worker && ((lineCalc(l) && (editing || calcOf(l) !== 'count' || l.rate !== '')) || (l.text.trim() && !l.item_code && state.boot.can.prices))" class="lb-calc"><span v-if="editing || calcOf(l) !== 'count' || l.rate !== ''">{{ lineCalc(l) }}</span>
                   <button v-if="l.text.trim() && !l.item_code && state.boot.can.prices" type="button" class="cl-link od-tolist" @click="addToList(l)">+ إلى قائمة الأسعار</button></div>
                 <template v-if="!worker && !ro && l.text.trim() && matKind(l)">
-                  <div v-if="state.boot.can.montage && calcOf(l) === 'area'" class="montage-line-tools">
+                  <div v-if="state.boot.can.montage" class="montage-line-tools">
                     <button type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="15"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج الذكي' }}</button>
-                    <span v-if="validMontage(l)"><b>{{ l.montage.item_name }}</b> · {{ num(l.montage.length_mm / 1000) }} م سحب · {{ num(l.montage.consumed_m2) }} م²<template v-if="state.boot.can.finance && l.montage.purchase"> · {{ money(l.montage.purchase.cost) }} للخامة</template></span>
-                    <span v-else-if="l.montage?.input" class="muted">تغيّرت بيانات البند. أعد حساب المونتاج.</span>
+                    <span v-if="validMontage(l)">{{ montageSummary(l.montage) }}<template v-if="state.boot.can.finance && l.montage.purchase"> · {{ money(l.montage.purchase.cost) }} للخامة</template><template v-else-if="state.boot.can.finance && l.montage.prices"> · {{ matInfo(l)?.cost == null ? 'سعر الشراء غير متوفر' : money(matInfo(l).cost) + ' للخامات' }}</template></span>
+                    <span v-else-if="l.montage?.input" class="muted">يحتاج تحديث المونتاج.</span>
+                    <button v-if="l.montage?.input?.studio" class="cl-link" type="button" @click="l.montage = null">إزالة المخطط</button>
                   </div>
                   <button v-if="!l.matOpen && !l.material" type="button" class="cl-link lb-matadd" @click="openMat(l)">+ المادة</button>
                   <div v-else class="lb-mat">
                     <label class="lb-c"><span>المادة</span><select class="input lb-in" v-model="l.material" @focus="openMat(l)" aria-label="المادة"><option value="">{{ matState.list ? 'بلا مادة' : 'جارٍ التحميل…' }}</option><option v-for="m in matChoices(l)" :key="m.item_code" :value="m.item_code">{{ m.item_name }}</option></select></label>
-                    <label v-if="matKind(l) === 'sheet' && l.material" class="lb-c lb-per"><span>في كل ورقة</span><input class="input lb-in num" inputmode="numeric" v-model="l.per"></label>
+                    <label v-if="matKind(l) === 'sheet' && l.material && !validMontage(l)" class="lb-c lb-per"><span>في كل ورقة</span><input class="input lb-in num" inputmode="numeric" v-model="l.per"></label>
                     <span v-if="matInfo(l) && !validMontage(l)" class="lb-matinfo">يُخصم <b>{{ num(matInfo(l).need) }} {{ matInfo(l).unit }}</b><template v-if="matInfo(l).waste"> (مع تالف {{ num(matInfo(l).waste) }}%)</template> · المتوفر {{ num(matInfo(l).has) }}
                       <b :class="matInfo(l).ok ? 'ok' : 'bad'">· {{ matInfo(l).ok ? 'يكفي' : 'لا يكفي، ينقص ' + num(matInfo(l).short) }}</b><template v-if="matInfo(l).cost"> · التكلفة ≈ {{ money(matInfo(l).cost) }}</template></span>
                     <span v-else-if="matKind(l) === 'roll' && materialOf(l)" class="lb-matinfo">رصيد الخامة <b>{{ num(materialOf(l).qty) }} {{ uom(materialOf(l).uom) }}</b></span>
@@ -2021,7 +2063,8 @@ const BoardPanel = {
               </div></fieldset>
             <template v-if="ro">
               <div v-for="(l, i) in f.lines.filter(validMontage)" :key="l.row || i" class="montage-line-tools">
-                <span><b>{{ l.text }}</b> · {{ l.montage.item_name }} · {{ num(l.montage.length_mm / 1000) }} م سحب · {{ num(l.montage.consumed_m2) }} م²</span>
+                <span><b>{{ l.text }}</b> · {{ montageSummary(l.montage) }}</span>
+                <button v-if="l.montage?.input?.studio && state.boot.can.montage" type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget, true)">عرض المخطط</button>
               </div>
             </template>
             <div v-if="!ro" class="od-add"><button type="button" class="od-addb" @click="addLine"><Icon name="plus" :size="16"/>بند جديد</button><span class="spacer"></span>
@@ -2091,7 +2134,7 @@ const BoardPanel = {
               <button type="button" class="cl-btn sm" :disabled="costBusy || !filled.length" @click="calculateCost">{{ costBusy ? 'جارٍ الحساب…' : 'احسب تكلفة الخامات' }}</button>
               <div v-if="costError" class="alert error" role="alert">{{ costError }}</div>
               <template v-if="quoteCost">
-                <dl class="quote-cost-lines"><div v-for="(r, i) in quoteCost.materials" :key="i"><dt>{{ r.name }} <span class="m">{{ num(r.qty) }} {{ r.uom }}</span><small v-if="r.last_purchase !== null" class="m">آخر شراء {{ money(r.last_purchase) }} / {{ r.uom }}</small></dt><dd>{{ r.amount === null ? 'السعر غير مسجّل' : money(r.amount) }}</dd></div></dl>
+                <dl class="quote-cost-lines"><div v-for="(r, i) in quoteCost.materials" :key="i"><dt>{{ r.name }} <span class="m">{{ num(r.qty) }} {{ r.uom }}</span><small v-if="r.purchase_date" class="m">سعر آخر فاتورة شراء · {{ date(r.purchase_date) }}</small><small v-else-if="r.last_purchase !== null" class="m">آخر شراء {{ money(r.last_purchase) }} / {{ r.uom }}</small></dt><dd>{{ r.amount === null ? 'السعر غير مسجّل' : money(r.amount) }}</dd></div></dl>
                 <p v-if="unknownCosts.length" class="alert warn">التكلفة غير مكتملة. راجع {{ unknownCosts.join('، ') }}.</p>
                 <div class="quote-inputs">
                   <label for="quote-extra">الحبر والتشغيل والتشطيب (دج)</label><input id="quote-extra" class="input" v-model="extra" data-amount inputmode="decimal" placeholder="0 إن كانت مشمولة">
@@ -7837,12 +7880,12 @@ const MaterialsSheet = {
   <div ref="dialog" tabindex="-1" class="overlay" @keydown.tab="keepDialogFocus" @keydown.esc.stop="!busy && close()" @click.self="!busy && close()" role="dialog" aria-modal="true" aria-labelledby="materials-title"><form class="sheet form2 aligned-form dialog-surface mt-sheet" @submit.prevent="submit"><div class="sh-head"><span class="pay-icon"><Icon name="box" :size="19"/></span><div><h2 id="materials-title">مواد هذا الطلب</h2><span v-if="opts.title" class="muted">{{ opts.title }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="close"><Icon name="x" :size="18"/></button></div>
     <div v-if="err" class="alert error">{{ err }}</div>
     <div v-for="(r, k) in rows" :key="k" class="mt-line">
-      <div class="mt-what"><b>{{ r.line || r.item_name }}</b><span class="muted">{{ r.plan_ref ? 'حسب المونتاج · سحب ' + num(r.draw_length) + ' م' : r.area ? (r.size ? r.size + ' · ' : '') + num(r.area) + ' م²' + (r.waste ? ' + تالف ' + num(r.waste) + '%' : '') : r.ask ? num(r.base) + ' قطعة' + (+r.per > 1 ? ' ÷ ' + r.per + ' في الورقة' : '') : 'من وصفة الخدمة' }}</span>
+      <div class="mt-what"><b>{{ r.line || r.item_name }}</b><span class="muted">{{ r.plan_ref ? r.draw_length ? 'حسب المونتاج · سحب ' + num(r.draw_length) + ' م' : 'حسب المونتاج' : r.area ? (r.size ? r.size + ' · ' : '') + num(r.area) + ' م²' + (r.waste ? ' + تالف ' + num(r.waste) + '%' : '') : r.ask ? num(r.base) + ' قطعة' + (+r.per > 1 ? ' ÷ ' + r.per + ' في الورقة' : '') : 'من وصفة الخدمة' }}</span>
         <label v-if="r.ask && r.item_code" class="mt-per">في كل ورقة <input class="input" inputmode="numeric" :value="r.per" aria-label="كم قطعة في الورقة" @input="setPer(r, $event.target.value)"></label></div>
       <select v-if="r.choices && (r.choices.length > 1 || r.ask)" class="input" :class="{'mt-need': r.ask && !r.item_code}" :value="r.item_code" aria-label="المادة" @change="choose(r, $event.target.value)"><option v-if="r.ask" value="">{{ r.item_code ? 'بلا خصم' : 'اختر الورق…' }}</option><option v-for="c in r.choices" :key="c.item_code" :value="c.item_code">{{ c.item_name }} — {{ num(c.on_hand) }}</option></select>
       <span v-else class="mt-mat">{{ r.item_name }}</span>
       <label class="mt-q"><input class="input num" inputmode="decimal" v-model="r.qty" :readonly="!!r.plan_ref" :aria-label="'كمية ' + r.item_name"><span>{{ uom(r.uom) }}</span></label>
-      <span v-if="r.item_code" class="muted mt-left" :class="{'bd-late': short(r) || left(r) < 0 || (r.plan_ref && planShort(r))}">{{ r.plan_invalid ? 'راجع قياس اللفّة في البند' : left(r) < 0 || (r.plan_ref && planShort(r)) ? 'المتاح لا يكفي · ' + num(r.on_hand) : 'يبقى ' + num(left(r)) }}</span></div>
+      <span v-if="r.item_code" class="muted mt-left" :class="{'bd-late': short(r) || left(r) < 0 || (r.plan_ref && planShort(r))}">{{ r.plan_invalid ? 'راجع خامة المونتاج في البند' : left(r) < 0 || (r.plan_ref && planShort(r)) ? 'المتاح لا يكفي · ' + num(r.on_hand) : 'يبقى ' + num(left(r)) }}</span></div>
     <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !ready">خصم المواد</button><button type="button" class="cl-btn" :disabled="busy" @click="close">لاحقًا</button><span class="spacer"></span>
       <button type="button" class="cl-link" :disabled="busy" aria-label="لم يُستهلك من المخزون" @click="skip"><span class="mt-skip-full">لم يُستهلك من المخزون</span><span class="mt-skip-short" aria-hidden="true">بلا خصم</span></button></div>
   </form></div>`,
@@ -7912,7 +7955,7 @@ const CalcPage = {
     const staleMontage = computed(() => calcMontage.value && !montageMatches(calcMontage.value.montage, c.value, 1000));
     const startMontage = (anchor) => {
       openMontage({
-        label: c.value.title || "حاسبة التكلفة", back: "العودة إلى الحاسبة", action: "إضافة إلى التكلفة",
+        label: c.value.title || "حاسبة التكلفة", back: "العودة إلى الحاسبة", target: "calculator", kind: "roll",
         input: { ...calcMontage.value?.montage?.input, width_mm: montageMm(c.value.width, 1000),
           height_mm: montageMm(c.value.height, 1000), qty: num(c.value.qty) },
         accept: ({ plan, purchase }) => {
@@ -8484,7 +8527,10 @@ const StockPage = {
       if (result && !result.item && sel.value === item.item_code) await pick(item);
     };
     const MOVE = { "Purchase Invoice": "شراء", "Stock Entry": "صرف", "Stock Reconciliation": "جرد" };
-    return { ...details, dialog, keepDialogFocus, selectMaterial, moneyValue, setBillDebt, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    const useInMontage = (item, anchor) => openMontage({
+      label: item.item_name, back: "العودة إلى المخزون", input: { item_code: item.item_code },
+    }, anchor);
+    return { ...details, dialog, keepDialogFocus, selectMaterial, useInMontage, moneyValue, setBillDebt, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -8548,7 +8594,10 @@ const StockPage = {
       <aside v-if="selItem" class="mn-card stk-side catalog-detail" aria-labelledby="stock-detail-title">
         <button ref="catalogBack" type="button" class="cl-btn ghost catalog-back" @click="closeDetails">العودة إلى المواد</button>
         <div class="stk-sh"><h2 id="stock-detail-title">{{ selItem.item_name }}</h2><span class="stk-how">{{ STOCK_WAYS[wayOf(selItem)].label }}</span></div>
-        <button v-if="s.data.can_buy" type="button" class="cl-link stk-edit-detail" @click="open('edit', selItem)">تعديل المادة</button>
+        <div class="stock-montage-actions">
+          <button v-if="s.data.can_buy" type="button" class="cl-link" @click="open('edit', selItem)">تعديل المادة</button>
+          <button v-if="state.boot.can.montage && (selItem.cfg?.width > 0 || selItem.cfg?.size)" type="button" class="cl-btn sm" @click="useInMontage(selItem, $event.currentTarget)"><Icon name="montage" :size="15"/>استخدم في المونتاج</button>
+        </div>
         <span v-if="ledger && ledger.last_buy" class="m stk-small">آخر شراء {{ date(ledger.last_buy.posting_date) }}<template v-if="ledger.last_buy.rate != null"> · {{ money(ledger.last_buy.rate) }} لكل {{ ledger.last_buy.conversion_factor > 1 ? stockUnitLabel(ledger.last_buy.uom) : stockUnitLabel(selItem.uom) }}<template v-if="ledger.last_buy.conversion_factor > 1 && ledger.last_buy.stock_rate"> ({{ money(ledger.last_buy.stock_rate) }} لكل {{ stockUnitLabel(selItem.uom) }})</template></template> · {{ ledger.last_buy.supplier_name }}</span>
         <div v-if="canOpen(selItem)" class="stk-big"><span class="stk-gauge" :class="{sealed: sealedStock(selItem)}" aria-hidden="true"><u :style="{height: (sealedStock(selItem) ? 100 : openPct(selItem)) + '%'}"></u></span>
           <div><b>{{ qn(selItem, selItem.qty) }} {{ stockUnitLabel(selItem.uom) }}</b><span v-if="qtySub(selItem)">{{ qtySub(selItem) }}</span></div></div>
@@ -9150,7 +9199,7 @@ const PurchaseRequestsPage = {
     </div>`,
 };
 
-const MontagePage = makeMontagePage({ Icon, call, store, num, money, date, toast });
+const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });
 const App = {
   components: { MontagePage, ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {

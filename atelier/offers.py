@@ -9,7 +9,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, flt, getdate, nowdate
 
-from atelier import api, calculator, materials, montage, simple
+from atelier import api, calculator, materials, montage, simple, studio
 
 KIND = "devis"
 
@@ -193,6 +193,16 @@ def _consumption(rows, rolls, *, availability=False):
 		line = frappe._dict({"name": str(index), "item_code": row.get("item_code") or simple.GENERAL_ITEM, "qty": qty, **simple._measure(row, qty)})
 		if row.get("montage") is not None:
 			options = row["montage"]
+			if isinstance(options, dict) and options.get("studio"):
+				line.atelier_material = row.get("material")
+				plan = studio.plan(options, api._company())
+				if not studio.fits_line(plan, line):
+					frappe.throw(_("تغيّرت بيانات البند. أعد اعتماد المونتاج."))
+				planned[line.name] = plan
+				for material in plan["stock"]:
+					required[material["item_code"]] += material["need"] if availability else material.get("draw", material["need"])
+				normalized.append(line)
+				continue
 			roll = rolls.get(row.get("material"))
 			if isinstance(options, dict) and "item_code" in options:
 				line.atelier_material = row.get("material")
@@ -237,9 +247,14 @@ def sales_offer_cost(lines, customer_type=None):
 	costs = []
 	for code, qty in required.items():
 		item = frappe.db.get_value("Item", code, ["item_name", "stock_uom", "disabled", "last_purchase_rate"], as_dict=True)
-		rate = flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate")) if item and not item.disabled else 0
+		is_studio = any(isinstance(r.get("montage"), dict) and r["montage"].get("studio") and (
+			r["montage"].get("item_code") == code or r["montage"].get("cover_code") == code) for r in rows)
+		purchase = montage._purchase(code, api._company()) if is_studio else None
+		rate = (flt(purchase.rate) if purchase else 0) if is_studio else (
+			flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate")) if item and not item.disabled else 0)
 		costs.append({"name": item.item_name if item else code, "qty": qty, "uom": item.stock_uom if item else "",
 			"amount": round(qty * rate, 2) if rate > 0 else None,
+			"purchase_date": str(purchase.posting_date) if purchase else None,
 			"last_purchase": flt(item.last_purchase_rate) if item and item.last_purchase_rate and flt(item.last_purchase_rate, 2) != flt(rate, 2) else None})
 	return {"materials": costs, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
@@ -257,8 +272,11 @@ def convert_sales_offer(name, modified):
 	for code, qty in required.items():
 		bin_ = frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, ["actual_qty", "reserved_qty"], as_dict=True)
 		available = (flt(bin_.actual_qty) - max(0, flt(bin_.reserved_qty))) if bin_ else 0
-		if qty > available + 1e-8 or frappe.db.get_value("Item", code, "disabled"):
-			frappe.throw(_("المخزون لا يكفي للمادة «{0}». عدّل الخامة في العرض قبل التحويل.").format(frappe.db.get_value("Item", code, "item_name") or code))
+		item = frappe.db.get_value("Item", code, ["item_name", "stock_uom", "disabled"], as_dict=True)
+		if not item or item.disabled:
+			frappe.throw(_("الخامة «{0}» غير متاحة. اختر خامة أخرى قبل تحويل العرض.").format(item.item_name if item else code))
+		if qty > available + 1e-8:
+			frappe.throw(_("ينقص من «{0}» {1} {2} لتحويل العرض.").format(item.item_name, round(qty - max(0, available), 3), item.stock_uom))
 	doc.submit()
 	cfg = simple.get_config()
 	column = next((c["id"] for c in cfg["columns"] if not c.get("deliver")), None)

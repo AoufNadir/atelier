@@ -293,7 +293,7 @@ def _line_need(line, item_code, roll, waste):
 
 	plan = actual_plan(line) if roll else None
 	if plan and plan["input"]["item_code"] == item_code:
-		return plan["consumed_m2"]
+		return plan.get("consumed_m2") or 0
 	u = next((x for x in units() if x["name"] == (line.get("atelier_unit") or "")), None)
 	calc = u["calc"] if u else "count"
 	if roll:
@@ -582,10 +582,11 @@ def _needed(so, planned=None):
 	totals = {}
 	for line in so.items:
 		plan = (planned or {}).get(line.name)
-		grade = _cfg_of(plan["item_code"])["print_grade"].casefold() if plan else ""
+		codes = {row["item_code"] for row in plan["stock"]} if plan and "stock" in plan else {plan["item_code"]} if plan else set()
+		grades = {_cfg_of(code)["print_grade"].casefold() for code in codes if _cfg_family(code) == "roll"} - {""}
 		for row in _recipe(line.item_code):
-			if plan and (row["item_code"] == plan["item_code"] or (grade and _cfg_family(row["item_code"]) == "roll"
-				and _cfg_of(row["item_code"])["print_grade"].casefold() == grade)):
+			code = row["item_code"]
+			if code in codes or (grades and _cfg_family(code) == "roll" and _cfg_of(code)["print_grade"].casefold() in grades):
 				continue  # Keep recipe components like a distinct laminating roll and eyelets.
 			totals[row["item_code"]] = totals.get(row["item_code"], 0) + flt(line.qty) * flt(row["qty"])
 	return totals
@@ -600,7 +601,7 @@ def order_materials(order):
 
 
 def _order_materials(so):
-	from atelier import montage
+	from atelier import montage, studio
 	store, rows = store_for(so.company), []
 	# printed at a supplier: our rolls and paper were not used, only what the recipes add (stands, eyelets…)
 	outsourced = _outsourced(so.name)
@@ -608,14 +609,32 @@ def _order_materials(so):
 	planned = {}
 	for line in so.items:
 		if plan := montage.actual_plan(line):
-			planned[line.name] = montage.stock_amounts(plan)
+			planned[line.name] = plan if "stock" in plan else montage.stock_amounts(plan)
+		elif plan := montage.read_plan(line.get("atelier_montage")):
+			if "stock" in plan:
+				planned[line.name] = {**plan, "stale": True}
 		elif plan := montage.saved(line.get("atelier_montage")):
 			planned[line.name] = plan
 	current = montage._rolls(so.company) if planned and not outsourced else {}
+	codes = {row["item_code"] for p in planned.values() for row in p.get("stock", ())}
+	studio_media = studio.catalog(so.company, sorted(codes)) if codes and not outsourced else {}
 	needed = _needed(so, planned)
 	if not outsourced:
 		for line in so.items:
 			if not (plan := planned.get(line.name)):
+				continue
+			if "stock" in plan:
+				for index, material in enumerate(plan["stock"]):
+					code = material["item_code"]
+					medium = studio_media.get(code)
+					valid = not plan.get("stale") and studio.stock_valid(material, medium)
+					if plan["kind"] == "roll" and valid:
+						valid = (material["width_mm"] <= montage._machine(so.company)["width_mm"]
+							and (not medium["height_mm"] or plan["length_mm"] / plan["input"]["runs"] <= medium["height_mm"] + 0.002))
+					rows.append({"item_code": code, "item_name": material["item_name"], "uom": material["uom"],
+						"line": _plain(line.description or line.item_name)[:80], "plan_ref": f"{line.name}:{index}",
+						"draw_length": plan["length_mm"] / 1000 if plan["length_mm"] else None,
+						"need": material["need"], "on_hand": medium["available"] if medium else 0, "plan_invalid": not valid})
 				continue
 			code = plan["item_code"]
 			roll = current.get(code)
@@ -651,7 +670,7 @@ def _order_materials(so):
 		counted = {u["name"] for u in units() if u["calc"] == "count"} - {"خدمة", "ساعة"}
 		for line in so.items:
 			unit = line.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(line.uom, line.uom)
-			if unit not in counted or flt(line.qty) <= 0 or any(r["item_code"] in sheets for r in _recipe(line.item_code)):
+			if line.name in planned or unit not in counted or flt(line.qty) <= 0 or any(r["item_code"] in sheets for r in _recipe(line.item_code)):
 				continue
 			chosen, per = sheets.get(line.get("atelier_material") or ""), max(1, flt(line.get("atelier_per_sheet")) or 1)
 			need = math.ceil(round(flt(line.qty) / per * (1 + (chosen["waste"] if chosen else 0) / 100), 6)) if chosen else flt(line.qty)
@@ -717,12 +736,13 @@ def issue_order_materials(order, rows):
 			if r.get("plan_ref"):
 				p = plans[r["plan_ref"]]
 				if p["plan_invalid"] or p["item_code"] != r.get("item_code") or p["need"] != flt(r.get("qty")):
-					frappe.throw(_("تغيّر مونتاج الطلب أو قياس اللفّة. راجع البند قبل الصرف."))
+					frappe.throw(_("تغيّر مونتاج الطلب أو قياس الخامة. راجع البند قبل الصرف."))
 			code = r.get("item_code")
 			totals[code] = totals.get(code, 0) + max(0, flt(r.get("qty")))
 		for p in plans.values():
-			if totals[p["item_code"]] - p["on_hand"] > 1e-8:
-				frappe.throw(_("المتاح من «{0}» غير كافٍ لصرف مواد الطلب.").format(p["item_name"]))
+			shortage = totals[p["item_code"]] - p["on_hand"]
+			if shortage > 1e-8:
+				frappe.throw(_("ينقص من «{0}» {1} {2} لصرف مواد الطلب.").format(p["item_name"], round(shortage, 3), p["uom"]))
 	frappe.db.savepoint("atelier_issue_materials")
 	try:
 		issued = [stock_issue(r["item_code"], r["qty"], order, _("مواد طلب {0}").format(order)) for r in submitted if r.get("item_code") and flt(r.get("qty")) > 0]

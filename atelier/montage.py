@@ -41,9 +41,11 @@ def _number(value, label, minimum, maximum, *, integer=False):
 def montage_data():
 	from atelier import materials
 
+	from atelier import studio
+
 	company = _company()
 	rolls = materials._rolls(materials.store_for(company))
-	return {"machine": _machine(company), "rolls": sorted(
+	return {"machine": _machine(company), "media": list(studio.catalog(company).values()), "rolls": sorted(
 		(r for r in rolls.values() if r["width"] > 0), key=lambda r: (r["item_name"], r["width"]))}
 
 
@@ -159,7 +161,15 @@ def _purchase_cost(plan, company):
 @frappe.whitelist()
 def calculate_montage(data):
 	company = _company()
-	form = _options(frappe.parse_json(data))
+	raw = frappe.parse_json(data)
+	if isinstance(raw, dict) and raw.get("studio"):
+		from atelier import studio
+
+		plan = studio.plan(raw, company)
+		if can_view_cost():
+			plan["prices"] = studio.purchase(plan, company)
+		return {"plan": plan}
+	form = _options(raw)
 	plan, roll = _plan(form, company)
 	result = {"plan": plan, "available_m2": roll["on_hand"], "roll_length_m": roll["length"]}
 	if can_view_cost():
@@ -190,6 +200,16 @@ def _fits_line(form, line):
 
 def order_plan(raw, line, previous=None, company=None):
 	"""Keep an unchanged plan as saved, and calculate a new one from validated inputs."""
+	if isinstance(raw, dict) and raw.get("studio"):
+		from atelier import studio
+
+		old = read_plan(previous)
+		if old and old["input"] == raw and studio.fits_line(old, line):
+			return previous
+		plan = studio.plan(raw, company or _company())
+		if not studio.fits_line(plan, line):
+			frappe.throw(_("تغيّرت بيانات البند. أعد اعتماد المونتاج."))
+		return json.dumps(plan, ensure_ascii=False)
 	form = _options(raw)
 	if not _fits_line(form, line):
 		return None
@@ -203,6 +223,10 @@ def order_plan(raw, line, previous=None, company=None):
 
 def actual_plan(line):
 	plan = read_plan(line.get("atelier_montage"))
+	if plan and plan["input"].get("studio"):
+		from atelier import studio
+
+		return plan if studio.fits_line(plan, line) else None
 	return plan if plan and _fits_line(plan["input"], line) else None
 
 
@@ -217,7 +241,12 @@ def stock_amounts(plan):
 def visible_plan(line, company, can_price):
 	plan = actual_plan(line)
 	if plan and can_price:
-		plan["purchase"] = _purchase_cost(plan, company)
+		if plan["input"].get("studio"):
+			from atelier import studio
+
+			plan["prices"] = studio.purchase(plan, company)
+		else:
+			plan["purchase"] = _purchase_cost(plan, company)
 	return plan
 
 
