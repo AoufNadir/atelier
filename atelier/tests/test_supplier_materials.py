@@ -24,6 +24,21 @@ class TestSupplierMaterials(unittest.TestCase):
 	def stock(self):
 		return frappe.db.sql("select ifnull(sum(actual_qty), 0) from tabBin where item_code=%s", self.code)[0][0]
 
+	def test_stock_purchase_requires_every_line_date_tax_and_payment_before_creating_invoice(self):
+		line = {"item_code": self.code, "qty": 1, "rate": 4500, "uom": "لفّة"}
+		valid = {"supplier": self.sup, "lines": [line], "posting_date": frappe.utils.nowdate(), "tva_rate": 0, "paid": 0}
+		for changes in ({"supplier": ""}, {"posting_date": ""}, {"tva_rate": None}, {"paid": ""},
+			{"paid": 500, "mode": ""}, {"lines": []}, {"lines": [line, {}]},
+			{"lines": [line, {**line, "qty": ""}]}, {"lines": [line, {**line, "rate": ""}]}):
+			with self.subTest(changes=changes), self.assertRaises(frappe.ValidationError):
+				api.purchase_bill(**{**valid, **changes})
+		self.assertEqual(frappe.db.count("Purchase Invoice", {"supplier": self.sup}), 0)
+		self.assertEqual(self.stock(), 0)
+
+		result = api.purchase_bill(**valid, bill_no="")
+		self.assertFalse(frappe.db.get_value("Purchase Invoice", result["invoice"], "bill_no"))
+		self.assertEqual((result["owed"], result["paid"], self.stock()), (4500, 0, 50))
+
 	def test_quantity_cannot_be_used_as_a_material_unit(self):
 		for unit in ("1", "١", "1.5"):
 			with self.subTest(unit=unit), self.assertRaises(frappe.ValidationError):

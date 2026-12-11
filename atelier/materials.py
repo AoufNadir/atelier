@@ -994,7 +994,6 @@ def _create_material_po(supplier, lines, schedule_date=None, *, original=None, a
 	return po.name
 
 
-@frappe.whitelist(methods=["POST"])
 def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=0, purchase_order=None):
 	return _purchase_bill(supplier, lines, bill_no, posting_date, paid, mode, due_date, tva_rate, purchase_order)
 
@@ -1010,8 +1009,19 @@ def _purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, 
 		frappe.throw(_("المبلغ المدفوع لا يكون سالبًا"))
 	if pay > 0:
 		api._require_payment_mode(mode)
-	if not supplier or not frappe.db.exists("Supplier", supplier):
+	if not supplier or not frappe.db.exists("Supplier", {"name": supplier, "disabled": 0}):
 		frappe.throw(_("اختر المورد"))
+	lines = frappe.parse_json(lines)
+	if not isinstance(lines, list) or not lines:
+		frappe.throw(_("أضف مادة واحدة على الأقل"))
+	for index, line in enumerate(lines, 1):
+		item = line.get("item_code") if isinstance(line, dict) else None
+		if not item or not frappe.db.exists("Item", {"name": item, "is_stock_item": 1, "disabled": 0}):
+			frappe.throw(_("اختر مادة مفعّلة للبند {0}").format(index))
+		if api._amount(line.get("qty"), optional=True) <= 0:
+			frappe.throw(_("أدخل كمية أكبر من صفر للبند {0}").format(index))
+		if api._amount(line.get("rate"), optional=True) <= 0:
+			frappe.throw(_("أدخل سعر وحدة أكبر من صفر للبند {0}").format(index))
 	company, store = api._company(), store_for(api._company())
 	rows, packs = _material_rows(lines, store)
 	if purchase_order:  # receiving a purchase order: each line points to its order line, so the order knows what arrived
@@ -1022,7 +1032,7 @@ def _purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, 
 		if posting_date and str(posting_date) < str(po.transaction_date):  # received the day it was ordered at the earliest
 			posting_date = str(po.transaction_date)
 		mine = {r.name: r for r in po.items}
-		for row, l in zip(rows, [l for l in (frappe.parse_json(lines) or []) if l.get("item_code") and flt(l.get("qty")) > 0]):
+		for row, l in zip(rows, lines):
 			r = mine.get(l.get("po_detail"))
 			if r and r.item_code == row["item_code"]:
 				row.update({"purchase_order": po.name, "po_detail": r.name, "project": r.project})
