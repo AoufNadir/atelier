@@ -427,13 +427,19 @@ def stock_issue(item_code, qty, sales_order=None, note=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def stock_count(item_code, qty, rate=None):
+def stock_count(item_code, qty, rate=None, closed_packs=None):
 	"""Set the counted quantity. The first count of a material is its opening stock."""
 	_need("Stock Reconciliation")
 	item, company = _material(item_code), api._company()
-	qty, store = flt(qty), store_for(company)
+	qty, store = api._amount(qty), store_for(company)
 	if qty < 0:
 		frappe.throw(_("كمية غير صالحة"))
+	if closed_packs is not None:
+		_need("Item")
+		closed_packs = api._amount(closed_packs)
+		size = _cfg_of(item_code)["pack_qty"]
+		if not size or closed_packs < 0 or not closed_packs.is_integer() or flt(closed_packs * size - qty, 4) > 0:
+			frappe.throw(_("أدخل عددًا صحيحًا من العبوات المغلقة ضمن الكمية المعدودة."))
 	opening = not frappe.db.exists("Stock Ledger Entry", {"item_code": item.name, "is_cancelled": 0})
 	if opening and qty and flt(rate) <= 0:
 		frappe.throw(_("اكتب سعر الوحدة للرصيد الأول"))
@@ -448,6 +454,8 @@ def stock_count(item_code, qty, rate=None):
 		"expense_account": account, "items": [row]})
 	doc.insert()
 	doc.submit()
+	if closed_packs is not None:
+		set_closed_packs(item_code, closed_packs)
 	return doc.name
 
 

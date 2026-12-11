@@ -149,6 +149,73 @@ class TestSupplierMaterials(unittest.TestCase):
 		self.assertEqual(frappe.db.get_value("Purchase Invoice", invoice, "outstanding_amount"), 4500)
 		self.assertEqual(get_balance_on(cash), balance)
 
+	def test_reverse_purchase_and_its_mistaken_zero_count_together(self):
+		from erpnext.accounts.utils import get_balance_on
+
+		item = materials.add_material("SM Unit ZZ", "قطعة", family="count")
+		line = {"item_code": item, "qty": 1, "rate": 10500, "uom": "قطعة"}
+		warehouse = materials.store_for(api._company())
+		cash = api._cash_account("Cash", api._company())
+		balance = get_balance_on(cash)
+		bill = materials.purchase_bill(self.sup, [line], paid=10500, mode="Cash")
+		invoice = bill["invoice"]
+		count = materials.stock_count(item, 0)
+		review = api.correction_preview("purchase", invoice)
+		self.assertEqual(review["can"]["zero_count"], count)
+		self.assertIsNone(review["token"])
+		with self.assertRaises(frappe.ValidationError):
+			api.reverse_mistaken_record("purchase", invoice, None, "جرد بالخطأ")
+
+		options = {"zero_count": count}
+		review = api.correction_preview("purchase", invoice, options)
+		self.assertIn((0, 0), [(r["before"], r["after"]) for r in review["rows"] if r.get("unit") == "قطعة"])
+		with patch.object(returns, "_cancel_supplier_purchase", side_effect=frappe.ValidationError("فشل إلغاء الفاتورة")):
+			with self.assertRaises(frappe.ValidationError):
+				api.reverse_mistaken_record("purchase", invoice, review["token"], "جرد بالخطأ", options)
+		self.assertEqual(frappe.db.get_value("Stock Reconciliation", count, "docstatus"), 1)
+		self.assertEqual(frappe.db.get_value("Payment Entry", bill["payment"], "docstatus"), 1)
+		self.assertEqual(materials._on_hand(item, warehouse), 0)
+
+		review = api.correction_preview("purchase", invoice, options)
+		out = api.reverse_mistaken_record("purchase", invoice, review["token"], "جرد بالخطأ", options)
+		self.assertEqual(out["cancelled"], [bill["payment"], count, invoice])
+		self.assertEqual(frappe.db.get_value("Stock Reconciliation", count, "docstatus"), 2)
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", invoice, "docstatus"), 2)
+		self.assertEqual(materials._on_hand(item, warehouse), 0)
+		self.assertEqual(get_balance_on(cash), balance)
+
+	def test_zero_count_cannot_be_reversed_with_an_earlier_purchase_after_new_stock(self):
+		item = materials.add_material("SM Another Unit ZZ", "قطعة", family="count")
+		line = {"item_code": item, "qty": 1, "rate": 1200, "uom": "قطعة"}
+		invoice = materials.purchase_bill(self.sup, [line], paid=0)["invoice"]
+		count = materials.stock_count(item, 0)
+		options = {"zero_count": count}
+		review = api.correction_preview("purchase", invoice, options)
+		materials.purchase_bill(self.sup, [line], paid=0)
+		with self.assertRaises(frappe.ValidationError):
+			api.reverse_mistaken_record("purchase", invoice, review["token"], "جرد بالخطأ", options)
+		self.assertEqual(frappe.db.get_value("Stock Reconciliation", count, "docstatus"), 1)
+		self.assertEqual(frappe.db.get_value("Purchase Invoice", invoice, "docstatus"), 1)
+
+	def test_pack_count_requires_a_quantity_and_can_be_reversed_with_its_only_purchase(self):
+		line = {"item_code": self.code, "qty": 1, "rate": 10500, "uom": "لفّة"}
+		invoice = materials.purchase_bill(self.sup, [line], paid=0)["invoice"]
+		for qty, closed in [("", 0), ("invalid", 0), (0, 1)]:
+			with self.subTest(qty=qty, closed=closed), self.assertRaises(frappe.ValidationError):
+				materials.stock_count(self.code, qty, closed_packs=closed)
+		self.assertEqual(self.stock(), 50)
+		self.assertEqual(materials._cfg_of(self.code)["closed"], 1)
+
+		count = materials.stock_count(self.code, 0, closed_packs=0)
+		self.assertEqual(materials._cfg_of(self.code)["closed"], 0)
+		self.assertEqual(simple.supplier2(self.sup)["owe"], 10500)
+		options = {"zero_count": count}
+		review = api.correction_preview("purchase", invoice, options)
+		self.assertEqual(api.reverse_mistaken_record("purchase", invoice, review["token"], "جرد بالخطأ", options)["cancelled"], [count, invoice])
+		self.assertEqual(self.stock(), 0)
+		self.assertEqual(materials._cfg_of(self.code)["closed"], 0)
+		self.assertEqual(simple.supplier2(self.sup)["owe"], 0)
+
 	def test_reverse_paid_purchase_as_one_operation(self):
 		from erpnext.accounts.utils import get_balance_on
 

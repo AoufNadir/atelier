@@ -8017,7 +8017,7 @@ const StockPage = {
       const sec = item ? secOf(item) : way.value !== "all" ? way.value : "";
       sheet.value = { kind, item, section: sec, name: item?.item_name || "", way: item ? wayOf(item) : (sections.value.find((x) => x.name === sec)?.way || "roll"), uom: item?.uom || "ورقة", min_qty: item?.safety_stock || 0,
         width: c.width || "", length: c.length || "", pack: c.pack || "", color: c.color || "", ptype: c.kind || "", gsm: c.gsm || "", size: c.size || "", autoName: !item, min_n: item ? +((item.safety_stock || 0) / (c.pack_qty > 0 ? c.pack_qty : 1)).toFixed(2) || "" : "", pack_qty: c.pack_qty || "", waste: c.waste || "",
-        qty: kind === "count" ? (item?.qty ?? "") : "", n: "", price: "", rate: "", supplier: "", order: "", note: "", bill: "", by: "pack", open_n: "", open_price: "", closed: c.closed ?? 0, part: 0.5,
+        qty: "", n: "", price: "", rate: "", supplier: "", order: "", note: "", bill: "", by: "pack", open_n: "", open_price: "", closed: "", part: null,
         len: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", len0: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", packs: item && c.pack_qty > 0 ? Math.floor(item.qty / c.pack_qty) : "", loose: item && c.pack_qty > 0 ? +(item.qty % c.pack_qty).toFixed(3) : "" };
       if (kind === "buy") loadSuppliers();
       if (kind === "issue") { try { orders.value = (await call("board2")).cards; } catch { orders.value = []; } }
@@ -8057,9 +8057,16 @@ const StockPage = {
     const conv = computed(() => { const f = sheet.value; if (!f) return null; const n = n2(f.n), price = moneyValue(f.price);
       return { stockQty: +(n * per.value).toFixed(4), total: n * price, stockRate: n ? price / per.value : 0 }; });
     // counting: a roll by the length left on it; packs + loose sheets
-    const counted = computed(() => { const f = sheet.value; if (!f?.item || f.kind !== "count") return null; const c = f.item.cfg || {}, w = wayOf(f.item);
-      if (pack.value) return +((n2(f.closed) + n2(f.part)) * pack.value.qty).toFixed(4);
-      return n2(f.qty); });
+    const counted = computed(() => {
+      const f = sheet.value;
+      if (!f?.item || f.kind !== "count") return null;
+      if (pack.value) {
+        const closed = readAmount(f.closed);
+        return Number.isInteger(closed) && closed >= 0 && f.part !== null ? +((closed + f.part) * pack.value.qty).toFixed(4) : null;
+      }
+      const qty = readAmount(f.qty);
+      return Number.isFinite(qty) && qty >= 0 ? qty : null;
+    });
     // a new material may arrive with stock already in the workshop: quantity + what it cost, never one without the other
     const opening = computed(() => { const f = sheet.value; if (!f) return { n: 0 };
       const per = f.way === "roll" ? rollArea.value || 0 : f.way === "count" && n2(f.pack_qty) > 0 ? n2(f.pack_qty) : 1;
@@ -8093,9 +8100,11 @@ const StockPage = {
             : { item_code: code, qty: c.stockQty, rate: moneyValue(f.price), supplier: f.supplier, bill_no: f.bill }, true); }
         if (f.kind === "issue") await call("stock_issue", { item_code: code, qty: n2(f.qty), sales_order: f.order, note: f.note }, true);
         if (f.kind === "count") {
-          if (!(moneyValue(f.rate) >= 0)) throw new Error("سعر غير صحيح");
-          await call("stock_count", { item_code: code, qty: counted.value, rate: readAmount(f.rate) }, true);
-          if (pack.value) await call("set_closed_packs", { item_code: code, n: n2(f.closed) }, true); }
+          if (counted.value === null) throw new Error(pack.value ? "أدخل عدد المغلق واختر كمية المفتوح." : "أدخل الكمية المعدودة.");
+          const rate = readAmount(f.rate);
+          if (rate !== null && !(rate >= 0)) throw new Error("سعر غير صحيح");
+          await call("stock_count", { item_code: code, qty: counted.value, rate, closed_packs: pack.value ? readAmount(f.closed) : null }, true);
+        }
         sheet.value = null; toast("تم الحفظ"); await load(); if (sel.value && code === sel.value) pick(f.item);
       } catch (e) { err.value = e.message; } finally { busy.value = false; }
     };
@@ -8246,7 +8255,7 @@ const StockPage = {
       <div v-if="err" class="alert error">{{ err }}</div>
       <template v-if="sheet.kind === 'add' || sheet.kind === 'edit'">
         <div class="field"><span class="label">نوع المادة</span><div class="pay-methods three-options" role="group" aria-label="نوع المادة"><button v-for="(w, k) in STOCK_WAYS" :key="k" type="button" :aria-pressed="sheet.way === k" :disabled="sheet.kind === 'edit' && sheet.item.has_moves && sheet.way !== k" @click="sheet.way = k">{{ k === 'roll' ? 'لفّة' : k === 'bottle' ? 'قارورة حبر' : 'ورق / قطع' }}</button></div></div>
-        <p v-if="sheet.kind === 'edit' && sheet.item.has_moves" class="alert info stk-unit-note">وحدة التخزين مرتبطة بحركات مسجّلة. إذا كان إعداد الشراء خاطئًا، ألغِ قيد دفع الفاتورة من «المال» إن وُجد ثم ألغِ الفاتورة من صفحة المورد قبل تصحيح الوحدة.</p>
+        <p v-if="sheet.kind === 'edit' && sheet.item.has_moves" class="alert info stk-unit-note">وحدة التخزين مرتبطة بحركات مسجّلة. إذا سُجّل الشراء بالخطأ، افتح «تصحيح» بجانب حركة الشراء أو «تصحيح فاتورة المورد» من صفحة المورد لمراجعة أثر الفاتورة ودفعتها.</p>
         <div class="field"><label>القسم</label><ListPicker v-model="sheet.section" :list="sections" list-key="stock_sections" empty-label="تلقائي حسب النوع" noun="قسم" title="أقسام المخزون" with-way with-color/></div>
         <template v-if="sheet.way === 'count'"><div class="stk-row3"><div class="field"><label>النوع</label><ListPicker v-model="sheet.ptype" :list="kinds" list-key="paper_kinds" noun="نوع" title="أنواع الورق" placeholder="اختر النوع"/></div>
           <div class="field"><label for="st-g">الوزن غ</label><input id="st-g" class="input" inputmode="decimal" v-model="sheet.gsm" placeholder="135"></div>
@@ -8282,16 +8291,17 @@ const StockPage = {
           <button type="button" class="cl-link" style="align-self:flex-start" @click="quickSupplier">+ مورد جديد</button></div>
         <div class="field"><label for="st-bill">رقم فاتورة المورد (اختياري)</label><input id="st-bill" class="input" v-model="sheet.bill"></div></template>
       <template v-else>
+        <p v-if="sheet.kind === 'count'" class="alert info stk-unit-note">أدخل ما وجدته فعليًا في المخزن. لإلغاء شراء مسجّل بالخطأ، افتح «تصحيح» بجانب حركة الشراء.</p>
         <template v-if="sheet.kind === 'count' && pack">
           <div class="stk-g3"><div class="field"><label for="st-cl">{{ plural(pack.name) }} المغلقة</label><div class="stk-suf"><input id="st-cl" class="input" inputmode="numeric" v-model="sheet.closed"><em>{{ pack.name }}</em></div></div>
             <div class="field stk-span2"><span class="label">المفتوحة تقريبًا</span><div class="pay-methods" role="group" aria-label="المفتوحة"><button v-for="x in [[0, 'لا شيء'], [0.25, 'ربع'], [0.5, 'نصف'], [0.75, 'ثلاثة أرباع'], [1, 'كاملة']]" :key="x[0]" type="button" :aria-pressed="sheet.part === x[0]" @click="sheet.part = x[0]">{{ x[1] }}</button></div></div></div>
-          <div class="stk-calc">الرصيد يصبح <b>≈ {{ qn(sheet.item, counted) }} {{ unitWord }}</b> · كان {{ qn(sheet.item, sheet.item.qty) }}<span class="hint"> — لا تقِس ولا تعدّ: المغلقة فقط، والمفتوحة بالتقدير.</span></div></template>
+          <div v-if="counted !== null" class="stk-calc">الرصيد يصبح <b>≈ {{ qn(sheet.item, counted) }} {{ unitWord }}</b> · كان {{ qn(sheet.item, sheet.item.qty) }}</div></template>
         <div v-else class="field"><label for="st-qty">{{ sheet.kind === 'count' ? 'الكمية الموجودة الآن' : 'الكمية' }} ({{ unitWord }})</label><input id="st-qty" class="input" inputmode="decimal" v-model="sheet.qty">
           <span class="m">{{ sheet.kind === 'count' ? 'كان ' + num(sheet.item.qty) : 'المتوفر ' + num(sheet.item.qty) }}</span></div>
         <div v-if="sheet.kind === 'count' && !sheet.item.has_moves" class="field"><label for="st-rate">سعر {{ unitWord === 'م²' ? 'المتر المربع' : 'ال' + unitWord }} (دج)<span class="hint"> — مطلوب للرصيد الأول فقط</span></label><input data-amount inputmode="text" id="st-rate" class="input" v-model="sheet.rate"></div>
         <template v-if="sheet.kind === 'issue'"><div class="field"><label for="st-order">الطلب (اختياري)</label><select id="st-order" class="input" v-model="sheet.order"><option value="">بدون طلب</option><option v-for="o in orders" :key="o.name" :value="o.name">{{ o.title || o.name }}</option></select></div>
           <div class="field"><label for="st-note">ملاحظة</label><input id="st-note" class="input" v-model="sheet.note" placeholder="مثلًا: تجربة، تلف"></div></template></template>
-      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn" @click="sheet = null" :disabled="busy">إلغاء</button></div>
+      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || (sheet.kind === 'count' && counted === null)">حفظ</button><button type="button" class="cl-btn" @click="sheet = null" :disabled="busy">إلغاء</button></div>
     </form></div>
     </Teleport>
   </div>`,
@@ -8374,12 +8384,14 @@ const CorrectionSheet = {
   setup(props) {
     const dialog = ref(null), review = ref(null), choices = ref({}), reason = ref(""), error = ref("");
     const loading = ref(true), saving = ref(false), cancelOrder = ref(false), stopItem = ref(false), restoreStock = ref(false);
+    const zeroCount = ref("");
     const request = props.request, title = CORRECTION_TITLES[request.kind];
     const options = computed(() => ({
       ...(request.column ? { column: request.column } : {}),
       ...(cancelOrder.value ? { purchase_order: true } : {}),
       ...(stopItem.value ? { item: request.item } : {}),
       ...(restoreStock.value ? { stock: true } : {}),
+      ...(zeroCount.value ? { zero_count: zeroCount.value } : {}),
     }));
     const format = (value, unit) => unit === "money" ? money(value) : unit ? num(value) + " " + stockUnitLabel(unit) : value;
     const rows = computed(() => (review.value?.rows || []).map((row) => ({
@@ -8402,6 +8414,10 @@ const CorrectionSheet = {
       }
     };
     watch(options, preview);
+    const selectZeroCount = (checked) => {
+      zeroCount.value = checked ? choices.value.zero_count : "";
+      if (!checked) stopItem.value = false;
+    };
     onMounted(() => {
       trigger = document.activeElement;
       dialog.value.showModal();
@@ -8416,7 +8432,7 @@ const CorrectionSheet = {
     };
     const dismiss = () => { if (!saving.value) close(); };
     const apply = async () => {
-      if (!review.value || loading.value || saving.value || !reason.value.trim()) return;
+      if (!review.value?.token || loading.value || saving.value || !reason.value.trim()) return;
       saving.value = true; error.value = "";
       try {
         const result = await call("reverse_mistaken_record", { kind: request.kind, name: request.name, token: review.value.token,
@@ -8427,7 +8443,8 @@ const CorrectionSheet = {
       } catch (e) { error.value = e.message; review.value = null; }
       finally { saving.value = false; }
     };
-    return { dialog, request, title, rows, review, choices, reason, error, loading, saving, cancelOrder, stopItem, restoreStock, dismiss, preview, apply };
+    return { dialog, request, title, rows, review, choices, reason, error, loading, saving, cancelOrder, stopItem, restoreStock,
+      zeroCount, selectZeroCount, dismiss, preview, apply };
   },
   template: `
     <dialog ref="dialog" class="form2 aligned-form dialog-surface ask-dialog ask-comparison-dialog correction-dialog" aria-labelledby="correction-title"
@@ -8440,19 +8457,22 @@ const CorrectionSheet = {
         </header>
         <div class="dialog-message">
           <p class="muted">راجع الأثر قبل عكس القيود التي سُجّلت بالخطأ.</p>
-          <fieldset v-if="choices.purchase_order || choices.stock || request.item" class="correction-choices" :disabled="saving">
+          <fieldset v-if="choices.purchase_order || choices.stock || choices.zero_count || request.item" class="correction-choices" :disabled="saving">
             <legend>المستندات المرتبطة</legend>
+            <label v-if="choices.zero_count"><input type="checkbox" :checked="!!zeroCount" @change="selectZeroCount($event.target.checked)">
+              <span>أؤكد أن الجرد <bdi>{{ choices.zero_count }}</bdi> سُجّل لتصفير هذه الفاتورة بالخطأ. ألغِه مع الفاتورة.</span>
+            </label>
             <label v-if="choices.purchase_order"><input type="checkbox" v-model="cancelOrder" @change="!cancelOrder && (stopItem = false)"> إلغاء أمر الشراء المرتبط أيضًا</label>
-            <label v-if="request.item"><input type="checkbox" v-model="stopItem" :disabled="choices.purchase_order && !cancelOrder"> إيقاف المادة بعد التصحيح</label>
+            <label v-if="request.item"><input type="checkbox" v-model="stopItem" :disabled="(choices.purchase_order && !cancelOrder) || (choices.zero_count && !zeroCount)"> إيقاف المادة بعد التصحيح</label>
             <label v-if="choices.stock"><input type="checkbox" v-model="restoreStock"> عكس صرف المواد المسجّل بالخطأ</label>
           </fieldset>
           <p v-if="loading" role="status" class="muted">جارٍ حساب الأثر…</p>
           <div v-if="error" role="alert" class="alert error">{{ error }} <button type="button" class="cl-link" @click="preview">أعد المعاينة</button></div>
-          <BeforeAfterTable v-if="review" :rows="rows" labelled-by="correction-title"/>
-          <label v-if="review || saving" class="cl-fgroup"><span>سبب التصحيح *</span><input class="input" maxlength="140" v-model="reason" :disabled="saving" required></label>
+          <BeforeAfterTable v-if="review?.token" :rows="rows" labelled-by="correction-title"/>
+          <label v-if="review?.token || saving" class="cl-fgroup"><span>سبب التصحيح *</span><input class="input" maxlength="140" v-model="reason" :disabled="saving" required></label>
         </div>
         <footer class="sh-foot btn-row">
-          <button type="submit" class="cl-btn r3-dng" :disabled="!review || loading || saving || !reason.trim()">{{ saving ? 'جارٍ التصحيح…' : 'تأكيد التصحيح' }}</button>
+          <button type="submit" class="cl-btn r3-dng" :disabled="!review?.token || loading || saving || !reason.trim()">{{ saving ? 'جارٍ التصحيح…' : 'تأكيد التصحيح' }}</button>
           <button type="button" class="cl-btn" :disabled="saving" @click="dismiss">تراجع</button>
         </footer>
       </form>

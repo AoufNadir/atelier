@@ -126,11 +126,12 @@ def _sale_documents(kind, source, order, lock):
 	return docs
 
 
-def _item_to_stop(item, invoice, lock):
+def _item_to_stop(item, invoice, lock, zero_count=None):
 	doc = frappe.get_doc("Item", item, for_update=lock)
 	if doc.disabled or not doc.is_stock_item or not invoice.update_stock or any(row.item_code != item for row in invoice.items):
 		frappe.throw(_("أوقف المادة من هذا التصحيح فقط عندما تخصها الفاتورة بالكامل."))
-	other_stock = frappe.db.exists("Stock Ledger Entry", {"item_code": item, "is_cancelled": 0, "voucher_no": ["!=", invoice.name]})
+	reversing = [invoice.name, zero_count.name] if zero_count else [invoice.name]
+	other_stock = frappe.db.exists("Stock Ledger Entry", {"item_code": item, "is_cancelled": 0, "voucher_no": ["not in", reversing]})
 	other_orders = frappe.db.sql("""select i.parent from `tabPurchase Order Item` i join `tabPurchase Order` o on o.name=i.parent
 		where i.item_code=%s and o.docstatus<2 and (o.docstatus=0 or o.per_billed<100)""", item, pluck=True)
 	invoice_orders = {row.purchase_order for row in invoice.items if row.purchase_order}
@@ -139,6 +140,49 @@ def _item_to_stop(item, invoice, lock):
 	if other_stock or sales or material_ref or set(other_orders) - invoice_orders:
 		frappe.throw(_("للمادة حركات أو طلبات أخرى. صحّح الفاتورة مع إبقاء المادة."))
 	return doc
+
+
+def _purchase_zero_count(invoice, lock):
+	"""Identify the simple case where a later count only zeroed this purchase."""
+	if not invoice.update_stock or len(invoice.items) != 1:
+		return None
+	line = invoice.items[0]
+	history = frappe.db.sql("""select voucher_type, voucher_no, actual_qty, qty_after_transaction
+		from `tabStock Ledger Entry` where company=%s and item_code=%s and warehouse=%s and is_cancelled=0
+		and posting_datetime >= timestamp(%s, %s)
+		order by posting_datetime, creation limit 3""" + (" for update" if lock else ""),
+		(invoice.company, line.item_code, line.warehouse, invoice.posting_date, invoice.posting_time), as_dict=True)
+	if len(history) != 2:
+		return None
+	receipt, adjustment = history
+	received = flt(receipt.actual_qty, 6)
+	if ((receipt.voucher_type, receipt.voucher_no) != ("Purchase Invoice", invoice.name)
+			or received <= 0 or flt(line.stock_qty, 6) != received or flt(receipt.qty_after_transaction, 6) != received
+			or adjustment.voucher_type != "Stock Reconciliation" or flt(adjustment.qty_after_transaction, 6)):
+		return None
+	count = _document("Stock Reconciliation", adjustment.voucher_no, lock=lock)
+	count.check_permission("read")
+	if count.purpose != "Stock Reconciliation" or len(count.items) != 1:
+		return None
+	row = count.items[0]
+	if ((row.item_code, row.warehouse) != (line.item_code, line.warehouse)
+			or row.qty is None or flt(row.qty, 6) or flt(row.current_qty, 6) != received):
+		return None
+	from erpnext.stock.doctype.inventory_dimension.inventory_dimension import get_inventory_dimensions
+
+	if any(line.get(dim.fieldname) or row.get(dim.fieldname) for dim in get_inventory_dimensions()):
+		return None
+	item = frappe.db.get_value("Item", line.item_code, ["has_serial_no", "has_batch_no", "stock_uom"], as_dict=True, for_update=lock)
+	if item.has_serial_no or item.has_batch_no:
+		return None
+	if materials._cycles_ok() and frappe.db.exists("Material Cycle", {"item": line.item_code, "creation": [">=", f"{invoice.posting_date} {invoice.posting_time}"]}):
+		return None
+	pack = materials._cfg_of(line.item_code)
+	if pack["pack_qty"]:
+		other_warehouse = frappe.db.exists("Bin", {"item_code": line.item_code, "warehouse": ["!=", line.warehouse], "actual_qty": ["!=", 0]})
+		if other_warehouse or (pack["closed"] and (line.uom != pack["pack"] or line.uom == item.stock_uom or pack["closed"] > flt(line.qty))):
+			return None
+	return count
 
 
 def _bound_payments(docs, order, include_advances, lock):
@@ -214,7 +258,7 @@ def _plan(kind, name, options, *, lock=False):
 			api.lock_order(linked)  # No writes may precede these Frappe order locks.
 	source = _document(spec, name, lock=lock, draft=kind == "sale")
 	order = _document("Sales Order", order_name, lock=lock, draft=kind == "sale") if order_name else None
-	stop_item = purchase_order = column = None
+	stop_item = purchase_order = column = zero_count = None
 	issues = []
 	can = {}
 
@@ -242,6 +286,13 @@ def _plan(kind, name, options, *, lock=False):
 		docs = [source]
 		if source.is_return or any(row.purchase_receipt for row in source.items):
 			frappe.throw(_("لهذه الفاتورة مرتجع أو استلام مستقل. راجع المستند المرتبط في ERPNext."))
+		candidate = _purchase_zero_count(source, lock)
+		if candidate:
+			can["zero_count"] = candidate.name
+		if options.get("zero_count"):
+			if not candidate or options["zero_count"] != candidate.name:
+				frappe.throw(_("تغيّرت حركات المخزون أو لم يعد الجرد قابلًا للعكس مع الفاتورة. أعد فتح التصحيح."))
+			zero_count = candidate
 		pos = {row.purchase_order for row in source.items if row.purchase_order}
 		if len(pos) == 1 and all(row.purchase_order for row in source.items):
 			po = _document("Purchase Order", next(iter(pos)), lock=lock)
@@ -253,7 +304,7 @@ def _plan(kind, name, options, *, lock=False):
 		if options.get("purchase_order") and not purchase_order:
 			frappe.throw(_("أمر الشراء له عمليات أخرى أو لا يوجد أمر مرتبط بالفاتورة."))
 		if options.get("item"):
-			stop_item = _item_to_stop(options["item"], source, lock)
+			stop_item = _item_to_stop(options["item"], source, lock, zero_count)
 			if pos and not purchase_order:
 				frappe.throw(_("ألغِ أمر الشراء المرتبط أيضًا إذا أردت إيقاف المادة."))
 	else:
@@ -280,13 +331,14 @@ def _plan(kind, name, options, *, lock=False):
 	payments, retained = _bound_payments(docs, order, kind == "sale", lock)
 	if options.get("stock") and not can.get("stock"):
 		frappe.throw(_("لا يوجد صرف مواد تابع لهذا الطلب يمكن عكسه."))
-	reversals = [*payments, *docs, *(issues if options.get("stock") else [])]
+	# Restore the counted stock before ERPNext reverses the receipt.
+	reversals = [*payments, *([zero_count] if zero_count else []), *docs, *(issues if options.get("stock") else [])]
 	if purchase_order:
 		reversals.append(purchase_order)
 	if kind == "sale":
 		reversals.append(order)
 	return frappe._dict(source=source, kind=kind, order=order, column=column, can=can, retained=retained,
-		reversals=reversals, kept_issues=[] if options.get("stock") else issues, stop_item=stop_item)
+		reversals=reversals, kept_issues=[] if options.get("stock") else issues, stop_item=stop_item, zero_count=zero_count)
 
 
 def is_simple_expense(doc):
@@ -346,6 +398,7 @@ def _effect(plan, *, lock=False):
 		rows.append({"label": _("الصندوق «{0}»").format(fund_labels[account]),
 			"before": flt(before, 2), "after": flt(before + delta, 2), "unit": "money"})
 	stock = frappe.db.sql("""select item_code, warehouse, sum(actual_qty) qty,
+		sum(case when voucher_type='Stock Reconciliation' then actual_qty else 0 end) count_qty,
 		min(timestamp(posting_date, posting_time)) oldest from `tabStock Ledger Entry`
 		where company=%s and is_cancelled=0 and (voucher_type,voucher_no) in %s
 		group by item_code, warehouse order by item_code, warehouse""", (company, vouchers), as_dict=True)
@@ -354,7 +407,8 @@ def _effect(plan, *, lock=False):
 		if plan.kind != "stock_count":
 			later_count = frappe.db.sql("""select voucher_no from `tabStock Ledger Entry` where company=%s
 				and item_code=%s and warehouse=%s and voucher_type='Stock Reconciliation' and is_cancelled=0
-				and timestamp(posting_date, posting_time)>=%s limit 1""", (company, row.item_code, row.warehouse, row.oldest))
+				and (voucher_type, voucher_no) not in %s
+				and timestamp(posting_date, posting_time)>=%s limit 1""", (company, row.item_code, row.warehouse, vouchers, row.oldest))
 			closed_pack = materials._cycles_ok() and frappe.db.exists("Material Cycle", {"item": row.item_code, "creation": [">=", row.oldest]})
 			blockers = []
 			if later_count:
@@ -362,12 +416,16 @@ def _effect(plan, *, lock=False):
 			if closed_pack:
 				blockers.append(_("دورة العبوة {0}").format(closed_pack))
 			if blockers:
-				frappe.throw(_("يتعذّر تصحيح حركة «{0}» في «{1}». راجع {2} والكمية الفعلية للمادة.").format(
+				frappe.throw(_("يتعذّر تصحيح حركة «{0}» في «{1}». راجع {2} قبل المتابعة. إنشاء جرد جديد أو تصفير المخزون لا يلغي الفاتورة.").format(
 					item, row.warehouse, "، ".join(blockers)))
 		before = materials._on_hand(row.item_code, row.warehouse)
 		qty = flt(row.qty)
 		if plan.kind == "stock_count" and not qty:
 			qty = sum(flt(i.qty) - flt(i.current_qty) for i in plan.source.items if i.item_code == row.item_code and i.warehouse == row.warehouse)
+		if plan.zero_count and (row.item_code, row.warehouse) == (plan.zero_count.items[0].item_code, plan.zero_count.items[0].warehouse):
+			# ERPNext can store zero as the SLE delta for a count. Use the confirmed count row.
+			count_row = plan.zero_count.items[0]
+			qty = qty - flt(row.count_qty) + flt(count_row.qty) - flt(count_row.current_qty)
 		after = flt(before - qty, 6)
 		if after < -0.000001:
 			frappe.throw(_("رصيد «{0}» في {1} لا يكفي لعكس هذه الحركة. راجع الاستهلاك أو الجرد المرتبط أولًا.").format(item, row.warehouse))
@@ -403,6 +461,8 @@ def _review(kind, name, options, *, lock=False):
 	if not isinstance(options, dict):
 		frappe.throw(_("خيارات التصحيح غير صالحة"))
 	plan = _plan(kind, name, options, lock=lock)
+	if plan.can.get("zero_count") and not plan.zero_count:
+		return plan, {"rows": [], "can": plan.can, "token": None}
 	rows = _effect(plan, lock=lock)
 	versions = [(d.doctype, d.name, str(d.modified)) for d in [*plan.reversals, *plan.retained, *plan.kept_issues]]
 	encoded = json.dumps([kind, name, options, rows, versions], sort_keys=True, ensure_ascii=False)
@@ -420,7 +480,7 @@ def reverse_mistaken_record(kind, name, token, reason, options=None):
 	if not reason:
 		frappe.throw(_("اكتب سبب التصحيح"))
 	plan, review = _review(kind, name, options, lock=True)
-	if token != review["token"]:
+	if not review["token"] or token != review["token"]:
 		frappe.throw(_("تغيّر أثر العملية. أعد معاينة التصحيح قبل التأكيد."))
 	frappe.db.savepoint("atelier_reverse_record")
 	try:
