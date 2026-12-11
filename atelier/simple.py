@@ -98,8 +98,18 @@ def _order_lines(d, order=None):
 				line_fields()
 			line["atelier_material"] = row["material"] if frappe.db.exists("Item", {"name": row["material"], "is_stock_item": 1}) else None
 			line["atelier_per_sheet"] = max(1, flt(row.get("per")) or 1)
-		if row.get("montage"):
-			line["atelier_montage"] = order_plan(row["montage"], line, previous.get(row.get("row")), order.company if order else None)
+		if row.get("montage") is not None:
+			options = row["montage"]
+			prior = previous.get(row.get("row"))
+			company = order.company if order else None
+			if not frappe.db.has_column("Sales Order Item", "atelier_montage"):
+				line_fields()
+			if isinstance(options, dict) and "item_code" in options:
+				line["atelier_montage"] = order_plan(options, line, prior, company)
+			else:
+				from atelier.montage import for_line
+
+				line["atelier_montage"] = for_line(line, options, company=company)
 		_allow_fraction(line)
 		lines.append(line)
 	return lines
@@ -741,7 +751,9 @@ def card(name):
 		"lines": [{**l, "rate": None, "amount": None} for l in _card_lines(so)] if worker else _card_lines(so), "lines_locked": _lines_locked(name),
 		"money": not worker,
 		"correction_docs": api._order_docs(so) if _is_manager() and not worker and so.docstatus < 2 else [],
-		"materials_pending": bool(flt(so.per_delivered) >= 100 and not cint(so.get("atelier_materials_done")) and _uses_materials(so)),
+		"materials_pending": bool(not cint(so.get("atelier_materials_done")) and _uses_materials(so)
+			and (flt(so.per_delivered) >= 100 or (so.docstatus == 1 and any(i.get("atelier_montage") for i in so.items)))
+			and api._can("Stock Entry", "create")),
 	}
 
 
@@ -939,7 +951,7 @@ def _lines_locked(name):
 
 
 def _card_lines(so):
-	from atelier.montage import can_view_cost, visible_plan
+	from atelier.montage import can_view_cost, saved, visible_plan
 
 	can_price = can_view_cost()
 	out = []
@@ -949,13 +961,15 @@ def _card_lines(so):
 			"unit": i.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(i.uom, i.uom) or "", "width": flt(i.get("atelier_width")), "height": flt(i.get("atelier_height")),
 			"length": flt(i.get("atelier_length")), "pieces": flt(i.get("atelier_pieces")) or 1, "qty": flt(i.qty),
 			"rate": None if cint(i.get("atelier_price_pending")) else flt(i.rate), "amount": flt(i.amount),
-			"size": i.get("atelier_size"), "category": i.get("atelier_category"), "material": i.get("atelier_material") or "", "per": flt(i.get("atelier_per_sheet")) or 1, "montage": visible_plan(i, so.company, can_price)})
+			"size": i.get("atelier_size"), "category": i.get("atelier_category"), "material": i.get("atelier_material") or "",
+			"per": flt(i.get("atelier_per_sheet")) or 1, "montage": visible_plan(i, so.company, can_price) or saved(i.get("atelier_montage"))})
 	return out
 
 
 @frappe.whitelist(methods=["POST"])
 def update_lines(name, lines):
 	"""Edit the order's lines from the card, measured by their unit like a new order."""
+	api.lock_order(name)
 	so = _so_write(name)
 	if is_worker():
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
@@ -966,7 +980,8 @@ def update_lines(name, lines):
 	if not rows:
 		frappe.throw(_("أبقِ بندًا واحدًا على الأقل"))
 	numeric = {"atelier_width", "atelier_height", "atelier_length", "atelier_pieces", "atelier_per_sheet"}
-	extra = lambda r: {k: (flt(r.get(k)) if k in numeric else r.get(k)) for k in LINE_KEYS}
+	keys = LINE_KEYS if frappe.db.has_column("Sales Order Item", "atelier_montage") else LINE_KEYS[:-1]
+	extra = lambda r: {k: (flt(r.get(k)) if k in numeric else r.get(k)) for k in keys}
 	if so.docstatus == 0:
 		so.set("items", [])
 		for r in rows:
@@ -1944,12 +1959,12 @@ def save_doc_settings(docs):
 	return clean
 
 
-def apply_tva(so):
+def apply_tva(so, *, customer=None):
 	"""New order: add the TVA template when TVA is on and the customer is not exempt."""
 	d = doc_settings()
 	if not d.get("tva") or not d.get("tva_template"):
 		return
-	if cint(frappe.db.get_value("Customer", so.customer, "atelier_tva_exempt")):
+	if cint(frappe.db.get_value("Customer", customer or so.customer, "atelier_tva_exempt")):
 		return
 	so.taxes_and_charges = d["tva_template"]
 	so.set("taxes", [])

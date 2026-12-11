@@ -1549,7 +1549,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
 .lb-c > span { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 .lb-in { min-height: 32px !important; height: 32px; padding: 0 8px !important; font-size: 13px !important; width: 100%; min-width: 0; }
 .lb-in.miss { border-color: #FEC84B !important; background: var(--warning-weak) !important; }
-.lb-size { display: flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: 12px; } .lb-size .lb-in { width: 64px; flex: none; }
+.lb-dimensions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.lb-dimensions > label > span { white-space: normal; }
 .lb-none { height: 32px; display: flex; align-items: center; color: var(--ink-3); }
 .lb-t { align-items: flex-end; } .lb-t b, .lb-t em { height: 32px; display: flex; align-items: center; font-style: normal; white-space: nowrap; } .lb-t b { font-size: 14px; font-weight: 800; }
 .lb-calc { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; padding-inline-start: 28px; font-size: 12px; color: var(--ink-3); }
@@ -2190,6 +2191,30 @@ body.show-hints .hint { display: revert !important; font-size: 12px; color: var(
 .lb-mat .lb-c > span { color: var(--primary); font-weight: 600; }
 .lb-matinfo { font-size: 12px; color: var(--ink-2); line-height: 1.6; padding-bottom: 6px; flex: 1; min-width: 220px; }
 .lb-matinfo b { color: var(--ink); } .lb-matinfo b.ok { color: var(--success); } .lb-matinfo b.bad { color: var(--danger); }
+.montage-box { display: grid; gap: 8px; margin-block-start: 8px; color: var(--ink-2); font-size: 13px; min-width: 0; }
+.montage-box :is(p, dl) { margin: 0; }
+.montage-box summary { cursor: pointer; color: var(--primary); }
+.montage-box input[type=number] { width: 100%; min-width: 0; }
+.montage-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); gap: 8px; align-items: end; padding-block: 8px; }
+.montage-options label { display: grid; gap: 4px; }
+.montage-options .montage-rotate { display: flex; align-items: center; min-height: 34px; }
+.montage-choice, .montage-plan { display: grid; gap: 8px; min-width: 0; }
+.montage-choice, .montage-box > .montage-plan { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface, white); }
+.montage-choice:has(.primary) { border-color: var(--primary-line); }
+.montage-choice button, .montage-actions button { justify-self: start; }
+.montage-choice .montage-details > button { margin-inline-start: auto; }
+.montage-details { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.montage-details b { color: var(--ink); overflow-wrap: anywhere; }
+.inline-montage-body { display: grid; grid-template-columns: minmax(120px, 0.75fr) minmax(0, 1.25fr); align-items: center; gap: 12px; }
+.montage-drawing { position: relative; overflow: hidden; width: min(100%, 160px); border: 1px solid var(--primary-line); border-radius: 5px;
+  background: repeating-linear-gradient(135deg, var(--paper, #f3f4f7) 0 6px, var(--line) 6px 7px); }
+.inline-montage-piece { position: absolute; background: var(--primary-weak, #e6f2fa); border: 1px solid var(--primary); }
+.inline-montage-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 5px; background: var(--paper, #f3f4f7); }
+.inline-montage-metrics > div { padding: 6px 8px; }
+.inline-montage-metrics dt { font-size: 12px; }
+.inline-montage-metrics dd { margin: 2px 0 0; color: var(--ink); font-weight: 700; }
+.inline-montage-metrics .montage-cost { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); }
+@media (max-width: 580px) { .inline-montage-body { grid-template-columns: 1fr; gap: 8px; } }
 /* layer 1: packs, gauge, closing a cycle */
 .stk-packs { display: inline-flex; align-items: flex-end; gap: 3px; min-width: 60px; }
 .stk-packs .pk { display: inline-block; width: 12px; height: 20px; border-radius: 3px; background: var(--success); }
@@ -5266,7 +5291,6 @@ main#main>*{animation:r2fade 140ms ease both}
 .od:is(.od-new, .od-edit) .lb-c > span:first-child { font-size: var(--fs-cap); color: var(--ink-2); }
 .od:is(.od-new, .od-edit) .lb-f .lb-in,
 .od:is(.od-new, .od-edit) .lb-f .lp-btn { width: 100%; min-width: 0; }
-.od:is(.od-new, .od-edit) .lb-f .lb-size > .lb-in { flex: 1; width: 0; }
 .od:is(.od-new, .od-edit) .lb-f .lb-t :is(b, em) {
   display: flex;
   align-items: center;
@@ -6920,3 +6944,30 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   .montage-metrics > div:nth-child(even) { border-inline-end: 0; }
   .operations-calc .workspace-actions:has(button:nth-child(3)) { width: 100%; overflow-x: auto; }
 }
+/* Sales offers share the order editor and the workshop document format. */
+.od-hd:has(.quote-switch) { flex-wrap: wrap; }
+.quote-switch { margin-inline-start: auto; }
+.quote-switch > button { min-height: 36px; }
+.quote-montage-actions { align-items: end; gap: 8px; }
+.quote-montage-actions label { min-width: 0; flex: 1; }
+.quote-inputs { display: grid; grid-template-columns: minmax(0, 1fr) 90px; align-items: center; gap: 8px; }
+.quote-cost-lines { margin: 0; }
+.quote-cost-lines > div { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; padding-block: 5px; }
+.quote-cost-lines dd { margin: 0; flex-shrink: 0; }
+.quote-print-frame { border: 0; width: 100%; height: 100%; min-height: 0; background: white; flex: 1; }
+.od:has(.quote-print-frame) .quote-print-frame { grid-row: 2; }
+.od .quote-actions { flex-wrap: wrap; }
+.quote-more { position: relative; }
+.quote-more summary { list-style: none; cursor: pointer; }
+.quote-more .cl-pop { inset: auto auto 100% 0; min-width: 165px; }
+.quote-list { width: min(730px, 96vw); }
+.quote-list-body { display: grid; align-content: start; gap: 8px; padding: var(--s3); overflow: auto; min-height: 0; }
+.quote-list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: start; padding: 10px 12px; background: white; color: inherit; font: inherit; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.quote-list-row:hover { background: var(--bg); }
+.quote-list-row small { display: block; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .quote-switch { order: 3; margin-inline-start: 0; flex: 1 0 100%; }
+  .quote-montage-actions { flex-wrap: wrap; }
+  .quote-montage-actions label { flex-basis: 100%; }
+}
+.quote-cost-lines dt small { display: block; }
