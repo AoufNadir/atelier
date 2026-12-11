@@ -1,0 +1,284 @@
+"""Independent Quotations created from the order editor."""
+import json
+import math
+from collections import defaultdict
+from shutil import which
+from types import SimpleNamespace
+
+import frappe
+from frappe import _
+from frappe.utils import add_days, flt, getdate, nowdate
+
+from atelier import api, calculator, materials, montage, simple
+
+KIND = "devis"
+
+
+def _sales():
+	if simple.is_worker() or not frappe.has_permission("Quotation", "read"):
+		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+
+
+def _offer(name, *, write=False):
+	_sales()
+	if write:
+		frappe.db.sql("select name from `tabQuotation` where name=%s for update", name)
+	doc = frappe.get_doc("Quotation", name)
+	doc.check_permission("write" if write else "read")
+	if doc.company != api._company() or not doc.atelier_offer or doc.atelier_kind != KIND:
+		frappe.throw(_("عرض السعر غير متاح"))
+	return doc
+
+
+def _check_edit(doc, modified):
+	if doc.docstatus or doc.atelier_order:
+		frappe.throw(_("هذا العرض مرتبط ببون أو مقفل."))
+	if str(doc.modified) != str(modified):
+		frappe.throw(_("تغيّر عرض السعر منذ فتحه. أغلقه وافتحه مجددًا."))
+
+
+def _cost_access():
+	return simple.app_role() == "manager" and api._can("GL Entry")
+
+
+def _state(doc):
+	record = json.loads(doc.atelier_offer)
+	cost = json.loads(doc.atelier_offer_cost or "{}").get("current", {}) if _cost_access() else {}
+	return {"name": doc.name, "modified": str(doc.modified), "order": doc.atelier_order,
+		"editable": doc.docstatus == 0 and not doc.atelier_order and doc.has_permission("write"),
+		"can_delete": doc.docstatus == 0 and doc.has_permission("delete"),
+		"can_undo": bool(record.get("previous")), "valid_till": str(doc.valid_till),
+		"customer": {"name": doc.party_name, "customer_name": doc.customer_name,
+			"customer_type": frappe.db.get_value("Customer", doc.party_name, "customer_type")},
+		"subject": doc.atelier_subject, "description": doc.atelier_description,
+		"lines": record["lines"], "grand_total": doc.grand_total,
+		**cost}
+
+
+@frappe.whitelist()
+def sales_offers():
+	_sales()
+	return frappe.get_list("Quotation", filters={"company": api._company(), "atelier_kind": KIND,
+		"atelier_offer": ["is", "set"], "docstatus": ["<", 2]},
+		fields=["name", "customer_name", "atelier_subject", "atelier_order", "valid_till", "grand_total"],
+		order_by="modified desc", limit_page_length=100)
+
+
+@frappe.whitelist()
+def get_sales_offer(name):
+	return _state(_offer(name))
+
+
+def _copy_lines(rows, cooked):
+	return [{
+		"text": line["description"] or frappe.db.get_value("Item", line["item_code"], "item_name"),
+		"item_code": line["item_code"], "qty": flt(raw["qty"]), "rate": line["rate"],
+		"unit": line.get("atelier_unit"), "width": line.get("atelier_width"), "height": line.get("atelier_height"),
+		"length": line.get("atelier_length"), "pieces": line.get("atelier_pieces"), "category": line.get("atelier_category"),
+		"material": line.get("atelier_material"), "per": line.get("atelier_per_sheet"),
+		"montage": montage.saved(line.get("atelier_montage")),
+	} for raw, line in zip(rows, cooked, strict=True)]
+
+
+def _options(rows):
+	return [{**row, "montage": {**p["options"], "roll_width": p["roll_width"]}} if (p := row.get("montage")) else row for row in rows]
+
+
+def _taxes(doc):
+	return [{k: row.get(k) for k in ("charge_type", "account_head", "description", "rate", "included_in_print_rate")} for row in doc.taxes]
+
+
+def _write_offer(doc, data, *, previous=None, restoring=False):
+	prior_cost = json.loads(doc.atelier_offer_cost or "{}")
+	rows = [r for r in data.get("lines") or [] if r.get("item_code") or (r.get("text") or "").strip()]
+	if not rows or len(rows) > 100:
+		frappe.throw(_("أضف من بند واحد إلى 100 بند."))
+	for row in rows:
+		if api._amount(row.get("qty")) <= 0 or api._amount(row.get("rate")) < 0:
+			frappe.throw(_("تحقّق من الكمية وسعر البيع في كل بند."))
+		if row.get("montage") is None and row.get("material") and materials._cfg_family(row["material"]) == "roll":
+			frappe.throw(_("اعتمد مونتاج اللفّة في البند «{0}».").format(row.get("text")))
+	cooked = simple._order_lines({"lines": rows})
+	if sum(r["qty"] * r["rate"] for r in cooked) <= 0:
+		frappe.throw(_("حدّد سعر البيع قبل حفظ العرض."))
+	customer = data.get("customer")
+	if not customer:
+		new = data.get("new_customer") or {}
+		customer = api._save_customer({"customer_name": new.get("name"), "mobile_no": new.get("phone"),
+			"customer_type": new.get("type"), "relation": "final"})
+	party = frappe.get_doc("Customer", customer)
+	party.check_permission("read")
+	doc.party_name = party.name
+	doc.selling_price_list = api._price_list(party.customer_type)
+	doc.atelier_subject = (data.get("subject") or "").strip()[:120] or simple._order_subject(cooked)
+	doc.atelier_description = (data.get("description") or "").strip()[:5000]
+	doc.set("items", [])
+	for line in cooked:
+		doc.append("items", {k: line[k] for k in ("item_code", "qty", "rate", "description", "atelier_unit", "atelier_size") if k in line})
+	doc.taxes_and_charges = None
+	doc.set("taxes", [])
+	if restoring:
+		doc.valid_till = data["valid_till"]
+		doc.taxes_and_charges = data.get("taxes_and_charges")
+		doc.set("taxes", data["taxes"])
+	else:
+		if getdate(doc.valid_till) < getdate(nowdate()):
+			doc.valid_till = add_days(nowdate(), max(1, int(simple.doc_settings().get("quote_days") or 15)))
+		simple.apply_tva(doc, customer=party.name)
+	doc.atelier_offer = json.dumps({"lines": _copy_lines(rows, cooked), "previous": previous}, ensure_ascii=False)
+	doc.save()
+	prior = prior_cost.get("current", {})
+	cost = {}
+	for key in ("extra", "margin"):
+		value = data.get(key) if _cost_access() or restoring else prior.get(key)
+		cost[key] = None if value in (None, "") else api._amount(value)
+	if cost["extra"] is not None and cost["extra"] < 0:
+		frappe.throw(_("التكاليف الإضافية يجب أن تكون موجبة أو صفرًا."))
+	if cost["margin"] is not None and not 0 <= cost["margin"] < 100:
+		frappe.throw(_("أدخل هامش ربح من صفر إلى أقل من 100%."))
+	doc.db_set("atelier_offer_cost", json.dumps({"current": cost, "previous": prior}), update_modified=False)
+	return _state(doc)
+
+
+def _previous(doc):
+	return {"customer": doc.party_name, "subject": doc.atelier_subject, "description": doc.atelier_description,
+		"valid_till": str(doc.valid_till), "taxes_and_charges": doc.taxes_and_charges, "taxes": _taxes(doc),
+		"lines": json.loads(doc.atelier_offer)["lines"]}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_sales_offer(data, name=None, modified=None):
+	_sales()
+	data = frappe.parse_json(data)
+	if name:
+		doc = _offer(name, write=True)
+		_check_edit(doc, modified)
+		return _write_offer(doc, data, previous=_previous(doc))
+	days = max(1, int(simple.doc_settings().get("quote_days") or 15))
+	doc = frappe.get_doc({"doctype": "Quotation", "quotation_to": "Customer", "company": api._company(),
+		"order_type": "Sales", "atelier_kind": KIND, "transaction_date": nowdate(), "valid_till": add_days(nowdate(), days)})
+	return _write_offer(doc, data)
+
+
+@frappe.whitelist(methods=["POST"])
+def undo_sales_offer(name, modified):
+	doc = _offer(name, write=True)
+	_check_edit(doc, modified)
+	previous = json.loads(doc.atelier_offer).get("previous")
+	if not previous:
+		frappe.throw(_("لا توجد نسخة سابقة لهذا العرض."))
+	previous["lines"] = _options(previous["lines"])
+	previous.update(json.loads(doc.atelier_offer_cost or "{}").get("previous") or {})
+	return _write_offer(doc, previous, previous=_previous(doc), restoring=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_sales_offer(name, modified):
+	doc = _offer(name, write=True)
+	_check_edit(doc, modified)
+	doc.delete()
+
+
+def _consumption(rows, rolls, *, availability=False):
+	"""Return confirmed amounts, along with lines that lack an input for costing."""
+	required, missing = defaultdict(float), []
+	store = materials.store_for(api._company())
+	sheets = materials._sheets(store)
+	normalized, planned = [], {}
+	for index, row in enumerate(rows):
+		qty = api._amount(row.get("qty"))
+		if qty <= 0:
+			frappe.throw(_("تحقّق من كمية كل بند."))
+		line = frappe._dict({"name": str(index), "item_code": row.get("item_code") or simple.GENERAL_ITEM, "qty": qty, **simple._measure(row, qty)})
+		if row.get("montage") is not None:
+			options = row["montage"]
+			job = montage._job(row.get("unit"), row.get("width"), row.get("height"), row.get("pieces"), options)
+			roll = rolls.get(row.get("material"))
+			plan = montage._candidate(roll, job) if roll else None
+			if not plan or options.get("roll_width", plan["roll_width"]) != plan["roll_width"] or (availability and not plan["can_fit"]):
+				frappe.throw(_("راجع مونتاج «{0}» واختر لفّة تكفي للطباعة.").format(row.get("text")))
+			planned[line.name] = plan
+			required[plan["item_code"]] += plan["need" if availability else "draw"]
+		recipe = materials._recipe(line.item_code) if line.item_code else []
+		sheet = sheets.get(row.get("material"))
+		if sheet and not any(c["item_code"] in sheets for c in recipe):
+			per = max(1, api._amount(row.get("per"), optional=True))
+			required[row["material"]] += math.ceil(round(line.qty / per * (1 + sheet["waste"] / 100), 6))
+		if not (line.name in planned or sheet or recipe):
+			missing.append(row.get("text"))
+		normalized.append(line)
+	for code, qty in materials._needed(SimpleNamespace(items=normalized), planned).items():
+		if frappe.db.get_value("UOM", frappe.db.get_value("Item", code, "stock_uom"), "must_be_whole_number"):
+			qty = math.ceil(round(qty, 6))
+		required[code] += qty
+	return store, required, missing
+
+
+@frappe.whitelist(methods=["POST"])
+def sales_offer_cost(lines, customer_type=None):
+	if not _cost_access():
+		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+	rows = frappe.parse_json(lines) or []
+	store, required, missing = _consumption(rows, montage._rolls(api._company()))
+	costs = []
+	for code, qty in required.items():
+		item = frappe.db.get_value("Item", code, ["item_name", "stock_uom", "disabled", "last_purchase_rate"], as_dict=True)
+		rate = flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate")) if item and not item.disabled else 0
+		costs.append({"name": item.item_name if item else code, "qty": qty, "uom": item.stock_uom if item else "",
+			"amount": round(qty * rate, 2) if rate > 0 else None,
+			"last_purchase": flt(item.last_purchase_rate) if item and item.last_purchase_rate and flt(item.last_purchase_rate, 2) != flt(rate, 2) else None})
+	return {"materials": costs, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+
+
+@frappe.whitelist(methods=["POST"])
+def convert_sales_offer(name, modified):
+	doc = _offer(name, write=True)
+	if doc.atelier_order:
+		return doc.atelier_order
+	_check_edit(doc, modified)
+	if getdate(doc.valid_till) < getdate(nowdate()):
+		frappe.throw(_("انتهت صلاحية العرض. احفظ عرضًا صالحًا قبل التحويل."))
+	lines = _options(json.loads(doc.atelier_offer)["lines"])
+	store, required, _missing = _consumption(lines, montage._rolls(api._company()), availability=True)
+	for code, qty in required.items():
+		bin_ = frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, ["actual_qty", "reserved_qty"], as_dict=True)
+		available = (flt(bin_.actual_qty) - max(0, flt(bin_.reserved_qty))) if bin_ else 0
+		if qty > available + 1e-8 or frappe.db.get_value("Item", code, "disabled"):
+			frappe.throw(_("المخزون لا يكفي للمادة «{0}». عدّل الخامة في العرض قبل التحويل.").format(frappe.db.get_value("Item", code, "item_name") or code))
+	doc.submit()
+	cfg = simple.get_config()
+	column = next((c["id"] for c in cfg["columns"] if not c.get("deliver")), None)
+	order = simple.quick_order({"customer": doc.party_name, "subject": doc.atelier_subject,
+		"description": doc.atelier_description, "lines": lines, "column": column,
+		"status": [s["id"] for s in cfg["statuses"][:1]]})["sales_order"]
+	so = frappe.get_doc("Sales Order", order)
+	if abs(so.grand_total - doc.grand_total) > 0.005 or abs(so.net_total - doc.net_total) > 0.005:
+		frappe.throw(_("تغيّر الرسم أو مجموع البيع. راجع العرض واحفظه قبل التحويل."))
+	doc.db_set("atelier_order", order)
+	return order
+
+
+@frappe.whitelist()
+def view_sales_offer(name, download=0):
+	from frappe.www.printview import get_print_format_doc, get_print_style, get_rendered_template
+	from werkzeug.wrappers import Response
+
+	doc = _offer(name)
+	if doc.docstatus == 2:
+		frappe.throw(_("هذا العرض ملغى."))
+	fmt = get_print_format_doc("الورشة — عربي — Quotation", doc.meta, doc=doc)
+	html = get_rendered_template(doc, fmt, meta=doc.meta, no_letterhead=True, settings={"allow_print_for_draft": 1})
+	page = '<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>' + get_print_style(print_format=fmt) + "</style></head><body>" + html + "</body></html>"
+	if int(download):
+		if which("wkhtmltopdf"):
+			from frappe.utils.pdf import get_pdf
+
+			content = get_pdf(page, {"disable-javascript": None})
+		else:
+			from weasyprint import HTML
+
+			content = HTML(string=page, base_url=frappe.utils.get_url()).write_pdf()
+
+		frappe.local.response.update(type="pdf", filecontent=content, filename=f"{doc.name}.pdf")
+		return
+	return Response(page, content_type="text/html; charset=utf-8", headers={"Cache-Control": "private, no-store"})

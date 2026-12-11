@@ -1947,12 +1947,12 @@ def save_doc_settings(docs):
 	return clean
 
 
-def apply_tva(so):
+def apply_tva(so, *, customer=None):
 	"""New order: add the TVA template when TVA is on and the customer is not exempt."""
 	d = doc_settings()
 	if not d.get("tva") or not d.get("tva_template"):
 		return
-	if cint(frappe.db.get_value("Customer", so.customer, "atelier_tva_exempt")):
+	if cint(frappe.db.get_value("Customer", customer or so.customer, "atelier_tva_exempt")):
 		return
 	so.taxes_and_charges = d["tva_template"]
 	so.set("taxes", [])

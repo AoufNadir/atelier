@@ -91,3 +91,46 @@ class TestRollMontage(unittest.TestCase):
 		result = api.reverse_mistaken_record("sale", order, review["token"], "خطأ في تسجيل الطلب", {"stock": True})
 		self.assertTrue({order, devis, proforma, issued}.issubset(result["cancelled"]))
 		self.assertEqual(materials._on_hand(self.wide, store), 45)
+
+	def test_independent_offer_edit_undo_and_convert_once(self):
+		store = materials.store_for(api._company())
+		customer = api.save_customer({"customer_name": "Offer QA Customer", "mobile_no": "0555123456", "customer_type": "Individual"})
+		line = {"text": "X-banner", "unit": self.unit, "width": 1.80, "height": 0.85, "pieces": 1,
+			"qty": 1, "rate": 700, "material": self.narrow, "montage": {"roll_width": 1.06}}
+		grade = api.suggest_roll_montage(None, self.unit, 1.80, 0.85, 1, grade="bâche")["choices"][0]
+		self.assertEqual(grade["item_code"], self.narrow)
+		cost = api.sales_offer_cost([line])["materials"][0]
+		self.assertEqual((cost["qty"], cost["amount"]), (1.9398, 193.98))
+		before = {t: frappe.db.count(t) for t in ("Sales Order", "Project", "Stock Entry", "GL Entry")}
+		data = {"customer": customer, "subject": "Offer test", "lines": [line], "extra": 80}
+		offer = api.save_sales_offer(data)
+		self.assertEqual(before, {t: frappe.db.count(t) for t in before})
+		self.assertIn(offer["name"], [r.name for r in api.sales_offers()])
+		self.assertEqual(api.get_sales_offer(offer["name"])["extra"], 80)
+		with patch.object(simple, "app_role", return_value="sales"):
+			self.assertNotIn("extra", api.get_sales_offer(offer["name"]))
+			with self.assertRaises(frappe.PermissionError):
+				api.sales_offer_cost([line])
+		old_modified = offer["modified"]
+		line["rate"] = 900
+		changed = api.save_sales_offer(data, offer["name"], old_modified)
+		self.assertEqual(changed["lines"][0]["rate"], 900)
+		with self.assertRaises(frappe.ValidationError):
+			api.save_sales_offer(data, offer["name"], old_modified)
+		restored = api.undo_sales_offer(offer["name"], changed["modified"])
+		self.assertEqual(restored["lines"][0]["rate"], 700)
+		self.assertEqual(restored["lines"][0]["montage"]["length"], 1.83)
+		with self.assertRaises(frappe.ValidationError):
+			api.save_sales_offer({"customer": customer, "lines": [{**line, "qty": 0}]})
+		materials.stock_count(self.narrow, 1, closed_packs=0)
+		with self.assertRaises(frappe.ValidationError):
+			api.convert_sales_offer(offer["name"], restored["modified"])
+		self.assertIsNone(api.get_sales_offer(offer["name"])["order"])
+		materials.stock_count(self.narrow, 26.5, 100, closed_packs=1)
+		order = api.convert_sales_offer(offer["name"], restored["modified"])
+		self.assertEqual(api.convert_sales_offer(offer["name"], old_modified), order)
+		self.assertEqual(frappe.db.count("Sales Order"), before["Sales Order"] + 1)
+		self.assertEqual(frappe.get_doc("Sales Order", order).items[0].rate, 700)
+		self.assertEqual(materials._on_hand(self.narrow, store), 26.5)
+		self.assertEqual(api.card_quote(order, "devis"), offer["name"])
+		self.assertEqual(api.get_sales_offer(offer["name"])["order"], order)

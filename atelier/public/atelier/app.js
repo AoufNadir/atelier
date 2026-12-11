@@ -1333,14 +1333,16 @@ const RollLayout = {
   </div>`,
 };
 const RollMontage = {
-  props: ["line", "readonly"], emits: ["apply", "clear"], components: { RollLayout },
+  props: ["line", "readonly", "grades"], emits: ["apply", "clear"], components: { RollLayout },
   setup(props, { emit }) {
     const open = ref(false), busy = ref(false), error = ref(""), result = ref(null);
     const plan = computed(() => activeMontage(props.line));
     const options = reactive({ edge: 2, gap: 0, lead: 3, tail: 0, rotate: true, ...plan.value?.options });
-    const job = computed(() => ({ material: props.line.material, unit: props.line.unit, width: +props.line.width, height: +props.line.height, pieces: +props.line.qty, options: JSON.stringify(options) }));
+    const job = computed(() => ({ material: grade.value ? "" : props.line.material, grade: grade.value, service: props.line.item_code,
+      unit: props.line.unit, width: +props.line.width, height: +props.line.height, pieces: +props.line.qty, options: JSON.stringify(options) }));
+    const grade = ref("");
     const key = computed(() => JSON.stringify(job.value));
-    const valid = computed(() => !!(job.value.material && job.value.width > 0 && job.value.height > 0 && Number.isInteger(job.value.pieces) && job.value.pieces > 0));
+    const valid = computed(() => !!((job.value.material || job.value.grade || job.value.service) && job.value.width > 0 && job.value.height > 0 && Number.isInteger(job.value.pieces) && job.value.pieces > 0));
     watch(key, () => { result.value = null; error.value = ""; });
     const calculate = async () => {
       if (busy.value || !valid.value) return;
@@ -1355,7 +1357,7 @@ const RollMontage = {
     };
     const apply = (p) => {
       const { cost, available, continuous, can_fit, ...geometry } = p;
-      emit("apply", geometry); result.value = null; open.value = false;
+      emit("apply", geometry); grade.value = ""; result.value = null; open.value = false;
     };
     const savingText = computed(() => {
       const [first, second] = result.value?.choices || [];
@@ -1363,13 +1365,15 @@ const RollMontage = {
       const usingCost = result.value.basis === "cost", saving = usingCost ? cents(second.cost - first.cost) : +(second.draw - first.draw).toFixed(3);
       return saving > 0 ? `يوفّر ${usingCost ? money(saving) : num(saving) + " م²"} من الخامة مقارنةً بالبديل.` : "";
     });
-    return { calculate, apply, open, valid, busy, error, result, plan, options, num, savingText };
+    return { calculate, apply, open, valid, busy, error, result, plan, options, num, savingText, grade };
   },
   template: `<section v-if="!readonly || plan" class="montage-box" aria-label="مونتاج اللفّة">
     <template v-if="plan"><div class="montage-details"><b>المونتاج المختار</b><button v-if="!readonly" type="button" class="cl-link" @click="$emit('clear')">إزالة المونتاج</button></div><RollLayout :plan="plan"/></template>
     <template v-if="!readonly">
       <span v-if="line.montage && !plan" class="muted">تغيّر قياس البند أو مادته. أعد حساب المونتاج.</span>
-      <div class="montage-actions"><button type="button" class="cl-btn sm" :disabled="!valid || busy" @click="calculate">{{ busy ? 'جارٍ الحساب…' : 'اقترح المونتاج' }}</button></div>
+      <div class="montage-actions quote-montage-actions"><label v-if="grades?.length" class="lb-c"><span>خامة المونتاج</span>
+        <select class="input lb-in" v-model="grade"><option value="">{{ line.material ? 'خامة اللفّة المختارة' : line.item_code ? 'حسب وصفة الخدمة' : 'اختر نوع الخامة' }}</option><option v-for="g in grades" :key="g" :value="g">{{ g }}</option></select></label>
+        <button type="button" class="cl-btn sm" :disabled="!valid || busy" @click="calculate">{{ busy ? 'جارٍ الحساب…' : 'اقترح المونتاج' }}</button></div>
       <details v-if="open"><summary>هوامش الطباعة والقص · {{ num(options.edge) }} سم لكل جانب · {{ num(options.lead) }} سم في البداية</summary><div class="montage-options">
         <label>حافة كل جانب (سم)<input class="input" type="number" min="0" max="1000" step="any" v-model.number="options.edge"></label>
         <label>الفاصل بين القطع (سم)<input class="input" type="number" min="0" max="1000" step="any" v-model.number="options.gap"></label>
@@ -1391,7 +1395,7 @@ const RollMontage = {
 };
 // Side panel: a new order (one short form) or an existing order card.
 const BoardPanel = {
-  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill"], emits: ["close", "saved", "move"], components: { Icon, Avatar, CustomerField, RollMontage, get ListPicker() { return ListPicker; } },
+  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill", "offerMode", "offerName"], emits: ["close", "saved", "move"], components: { Icon, Avatar, CustomerField, RollMontage, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const f = reactive({ from_archive: null, customer: props.preset || null, phone: "", type: "", subject: "", lines: [newLine()], advance: "", due: "", assignee: "", tags: [], column: null, mode: "", description: "", checklist: [], cover_color: "", coverIdx: -1 });
     // opened from any page: the board settings come with it, or are fetched once
@@ -1425,6 +1429,22 @@ const BoardPanel = {
     watch(() => f.customer, (c) => { if (c) pickCust.value = false; });
     const dueChips = computed(() => (state.boot?.lists?.due || []).map((c) => [c.label, c.days]));
     const saving = ref(false), error = ref(null), newName = ref(""), credit = ref(null);
+    const isOffer = ref(!!(props.offerMode || props.offerName)), offer = ref(null), offerLoading = ref(!!props.offerName);
+    const offerPreview = ref(false), quoteCost = ref(null), costBusy = ref(false), costError = ref("");
+    const extra = ref(""), margin = ref(""), grades = ref([]);
+    const quoteLink = computed(() => offer.value ? "/api/method/atelier.api.view_sales_offer?name=" + encodeURIComponent(offer.value.name) : "");
+    const canChangeOffer = computed(() => !offerLoading.value && (!props.offerName || !!offer.value?.editable) && (!offer.value || offer.value.editable));
+    const canQuoteCost = computed(() => state.boot.role === "manager" && state.boot.can.finance);
+    const quoteClosed = () => { if (!saving.value) emit("close"); };
+    onMounted(async () => {
+      if (!props.offerName) return;
+      try { loadOffer(await call("get_sales_offer", { name: props.offerName })); }
+      catch (e) { error.value = e.message; }
+      finally { offerLoading.value = false; }
+    });
+    if (props.mode === "new" && !props.edit) onMounted(async () => {
+      try { grades.value = await call("roll_grades"); } catch { /* manual selection remains available */ }
+    });
     // a new order is a draft kept in this browser until it is saved: a misclick, a closed tab or a power cut lose nothing
     const DRAFT = "atelier.orderDraft", DRAFT_VERSION = 2, draftNote = ref(""), otherDraft = ref(null);
     const draftKeys = ["customer", "phone", "type", "subject", "lines", "advance", "due", "assignee", "tags", "column", "mode", "description", "checklist", "cover_color", "status", "labels"];
@@ -1510,11 +1530,71 @@ const BoardPanel = {
     const dropLine = (i) => { f.lines.splice(i, 1); if (!f.lines.length) addLine(); };
     const filled = computed(() => f.lines.filter((l) => l.text.trim()));
     const total = computed(() => (filled.value.length && filled.value.every((l) => lineTotal(l) !== null) ? filled.value.reduce((sum, l) => sum + lineTotal(l), 0) : null));
+    const offerData = () => ({ customer: f.customer?.name || null, subject: f.subject.trim(), description: f.description,
+      new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, type: f.type },
+      lines: filled.value.map(lineData), extra: readAmount(extra.value), margin: readAmount(margin.value) });
+    const offerSignature = () => JSON.stringify(offerData());
+    const savedSignature = ref("");
+    const offerExpired = computed(() => !!offer.value && offer.value.valid_till < todayISO());
+    const offerDirty = computed(() => offer.value ? offerSignature() !== savedSignature.value : hasContent());
+    const loadOffer = (doc) => {
+      offer.value = doc; f.customer = doc.customer; f.subject = doc.subject; f.description = doc.description || "";
+      f.lines = doc.lines.map((l) => ({ ...newLine(), ...l, unit: l.unit || newLine().unit, matOpen: !!l.material }));
+      extra.value = doc.extra ?? ""; margin.value = doc.margin ?? ""; savedSignature.value = offerSignature();
+    };
+    const saveOffer = async () => {
+      if (!canChangeOffer.value) return;
+      if (total.value === null || !(total.value > 0)) { error.value = "أكمل قياسات وكميات وأسعار البنود قبل حفظ العرض."; return; }
+      if (canQuoteCost.value && extra.value !== "" && !(Number.isFinite(readAmount(extra.value)) && readAmount(extra.value) >= 0)) { error.value = "أدخل مبلغ تكاليف صحيحًا."; return; }
+      if (canQuoteCost.value && margin.value !== "" && !(+margin.value >= 0 && +margin.value < 100)) { error.value = "أدخل هامش ربح أقل من 100٪."; return; }
+      saving.value = true;
+      try {
+        const doc = await call("save_sales_offer", { data: JSON.stringify(offerData()), name: offer.value?.name, modified: offer.value?.modified }, true);
+        loadOffer(doc); toast("حُفظ عرض السعر");
+      } catch (e) { error.value = e.message; } finally { saving.value = false; }
+    };
+    const offerAction = async (method, prompt) => {
+      if (!canChangeOffer.value || saving.value || !offer.value || !(await ask(prompt))) return;
+      saving.value = true; error.value = null;
+      try {
+        const result = await call(method, { name: offer.value.name, modified: offer.value.modified }, true);
+        if (method === "undo_sales_offer") { loadOffer(result); toast("استُعيدت النسخة السابقة"); return; }
+        if (result) { emit("saved", result); go("/orders/" + encodeURIComponent(result)); }
+        else { toast("حُذف عرض السعر"); emit("close"); }
+      } catch (e) { error.value = e.message; } finally { saving.value = false; }
+    };
+    const costKey = computed(() => JSON.stringify({ customer_type: customerType.value || null,
+      lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); return spec; }) }));
+    watch(costKey, () => { quoteCost.value = null; costError.value = ""; });
+    const calculateCost = async () => {
+      if (!filled.value.length || costBusy.value) return;
+      const key = costKey.value; costBusy.value = true; costError.value = "";
+      try {
+        const data = await call("sales_offer_cost", JSON.parse(key), true);
+        if (costKey.value === key) {
+          const wasClean = !offerDirty.value;
+          quoteCost.value = data;
+          if (margin.value === "") margin.value = data.margin;
+          if (wasClean) savedSignature.value = offerSignature();
+        }
+      } catch (e) { if (costKey.value === key) costError.value = e.message; }
+      finally { costBusy.value = false; }
+    };
+    const unknownCosts = computed(() => quoteCost.value ? [...quoteCost.value.missing, ...quoteCost.value.materials.filter((r) => r.amount === null).map((r) => r.name)] : []);
+    const estimate = computed(() => {
+      const additional = readAmount(extra.value);
+      return quoteCost.value && !unknownCosts.value.length && additional !== null && additional >= 0
+        ? cents(quoteCost.value.materials.reduce((sum, r) => sum + (r.amount || 0), additional)) : null;
+    });
+    const recommended = computed(() => estimate.value !== null && +margin.value >= 0 && +margin.value < 100
+      ? Math.ceil(estimate.value / (1 - +margin.value / 100)) : null);
+    const profit = computed(() => total.value > 0 && estimate.value !== null ? cents(total.value - estimate.value) : null);
     async function save(openAfter) {
       error.value = null; onCustomerInput();
       if (saving.value) return;
       if (!f.customer && !newName.value) return (error.value = "اكتب اسم العميل");
       if (!f.customer && !validCustomerType(f.type)) return (error.value = "اختر نوع العميل");
+      if (isOffer.value) return saveOffer();
       if (!f.customer && !validPhone(f.phone)) return (error.value = "أدخل رقم هاتف صالحًا للتواصل");
       if (!filled.value.length) return (error.value = "اكتب ماذا يريد العميل");
       miss.column = startColumns.value.length > 0 && !f.column; miss.status = boardStatuses.value.length > 0 && !f.status.length;
@@ -1582,7 +1662,7 @@ const BoardPanel = {
       } catch (e) { error.value = e.message; }
     });
     onMounted(() => {
-      if (props.edit) return;
+      if (props.edit || props.offerMode || props.offerName) return;
       const d = store.get(DRAFT);
       if (d && d.f && Date.now() - (d.at || 0) < 30 * 86400000) {
         if (!props.fill && (!props.preset || d.f.customer?.name === props.preset.name)) applyDraft(d); else otherDraft.value = d;
@@ -1601,11 +1681,19 @@ const BoardPanel = {
       f.subject = q.subject || [it ? it.item_name.replace(/\s*\(.*?\)\s*/g, " ").split("/").pop().trim() : "", q.size || ""].filter(Boolean).join(" ");
     });
     watch(() => [JSON.stringify(draftPick(f)), newName.value], () => {
-      if (props.edit) return;
+      if (props.edit || isOffer.value) return;
       if (hasContent()) store.set(DRAFT, { version: DRAFT_VERSION, f: draftPick(f), newName: newName.value, at: Date.now() });
     });
     const useOtherDraft = () => { applyDraft(otherDraft.value); otherDraft.value = null; };
-    const cancelNew = async () => { if (hasContent() && !(await ask("تجاهل هذا الطلب؟ ستُحذف المسودة المحفوظة."))) return; dropDraft(); emit("close"); };
+    const cancelNew = async () => {
+      if (saving.value) return;
+      if (isOffer.value) {
+        if (canChangeOffer.value && offerDirty.value && !(await ask("تجاهل تعديلات عرض السعر غير المحفوظة؟"))) return;
+        quoteClosed(); return;
+      }
+      if (hasContent() && !(await ask("تجاهل هذا الطلب؟ ستُحذف المسودة المحفوظة."))) return;
+      dropDraft(); emit("close");
+    };
     const flipMember = (p) => { const i = members.value.indexOf(p); if (i >= 0) members.value.splice(i, 1); else members.value.push(p); };
     // an opened card saves itself: details right after a change, lines once every line is complete
     const sv = ref(""), svMsg = ref(""), ready = ref(false), timers = {};
@@ -1772,12 +1860,14 @@ const BoardPanel = {
       : startGuideTour("sale", 1, { opened: "order-cust" });
     return { windowTour, productionGuide, recent, correctCard, correctionDocs, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
+      isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
+      canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, recommended, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
   <aside class="bd-panel" :aria-label="mode === 'new' ? 'طلب جديد' : 'الطلب'">
-    <div v-if="mode === 'new'" class="overlay od-ov" :class="{'od-new-ov': !editing}" @click.self="editing ? closeEdit() : $emit('close')">
-    <form class="od" :class="editing ? 'od-edit' : 'od-new'" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : save(false)">
+    <div v-if="mode === 'new'" class="overlay od-ov" :class="{'od-new-ov': !editing}" @click.self="editing ? closeEdit() : isOffer ? cancelNew() : $emit('close')">
+    <form class="od" :class="editing ? 'od-edit' : 'od-new'" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.esc.stop="offerPreview ? offerPreview = false : isOffer && cancelNew()">
       <header class="od-hd"><a v-if="ed && ed.cover" class="od-ic od-cov" :href="ed.cover" target="_blank" rel="noopener" title="عرض صورة الغلاف"><img :src="ed.cover" alt=""></a>
         <span v-else-if="ed && ed.cover_color" class="od-ic od-cov" :style="{background: ed.cover_color}"><b>{{ (f.subject || ed.title || '?').trim().charAt(0).toUpperCase() }}</b></span>
 
@@ -1800,17 +1890,22 @@ const BoardPanel = {
         </template>
         <template v-else>
           <img v-if="!editing" class="od-brand" src="/assets/atelier/atelier/icon.svg" alt="" width="36" height="36">
-          <button v-if="!editing && state.boot.can.order" type="button" class="cl-btn sm od-help" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="15"/>جولة هذه النافذة</button>
-          <div><h2 id="od-h">طلب جديد</h2><span class="m">{{ f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
+          <button v-if="!editing && !isOffer && state.boot.can.order" type="button" class="cl-btn sm od-help" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="15"/>جولة هذه النافذة</button>
+          <div><h2 id="od-h">{{ isOffer ? (offer ? 'عرض سعر' : 'عرض سعر جديد') : 'طلب جديد' }}</h2><span class="m">{{ isOffer ? (offer?.name || 'يمكن تحويله إلى بون بعد موافقة العميل') : f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
+          <div v-if="!offerName && !offer && !f.from_archive && !queued.length" class="seg quote-switch" role="group" aria-label="نوع المستند">
+            <button type="button" :aria-pressed="!isOffer" @click="isOffer = false">بون طلب</button>
+            <button type="button" :aria-pressed="isOffer" @click="isOffer = true">عرض سعر</button></div>
         </template>
-        <button type="button" class="od-x" aria-label="إغلاق" @click="editing ? closeEdit() : $emit('close')"><Icon name="x" :size="18"/></button></header>
+        <button type="button" class="od-x" aria-label="إغلاق" @click="editing ? closeEdit() : isOffer ? cancelNew() : $emit('close')"><Icon name="x" :size="18"/></button></header>
       <template v-if="editing && ed && stages.length > 1"><div class="tk-perf" aria-hidden="true"></div>
       <nav class="tk-stamps" aria-label="مراحل الطلب"><template v-for="(c, i) in stages" :key="c.id"><span v-if="i" class="tk-ln" :class="{done: i <= stageAt}"></span>
         <button type="button" class="tk-stamp" :class="{done: i < stageAt, now: i === stageAt}" :aria-current="i === stageAt ? 'step' : null" :disabled="!ed.can_edit || i === stageAt" :title="i === stageAt ? 'المرحلة الحالية' : 'انقل إلى «' + c.name + '»'" @click="f.column = c.id"><span class="s"><Icon v-if="i < stageAt" name="check" :size="15"/><template v-else>{{ i + 1 }}</template></span><span class="t">{{ c.name }}</span></button></template>
         <span class="tk-cnt">المرحلة {{ stageAt + 1 }} من {{ stages.length }}</span></nav></template>
-      <div class="od-bd">
+      <iframe v-if="offerPreview" class="quote-print-frame" :src="quoteLink" title="معاينة عرض السعر داخل رقمي" sandbox=""></iframe>
+      <p v-else-if="offerLoading" class="od-pad" role="status">جارٍ تحميل عرض السعر…</p>
+      <div v-else class="od-bd" :inert="saving || (isOffer && !canChangeOffer)">
         <div class="od-main">
-          <div v-if="!editing && draftNote" class="od-draft" role="status"><Icon name="check" :size="15"/><span>{{ draftNote }}. تُحفظ كتابتك تلقائيًا حتى تحفظ الطلب.</span><button type="button" class="cl-link" @click="cancelNew">بدء طلب فارغ</button></div>
+          <div v-if="!editing && !isOffer && draftNote" class="od-draft" role="status"><Icon name="check" :size="15"/><span>{{ draftNote }}. تُحفظ كتابتك تلقائيًا حتى تحفظ الطلب.</span><button type="button" class="cl-link" @click="cancelNew">بدء طلب فارغ</button></div>
           <div v-if="!editing && otherDraft" class="od-draft" role="status"><span>لديك مسودة لم تُحفظ<template v-if="otherDraft.f.customer"> للعميل «{{ otherDraft.f.customer.customer_name }}»</template>.</span><div class="btn-row"><button type="button" class="cl-link" @click="useOtherDraft">استعادتها</button><button type="button" class="cl-link" @click="dropDraft(); otherDraft = null">حذفها</button></div></div>
           <section class="od-card od-pad od-client">
             <h3 v-if="!editing" class="od-ch od-section-title"><Icon name="users" :size="16"/><b>العميل</b></h3>
@@ -1855,7 +1950,7 @@ const BoardPanel = {
                     <label class="lb-c"><span>الارتفاع ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" :aria-label="'الارتفاع ' + (i + 1)"></label></div>
                   <label v-else-if="calcOf(l) === 'length'" class="lb-c lb-measure"><span>الطول ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" :aria-label="'الطول ' + (i + 1)"></label>
                   <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" inputmode="decimal" v-model="l.qty"></label>
-                  <label v-if="!worker" class="lb-c"><span>سعر الوحدة</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا"></label>
+                  <label v-if="!worker" class="lb-c"><span>{{ isOffer ? 'سعر البيع للوحدة' : 'سعر الوحدة' }}</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا"></label>
                   <div v-if="!worker && ((editing && l.text.trim()) || lineTotal(l) !== null || (l.rate !== '' && calcOf(l) !== 'count' && l.text.trim()))" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
                 </div>
                 <div v-if="!worker && ((lineCalc(l) && (editing || calcOf(l) !== 'count' || l.rate !== '')) || (l.text.trim() && !l.item_code && state.boot.can.prices))" class="lb-calc"><span v-if="editing || calcOf(l) !== 'count' || l.rate !== ''">{{ lineCalc(l) }}</span>
@@ -1873,7 +1968,7 @@ const BoardPanel = {
                     <button type="button" @click="l.rate = matInfo(l).min; lineInput && lineInput(l)">استعمل {{ num(matInfo(l).min) }}</button></div>
                   <div v-else-if="matInfo(l) && matInfo(l).margin !== null" class="lb-price ok">هامش هذا البند ≈ {{ matInfo(l).margin }}% ✓</div>
                 </template>
-                <RollMontage v-if="matKind(l) === 'roll' && l.material" :line="l" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.montage = p; }" @clear="l.montage = null"/>
+                <RollMontage v-if="matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
               </div></fieldset>
             <div v-if="!ro" class="od-add"><button type="button" class="od-addb" @click="addLine"><Icon name="plus" :size="16"/>بند جديد</button><span class="spacer"></span>
               <template v-if="popular.length"><span class="m">الأكثر طلبًا:</span><button v-for="it in popular" :key="it.item_code" type="button" class="od-sug" @click="addFrom(it)">{{ it.item_name }}</button></template></div>
@@ -1889,12 +1984,12 @@ const BoardPanel = {
           </section>
 
           <div class="od-secbar" role="group" aria-label="أقسام إضافية">
-            <button v-for="k in (editing && ed && state.boot.can.finance ? ['desc', 'ck', 'files', 'cost'] : ['desc', 'ck', 'files'])" :key="k" type="button" class="od-sec" :data-guide-section="k" :class="{on: isOpen(k), has: secHas(k)}" :aria-pressed="isOpen(k)" @click="toggleSec(k)">
+            <button v-for="k in (isOffer ? ['desc'] : editing && ed && state.boot.can.finance ? ['desc', 'ck', 'files', 'cost'] : ['desc', 'ck', 'files'])" :key="k" type="button" class="od-sec" :data-guide-section="k" :class="{on: isOpen(k), has: secHas(k)}" :aria-pressed="isOpen(k)" @click="toggleSec(k)">
               <Icon :name="isOpen(k) ? 'down' : 'plus'" :size="13"/>{{ secLabel(k) }}</button></div>
           <section v-if="isOpen('desc')" class="od-card"><div class="od-ch"><Icon name="file" :size="18"/><b>الوصف</b><button type="button" class="od-fold" aria-label="طي الوصف" title="طي (يبقى المحتوى)" @click="secOpen.desc = false"><Icon name="x" :size="14"/></button><span class="m od-r hint">يظهر في البون والعرض إن فُعّل في الإعدادات</span></div>
             <div class="od-pad"><textarea class="input od-desc" v-model="f.description" rows="3" placeholder="المقاسات، الورق، الكمية، ملاحظات العميل…" aria-label="الوصف"></textarea></div></section>
 
-          <section v-if="isOpen('ck')" class="od-card"><div class="od-ch"><Icon name="check" :size="18"/><b>قائمة المهام</b><button type="button" class="od-fold" aria-label="طي قائمة المهام" title="طي (يبقى المحتوى)" @click="secOpen.ck = false"><Icon name="x" :size="14"/></button><span v-if="f.checklist.length" class="m">{{ f.checklist.filter((c) => c.done).length }} / {{ f.checklist.length }}</span>
+          <section v-if="!isOffer && isOpen('ck')" class="od-card"><div class="od-ch"><Icon name="check" :size="18"/><b>قائمة المهام</b><button type="button" class="od-fold" aria-label="طي قائمة المهام" title="طي (يبقى المحتوى)" @click="secOpen.ck = false"><Icon name="x" :size="14"/></button><span v-if="f.checklist.length" class="m">{{ f.checklist.filter((c) => c.done).length }} / {{ f.checklist.length }}</span>
               <span class="od-r od-pop-host"><button type="button" class="cl-link" @click.stop="openCkTpls">من قالب ▾</button>
                 <div v-if="ckTpls" class="tm-pop od-pop" data-guide-window="checklist-template" @click.stop><button v-for="tp in ckTpls" :key="tp.title" type="button" class="tm-pop-row" @click="useCkTpl(tp)">{{ tp.title }} <span class="m">· {{ tp.items.length }}</span></button>
                   <span v-if="!ckTpls.length" class="m tm3-hint">لا قوالب بعد.</span>
@@ -1904,7 +1999,7 @@ const BoardPanel = {
                 <input class="input lb-in" :class="{done: c.done}" v-model="c.text" :aria-label="'مهمة ' + (i + 1)"><button type="button" class="lb-del" :aria-label="'حذف ' + c.text" @click="f.checklist.splice(i, 1)"><Icon name="x" :size="14"/></button></div>
               <input class="input lb-in" v-model="newItem" placeholder="+ مهمة جديدة ثم Enter" aria-label="مهمة جديدة" @keydown.enter.prevent="addItem"></div></section>
 
-          <section v-if="isOpen('files')" class="od-card" data-guide-attachments><div class="od-ch"><Icon name="image" :size="18"/><b>المرفقات</b><button type="button" class="od-fold" aria-label="طي المرفقات" title="طي (يبقى المحتوى)" @click="secOpen.files = false"><Icon name="x" :size="14"/></button><span v-if="uploading" class="m">جارٍ الرفع…</span>
+          <section v-if="!isOffer && isOpen('files')" class="od-card" data-guide-attachments><div class="od-ch"><Icon name="image" :size="18"/><b>المرفقات</b><button type="button" class="od-fold" aria-label="طي المرفقات" title="طي (يبقى المحتوى)" @click="secOpen.files = false"><Icon name="x" :size="14"/></button><span v-if="uploading" class="m">جارٍ الرفع…</span>
               <span class="od-r btn-row"><label class="cl-btn sm"><Icon name="image" :size="14"/>تصوير<input type="file" accept="image/*" capture="environment" class="sr-only" @change="onFiles"></label>
                 <label class="cl-btn sm"><Icon name="plus" :size="14"/>إضافة<input ref="fileIn" type="file" multiple class="sr-only" @change="onFiles"></label></span></div>
             <div class="od-pad">
@@ -1931,6 +2026,28 @@ const BoardPanel = {
         </div>
 
         <aside class="od-side">
+          <section v-if="isOffer" class="od-card r3-sum"><div class="od-ch"><Icon name="file" :size="18"/><b>ملخص عرض السعر</b></div>
+            <div class="od-pad"><div v-if="offer" class="r3-sl"><span>صالح إلى</span><b>{{ date(offer.valid_till) }}</b></div>
+              <div class="r3-sl"><span>المجموع خارج الرسم</span><b>{{ money(priced) }}</b></div>
+              <div v-if="taxRate" class="r3-sl"><span>TVA {{ taxRate }}%</span><b>{{ money(tax) }}</b></div>
+              <div class="r3-tot"><span>الإجمالي للعميل</span><b>{{ money(gross) }}</b></div>
+              <div v-if="unpriced" class="r3-sl warn">{{ unpriced }} من البنود تحتاج سعرًا أو مقاسًا</div></div></section>
+          <section v-if="!editing && canQuoteCost && canChangeOffer" class="od-card quote-cost"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة والتسعير</b></div>
+            <div class="od-pad">
+              <button type="button" class="cl-btn sm" :disabled="costBusy || !filled.length" @click="calculateCost">{{ costBusy ? 'جارٍ الحساب…' : 'احسب تكلفة الخامات' }}</button>
+              <div v-if="costError" class="alert error" role="alert">{{ costError }}</div>
+              <template v-if="quoteCost">
+                <dl class="quote-cost-lines"><div v-for="(r, i) in quoteCost.materials" :key="i"><dt>{{ r.name }} <span class="m">{{ num(r.qty) }} {{ r.uom }}</span><small v-if="r.last_purchase !== null" class="m">آخر شراء {{ money(r.last_purchase) }} / {{ r.uom }}</small></dt><dd>{{ r.amount === null ? 'السعر غير مسجّل' : money(r.amount) }}</dd></div></dl>
+                <p v-if="unknownCosts.length" class="alert warn">التكلفة غير مكتملة. راجع {{ unknownCosts.join('، ') }}.</p>
+                <div class="quote-inputs">
+                  <label for="quote-extra">الحبر والتشغيل والتشطيب (دج)</label><input id="quote-extra" class="input" v-model="extra" data-amount inputmode="decimal" placeholder="0 إن كانت مشمولة">
+                  <label for="quote-margin">هامش الربح (%)</label><input id="quote-margin" class="input" v-model="margin" type="number" min="0" max="99.9" step="any">
+                </div>
+                <div v-if="estimate !== null" class="r3-sl"><span>التكلفة المقدّرة</span><b>{{ money(estimate) }}</b></div>
+                <div v-if="recommended !== null" class="r3-sl"><span>سعر البيع الموصى به</span><b>{{ money(recommended) }}</b></div>
+                <div v-if="profit !== null" class="r3-tot"><span>الربح المتوقع</span><b :class="{bad: profit < 0}">{{ money(profit) }} · {{ num(100 * profit / total) }}%</b></div>
+              </template></div></section>
+          <template v-if="!isOffer">
           <section v-if="!editing && !worker" class="od-card r3-sum"><div class="od-ch"><b>ملخص الطلب</b></div><div class="od-pad">
             <div class="r3-sl"><span>{{ !filled.length ? 'لا بنود بعد' : filled.length === 1 ? 'بند واحد' : filled.length + ' بنود' }}{{ filled.length > unpriced && taxRate ? ' خارج الرسم' : '' }}</span><b v-if="filled.length > unpriced" class="num">{{ money(priced) }}</b></div>
             <div v-if="taxRate && filled.length > unpriced" class="r3-sl"><span>الرسم <bdi dir="ltr">{{ taxRate }}%</bdi></span><b class="num">{{ money(tax) }}</b></div>
@@ -2002,17 +2119,30 @@ const BoardPanel = {
                 <div v-if="a.comment_type === 'Comment'" class="tm3-bubble" v-html="a.content"></div><div class="m">{{ ago(a.creation) }}</div></div></div>
               <span v-if="!ed.activity.length" class="m">لا نشاط بعد.</span>
               <button v-if="ed.activity.length > 3" type="button" class="cl-link" @click="allActs = !allActs">{{ allActs ? 'عرض الأحدث فقط' : 'عرض الكل (' + ed.activity.length + ')' }}</button></div></div></section>
+          </template>
         </aside>
       </div>
       <footer class="od-ft">
         <button v-if="editing && worker && nextStage && ed && ed.can_edit" type="button" class="cl-btn primary od-btn" @click="f.column = nextStage.id">انقل إلى: {{ nextStage.name }}</button>
         <button v-if="editing" type="button" class="cl-btn od-btn" :class="{primary: !(worker && nextStage && ed && ed.can_edit)}" @click="closeEdit">إغلاق</button>
+        <div v-else-if="isOffer" class="od-actions btn-row quote-actions">
+          <template v-if="offerPreview"><button type="button" class="cl-btn od-btn" @click="offerPreview = false">رجوع إلى العرض</button><a class="cl-btn primary od-btn" :href="quoteLink + '&download=1'" download>تنزيل PDF</a></template>
+          <template v-else>
+            <button v-if="canChangeOffer" type="submit" class="cl-btn primary od-btn" :disabled="saving || (!!offer && !offerDirty && !offerExpired)">{{ saving ? 'جارٍ الحفظ…' : offerExpired ? 'تجديد صلاحية العرض' : 'حفظ عرض السعر' }}</button>
+            <button v-if="offer" type="button" class="cl-btn od-btn" :disabled="saving || (canChangeOffer && offerDirty)" @click="offerPreview = true">معاينة المستند</button>
+            <button v-if="offer?.order" type="button" class="cl-btn od-btn" @click="$emit('close'); go('/orders/' + encodeURIComponent(offer.order))">افتح البون</button>
+            <button v-else-if="offer && canChangeOffer" type="button" class="cl-btn od-btn" :disabled="saving || offerDirty || offerExpired" @click="offerAction('convert_sales_offer', 'تحويل عرض السعر المحفوظ إلى بون طلب بالسعر المعتمد؟')">تحويل إلى بون</button>
+            <details v-if="offer && canChangeOffer && (offer.can_undo || offer.can_delete)" class="quote-more"><summary class="cl-btn od-btn">المزيد</summary><div class="cl-pop cl-menu">
+              <button v-if="offer.can_undo" type="button" :disabled="saving" @click="offerAction('undo_sales_offer', 'استعادة آخر نسخة محفوظة من هذا العرض؟')">استعادة آخر نسخة</button>
+              <button v-if="offer.can_delete" type="button" :disabled="saving" @click="offerAction('delete_sales_offer', 'حذف عرض السعر؟')">حذف عرض السعر</button></div></details>
+            <button type="button" class="cl-btn od-btn" :disabled="saving" @click="cancelNew">إغلاق</button>
+          </template></div>
         <div v-else class="od-actions btn-row"><button type="submit" class="cl-btn primary od-btn" :disabled="saving" title="Ctrl + Enter">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الطلب' }}</button>
           <button type="button" class="cl-btn od-btn" :disabled="saving" @click="save(true)">حفظ وفتح البطاقة</button>
           <button type="button" class="cl-btn od-btn" title="Esc" @click="cancelNew">إلغاء</button></div>
         <div v-if="error" class="alert error od-err" role="alert">{{ error }}</div>
         <span v-if="editing" class="spacer"></span>
-        <span v-if="!editing" class="m od-kb">Ctrl Enter للحفظ · Esc للإلغاء</span>
+        <span v-if="!editing && !isOffer" class="m od-kb">Ctrl Enter للحفظ · Esc للإلغاء</span>
       </footer>
     </form>
     </div>
@@ -2040,6 +2170,32 @@ const BoardPanel = {
         <a class="cl-btn" style="flex:1" target="_blank" rel="noopener" :href="pdfUrl('Sales Order', o.name, 'الورشة — عربي')">بون الطلب PDF</a></div>
     </div>
   </aside>`,
+};
+
+const SalesOffers = {
+  components: { Icon },
+  setup() {
+    const rows = ref(null), error = ref(""), query = ref("");
+    const shown = computed(() => (rows.value || []).filter((r) =>
+      [r.name, r.atelier_subject, r.customer_name].some((v) => String(v || "").toLowerCase().includes(query.value.trim().toLowerCase()))));
+    onMounted(async () => { try { rows.value = await call("sales_offers"); } catch (e) { error.value = e.message; } });
+    const open = (name = null) => { state.sheet = { type: "order", offerMode: true, offerName: name }; };
+    return { rows, shown, query, error, open, state, money, date, keepDialogFocus };
+  },
+  template: `<div class="overlay" @click.self="state.sheet = null" @keydown.esc.stop="state.sheet = null" @keydown.tab="keepDialogFocus">
+    <section class="sheet form2 dialog-surface quote-list" role="dialog" aria-modal="true" aria-labelledby="quote-list-title">
+      <header class="sh-head"><span class="pay-icon"><Icon name="file" :size="18"/></span><h2 id="quote-list-title">عروض الأسعار</h2>
+        <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="state.sheet = null"><Icon name="x" :size="18"/></button></header>
+      <div class="quote-list-body">
+        <input v-if="rows?.length" class="input" v-model="query" aria-label="البحث في عروض الأسعار" placeholder="ابحث بالعميل أو المشروع أو رقم العرض">
+        <p v-if="error" class="alert error" role="alert">{{ error }}</p><p v-else-if="!rows" class="m">جارٍ التحميل…</p>
+        <p v-else-if="!shown.length" class="m">{{ query ? 'لا توجد عروض مطابقة' : 'لا توجد عروض أسعار محفوظة' }}</p>
+        <button v-for="r in shown" :key="r.name" type="button" class="quote-list-row" @click="open(r.name)">
+          <span><b>{{ r.atelier_subject }}</b><small>{{ r.customer_name }} · <bdi>{{ r.name }}</bdi></small></span>
+          <span><b>{{ money(r.grand_total) }}</b><small>{{ r.atelier_order ? 'بون مرتبط' : 'صالح إلى ' + date(r.valid_till) }}</small></span></button>
+      </div>
+      <footer class="sh-foot"><button type="button" class="cl-btn primary" @click="open()">عرض سعر جديد</button></footer>
+    </section></div>`,
 };
 
 const inkOn = (hex) => { const h = String(hex || "#888").replace("#", ""); const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? "#1D1630" : "#fff"; };
@@ -2682,6 +2838,7 @@ const Board = {
         <div v-if="!s.data.worker && openValue > 0.005"><dt>قيمة الطلبات المفتوحة</dt><dd class="num">{{ money(openValue) }}</dd></div>
       </dl>
       <span class="spacer"></span>
+      <button v-if="state.boot.can.order && !s.data.worker" type="button" class="cl-btn" @click="state.sheet = {type: 'offers'}"><Icon name="file" :size="16"/>عروض الأسعار</button>
       <div class="tb-bell-host"><button type="button" class="cl-btn icon cb-bell" :aria-label="'التنبيهات' + (notes.unread ? ' — ' + notes.unread + ' جديدة' : '')" :aria-expanded="bell" aria-controls="board-alerts" @click.stop="fopen = false; more = false; toggleBell()"><Icon name="bell" :size="18"/><span v-if="notes.unread" class="cb-dot"></span></button>
         <section v-if="bell" id="board-alerts" class="tm-pop tb-bell-pop dialog-surface" aria-labelledby="board-alerts-title" @keydown.esc.stop="bell = false" @click.stop>
           <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="bell" :size="19"/></span><h2 id="board-alerts-title">التنبيهات</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق التنبيهات" @click="bell = false"><Icon name="x" :size="17"/></button></header>
@@ -8915,7 +9072,7 @@ const PurchaseRequestsPage = {
 };
 
 const App = {
-  components: { ContextGuide, AskLayer, CorrectionSheet, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const loadBoot = async () => {
@@ -9049,7 +9206,8 @@ const App = {
     <PartialSheet v-if="state.sheet && state.sheet.type==='partial'" :key="'pd' + state.sheet.order" :opts="state.sheet"/>
     <OpeningSheet v-if="state.sheet && state.sheet.type==='opening'" :key="'op' + state.sheet.party" :opts="state.sheet"/>
     <div v-if="state.subsheet" class="subsheet-layer"><PaymentSheet v-if="state.subsheet.type === 'payment'" :opts="state.subsheet"/><MaterialsSheet v-else-if="state.subsheet.type === 'materials'" :opts="state.subsheet"/><ItemSheet v-else :opts="state.subsheet"/></div>
-    <BoardPanel v-if="state.sheet && state.sheet.type==='order'" :key="state.sheet.edit || 'new'" mode="new" :edit="state.sheet.edit" :preset="state.sheet.customer" :fill="state.sheet.fill" @close="state.sheet = null; route.name === 'order-new' && go('/')" @saved="state.sheet = null; state.rev++; route.name === 'order-new' && go('/')"/>
+    <SalesOffers v-if="state.sheet?.type === 'offers'"/>
+    <BoardPanel v-if="state.sheet && state.sheet.type==='order'" :key="state.sheet.edit || state.sheet.offerName || (state.sheet.offerMode ? 'new-offer' : 'new')" mode="new" :edit="state.sheet.edit" :offer-mode="state.sheet.offerMode" :offer-name="state.sheet.offerName" :preset="state.sheet.customer" :fill="state.sheet.fill" @close="state.sheet = null; route.name === 'order-new' && go('/')" @saved="state.sheet = null; state.rev++; route.name === 'order-new' && go('/')"/>
     <div v-if="state.toast" class="toast" :data-kind="state.toast.kind"><div class="toast-card"><div :role="state.toast.kind === 'error' ? 'alert' : 'status'" class="toast-content"><Icon :name="state.toast.kind === 'error' || state.toast.kind === 'warn' ? 'alert' : 'check'" :size="18"/><span>{{ state.toast.message }}</span></div><button type="button" class="cl-btn icon ghost sm" aria-label="إغلاق الإشعار" @click="state.toast = null"><Icon name="x" :size="15"/></button></div></div>
   </div>`,
 };

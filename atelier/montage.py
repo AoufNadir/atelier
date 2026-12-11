@@ -79,14 +79,19 @@ def _candidate(row, job, can_cost=False):
 
 
 @frappe.whitelist()
-def suggest_roll_montage(material, unit, width, height, pieces, options=None):
+def suggest_roll_montage(material, unit, width, height, pieces, options=None, grade=None, service=None):
 	api._require("Bin")
 	job = _job(unit, width, height, pieces, frappe.parse_json(options) if options else {})
 	rolls = _rolls(api._company())
 	seed = rolls.get(material)
-	if not seed:
+	if not seed and service and not grade and not material:
+		recipe_rolls = [rolls[r["item_code"]] for r in materials._recipe(service) if r["item_code"] in rolls]
+		if len(recipe_rolls) == 1:
+			seed = recipe_rolls[0]
+			material = seed.name
+	if not seed and not grade:
 		frappe.throw(_("اختر لفّة مفعّلة من المخزون."))
-	group = materials.material_cfg(seed.atelier_packs)["print_grade"].casefold()
+	group = materials.material_cfg(seed.atelier_packs)["print_grade"].casefold() if seed else str(grade).strip().casefold()
 	can_cost = simple.app_role() == "manager" and api._can("GL Entry")
 	candidates = []
 	for code, row in rolls.items():
@@ -95,9 +100,20 @@ def suggest_roll_montage(material, unit, width, height, pieces, options=None):
 				candidates.append(plan)
 	available = [p for p in candidates if p["can_fit"]]
 	compare_cost = bool(available) and can_cost and all(p["cost"] is not None for p in available)
-	available.sort(key=lambda p: (p["cost"] if compare_cost else p["draw"], p["draw"], p["item_code"] != material, p["item_name"]))
+	available.sort(key=lambda p: (p["cost"] if compare_cost else p["draw"], p["waste"], p["item_code"] != material, p["item_name"]))
 	return {"choices": available[:2], "basis": "cost" if compare_cost else "draw", "group": group != "",
 		"has_fit": bool(candidates)}
+
+
+@frappe.whitelist()
+def roll_grades():
+	api._require("Bin")
+	grades = {}
+	for roll in _rolls(api._company()).values():
+		grade = materials.material_cfg(roll.atelier_packs)["print_grade"]
+		if grade:
+			grades.setdefault(grade.casefold(), grade)
+	return sorted(grades.values(), key=str.casefold)
 
 
 def saved(raw):

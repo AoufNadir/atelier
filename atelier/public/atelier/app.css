@@ -6883,3 +6883,31 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   .procurement-actions { gap: var(--s1); }
   .procurement-actions .cl-btn { padding-inline: 6px; }
 }
+
+/* Sales offers share the order editor and the workshop document format. */
+.od-hd:has(.quote-switch) { flex-wrap: wrap; }
+.quote-switch { margin-inline-start: auto; }
+.quote-switch > button { min-height: 36px; }
+.quote-montage-actions { align-items: end; gap: 8px; }
+.quote-montage-actions label { min-width: 0; flex: 1; }
+.quote-inputs { display: grid; grid-template-columns: minmax(0, 1fr) 90px; align-items: center; gap: 8px; }
+.quote-cost-lines { margin: 0; }
+.quote-cost-lines > div { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; padding-block: 5px; }
+.quote-cost-lines dd { margin: 0; flex-shrink: 0; }
+.quote-print-frame { border: 0; width: 100%; height: 100%; min-height: 0; background: white; flex: 1; }
+.od:has(.quote-print-frame) .quote-print-frame { grid-row: 2; }
+.od .quote-actions { flex-wrap: wrap; }
+.quote-more { position: relative; }
+.quote-more summary { list-style: none; cursor: pointer; }
+.quote-more .cl-pop { inset: auto auto 100% 0; min-width: 165px; }
+.quote-list { width: min(730px, 96vw); }
+.quote-list-body { display: grid; align-content: start; gap: 8px; padding: var(--s3); overflow: auto; min-height: 0; }
+.quote-list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: start; padding: 10px 12px; background: white; color: inherit; font: inherit; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.quote-list-row:hover { background: var(--bg); }
+.quote-list-row small { display: block; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .quote-switch { order: 3; margin-inline-start: 0; flex: 1 0 100%; }
+  .quote-montage-actions { flex-wrap: wrap; }
+  .quote-montage-actions label { flex-basis: 100%; }
+}
+.quote-cost-lines dt small { display: block; }
