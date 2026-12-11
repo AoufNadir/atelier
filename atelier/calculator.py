@@ -81,14 +81,24 @@ def save_margins(data):
 
 def _clean(data):
 	d = frappe.parse_json(data) or {}
+	from atelier.montage import _options
+
 	lines = []
 	for l in d.get("lines") or []:
 		text = (l.get("description") or "").strip()[:140]
 		if not text:
 			continue
 		rate = l.get("rate")
-		lines.append({"cost_type": l.get("cost_type") or "Autre", "description": text, "item": l.get("item") or None,
-			"qty": flt(l.get("qty")), "rate": None if rate in (None, "") else flt(rate), "source": (l.get("source") or "")[:40]})
+		line = {"cost_type": l.get("cost_type") or "Autre", "description": text, "item": l.get("item") or None,
+			"qty": flt(l.get("qty")), "rate": None if rate in (None, "") else flt(rate), "source": (l.get("source") or "")[:40]}
+		if line["source"] == "montage":
+			plan = _options((l.get("montage") or {}).get("input"))
+			if (plan["width_mm"] != round(flt(d.get("width")) * 1000, 3)
+				or plan["height_mm"] != round(flt(d.get("height")) * 1000, 3)
+				or plan["qty"] != flt(d.get("qty")) or plan["item_code"] != line["item"]):
+				frappe.throw(_("أعد حساب المونتاج بعد تغيير المقاس أو الكمية."))
+			line.update(montage={"input": plan}, purchase_date=l.get("purchase_date"), uom="م²")
+		lines.append(line)
 	return {
 		"item_code": d.get("item_code") or None, "title": (d.get("title") or "").strip()[:140],
 		"qty": flt(d.get("qty")) or 1, "width": flt(d.get("width")), "height": flt(d.get("height")),
@@ -137,21 +147,30 @@ def calc_order(data, customer=None, rate=None, column=None):
 	calc = _clean(data)
 	if not calc["item_code"] and not calc["title"]:
 		frappe.throw(_("اختر الخدمة"))
-	area = 0
-	if calc["item_code"]:
-		area = 1 if AREA.search(frappe.db.get_value("Item", calc["item_code"], "stock_uom") or "") else 0
+	service_uom = frappe.db.get_value("Item", calc["item_code"], "stock_uom") if calc["item_code"] else None
+	area = bool(AREA.search(service_uom or ""))
 	units = calc["qty"] * calc["width"] * calc["height"] if area and calc["width"] and calc["height"] else calc["qty"]
 	text = calc["title"]
 	if area and calc["width"] and calc["height"]:
 		text = "%s — %s قطعة %g×%g م" % (text or frappe.db.get_value("Item", calc["item_code"], "item_name"), cint(calc["qty"]), calc["width"], calc["height"])
+	line = {"item_code": calc["item_code"], "text": text, "qty": units, "rate": None if rate in (None, "") else flt(rate)}
+	montage = next((l for l in calc["lines"] if l["source"] == "montage"), None)
+	if montage and area:
+		from atelier.simple import units as selling_units
+
+		unit = next((u for u in selling_units() if u["calc"] == "area" and u.get("scale") != "cm"), None)
+		if unit:
+			line.update(unit=unit["name"], width=calc["width"], height=calc["height"], pieces=calc["qty"],
+				material=montage["item"], montage=montage["montage"]["input"])
 	res = quick_order(json.dumps({
 		"customer": customer or _cash_customer(), "column": column or None,
-		"lines": [{"item_code": calc["item_code"], "text": text, "qty": units, "rate": None if rate in (None, "") else flt(rate)}],
+		"lines": [line],
 		"delivery_date": add_days(nowdate(), 3),
 	}, ensure_ascii=False))
 	so = res["sales_order"]
 	if calc["lines"]:
 		save_card_cost(so, json.dumps({"qty": units, "waste_percent": calc["waste_percent"],
-			"lines": [{"cost_type": l["cost_type"], "description": l["description"], "qty": l["qty"] or 1, "rate": l["rate"]} for l in calc["lines"]]},
+			"lines": [{"cost_type": l["cost_type"], "description": l["description"], "qty": l["qty"] or 1,
+				"rate": l["rate"], "source": l["source"]} for l in calc["lines"]]},
 			ensure_ascii=False))
 	return so

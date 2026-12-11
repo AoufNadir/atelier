@@ -1,0 +1,213 @@
+"""Roll imposition in millimetres. A plan describes consumption without posting stock."""
+
+import json
+import math
+
+import frappe
+from frappe import _
+from frappe.utils import flt
+
+MACHINE_KEY = "atelier_montage_machine:"
+DEFAULT_MACHINE = {"name": "طابعة اللفّات", "width_mm": 1800}
+
+
+def _company():
+	from atelier import api
+	from atelier.purchase_requests import staff
+
+	if not staff():
+		frappe.throw(_("المونتاج مخصّص لحسابات الفريق."), frappe.PermissionError)
+	company = api._company()
+	if not company:
+		frappe.throw(_("اختر الشركة أولًا."))
+	return company
+
+
+def _machine(company):
+	return frappe.parse_json(frappe.db.get_default(MACHINE_KEY + company) or "{}") or DEFAULT_MACHINE.copy()
+
+
+def _number(value, label, minimum, maximum, *, integer=False):
+	try:
+		number = float(value)
+	except (TypeError, ValueError, OverflowError):
+		number = math.nan
+	if not minimum <= number <= maximum or (integer and not number.is_integer()):
+		frappe.throw(_("راجع قيمة «{0}».").format(_(label)))
+	return int(number) if integer else round(number, 3)
+
+
+@frappe.whitelist()
+def montage_data():
+	from atelier import materials
+
+	company = _company()
+	rolls = materials._rolls(materials.store_for(company))
+	return {"machine": _machine(company), "rolls": sorted(
+		(r for r in rolls.values() if r["width"] > 0), key=lambda r: (r["item_name"], r["width"]))}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_montage_machine(name=None, width_mm=None):
+	from atelier.simple import _manager_only
+
+	company = _company()
+	_manager_only()
+	name = (name or "").strip()[:80]
+	if not name:
+		frappe.throw(_("أدخل اسم الماكينة."))
+	machine = {"name": name, "width_mm": _number(width_mm, "عرض الماكينة", 1, 10000)}
+	frappe.db.set_default(MACHINE_KEY + company, json.dumps(machine, ensure_ascii=False))
+	return machine
+
+
+def _options(raw):
+	if not isinstance(raw, dict) or not isinstance(raw.get("item_code"), str) or not raw["item_code"]:
+		frappe.throw(_("اختر لفّة من المخزون."))
+	rotation = raw.get("rotation") or "auto"
+	if rotation not in ("auto", "fixed", "rotated"):
+		frappe.throw(_("اختر اتجاهًا صالحًا للقطعة."))
+	return {"item_code": raw["item_code"], "rotation": rotation,
+		"width_mm": _number(raw.get("width_mm"), "عرض القطعة", 0.001, 100000),
+		"height_mm": _number(raw.get("height_mm"), "ارتفاع القطعة", 0.001, 100000),
+		"qty": _number(raw.get("qty"), "عدد القطع", 1, 10000, integer=True),
+		**{key: _number(raw.get(key) or 0, label, 0, 1000) for key, label in (
+			("side_mm", "الهامش الجانبي"), ("lead_mm", "هامش البداية"),
+			("trail_mm", "هامش النهاية"), ("gap_mm", "التباعد"))}}
+
+
+def _rows(orientations, qty, gap):
+	"""Find the shortest combination of horizontal rows, including mixed orientations."""
+	first, *other = orientations
+	if not other:
+		return [(first, math.ceil(qty / first["capacity"]))]
+	second = other[0]
+	best = None
+	for turned in range(math.ceil(qty / second["capacity"]) + 1):
+		straight = math.ceil(max(qty - turned * second["capacity"], 0) / first["capacity"])
+		length = straight * (first["height_mm"] + gap) + turned * (second["height_mm"] + gap)
+		score = (round(length, 6), straight + turned, turned)
+		if best is None or score < best:
+			best = score
+			choice = [(first, straight), (second, turned)]
+	return [(row, count) for row, count in choice if count]
+
+
+def _layout(form, roll_width, machine_width):
+	if roll_width > machine_width:
+		frappe.throw(_("عرض هذه اللفّة يتجاوز الحد الأقصى للماكينة."))
+	w, h, gap = form["width_mm"], form["height_mm"], form["gap_mm"]
+	usable = round(roll_width - 2 * form["side_mm"], 3)
+	orientations = []
+	for rotation, across, feed in (("fixed", w, h), ("rotated", h, w)):
+		if form["rotation"] not in ("auto", rotation) or across > usable:
+			continue
+		capacity = min(form["qty"], math.floor(round((usable + gap) / (across + gap), 9)))
+		orientations.append({"width_mm": across, "height_mm": feed, "capacity": capacity, "rotation": rotation})
+	if not orientations:
+		frappe.throw(_("القطعة لا تدخل في عرض اللفّة بعد الهوامش. غيّر اللفّة أو اتجاه القطعة."))
+	bands = _rows(orientations, form["qty"], gap)
+	# Sort partial rows last by filling each band up to its capacity.
+	length = sum((row["height_mm"] + gap) * count for row, count in bands) - gap + form["lead_mm"] + form["trail_mm"]
+	printed = w * h * form["qty"] / 1_000_000
+	consumed = roll_width * length / 1_000_000
+	return {"input": form, "roll_width_mm": roll_width, "length_mm": round(length, 3),
+		"usable_width_mm": usable, "printed_m2": round(printed, 9), "consumed_m2": round(consumed, 9),
+		"waste_m2": round(max(0, consumed - printed), 9),
+		"waste_percent": round(100 * max(0, consumed - printed) / consumed, 2),
+		"bands": [{**row, "count": count} for row, count in bands]}
+
+
+def _plan(form, company):
+	from atelier import materials
+
+	rolls = materials._rolls(materials.store_for(company), form["item_code"])
+	roll = rolls.get(form["item_code"])
+	if not roll or not roll["width"]:
+		frappe.throw(_("اختر لفّة نشطة لها عرض محدد في المخزون."))
+	machine = _machine(company)
+	return {**_layout(form, round(1000 * roll["width"], 3), machine["width_mm"]),
+		"item_name": roll["item_name"], "machine": machine}, roll
+
+
+def _purchase(item_code, company):
+	from atelier import materials
+
+	rows = frappe.db.sql("""select pi.posting_date,
+			pii.base_net_amount / nullif(pii.stock_qty, 0) as rate
+		from `tabPurchase Invoice Item` pii join `tabPurchase Invoice` pi on pi.name=pii.parent
+		where pii.item_code=%s and pi.company=%s and pii.warehouse=%s and pi.docstatus=1
+			and pi.update_stock=1 and pi.is_return=0 and pii.stock_qty>0
+		order by pi.posting_date desc, pi.posting_time desc, pi.creation desc, pii.idx desc limit 1""",
+		(item_code, company, materials.store_for(company)), as_dict=True)
+	return rows[0] if rows and rows[0].rate is not None else None
+
+
+def can_view_cost():
+	from atelier import api
+	from atelier.simple import is_worker
+
+	return not is_worker() and api._can("GL Entry")
+
+
+def _purchase_cost(plan, company):
+	purchase = _purchase(plan["input"]["item_code"], company)
+	return {"date": str(purchase.posting_date), "rate": flt(purchase.rate),
+		"cost": flt(flt(purchase.rate) * plan["consumed_m2"], 2)} if purchase else None
+
+
+@frappe.whitelist()
+def calculate_montage(data):
+	company = _company()
+	form = _options(frappe.parse_json(data))
+	plan, roll = _plan(form, company)
+	result = {"plan": plan, "available_m2": roll["on_hand"], "roll_length_m": roll["length"]}
+	if can_view_cost():
+		result["purchase"] = _purchase_cost(plan, company)
+	return result
+
+
+def read_plan(value):
+	try:
+		data = frappe.parse_json(value) if value else None
+	except (TypeError, ValueError):
+		return None
+	return data if isinstance(data, dict) and isinstance(data.get("input"), dict) else None
+
+
+def _fits_line(form, line):
+	from atelier.simple import units
+
+	unit = next((u for u in units() if u["name"] == line.get("atelier_unit") and u["calc"] == "area"), None)
+	if not unit:
+		return False
+	scale = 10 if unit.get("scale") == "cm" else 1000
+	return (line.get("atelier_material") == form["item_code"]
+		and flt(line.get("atelier_pieces")) == form["qty"]
+		and round(flt(line.get("atelier_width")) * scale, 3) == form["width_mm"]
+		and round(flt(line.get("atelier_height")) * scale, 3) == form["height_mm"])
+
+
+def order_plan(raw, line, previous=None, company=None):
+	"""Keep an unchanged plan as saved, and calculate a new one from validated inputs."""
+	form = _options(raw)
+	if not _fits_line(form, line):
+		return None
+	saved = read_plan(previous)
+	if saved and saved["input"] == form:
+		return previous
+	company = company or _company()
+	plan, _roll = _plan(form, company)
+	return json.dumps(plan, ensure_ascii=False)
+
+
+def actual_plan(line):
+	plan = read_plan(line.get("atelier_montage"))
+	return plan if plan and _fits_line(plan["input"], line) else None
+
+
+def visible_plan(line, company, can_price):
+	plan = actual_plan(line)
+	if plan and can_price:
+		plan["purchase"] = _purchase_cost(plan, company)
+	return plan

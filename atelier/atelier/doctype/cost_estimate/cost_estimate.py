@@ -31,7 +31,7 @@ class CostEstimate(Document):
 		for line in self.lines:
 			# An empty or 0 cost is missing data unless explicitly confirmed as zero.
 			line.is_missing = 0 if (flt(line.rate) or line.zero_confirmed) else 1
-			waste = flt(self.waste_percent) / 100 if line.cost_type in materials else 0
+			waste = flt(self.waste_percent) / 100 if line.cost_type in materials and line.rate_source != "Montage" else 0
 			line.amount = flt(line.qty) * flt(line.rate) * (1 + waste)
 			total += line.amount
 			missing += line.is_missing

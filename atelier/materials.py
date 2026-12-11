@@ -287,7 +287,12 @@ def _used_since(item_code, since):
 
 def _line_need(line, item_code, roll, waste):
 	"""What one order line would take from this material (area + waste for a roll; pieces ÷ per sheet + waste for paper)."""
+	from atelier.montage import actual_plan
 	from atelier.simple import units
+
+	plan = actual_plan(line) if roll else None
+	if plan and plan["input"]["item_code"] == item_code:
+		return plan["consumed_m2"]
 	u = next((x for x in units() if x["name"] == (line.get("atelier_unit") or "")), None)
 	calc = u["calc"] if u else "count"
 	if roll:
@@ -317,7 +322,9 @@ def pack_cycle(item_code):
 		if cint(so.get("atelier_materials_done")) or cint(so.get("atelier_outsourced")) or so.name in by_order:
 			continue
 		lines = frappe.get_all("Sales Order Item", filters={"parent": so.name},
-			fields=["qty", "item_code", "description", "atelier_unit", *(["atelier_per_sheet"] if frappe.db.has_column("Sales Order Item", "atelier_per_sheet") else []), *(["atelier_material"] if has_mat else [])])
+			fields=["qty", "item_code", "description", "atelier_unit", "atelier_width", "atelier_height", "atelier_pieces",
+				*(["atelier_per_sheet"] if frappe.db.has_column("Sales Order Item", "atelier_per_sheet") else []),
+				*(["atelier_material"] if has_mat else []), *(["atelier_montage"] if frappe.db.has_column("Sales Order Item", "atelier_montage") else [])])
 		# counted materials (paper…): only lines that name this material, or whose service recipe uses it.
 		# A design service sold «per piece» is not paper.
 		if not roll:
@@ -506,13 +513,16 @@ def save_recipe(item_code, rows):
 	return clean
 
 
-def _rolls(store):
+def _rolls(store, item_code=None):
 	if not _has("atelier_family"):
 		return {}
 	out = {}
-	for r in frappe.get_all("Item", filters={"disabled": 0, "is_stock_item": 1, "atelier_family": "roll"}, fields=["name", "item_name", "atelier_packs"]):
+	filters = {"disabled": 0, "is_stock_item": 1, "atelier_family": "roll"}
+	if item_code:
+		filters["name"] = item_code
+	for r in frappe.get_all("Item", filters=filters, fields=["name", "item_name", "atelier_packs"]):
 		c = material_cfg(r.atelier_packs)
-		out[r.name] = {"item_code": r.name, "item_name": r.item_name, "width": c["width"], "waste": c["waste"], "on_hand": _on_hand(r.name, store)}
+		out[r.name] = {"item_code": r.name, "item_name": r.item_name, "width": c["width"], "length": c["length"], "waste": c["waste"], "on_hand": _on_hand(r.name, store)}
 	return out
 
 
@@ -564,10 +574,14 @@ def material_ledger(item_code, limit=60):
 	return out
 
 
-def _needed(so):
+def _needed(so, plans=None):
+	plans = plans or {}
 	totals = {}
 	for line in so.items:
+		plan = plans.get(line.name)
 		for row in _recipe(line.item_code):
+			if plan and row["item_code"] == plan["input"]["item_code"]:
+				continue  # the approved layout replaces this roll's default recipe quantity
 			totals[row["item_code"]] = totals.get(row["item_code"], 0) + flt(line.qty) * flt(row["qty"])
 	return totals
 
@@ -577,15 +591,19 @@ def order_materials(order):
 	"""What the order's services use. A quantity in a whole-number unit rounds up."""
 	so = frappe.get_doc("Sales Order", order)
 	so.check_permission("read")
+	from atelier.montage import actual_plan
+
 	store, rows = store_for(so.company), []
 	# printed at a supplier: our rolls and paper were not used, only what the recipes add (stands, eyelets…)
 	rolls = {} if _outsourced(so.name) else _rolls(store)
-	needed = _needed(so)
+	plans = {line.name: plan for line in so.items if line.get("atelier_material") in rolls and (plan := actual_plan(line))}
+	needed = _needed(so, plans)
 	if rolls:
 		from atelier.simple import units
 		scale = {u["name"]: (0.0001 if u.get("scale") == "cm" else 1) for u in units() if u["calc"] == "area"}
 		for line in so.items:
-			if line.get("atelier_unit") not in scale or any(r["item_code"] in rolls for r in _recipe(line.item_code)):
+			plan = plans.get(line.name)
+			if line.get("atelier_unit") not in scale or (not plan and any(r["item_code"] in rolls for r in _recipe(line.item_code))):
 				continue
 			w, h = flt(line.get("atelier_width")), flt(line.get("atelier_height"))
 			area = flt(line.qty) * scale[line.atelier_unit]
@@ -595,10 +613,11 @@ def order_materials(order):
 			side = min(w, h) * (0.01 if scale[line.atelier_unit] < 1 else 1) if w and h else 0
 			fit = sorted((r for r in rolls.values() if r["width"] >= side), key=lambda r: r["width"]) or sorted(rolls.values(), key=lambda r: -r["width"])
 			pick = rolls.get(line.get("atelier_material") or "") or fit[0]  # the roll chosen on the order, else the narrowest that fits
+			need = plan["consumed_m2"] if plan else area * (1 + pick["waste"] / 100)
 			rows.append({"item_code": pick["item_code"], "item_name": pick["item_name"], "uom": "م²", "line": (line.description or line.item_name or "")[:80],
 				"size": line.get("atelier_size") or "", "area": round(area, 3), "waste": pick["waste"],
-				"need": round(area * (1 + pick["waste"] / 100), 3), "on_hand": pick["on_hand"],
-				"choices": [{k: r[k] for k in ("item_code", "item_name", "on_hand", "waste")} for r in sorted(rolls.values(), key=lambda r: r["width"])]})
+				"need": round(need, 3), "montage": bool(plan), "on_hand": pick["on_hand"],
+				"choices": [] if plan else [{k: r[k] for k in ("item_code", "item_name", "on_hand", "waste")} for r in sorted(rolls.values(), key=lambda r: r["width"])]})
 	# lines counted by the sheet / piece and printed here: ask which paper (the user picks; nothing is guessed)
 	sheets = {} if _outsourced(so.name) else _sheets(store)
 	if sheets:

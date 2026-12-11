@@ -193,6 +193,7 @@ def boot():
 			"cost": _can("Cost Estimate", "read"),
 			"stock": _can("Bin", "read") and role != "designer",
 			"purchase_requests": staff(),
+			"montage": bool(company and staff()),
 			"review_purchase_requests": can_review(),
 		},
 		"role": role, "worker": worker, "ui_scale": ui_scale(),
@@ -767,7 +768,10 @@ def set_stage(name, stage):
 @frappe.whitelist(methods=["POST"])
 def create_order(data):
 	"""Customer → (Project, Sales Order, Cost Estimate) → optional advance. One request, one transaction."""
-	data = frappe.parse_json(data)
+	return _create_order(frappe.parse_json(data))
+
+
+def _create_order(data, *, with_montage=False):
 	company = _company()
 	errors = {}
 
@@ -825,6 +829,7 @@ def create_order(data):
 				"rate": 0 if i.get("rate") in (None, "") else flt(i["rate"]),
 				"atelier_price_pending": 1 if i.get("rate") in (None, "") else 0,
 				**{k: i[k] for k in ("atelier_unit", "atelier_width", "atelier_height", "atelier_length", "atelier_pieces", "atelier_size", "atelier_category", "atelier_material", "atelier_per_sheet") if i.get(k) is not None},
+				**({"atelier_montage": i["atelier_montage"]} if with_montage and i.get("atelier_montage") else {}),
 			}
 			for i in items
 		],
@@ -1660,6 +1665,7 @@ from atelier.simple import update_lines, delete_card, archive_card, archive_paid
 from atelier.simple import add_card, add_comment, board, board2, card, delete_file, file_added, move, move_card, quick_order, save_board, update_card, update_order  # noqa: E402, F401
 from atelier.simple import money as money_simple  # noqa: E402, F401
 from atelier.folders import pull_files, save_settings as save_folders, sync_all as sync_folders  # noqa: E402, F401
+from atelier.montage import calculate_montage, montage_data, save_montage_machine  # noqa: E402, F401
 from atelier.calculator import calc_data, calc_order, delete_calc, get_calc, save_calc, save_margins  # noqa: E402, F401
 from atelier.simple import card_templates, save_card_template, delete_card_template  # noqa: E402, F401
 from atelier.simple import set_ui_scale, ui_scale  # noqa: E402, F401

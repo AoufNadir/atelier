@@ -74,7 +74,7 @@
    "fieldname": "rate_source",
    "fieldtype": "Select",
    "label": "Source du coût",
-   "options": "\nSaisie manuelle\nValorisation stock\nTaux démo\nDevis fournisseur"
+   "options": "\nSaisie manuelle\nValorisation stock\nTaux démo\nDevis fournisseur\nMontage"
   },
   {
    "columns": 1,

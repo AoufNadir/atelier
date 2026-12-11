@@ -73,11 +73,14 @@ def _general_item():
 	return GENERAL_ITEM
 
 
-def _order_lines(d):
+def _order_lines(d, order=None):
 	"""One line per service or free text. The older one-line form still works."""
 	rows = d.get("lines")
 	if rows is None:
 		rows = [{"text": d.get("what"), "qty": 1, "rate": d.get("price")}]
+	from atelier.montage import order_plan
+
+	previous = {i.name: i.get("atelier_montage") for i in order.items} if order else {}
 	lines = []
 	for row in rows:
 		text = (row.get("text") or "").strip()[:280]
@@ -95,6 +98,8 @@ def _order_lines(d):
 				line_fields()
 			line["atelier_material"] = row["material"] if frappe.db.exists("Item", {"name": row["material"], "is_stock_item": 1}) else None
 			line["atelier_per_sheet"] = max(1, flt(row.get("per")) or 1)
+		if row.get("montage"):
+			line["atelier_montage"] = order_plan(row["montage"], line, previous.get(row.get("row")), order.company if order else None)
 		_allow_fraction(line)
 		lines.append(line)
 	return lines
@@ -122,7 +127,9 @@ LINE_FIELDS = [
 	{"fieldname": "atelier_material", "label": "المادة", "fieldtype": "Data", "insert_after": "atelier_category"},
 	{"fieldname": "atelier_per_sheet", "label": "في كل ورقة", "fieldtype": "Float", "insert_after": "atelier_material"},
 ]
-LINE_KEYS = [f["fieldname"] for f in LINE_FIELDS]
+MONTAGE_FIELD = {"fieldname": "atelier_montage", "label": "مونتاج اللفّات", "fieldtype": "Long Text",
+	"insert_after": "atelier_per_sheet", "module": "Atelier", "hidden": 1, "no_copy": 1, "read_only": 1}
+LINE_KEYS = [f["fieldname"] for f in LINE_FIELDS] + [MONTAGE_FIELD["fieldname"]]
 
 
 def line_fields():
@@ -131,6 +138,7 @@ def line_fields():
 
 	fields = [{**f, "module": "Atelier"} for f in LINE_FIELDS]
 	create_custom_fields({dt: fields for dt in ("Quotation Item", "Sales Order Item", "Delivery Note Item", "Sales Invoice Item")})
+	create_custom_fields({"Sales Order Item": [MONTAGE_FIELD]})
 	create_custom_fields({"Item": [{"fieldname": "atelier_category", "label": "التصنيف", "fieldtype": "Data", "insert_after": "item_group", "module": "Atelier"}]})
 
 
@@ -175,11 +183,11 @@ def quick_order(data):
 	d = frappe.parse_json(data)
 	lines = _order_lines(d)
 	mode = d.get("mode")
-	res = api.create_order(json.dumps({
+	res = api._create_order({
 		"customer": d.get("customer"), "new_customer": d.get("new_customer") or {},
 		"subject": (d.get("subject") or "").strip()[:120] or _order_subject(lines), "delivery_date": d.get("delivery_date"), "no_steps": 1, "items": lines,
 		"advance": {"amount": d.get("advance"), "mode_of_payment": mode},
-	}, ensure_ascii=False))
+	}, with_montage=True)
 	so = res["sales_order"]
 	_apply_customer_note(so)
 	column = d.get("column")
@@ -638,7 +646,7 @@ def delete_board_tag(kind, id):
 def _uses_materials(so):
 	from atelier import materials
 
-	return bool(materials._needed(so))
+	return any(i.get("atelier_montage") for i in so.items) or bool(materials._needed(so))
 
 
 def _cash_customer():
@@ -931,6 +939,9 @@ def _lines_locked(name):
 
 
 def _card_lines(so):
+	from atelier.montage import can_view_cost, visible_plan
+
+	can_price = can_view_cost()
 	out = []
 	for i in so.items:
 		text = frappe.utils.strip_html(i.description or "").strip()
@@ -938,7 +949,7 @@ def _card_lines(so):
 			"unit": i.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(i.uom, i.uom) or "", "width": flt(i.get("atelier_width")), "height": flt(i.get("atelier_height")),
 			"length": flt(i.get("atelier_length")), "pieces": flt(i.get("atelier_pieces")) or 1, "qty": flt(i.qty),
 			"rate": None if cint(i.get("atelier_price_pending")) else flt(i.rate), "amount": flt(i.amount),
-			"size": i.get("atelier_size"), "category": i.get("atelier_category"), "material": i.get("atelier_material") or "", "per": flt(i.get("atelier_per_sheet")) or 1})
+			"size": i.get("atelier_size"), "category": i.get("atelier_category"), "material": i.get("atelier_material") or "", "per": flt(i.get("atelier_per_sheet")) or 1, "montage": visible_plan(i, so.company, can_price)})
 	return out
 
 
@@ -951,7 +962,7 @@ def update_lines(name, lines):
 	locked = _lines_locked(name)
 	if locked:
 		frappe.throw(_("البنود مقفلة: صدر لهذا الطلب {0}.").format("، ".join(locked)))
-	rows = _order_lines({"lines": frappe.parse_json(lines) or []})
+	rows = _order_lines({"lines": frappe.parse_json(lines) or []}, so)
 	if not rows:
 		frappe.throw(_("أبقِ بندًا واحدًا على الأقل"))
 	numeric = {"atelier_width", "atelier_height", "atelier_length", "atelier_pieces", "atelier_per_sheet"}
@@ -2417,7 +2428,7 @@ def _cost_view(name):
 		"unit_cost": doc.unit_cost, "estimated_margin": doc.estimated_margin, "margin_percent": doc.margin_percent,
 		"missing_count": doc.missing_count,
 		"lines": [{"cost_type": l.cost_type, "description": l.description, "qty": l.qty, "rate": l.rate if l.rate or l.zero_confirmed else None,
-			"amount": l.amount} for l in doc.lines]}
+			"amount": l.amount, "source": "montage" if l.rate_source == "Montage" else None} for l in doc.lines]}
 
 
 @frappe.whitelist()
@@ -2436,17 +2447,20 @@ def save_card_cost(name, data):
 	estimate = frappe.db.get_value("Cost Estimate", {"sales_order": name})
 	doc = frappe.get_doc("Cost Estimate", estimate) if estimate else frappe.new_doc("Cost Estimate")
 	old_lines = list(doc.get("lines") or [])  # a type removed from the list stays valid on old lines
+	known_types = {c["value"] for c in custom_list("cost_types")} | {l.cost_type for l in old_lines}
 	lines = []
 	for row in d.get("lines") or []:
 		text = (row.get("description") or "").strip()[:140]
 		if not text:
 			continue
-		if row.get("cost_type") not in [c["value"] for c in custom_list("cost_types")] + [l.cost_type for l in old_lines]:
+		cost_type = row.get("cost_type")
+		montage = row.get("source") == "montage"
+		if cost_type not in known_types and not (montage and cost_type == "Matière"):
 			frappe.throw(_("نوع التكلفة غير صالح"))
 		known = row.get("rate") not in (None, "")
-		lines.append({"cost_type": row["cost_type"], "description": text, "qty": flt(row.get("qty")) or 1,
+		lines.append({"cost_type": cost_type, "description": text, "qty": flt(row.get("qty")) or 1,
 			"rate": flt(row["rate"]) if known else None, "zero_confirmed": 1 if known and not flt(row["rate"]) else 0,
-			"rate_source": "Saisie manuelle" if known else None})
+			"rate_source": "Montage" if montage else "Saisie manuelle" if known else None})
 	pending = any(i.atelier_price_pending for i in so.items)
 	doc.update({"customer": so.customer, "company": so.company, "project": so.project, "sales_order": so.name,
 		"title": so.get("atelier_subject") or so.name, "qty": flt(d.get("qty")) or 1,
