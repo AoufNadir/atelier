@@ -2190,6 +2190,30 @@ body.show-hints .hint { display: revert !important; font-size: 12px; color: var(
 .lb-mat .lb-c > span { color: var(--primary); font-weight: 600; }
 .lb-matinfo { font-size: 12px; color: var(--ink-2); line-height: 1.6; padding-bottom: 6px; flex: 1; min-width: 220px; }
 .lb-matinfo b { color: var(--ink); } .lb-matinfo b.ok { color: var(--success); } .lb-matinfo b.bad { color: var(--danger); }
+.montage-box { display: grid; gap: 8px; margin-block-start: 8px; color: var(--ink-2); font-size: 13px; min-width: 0; }
+.montage-box :is(p, dl) { margin: 0; }
+.montage-box summary { cursor: pointer; color: var(--primary); }
+.montage-box input[type=number] { width: 100%; min-width: 0; }
+.montage-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); gap: 8px; align-items: end; padding-block: 8px; }
+.montage-options label { display: grid; gap: 4px; }
+.montage-options .montage-rotate { display: flex; align-items: center; min-height: 34px; }
+.montage-choice, .montage-plan { display: grid; gap: 8px; min-width: 0; }
+.montage-choice, .montage-box > .montage-plan { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface, white); }
+.montage-choice:has(.primary) { border-color: var(--primary-line); }
+.montage-choice button, .montage-actions button { justify-self: start; }
+.montage-choice .montage-details > button { margin-inline-start: auto; }
+.montage-details { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.montage-details b { color: var(--ink); overflow-wrap: anywhere; }
+.montage-body { display: grid; grid-template-columns: minmax(120px, 0.75fr) minmax(0, 1.25fr); align-items: center; gap: 12px; }
+.montage-drawing { position: relative; overflow: hidden; width: min(100%, 160px); border: 1px solid var(--primary-line); border-radius: 5px;
+  background: repeating-linear-gradient(135deg, var(--paper, #f3f4f7) 0 6px, var(--line) 6px 7px); }
+.montage-piece { position: absolute; background: var(--primary-weak, #e6f2fa); border: 1px solid var(--primary); }
+.montage-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 5px; background: var(--paper, #f3f4f7); }
+.montage-metrics > div { padding: 6px 8px; }
+.montage-metrics dt { font-size: 12px; }
+.montage-metrics dd { margin: 2px 0 0; color: var(--ink); font-weight: 700; }
+.montage-metrics .montage-cost { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); }
+@media (max-width: 580px) { .montage-body { grid-template-columns: 1fr; gap: 8px; } }
 /* layer 1: packs, gauge, closing a cycle */
 .stk-packs { display: inline-flex; align-items: flex-end; gap: 3px; min-width: 60px; }
 .stk-packs .pk { display: inline-block; width: 12px; height: 20px; border-radius: 3px; background: var(--success); }

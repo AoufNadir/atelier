@@ -95,6 +95,12 @@ def _order_lines(d):
 				line_fields()
 			line["atelier_material"] = row["material"] if frappe.db.exists("Item", {"name": row["material"], "is_stock_item": 1}) else None
 			line["atelier_per_sheet"] = max(1, flt(row.get("per")) or 1)
+		if row.get("montage") is not None:
+			from atelier import montage
+
+			if not frappe.db.has_column("Sales Order Item", "atelier_montage"):
+				line_fields()
+			line["atelier_montage"] = montage.for_line(line, row["montage"])
 		_allow_fraction(line)
 		lines.append(line)
 	return lines
@@ -122,7 +128,8 @@ LINE_FIELDS = [
 	{"fieldname": "atelier_material", "label": "المادة", "fieldtype": "Data", "insert_after": "atelier_category"},
 	{"fieldname": "atelier_per_sheet", "label": "في كل ورقة", "fieldtype": "Float", "insert_after": "atelier_material"},
 ]
-LINE_KEYS = [f["fieldname"] for f in LINE_FIELDS]
+MONTAGE_FIELD = {"fieldname": "atelier_montage", "label": "مونتاج اللفّة", "fieldtype": "Long Text", "insert_after": "atelier_material", "hidden": 1, "no_copy": 1, "module": "Atelier"}
+LINE_KEYS = [f["fieldname"] for f in LINE_FIELDS] + [MONTAGE_FIELD["fieldname"]]
 
 
 def line_fields():
@@ -130,7 +137,7 @@ def line_fields():
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 	fields = [{**f, "module": "Atelier"} for f in LINE_FIELDS]
-	create_custom_fields({dt: fields for dt in ("Quotation Item", "Sales Order Item", "Delivery Note Item", "Sales Invoice Item")})
+	create_custom_fields({"Quotation Item": fields, "Sales Order Item": [*fields, MONTAGE_FIELD], "Delivery Note Item": fields, "Sales Invoice Item": fields})
 	create_custom_fields({"Item": [{"fieldname": "atelier_category", "label": "التصنيف", "fieldtype": "Data", "insert_after": "item_group", "module": "Atelier"}]})
 
 
@@ -638,7 +645,7 @@ def delete_board_tag(kind, id):
 def _uses_materials(so):
 	from atelier import materials
 
-	return bool(materials._needed(so))
+	return any(i.get("atelier_montage") for i in so.items) or bool(materials._needed(so))
 
 
 def _cash_customer():
@@ -733,7 +740,9 @@ def card(name):
 		"lines": [{**l, "rate": None, "amount": None} for l in _card_lines(so)] if worker else _card_lines(so), "lines_locked": _lines_locked(name),
 		"money": not worker,
 		"correction_docs": api._order_docs(so) if _is_manager() and not worker and so.docstatus < 2 else [],
-		"materials_pending": bool(flt(so.per_delivered) >= 100 and not cint(so.get("atelier_materials_done")) and _uses_materials(so)),
+		"materials_pending": bool(not cint(so.get("atelier_materials_done")) and _uses_materials(so)
+			and (flt(so.per_delivered) >= 100 or (so.docstatus == 1 and any(i.get("atelier_montage") for i in so.items)))
+			and api._can("Stock Entry", "create")),
 	}
 
 
@@ -931,6 +940,8 @@ def _lines_locked(name):
 
 
 def _card_lines(so):
+	from atelier.montage import saved
+
 	out = []
 	for i in so.items:
 		text = frappe.utils.strip_html(i.description or "").strip()
@@ -938,13 +949,15 @@ def _card_lines(so):
 			"unit": i.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(i.uom, i.uom) or "", "width": flt(i.get("atelier_width")), "height": flt(i.get("atelier_height")),
 			"length": flt(i.get("atelier_length")), "pieces": flt(i.get("atelier_pieces")) or 1, "qty": flt(i.qty),
 			"rate": None if cint(i.get("atelier_price_pending")) else flt(i.rate), "amount": flt(i.amount),
-			"size": i.get("atelier_size"), "category": i.get("atelier_category"), "material": i.get("atelier_material") or "", "per": flt(i.get("atelier_per_sheet")) or 1})
+			"size": i.get("atelier_size"), "category": i.get("atelier_category"), "material": i.get("atelier_material") or "",
+			"per": flt(i.get("atelier_per_sheet")) or 1, "montage": saved(i.get("atelier_montage"))})
 	return out
 
 
 @frappe.whitelist(methods=["POST"])
 def update_lines(name, lines):
 	"""Edit the order's lines from the card, measured by their unit like a new order."""
+	api.lock_order(name)
 	so = _so_write(name)
 	if is_worker():
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
@@ -955,7 +968,8 @@ def update_lines(name, lines):
 	if not rows:
 		frappe.throw(_("أبقِ بندًا واحدًا على الأقل"))
 	numeric = {"atelier_width", "atelier_height", "atelier_length", "atelier_pieces", "atelier_per_sheet"}
-	extra = lambda r: {k: (flt(r.get(k)) if k in numeric else r.get(k)) for k in LINE_KEYS}
+	keys = LINE_KEYS if frappe.db.has_column("Sales Order Item", "atelier_montage") else LINE_KEYS[:-1]
+	extra = lambda r: {k: (flt(r.get(k)) if k in numeric else r.get(k)) for k in keys}
 	if so.docstatus == 0:
 		so.set("items", [])
 		for r in rows:

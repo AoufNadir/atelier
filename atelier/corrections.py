@@ -14,6 +14,7 @@ TYPES = {
 	"Purchase Invoice": "فاتورة مورد",
 	"Purchase Order": "أمر شراء",
 	"Sales Order": "بون طلب",
+	"Quotation": "عرض سعر",
 	"Sales Invoice": "فاتورة عميل",
 	"Delivery Note": "بون تسليم",
 	"Payment Entry": "دفعة",
@@ -336,6 +337,10 @@ def _plan(kind, name, options, *, lock=False):
 	if purchase_order:
 		reversals.append(purchase_order)
 	if kind == "sale":
+		if frappe.db.has_column("Quotation", "atelier_order"):
+			names = frappe.get_all("Quotation", filters={"docstatus": 1, "atelier_order": order.name, "company": order.company,
+				"quotation_to": "Customer", "party_name": order.customer, "atelier_kind": ["in", ["devis", "proforma"]]}, pluck="name", order_by="name")
+			reversals.extend(_document("Quotation", n, lock=lock) for n in names)
 		reversals.append(order)
 	return frappe._dict(source=source, kind=kind, order=order, column=column, can=can, retained=retained,
 		reversals=reversals, kept_issues=[] if options.get("stock") else issues, stop_item=stop_item, zero_count=zero_count)
@@ -439,7 +444,8 @@ def _effect(plan, *, lock=False):
 			out = flt(frappe.db.get_value(doctype, name, "outstanding_amount"))
 			rows.append({"label": _("الباقي على الفاتورة {0}").format(name), "before": flt(out, 2), "after": flt(out + amount, 2), "unit": "money"})
 	for d in plan.reversals:
-		rows.append({"label": _(TYPES[d.doctype]) + " " + d.name, "before": _("معتمد") if d.docstatus == 1 else _("مسودة"), "after": _("ملغى")})
+		title = "فاتورة شكلية" if d.doctype == "Quotation" and d.atelier_kind == "proforma" else TYPES[d.doctype]
+		rows.append({"label": _(title) + " " + d.name, "before": _("معتمد") if d.docstatus == 1 else _("مسودة"), "after": _("ملغى")})
 	for payment in plan.retained:
 		rows.append({"label": _("تسبيق {0}").format(payment.name), "before": _("مقبوض"), "after": _("يبقى للطلب")})
 	for doc in plan.kept_issues:

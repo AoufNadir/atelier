@@ -3,7 +3,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, getdate, nowdate
 
-from atelier import simple
+from atelier import api, simple
 
 KINDS = {"devis": "عرض سعر", "proforma": "فاتورة شكلية"}
 FIELDS = [
@@ -30,6 +30,7 @@ def card_quote(order, kind="devis"):
 	"""Reuses the current document while the card is unchanged; a changed card replaces it."""
 	if kind not in KINDS:
 		frappe.throw(_("نوع مستند غير معروف"))
+	api.lock_order(order)
 	so = frappe.get_doc("Sales Order", order)
 	so.check_permission("read")
 	if not frappe.has_permission("Quotation", "create"):

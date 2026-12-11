@@ -1,0 +1,77 @@
+import unittest
+from unittest.mock import patch
+
+import frappe
+
+from atelier import api, materials, montage, quotes, simple
+
+
+class TestRollMontage(unittest.TestCase):
+	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.savepoint("roll_montage_test")
+		self.narrow = self.add_roll("Montage bâche 1.06", 1.06)
+		self.wide = self.add_roll("Montage bâche 1.80", 1.80)
+		self.add_roll("Montage vinyl 0.90", 0.90, "Vinyl")
+		self.unit = next(u["name"] for u in simple.units() if u["calc"] == "area" and u.get("scale") != "cm")
+
+	def tearDown(self):
+		frappe.db.rollback(save_point="roll_montage_test")
+		frappe.local.message_log = []
+
+	def add_roll(self, name, width, grade="Bâche"):
+		code = materials.add_material(name, "م²", family="roll", packs={"width": width, "length": 25,
+			"pack_qty": width * 25, "pack": "لفّة", "print_grade": grade})
+		materials.stock_count(code, width * 25, 100, closed_packs=1)
+		return code
+
+	def suggest(self, pieces, **options):
+		return api.suggest_roll_montage(self.narrow, self.unit, 0.85, 1.8, pieces, options)
+
+	def test_ranks_compatible_rolls_and_checks_margins_stock_and_visibility(self):
+		with patch.object(simple, "app_role", return_value="commercial"):
+			one = self.suggest(1)["choices"][0]
+			self.assertEqual((one["item_code"], one["draw"], one["printed"], one["waste"]), (self.narrow, 1.9398, 1.53, 0.4098))
+			self.assertEqual((one["length"], one["options"]["lead"]), (1.83, 3))
+			self.assertEqual(one["printable_width"], 1.02)
+			self.assertIsNone(one["cost"])
+		for edge, expected in ((2, self.wide), (1.5, self.narrow)):
+			choice = api.suggest_roll_montage(self.narrow, self.unit, 1.03, 1.8, 1, {"edge": edge})["choices"][0]
+			self.assertEqual(choice["item_code"], expected)
+		two = self.suggest(2)["choices"]
+		self.assertEqual([(p["item_code"], p["per"], p["draw"]) for p in two], [(self.wide, 2, 3.294), (self.narrow, 1, 3.8478)])
+		self.assertEqual(two[0]["cost"], 329.4)
+		self.assertEqual(self.suggest(2, lead=5, tail=2)["choices"][0]["length"], 1.87)
+		self.assertEqual(self.suggest(2, edge=4, gap=3)["choices"][0]["item_code"], self.narrow)
+		rotated = self.suggest(2, edge=0, rotate=True)["choices"][0]
+		self.assertEqual((rotated["item_code"], rotated["rotated"], rotated["length"]), (self.wide, True, 1.73))
+		materials.stock_count(self.wide, 2, closed_packs=0)
+		self.assertEqual([p["item_code"] for p in self.suggest(2)["choices"]], [self.narrow])
+		with self.assertRaises(frappe.ValidationError):
+			self.suggest(1.5)
+
+	def test_quotes_can_share_saved_montage_before_one_erpnext_issue(self):
+		customer = api.save_customer({"customer_name": "Montage QA Customer", "mobile_no": "0555123456", "customer_type": "Individual"})
+		line = {"text": "X-banner", "unit": self.unit, "width": 0.85, "height": 1.8, "pieces": 2,
+			"qty": 2, "rate": 600, "material": self.wide, "montage": {}}
+		order = simple.quick_order({"customer": customer, "lines": [line]})["sales_order"]
+		devis = quotes.card_quote(order, "devis")
+		proforma = quotes.card_quote(order, "proforma")
+		store = materials.store_for(api._company())
+		self.assertEqual(materials._on_hand(self.wide, store), 45)
+		self.assertTrue(simple.card(order)["materials_pending"])
+		self.assertEqual(simple.card(order)["lines"][0]["montage"]["draw"], 3.294)
+		row, = materials.order_materials(order)["rows"]
+		self.assertEqual((row["item_code"], row["need"]), (self.wide, 3.294))
+		for submitted in ([{**row, "qty": 3.06}], [{**row, "qty": 3.294, "item_code": self.narrow}], []):
+			with self.assertRaises(frappe.ValidationError):
+				materials.issue_order_materials(order, submitted)
+		issued, = materials.issue_order_materials(order, [{**row, "qty": row["need"]}])
+		self.assertEqual(frappe.db.get_value("Stock Entry", issued, "docstatus"), 1)
+		self.assertAlmostEqual(materials._on_hand(self.wide, store), 41.706)
+		with self.assertRaises(frappe.ValidationError):
+			materials.issue_order_materials(order, [{**row, "qty": row["need"]}])
+		review = api.correction_preview("sale", order, {"stock": True})
+		result = api.reverse_mistaken_record("sale", order, review["token"], "خطأ في تسجيل الطلب", {"stock": True})
+		self.assertTrue({order, devis, proforma, issued}.issubset(result["cancelled"]))
+		self.assertEqual(materials._on_hand(self.wide, store), 45)
