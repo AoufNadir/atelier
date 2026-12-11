@@ -1549,7 +1549,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
 .lb-c > span { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 .lb-in { min-height: 32px !important; height: 32px; padding: 0 8px !important; font-size: 13px !important; width: 100%; min-width: 0; }
 .lb-in.miss { border-color: #FEC84B !important; background: var(--warning-weak) !important; }
-.lb-size { display: flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: 12px; } .lb-size .lb-in { width: 64px; flex: none; }
+.lb-dimensions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.lb-dimensions > label > span { white-space: normal; }
 .lb-none { height: 32px; display: flex; align-items: center; color: var(--ink-3); }
 .lb-t { align-items: flex-end; } .lb-t b, .lb-t em { height: 32px; display: flex; align-items: center; font-style: normal; white-space: nowrap; } .lb-t b { font-size: 14px; font-weight: 800; }
 .lb-calc { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; padding-inline-start: 28px; font-size: 12px; color: var(--ink-3); }
@@ -5290,7 +5291,6 @@ main#main>*{animation:r2fade 140ms ease both}
 .od:is(.od-new, .od-edit) .lb-c > span:first-child { font-size: var(--fs-cap); color: var(--ink-2); }
 .od:is(.od-new, .od-edit) .lb-f .lb-in,
 .od:is(.od-new, .od-edit) .lb-f .lp-btn { width: 100%; min-width: 0; }
-.od:is(.od-new, .od-edit) .lb-f .lb-size > .lb-in { flex: 1; width: 0; }
 .od:is(.od-new, .od-edit) .lb-f .lb-t :is(b, em) {
   display: flex;
   align-items: center;

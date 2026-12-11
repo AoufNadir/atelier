@@ -25,7 +25,7 @@ def _job(unit, width, height, pieces, options):
 		(("edge", DEFAULT_EDGE_CM), ("gap", 0), ("lead", DEFAULT_LEAD_CM), ("tail", 0))}
 	if any(not math.isfinite(x) or not 0 <= x <= 1000 for x in margins.values()):
 		frappe.throw(_("أدخل الهوامش بالسنتيمتر بين صفر و1000."))
-	return round(w, 8), round(h, 8), int(n), {**margins, "rotate": options.get("rotate") is True}
+	return round(w, 8), round(h, 8), int(n), {**margins, "rotate": options.get("rotate", True) is True}
 
 
 def layout(job, roll_width):
@@ -44,7 +44,7 @@ def layout(job, roll_width):
 		choices.append({"across": across, "along": along, "rotated": rotated, "per": per, "rows": rows,
 			"length": length, "draw": area, "need": math.ceil(round(area * 1000, 8)) / 1000,
 			"printed": round(w * h * n, 8), "waste": max(0, round(area - w * h * n, 8))})
-	return min(choices, key=lambda p: p["length"], default=None)
+	return min(choices, key=lambda p: (p["length"], p["rows"], p["across"]), default=None)
 
 
 def _rolls(company):

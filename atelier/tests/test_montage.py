@@ -50,6 +50,22 @@ class TestRollMontage(unittest.TestCase):
 		with self.assertRaises(frappe.ValidationError):
 			self.suggest(1.5)
 
+	def test_dimension_order_does_not_change_the_layout_with_a_fixed_roll_width(self):
+		keys = ("item_code", "across", "along", "length", "draw", "per")
+		for pieces in (1, 2):
+			forward = self.suggest(pieces)["choices"]
+			reverse = api.suggest_roll_montage(self.narrow, self.unit, 1.8, 0.85, pieces)["choices"]
+			self.assertEqual([{k: p[k] for k in keys} for p in forward], [{k: p[k] for k in keys} for p in reverse])
+			self.assertEqual((reverse[0]["across"], reverse[0]["along"]), (0.85, 1.8))
+		locked = api.suggest_roll_montage(self.narrow, self.unit, 1.8, 0.85, 1, {"rotate": False})
+		self.assertFalse(locked["has_fit"])
+
+		materials.stock_count(self.narrow, 1.06 * 1.5, closed_packs=0)
+		materials.stock_count(self.wide, 0, closed_packs=0)
+		short = api.suggest_roll_montage(self.narrow, self.unit, 1.8, 0.85, 1)
+		self.assertTrue(short["has_fit"])
+		self.assertEqual(short["choices"], [])
+
 	def test_quotes_can_share_saved_montage_before_one_erpnext_issue(self):
 		customer = api.save_customer({"customer_name": "Montage QA Customer", "mobile_no": "0555123456", "customer_type": "Individual"})
 		line = {"text": "X-banner", "unit": self.unit, "width": 0.85, "height": 1.8, "pieces": 2,

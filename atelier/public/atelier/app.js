@@ -1301,8 +1301,10 @@ const loadMats = async () => { if (matState.list || matState.loading) return; ma
   try { const [st, pr] = await Promise.all([call("stock"), call("pricing_info").catch(() => null)]); matState.list = st.items || []; matState.pricing = pr; } catch { matState.list = []; } finally { matState.loading = false; } };
 const activeMontage = (line) => {
   const p = line.montage, unit = unitOfName(line.unit), scale = unit.scale === "cm" ? 0.01 : 1;
-  return p && unit.calc === "area" && p.item_code === line.material && p.pieces === +line.qty
-    && Math.abs(p.piece_width - +line.width * scale) < 1e-8 && Math.abs(p.piece_height - +line.height * scale) < 1e-8 ? p : null;
+  if (!p || unit.calc !== "area" || p.item_code !== line.material || p.pieces !== +line.qty) return null;
+  const w = +line.width * scale, h = +line.height * scale;
+  const matches = (a, b) => Math.abs(p.piece_width - a) < 1e-8 && Math.abs(p.piece_height - b) < 1e-8;
+  return matches(w, h) || (p.options.rotate && matches(h, w)) ? p : null;
 };
 const RollLayout = {
   props: ["plan"],
@@ -1321,7 +1323,8 @@ const RollLayout = {
     return { diagram, num, money };
   },
   template: `<div class="montage-plan">
-    <div class="montage-details"><b>{{ plan.item_name }}</b><span>عرض اللفّة {{ num(plan.roll_width) }} م · القابل للطباعة {{ num(plan.printable_width ?? (plan.roll_width - plan.options.edge / 50)) }} م · {{ num(plan.per) }} في الصف<span v-if="plan.rotated"> · تدوير 90°</span></span></div>
+    <div class="montage-details"><b>{{ plan.item_name }}</b><span>عرض اللفّة {{ num(plan.roll_width) }} م · القابل للطباعة {{ num(plan.printable_width ?? (plan.roll_width - plan.options.edge / 50)) }} م</span></div>
+    <div class="montage-details"><span>{{ num(plan.across) }} م على عرض اللفّة · {{ num(plan.along) }} م في اتجاه السحب</span><span>{{ num(plan.per) }} في الصف</span></div>
     <div class="montage-body"><div>
       <div class="montage-drawing" role="img" :aria-label="'رسم المونتاج، ' + plan.rows + ' صفوف، ' + plan.per + ' قطع في الصف الكامل'" :style="{aspectRatio: diagram.shape}">
         <div v-for="(cell, i) in diagram.cells" :key="i" class="montage-piece" :style="{ top: cell.top + '%', left: (100 * cell.left / diagram.length) + '%', width: (100 * plan.along / diagram.length) + '%', height: (100 * plan.across / plan.roll_width) + '%' }"></div>
@@ -1334,7 +1337,7 @@ const RollMontage = {
   setup(props, { emit }) {
     const open = ref(false), busy = ref(false), error = ref(""), result = ref(null);
     const plan = computed(() => activeMontage(props.line));
-    const options = reactive({ edge: 2, gap: 0, lead: 3, tail: 0, rotate: false, ...plan.value?.options });
+    const options = reactive({ edge: 2, gap: 0, lead: 3, tail: 0, rotate: true, ...plan.value?.options });
     const job = computed(() => ({ material: props.line.material, unit: props.line.unit, width: +props.line.width, height: +props.line.height, pieces: +props.line.qty, options: JSON.stringify(options) }));
     const key = computed(() => JSON.stringify(job.value));
     const valid = computed(() => !!(job.value.material && job.value.width > 0 && job.value.height > 0 && Number.isInteger(job.value.pieces) && job.value.pieces > 0));
@@ -1372,11 +1375,11 @@ const RollMontage = {
         <label>الفاصل بين القطع (سم)<input class="input" type="number" min="0" max="1000" step="any" v-model.number="options.gap"></label>
         <label>البياض قبل الطباعة (سم)<input class="input" type="number" min="0" max="1000" step="any" v-model.number="options.lead"></label>
         <label>البياض بعد الطباعة (سم)<input class="input" type="number" min="0" max="1000" step="any" v-model.number="options.tail"></label>
-        <label class="montage-rotate"><input type="checkbox" v-model="options.rotate">السماح بتدوير القطعة</label>
+        <label class="montage-rotate"><input type="checkbox" :checked="!options.rotate" @change="options.rotate = !$event.target.checked">تثبيت اتجاه القطعة</label>
       </div></details>
       <p v-if="error" class="alert error" role="alert">{{ error }}</p>
       <template v-if="result">
-        <p v-if="!result.choices.length" class="alert warn">{{ result.has_fit ? 'الرصيد المتاح لا يكفي لطول المونتاج. تحقّق من اللفّة أو كمية الطلب.' : 'القياسات والهوامش تتجاوز أبعاد اللفّات المقارَنة. راجع إعدادات القص أو اختَر لفّة مناسبة.' }}</p>
+        <p v-if="!result.choices.length" class="alert warn">{{ result.has_fit ? 'الرصيد المتاح لا يكفي لطول المونتاج. تحقّق من اللفّة أو كمية الطلب.' : options.rotate ? 'بعد حساب الاتجاهين والهوامش، القياسات تتجاوز أبعاد اللفّات المقارَنة.' : 'المقاس يتجاوز أبعاد اللفّات في الاتجاه المثبّت. أزل التثبيت ليجرّب رقمي الاتجاهين.' }}</p>
         <div v-for="(p, i) in result.choices" :key="p.item_code" class="montage-choice">
           <div class="montage-details"><b>{{ i === 0 ? (result.basis === 'cost' ? 'أقل تكلفة خامة' : 'أقل مساحة خامة') : 'بديل متاح' }}</b><span>طول متاح تقديريًا {{ num(p.continuous) }} م</span></div>
           <RollLayout :plan="p"/><div class="montage-details"><span v-if="i === 0 && savingText">{{ savingText }}</span><button type="button" class="cl-btn sm" :class="{primary: i === 0}" @click="apply(p)">اعتمد هذا المونتاج</button></div>
@@ -1476,14 +1479,13 @@ const BoardPanel = {
     const isRollMat = (i) => i.family === "roll" || (!i.family && /م²|m²/.test(i.uom || ""));
     const matChoices = (l) => (matState.list || []).filter((i) => (matKind(l) === "roll" ? isRollMat(i) : !isRollMat(i) && i.family !== "bottle" && !/لتر|Litre|قارورة/.test(i.uom || "")));
     const openMat = (l) => { l.matOpen = true; loadMats(); };
-    const matInfo = (l) => { const m = (matState.list || []).find((i) => i.item_code === l.material); if (!m || activeMontage(l)) return null;
-      const waste = (m.cfg?.waste || 0) / 100, k = matKind(l);
-      const area = (+l.width || 0) * (+l.height || 0) * (+l.qty || 0) * (unitOf(l).scale === "cm" ? 0.0001 : 1);
-      const need = k === "roll" ? +(area * (1 + waste)).toFixed(2) : Math.ceil(((+l.qty || 0) / Math.max(1, +l.per || 1)) * (1 + waste));
+    const materialOf = (l) => (matState.list || []).find((i) => i.item_code === l.material);
+    const matInfo = (l) => { const m = materialOf(l); if (!m || matKind(l) !== "sheet") return null;
+      const waste = (m.cfg?.waste || 0) / 100, perSheet = Math.max(1, +l.per || 1);
+      const need = Math.ceil(((+l.qty || 0) / perSheet) * (1 + waste));
       const unitCost = m.qty > 0 ? m.value / m.qty : 0;
-      // cost of one sold unit of this line (m², or one piece) and the lowest price for the target margin
-      const pr = matState.pricing, real = pr?.real?.[m.item_code], base = real || unitCost, scale = unitOf(l).scale === "cm" ? 0.0001 : 1;
-      const perUnit = k === "roll" ? (base * (1 + waste) + (pr?.ink_per_m2 || 0)) * scale : (base * (1 + waste)) / Math.max(1, +l.per || 1);
+      const pr = matState.pricing, real = pr?.real?.[m.item_code], base = real || unitCost;
+      const perUnit = base * (1 + waste) / perSheet;
       const target = pr?.target ?? 30, min = perUnit > 0 ? perUnit / (1 - target / 100) : 0, rate = parseAmount(l.rate) || 0;
       return { need, has: m.qty, ok: need <= m.qty, short: +(need - m.qty).toFixed(2), unit: uom(m.uom), cost: need * unitCost, waste: m.cfg?.waste || 0,
         perUnit, min: Math.ceil(min), target, low: rate > 0 && min > 0 && rate < min, margin: rate > 0 && perUnit > 0 ? Math.round((1 - perUnit / rate) * 100) : null, real: !!real }; };
@@ -1769,7 +1771,7 @@ const BoardPanel = {
       ? startGuideTour(productionGuide.value, 1, { currentCard: props.edit })
       : startGuideTour("sale", 1, { opened: "order-cust" });
     return { windowTour, productionGuide, recent, correctCard, correctionDocs, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
-      sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
+      sugg, pick, blurLine, calcOf, sym, num, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
@@ -1848,9 +1850,10 @@ const BoardPanel = {
                   <button v-if="f.lines.length > 1" type="button" class="lb-del" :aria-label="'حذف البند ' + (i + 1)" @click="dropLine(i)"><Icon name="x" :size="14"/></button></div>
                 <div class="lb-f">
                   <label class="lb-c"><span>الوحدة</span><ListPicker class="lb-in" :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="(v) => { const o = l.unit; if (v === o) return; l.unit = v; unitChanged(l, o); }"/></label>
-                  <div v-if="calcOf(l) !== 'count'" class="lb-c lb-measure"><span>المقاس ({{ sym(l) }})</span>
-                    <div v-if="calcOf(l) === 'area'" class="lb-size"><input class="input lb-in num" :class="{miss: !(+l.width > 0)}" inputmode="decimal" v-model="l.width" placeholder="العرض" :aria-label="'العرض ' + (i + 1)"><span>×</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" placeholder="الارتفاع" :aria-label="'الارتفاع ' + (i + 1)"></div>
-                    <div v-else-if="calcOf(l) === 'length'" class="lb-size"><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" placeholder="الطول" :aria-label="'الطول ' + (i + 1)"></div></div>
+                  <div v-if="calcOf(l) === 'area'" class="lb-c lb-measure lb-dimensions">
+                    <label class="lb-c"><span>العرض ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.width > 0)}" inputmode="decimal" v-model="l.width" :aria-label="'العرض ' + (i + 1)"></label>
+                    <label class="lb-c"><span>الارتفاع ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" :aria-label="'الارتفاع ' + (i + 1)"></label></div>
+                  <label v-else-if="calcOf(l) === 'length'" class="lb-c lb-measure"><span>الطول ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" :aria-label="'الطول ' + (i + 1)"></label>
                   <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" inputmode="decimal" v-model="l.qty"></label>
                   <label v-if="!worker" class="lb-c"><span>سعر الوحدة</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا"></label>
                   <div v-if="!worker && ((editing && l.text.trim()) || lineTotal(l) !== null || (l.rate !== '' && calcOf(l) !== 'count' && l.text.trim()))" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
@@ -1864,6 +1867,7 @@ const BoardPanel = {
                     <label v-if="matKind(l) === 'sheet' && l.material" class="lb-c lb-per"><span>في كل ورقة</span><input class="input lb-in num" inputmode="numeric" v-model="l.per"></label>
                     <span v-if="matInfo(l)" class="lb-matinfo">يُخصم <b>{{ num(matInfo(l).need) }} {{ matInfo(l).unit }}</b><template v-if="matInfo(l).waste"> (مع تالف {{ num(matInfo(l).waste) }}%)</template> · المتوفر {{ num(matInfo(l).has) }}
                       <b :class="matInfo(l).ok ? 'ok' : 'bad'">· {{ matInfo(l).ok ? 'يكفي' : 'لا يكفي، ينقص ' + num(matInfo(l).short) }}</b><template v-if="matInfo(l).cost"> · التكلفة ≈ {{ money(matInfo(l).cost) }}</template></span>
+                    <span v-else-if="matKind(l) === 'roll' && materialOf(l)" class="lb-matinfo">رصيد الخامة <b>{{ num(materialOf(l).qty) }} {{ uom(materialOf(l).uom) }}</b></span>
                     <button v-if="!l.material" type="button" class="cl-link" @click="l.matOpen = false">إخفاء</button></div>
                   <div v-if="matInfo(l) && matInfo(l).low" class="lb-price low">تكلفتك ≈ <b>{{ money(matInfo(l).perUnit) }}</b> لكل {{ l.unit }}{{ matInfo(l).real ? ' (حقيقية)' : '' }} · بهامش {{ matInfo(l).target }}% لا تبع بأقل من <b>{{ money(matInfo(l).min) }}</b>
                     <button type="button" @click="l.rate = matInfo(l).min; lineInput && lineInput(l)">استعمل {{ num(matInfo(l).min) }}</button></div>
