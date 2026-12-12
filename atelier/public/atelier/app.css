@@ -7014,3 +7014,23 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   .pf-media-host { padding: 8px; }
   .pf-media-host > .pf-media { width: 100%; }
 }
+
+.printflow-studio.pf-start {overflow:auto;justify-content:flex-start}
+.pf-start .pf-setup,.pf-start .pf-setup-help,.pf-start .pf-media-host {
+  flex:none; width:min(680px,calc(100% - 24px));margin:0 auto; padding:16px;
+  max-height:none;overflow:visible; border-radius:0;box-sizing:border-box;
+}
+.pf-start .pf-setup {margin-top:clamp(12px,5vh,56px);border:1px solid var(--line);border-top:3px solid var(--blue,#0876b8)}
+.pf-start .pf-media-host {padding:0}
+.pf-start .pf-media-host>.pf-media {width:100%;border-radius:0}
+.pf-start .pf-press {position:static;box-shadow:none;max-height:none}
+.pf-summary,.pf-line,.pf-switch {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pf-summary button {margin-inline-start:auto}
+.pf-summary+.pf-fields {margin-top:10px}
+.pf-line {flex:1 1 100%;padding:6px 0}
+.pf-line strong {min-width:8em}
+.pf-switch {flex:1 1 260px;gap:0;border:1px solid var(--line)}
+.pf-switch button {background:var(--surface);color:inherit;border:0;border-inline-end:1px solid var(--line);padding:10px 8px;flex:1 1 auto;font:inherit;cursor:pointer}
+.pf-switch button[aria-pressed=true] {color:#075d98;background:#e5f3fc;box-shadow:inset 0 -2px #0876b8;font-weight:bold}
+.pf-switch button:disabled {cursor:default;opacity:.65}
+@media(max-width:760px){.pf-start .pf-setup {padding:10px}.pf-line {gap:6px}.pf-line strong {width:100%}.pf-fields .cl-fgroup {flex:1 1 100%}}

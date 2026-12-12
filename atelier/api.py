@@ -1750,6 +1750,6 @@ def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, m
 	return record_purchase(supplier, lines, bill_no, getdate(posting_date), paid, mode, due_date,
 		_amount(tva_rate), purchase_order)
 
-from atelier.studio_production import save_studio_press, recommend_studio_media, unbilled_print_lines  # noqa: E402, F401
+from atelier.studio_production import manage_studio_option, save_studio_press, recommend_studio_media, unbilled_print_lines  # noqa: E402, F401
 
 from atelier.workshop_audit import workshop_audit  # noqa: E402, F401

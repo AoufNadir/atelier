@@ -42,7 +42,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       const display = (n) => n ? +(n / scale.value).toFixed(6) : "";
       function setUnit(v) { u.value = v; localStorage.setItem("raqmi-studio-display-unit", v); reply("raqmi-unit", {unit:v}); }
       const catalog = computed(() => data.value?.media || []);
-      const presses = computed(() => (data.value?.presses || []).filter(p => p.kind === tech.value && (!calculator || p.id === "roll")));
+      const presses = computed(() => (data.value?.presses || []).filter(p => (!p.archived || p.id===prior.press) && p.kind === tech.value && (!calculator || p.id === "roll")));
       const press = computed(() => presses.value.find(p => p.id === pressId.value));
       const presets = computed(() => pressPresets[tech.value] || []);
       const vendorMedia = computed(() => mode.value === "outside" && source.value === "supplier");
@@ -127,6 +127,27 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       watch([() => dim.width, () => dim.height], resetWorkspace);
       watch([basis, rate, cover], () => { result.value = null; });
       watch(tech, () => { machineEdit.value = null; cover.value = ""; });
+      const expanded=ref(false), search=ref(""), materialSearch=ref("");
+      const templateRate=computed(() => data.value?.rates?.find(r=>r.tech===tech.value && r.source===source.value && r.supplier===supplier.value && r.basis===basis.value));
+      watch([supplier,tech,source,basis],()=>{
+        if(tech.value==="roll" && basis.value==="sheet") basis.value="";
+        rate.value=templateRate.value?.rate ?? "";
+      });
+      watch([tech,mode,pressId,source],()=>{ plannedMedia.value=""; materialSearch.value=""; search.value=""; });
+      watch(running,()=>{expanded.value=false;});
+      async function manage(action){
+        if(busy.value) return;
+        if(action==="remove" && !confirm("حذف الماكينة غير المستخدمة نهائيًا؟")) return;
+        if(action==="archive" && !confirm("إخفاء الماكينة من الاختيارات الجديدة؟")) return;
+        if(action==="delete" && !confirm("حذف السعر المحفوظ للمورد؟")) return;
+        busy.value=true;
+        error.value="";
+        try {
+          const rows=await call("manage_studio_option",{action,press_id:pressId.value,info:{mode:"outside",tech:tech.value,source:source.value,supplier:supplier.value,basis:basis.value,rate:+rate.value}},true);
+          if(action==="archive" || action==="remove"){ data.value.presses=rows; pressId.value=""; }
+          else data.value.rates=rows;
+        } catch(e){error.value=e.message;} finally{busy.value=false;}
+      }
       function chooseMode(v) { mode.value = v; machineEdit.value = null; }
       function closePressPicker(restoreFocus = false) {
         if (!pressPicker.value?.open) return;
@@ -325,7 +346,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       });
       return {
         frame, data, selected, cover, covers, medium, choices, listed, src, error, busy, booklet, result, canOffer,
-        load, mode, chooseMode, tech, pressId, presses, press, source, supplier, suppliers, basis, rate, dim, job,
+        expanded, search, materialSearch, templateRate, manage, load, mode, chooseMode, tech, pressId, presses, press, source, supplier, suppliers, basis, rate, dim, job,
         calculator, presets, pressImage, pressPicker, choosePress, closePressPicker, applyPressPreset,
         u, scale, display, setUnit, vendorMedia, ready, running, comparison, comparing, compareError,
         compareOptions, chooseMedium, editPress, machineEdit, saveMachine, useResult, num, money, date,
@@ -334,7 +355,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       };
     },
     template: `
-    <section class="printflow-studio" aria-label="المونتاج الذكي">
+    <section class="printflow-studio" :class="{'pf-start': !running}" aria-label="المونتاج الذكي">
       <header class="printflow-studio-context">
         <div class="printflow-studio-title">
           <h1 data-montage-heading tabindex="-1">المونتاج الذكي</h1>
@@ -345,9 +366,19 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         <button v-if="context" type="button" class="cl-btn" @click="$emit('close')">{{ context.back }}</button>
       </header>
       <div class="pf-setup" v-if="data && !context?.readOnly">
-        <div class="pf-fields">
-          <label class="cl-fgroup"><span>مكان التنفيذ</span><select class="input" :value="mode" @change="chooseMode($event.target.value)" :disabled="busy || context?.target==='calculator'"><option value="">اختر مكان التنفيذ</option><option value="inside">داخل المطبعة</option><option value="outside" :disabled="!boot.can.finance && mode!=='outside'">عند مورد</option></select></label>
-          <label v-if="mode" class="cl-fgroup"><span>تقنية الطباعة</span><select class="input" v-model="tech" :disabled="busy"><option value="">اختر التقنية</option><option v-if="context?.kind!=='sheet'" value="roll">طباعة كبيرة · رولو</option><option v-if="context?.kind!=='roll'" value="digital">رقمية</option><option v-if="context?.kind!=='roll'" value="offset">أوفست</option></select></label>
+        <div v-if="running" class="pf-summary">
+          <strong>{{ mode==='inside'?'داخل المطبعة':'عند المورد' }}</strong>
+          <span>{{ {roll:'رولو',digital:'رقمية',offset:'أوفست'}[tech] }}</span>
+          <bdi>{{ press?.name && mode==='inside' ? press.name : suppliers.find(s=>s.name===supplier)?.supplier_name }}</bdi>
+          <button type="button" class="cl-btn" @click="expanded=!expanded">{{ expanded?'إغلاق الإعدادات':'تعديل الإعدادات' }}</button>
+        </div>
+        <div v-show="!running || expanded" class="pf-fields">
+          <div class="pf-line"><strong>مكان التنفيذ</strong><div class="pf-switch">
+            <button v-for="(label,k) in {inside:'داخل المطبعة',outside:'عند مورد'}" type="button" :aria-pressed="mode===k" @click="chooseMode(k)" :disabled="busy || calculator || (k==='outside' && !boot.can.finance)">{{label}}</button>
+          </div></div>
+          <div v-if="mode" class="pf-line"><strong>تقنية الطباعة</strong><div class="pf-switch">
+            <button v-for="(label,k) in {digital:'رقمية',offset:'أوفست',roll:'رولو'}" v-show="!context?.kind || (context.kind==='roll')===(k==='roll')" type="button" :disabled="busy" :aria-pressed="tech===k" @click="tech=k">{{label}}</button>
+          </div></div>
           <template v-if="mode==='inside' && tech">
             <div class="cl-fgroup pf-press-field">
               <span>الماكينة</span>
@@ -360,7 +391,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   <span v-else>اختر ماكينة</span>
                 </summary>
                 <ul class="pf-press-options" aria-label="الماكينات المسجّلة">
-                  <li v-for="p in presses" :key="p.id">
+                  <li v-if="presses.length>4"><input class="input" type="search" v-model="search" placeholder="بحث عن ماكينة" aria-label="بحث عن ماكينة"></li>
+                  <li v-for="p in presses.filter(p=>p.name.toLowerCase().includes(search.trim().toLowerCase()))" :key="p.id">
                     <button class="cl-btn pf-press-choice" type="button" :disabled="busy" :aria-pressed="p.id===pressId" @click="choosePress(p.id)">
                       <img :src="pressImage(p.kind)" alt="">
                       <span><bdi>{{ p.name }}</bdi><small>حتى {{ sizeLimit(p) }}</small></span>
@@ -370,14 +402,26 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
               </details>
               <button v-else class="cl-btn" type="button" disabled>لا توجد ماكينة مسجّلة</button>
             </div>
-            <button v-if="boot.role==='manager' && press" class="cl-btn" type="button" :disabled="busy" @click="editPress(false)">إعداد الماكينة</button>
+            <button v-if="boot.role==='manager' && press" class="cl-btn" type="button" :disabled="busy" @click="editPress(false)">تعديل الماكينة</button>
+            <button v-if="boot.role==='manager' && press && press.id!=='roll' && !press.archived" class="cl-btn" type="button" :disabled="busy" @click="manage('archive')">تعطيل الماكينة</button>
+            <button v-if="boot.role==='manager' && press && press.id!=='roll' && !press.archived" class="cl-btn" type="button" :disabled="busy" @click="manage('remove')">حذف الماكينة</button>
             <button v-if="boot.role==='manager' && presses.length && !calculator" class="cl-btn" type="button" :disabled="busy" @click="editPress(true)">إضافة ماكينة</button>
           </template>
           <template v-if="mode==='outside' && tech">
             <label class="cl-fgroup"><span>المورد</span><select class="input" v-model="supplier" :disabled="busy"><option value="">اختر المورد</option><option v-for="s in suppliers" :value="s.name">{{ s.supplier_name }}</option></select></label>
-            <label class="cl-fgroup"><span>مصدر الخامة</span><select class="input" v-model="source" :disabled="busy"><option value="">اختر المصدر</option><option value="supplier">خامة المورد</option><option value="stock">من مخزون المطبعة</option></select></label>
-            <label class="cl-fgroup"><span>تسعير المورد</span><select class="input" v-model="basis" :disabled="busy"><option value="">اختر الأساس</option><option value="job">للعمل كاملًا</option><option value="piece">للقطعة المنتجة</option><option v-if="tech!=='roll'" value="sheet">للورقة</option><option value="area">للمتر المربع من الخامة</option></select></label>
+            <div class="pf-line"><strong>مصدر الخامة</strong><div class="pf-switch">
+              <button v-for="(label,k) in {supplier:'خامة المورد',stock:'من مخزون المطبعة'}" type="button" :disabled="busy" :aria-pressed="source===k" @click="source=k">{{label}}</button>
+            </div></div>
+            <small v-if="source">{{source==='supplier'?'لن تُخصم خامة من مخزون المطبعة':'تُخصم الخامة عند تسجيل الصرف'}}</small>
+            <div class="pf-line"><strong>تسعير المورد</strong><div class="pf-switch">
+              <button v-for="(label,k) in {job:'العمل كاملًا',piece:'القطعة',sheet:'الورقة',area:'م² خامة'}" v-show="k!=='sheet'||tech!=='roll'" type="button" :disabled="busy" :aria-pressed="basis===k" @click="basis=k">{{label}}</button>
+            </div></div>
             <label class="cl-fgroup"><span>سعر المورد (دج)</span><input class="input" type="number" min="0.001" step="any" v-model.number="rate" :disabled="busy"></label>
+            <small v-if="templateRate">السعر المحفوظ {{ money(templateRate.rate) }}</small>
+            <template v-if="boot.role==='manager' && supplier && basis && source">
+              <button type="button" class="cl-btn" :disabled="busy || !(rate>0)" @click="manage('save')">{{ templateRate?'تحديث السعر المحفوظ':'حفظ السعر للمورد' }}</button>
+              <button v-if="templateRate" type="button" class="cl-btn" :disabled="busy" @click="rate=templateRate.rate; manage('delete')">حذف السعر المحفوظ</button>
+            </template>
           </template>
         </div>
         <form v-if="machineEdit" class="pf-press" @submit.prevent="saveMachine" @keydown.esc.stop.prevent="machineEdit=null">
@@ -398,7 +442,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn" @click="machineEdit=null">إلغاء</button></div>
         </form>
       </div>
-      <section v-if="data && !showMedia && !context?.readOnly" class="pf-setup-help" aria-label="إعداد المونتاج">
+      <section v-if="data && !showMedia && mode && tech && !context?.readOnly" class="pf-setup-help" aria-label="إعداد المونتاج">
         <h2 v-if="!mode">اختر مكان التنفيذ</h2>
         <h2 v-else-if="!tech">اختر تقنية الطباعة</h2>
         <template v-else-if="mode==='inside' && !presses.length">
@@ -468,9 +512,10 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                     </button>
                   </div>
                   <label><span>الخامة من المخزون</span>
+                    <input v-if="listed.length>5" type="search" v-model="materialSearch" aria-label="بحث عن خامة" placeholder="بحث عن خامة" @input="plannedMedia=''">
                     <select v-model="plannedMedia">
                       <option value="">اختر خامة</option>
-                      <option v-for="item in listed" :key="item.item_code" :value="item.item_code">{{ item.item_name }} · ⁦{{ dimensions(item) }}⁩</option>
+                      <option v-for="item in listed.filter(i=>i.item_name.toLowerCase().includes(materialSearch.toLowerCase()))" :key="item.item_code" :value="item.item_code">{{ item.item_name }} · ⁦{{ dimensions(item) }}⁩</option>
                     </select>
                   </label>
                   <button class="pf-media-button" type="button" :disabled="busy || !plannedMedia || (running && plannedMedia===selected)" @click="chooseMedium(plannedMedia)">{{ running ? 'استخدم الخامة المختارة' : 'فتح المونتاج' }}</button>

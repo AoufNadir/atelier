@@ -259,3 +259,48 @@ def unbilled_print_lines(order, supplier):
 	_need_buying()
 	_, rows = subcontract_lines(order)
 	return [{key: row[key] for key in ("id", "label")} for row in rows if row["supplier"] == supplier]
+
+
+def rate_templates(company):
+	from atelier import api
+
+	if not api._can("GL Entry", "read"):
+		return []
+	return frappe.parse_json(frappe.db.get_default("atelier_print_rates:" + company) or "[]")
+
+
+@frappe.whitelist(methods=["POST"])
+def manage_studio_option(action, info=None, press_id=None):
+	from atelier.simple import _manager_only
+	from atelier import api
+
+	_manager_only()
+	company = montage._company()
+	frappe.db.get_value("Company", company, "name", for_update=True)
+	if action in ("archive", "remove"):
+		rows = presses(company)[1:]
+		row = next((p for p in rows if p["id"] == press_id), None)
+		if not row:
+			frappe.throw(_("الماكينة غير متوفرة."))
+		# Historical plans still resolve their original press.
+		if action == "remove":
+			for dt, field in (("Sales Order Item", "atelier_montage"), ("Quotation", "atelier_offer")):
+				if frappe.db.has_column(dt, field) and frappe.db.exists(dt, {field: ["like", "%" + press_id + "%"]}):
+					frappe.throw(_("الماكينة مرتبطة بمستند سابق. استخدم التعطيل لحفظ سجله."))
+			rows.remove(row)
+		else:
+			row["archived"] = True
+		frappe.db.set_default("atelier_presses:" + company, json.dumps(rows, ensure_ascii=False))
+		return presses(company)
+	if action not in ("save", "delete") or not api._can("GL Entry", "read"):
+		frappe.throw(_("غير مسموح"), frappe.PermissionError)
+	info = frappe.parse_json(info)
+	clean, _press = execution({"execution": info, "kind": info.get("tech")}, company)
+	if clean["mode"] != "outside":
+		frappe.throw(_("اختر موردًا."))
+	keys = ("supplier", "tech", "source", "basis")
+	rows = [r for r in rate_templates(company) if any(r[k] != clean[k] for k in keys)]
+	if action == "save":
+		rows.append(clean)
+	frappe.db.set_default("atelier_print_rates:" + company, json.dumps(rows, ensure_ascii=False))
+	return rows

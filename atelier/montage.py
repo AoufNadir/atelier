@@ -45,7 +45,7 @@ def montage_data():
 
 	company = _company()
 	rolls = materials._rolls(materials.store_for(company))
-	return {"machine": _machine(company), "presses": studio_production.presses(company), "media": list(studio.catalog(company).values()), "rolls": sorted(
+	return {"machine": _machine(company), "rates": studio_production.rate_templates(company), "presses": studio_production.presses(company), "media": list(studio.catalog(company).values()), "rolls": sorted(
 		(r for r in rolls.values() if r["width"] > 0), key=lambda r: (r["item_name"], r["width"]))}
 
 
