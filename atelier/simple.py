@@ -973,6 +973,10 @@ def update_lines(name, lines):
 	so = _so_write(name)
 	if is_worker():
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+	from atelier.studio_production import subcontract_bills
+
+	if any(r.get("invoice") for r in subcontract_bills(so.project).values()):
+		frappe.throw(_("بنود الطلب مرتبطة بفاتورة طباعة عند مورد."))
 	locked = _lines_locked(name)
 	if locked:
 		frappe.throw(_("البنود مقفلة: صدر لهذا الطلب {0}.").format("، ".join(locked)))
@@ -2432,9 +2436,11 @@ def _cost_manager():
 
 
 def _cost_view(name):
+	from atelier.studio_production import order_costs
+
 	estimate = frappe.db.get_value("Cost Estimate", {"sales_order": name})
 	so = frappe.get_doc("Sales Order", name)
-	base = {"selling_price": None if any(i.atelier_price_pending for i in so.items) else flt(so.net_total),
+	base = {"production_costs": order_costs(so), "selling_price": None if any(i.atelier_price_pending for i in so.items) else flt(so.net_total),
 		"default_qty": sum(flt(i.qty) for i in so.items) or 1}
 	if not estimate:
 		return {**base, "name": None, "qty": base["default_qty"], "waste_percent": 0, "lines": []}
@@ -2849,7 +2855,9 @@ SUPPLIER_FIELDS = [
 def supplier_fields():
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-	create_custom_fields({"Supplier": [{**f, "module": "Atelier"} for f in SUPPLIER_FIELDS]})
+	create_custom_fields({"Supplier": [{**f, "module": "Atelier"} for f in SUPPLIER_FIELDS],
+		"Purchase Invoice Item": [{"fieldname": "atelier_sales_line", "label": "بند الطباعة", "fieldtype": "Data",
+			"insert_after": "project", "read_only": 1, "no_copy": 0, "module": "Atelier"}]})
 	frappe.db.commit()
 
 
@@ -3046,11 +3054,11 @@ def _create_purchase_order(supplier, description, amount, order=None, schedule_d
 
 
 @frappe.whitelist(methods=["POST"])
-def create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None):
-	return _create_supplier_invoice(supplier, description, amount, account, order, bill_no, due_date, purchase_order, paid, mode)
+def create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None, print_lines=None):
+	return _create_supplier_invoice(supplier, description, amount, account, order, bill_no, due_date, purchase_order, paid, mode, print_lines=print_lines)
 
 
-def _create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None, *, original=None):
+def _create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None, *, original=None, print_lines=None):
 	"""A supplier invoice: from one of its purchase orders, or direct with an expense type."""
 	_need_buying()
 	if not frappe.has_permission("Purchase Invoice", "create"):
@@ -3067,9 +3075,39 @@ def _create_supplier_invoice(supplier, description, amount, account=None, order=
 	else:
 		if flt(amount) <= 0 or not (description or "").strip():
 			frappe.throw(_("اكتب البيان والمبلغ"))
+		linked = [r for r in original.items if r.get("atelier_sales_line")] if original else []
+		if linked:
+			order = frappe.db.get_value("Sales Order Item", linked[0].atelier_sales_line, "parent")
+		ids = [r.atelier_sales_line for r in linked] or (frappe.parse_json(print_lines) if print_lines else [])
 		line = _external_line(description, amount, order, account)
+		items = [line]
+		if ids:
+			from atelier import studio_production
+
+			if not order or not isinstance(ids, list) or any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
+				frappe.throw(_("راجع بنود الطباعة المرتبطة."))
+			api.lock_order(order)
+			if not frappe.db.has_column("Purchase Invoice Item", "atelier_sales_line"):
+				frappe.throw(_("حدّث قاعدة البيانات قبل ربط فاتورة ببند الطباعة."))
+			so, rows = studio_production.subcontract_lines(order, lock=True)
+			available = {r["id"]: r for r in rows if r["supplier"] == supplier}
+			if not set(ids) <= available.keys():
+				frappe.throw(_("بعض البنود مفوتر أو مسند إلى مورد آخر."))
+			weights = [flt(r.base_net_amount) for r in linked] if linked else [available[i]["amount"] for i in ids]
+			amount_cents = round(flt(amount) * 100)
+			if not sum(weights):
+				weights = [1] * len(ids)
+			total = sum(weights)
+			portions = [amount_cents * w / total for w in weights]
+			shares = [int(p) for p in portions]
+			for idx in sorted(range(len(ids)), key=lambda n: shares[n] - portions[n])[:amount_cents - sum(shares)]:
+				shares[idx] += 1
+			if not all(shares):
+				frappe.throw(_("مبلغ الفاتورة لا يكفي لتوزيعه على البنود المختارة."))
+			items = [{**line, "project": so.project, "atelier_sales_line": i, "rate": share / 100,
+				"description": (description + " — " + frappe.utils.strip_html(available[i]["label"]))[:300]} for i, share in zip(ids, shares)]
 		pi = frappe.get_doc({"doctype": "Purchase Invoice", "disable_rounded_total": 1, "supplier": supplier, "company": api._company(), "posting_date": nowdate(),
-			"project": line.get("project"), "items": [line]})
+			"project": line.get("project"), "items": items})
 	if original:
 		pi.amended_from = original.name
 		pi.posting_date = original.posting_date

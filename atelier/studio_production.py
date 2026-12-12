@@ -1,0 +1,199 @@
+"""Press capacities, stock candidates and subcontract estimates for the montage studio."""
+import json
+import math
+
+import frappe
+from frappe import _
+
+from atelier import montage
+
+
+def presses(company):
+	rows = frappe.parse_json(frappe.db.get_default("atelier_presses:" + company) or "[]")
+	return [{"id": "roll", "kind": "roll", **montage._machine(company)}, *rows]
+
+
+@frappe.whitelist(methods=["POST"])
+def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None):
+	from atelier.simple import _manager_only
+
+	company = montage._company()
+	_manager_only()
+	if kind not in ("roll", "digital", "offset") or not str(name or "").strip():
+		frappe.throw(_("اختر تقنية الطباعة وأدخل اسم الماكينة."))
+	if press_id == "roll":
+		if kind != "roll":
+			frappe.throw(_("ماكينة اللفّات مخصّصة للرولو."))
+		montage.save_montage_machine(name, width_mm)
+	else:
+		rows = presses(company)[1:]
+		if press_id and not any(r["id"] == press_id for r in rows):
+			frappe.throw(_("الماكينة غير متوفرة."))
+		row = {"id": press_id or frappe.generate_hash(length=12), "kind": kind, "name": name.strip()[:80],
+			"width_mm": montage._number(width_mm, "عرض التغذية", 1, 10000)}
+		if kind != "roll":
+			row["height_mm"] = montage._number(height_mm, "طول الورقة", 1, 10000)
+		rows = [r for r in rows if r["id"] != row["id"]] + [row]
+		frappe.db.set_default("atelier_presses:" + company, json.dumps(rows, ensure_ascii=False))
+	return presses(company)
+
+
+def accepts(machine, width, height):
+	if machine["kind"] == "roll":
+		return width <= machine["width_mm"]
+	a, b = sorted((width, height))
+	x, y = sorted((machine["width_mm"], machine["height_mm"]))
+	return a <= x and b <= y
+
+
+def execution(raw, company):
+	"""Legacy studio plans had no execution choice and retain their original interpretation."""
+	info = raw.get("execution")
+	if info is None:
+		return None, None
+	if not isinstance(info, dict):
+		frappe.throw(_("اختر مكان التنفيذ."))
+	mode, tech = info.get("mode"), info.get("tech")
+	if tech not in ("roll", "digital", "offset") or (raw["kind"] != tech and not (raw["kind"] == "booklet" and tech != "roll")):
+		frappe.throw(_("راجع تقنية الطباعة."))
+	if mode == "inside":
+		press = next((p for p in presses(company) if p["id"] == info.get("press") and p["kind"] == tech), None)
+		if not press or not accepts(press, raw["sheet_width"], raw["sheet_height"]):
+			frappe.throw(_("مقاس الخامة يتجاوز تغذية الماكينة المختارة."))
+		return {"mode": mode, "tech": tech, "press": press["id"], "source": "stock"}, press
+	if mode != "outside" or info.get("source") not in ("supplier", "stock"):
+		frappe.throw(_("اختر مكان التنفيذ ومصدر الخامة."))
+	supplier = info.get("supplier")
+	if not supplier or not frappe.db.exists("Supplier", {"name": supplier, "disabled": 0}):
+		frappe.throw(_("اختر المورد الذي سينفّذ الطباعة."))
+	basis = info.get("basis")
+	if basis not in ("job", "piece", "sheet", "area") or (basis == "sheet" and tech == "roll"):
+		frappe.throw(_("اختر أساس تسعير المورد."))
+	return {"mode": mode, "tech": tech, "source": info["source"], "supplier": supplier,
+		"basis": basis, "rate": montage._number(info.get("rate"), "سعر المورد", 0.001, 1e12)}, {"name": supplier}
+
+
+def supplier_fee(info, quantity, sheets, area):
+	units = {"job": 1, "piece": quantity, "sheet": sheets, "area": area}[info["basis"]]
+	return round(info["rate"] * units, 2)
+
+
+@frappe.whitelist()
+def recommend_studio_media(item_code, press_id, width_mm, height_mm, qty, side_mm=0, lead_mm=0, trail_mm=0, gap_mm=0, pince_mm=12, rotation="auto"):
+	from atelier import studio
+
+	company = montage._company()
+	media = studio.catalog(company)
+	base = media.get(item_code)
+	press = next((p for p in presses(company) if p["id"] == press_id), None)
+	if not press:
+		frappe.throw(_("اختر ماكينة للمقارنة."))
+	if item_code and not base:
+		frappe.throw(_("الخامة المختارة لم تعد متاحة."))
+	form = montage._options({"item_code": item_code or "stock", "rotation": rotation, "width_mm": width_mm, "height_mm": height_mm,
+		"qty": qty, "side_mm": side_mm, "lead_mm": lead_mm, "trail_mm": trail_mm, "gap_mm": gap_mm})
+	w, h, q, gap = (form[k] for k in ("width_mm", "height_mm", "qty", "gap_mm"))
+	grip = montage._number(pince_mm, "مسكة الورق", 0, 1000) if press["kind"] == "offset" else 0
+	orientations = [(a, b) for key, a, b in (("fixed", w, h), ("rotated", h, w)) if rotation in ("auto", key)]
+	choices, short, length_limited = [], [], []
+	price_access = montage.can_view_cost()
+	for code, item in media.items():
+		W, H = item["width_mm"], item["height_mm"]
+		if (base and item["group"] != base["group"]) or (press["kind"] == "roll") != (item["kind"] == "roll") or not accepts(press, W, H):
+			continue
+		if press["kind"] == "offset":
+			W, H = max(W, H), min(W, H)
+		usable = W - 2 * form["side_mm"]
+		if item["kind"] == "roll":
+			if not any(a <= usable for a, _b in orientations):
+				continue
+			layout = montage._layout(form, W, press["width_mm"])
+			need = math.ceil(round(layout["consumed_m2"] * 1000, 8)) / 1000
+			if H and layout["length_mm"] > H:
+				length_limited.append({"code": code, "name": item["item_name"], "need_mm": layout["length_mm"], "max_mm": H})
+				continue
+			area = layout["consumed_m2"]
+		else:
+			usable_h = H - form["lead_mm"] - form["trail_mm"] - grip
+			per = max(max(0, math.floor((usable + gap) / (a + gap))) * max(0, math.floor((usable_h + gap) / (b + gap)))
+				for a, b in orientations)
+			if not per:
+				continue
+			need = math.ceil(q / per)
+			area = need * W * H / 1e6
+		entry = {"code": code, "name": item["item_name"], "need": need, "uom": item["uom"],
+			"short": round(max(0, need - item["available"]), 3), "waste": round(area - q*w*h/1e6, 6)}
+		price = montage._purchase(code, company) if price_access else None
+		entry["cost"] = round(float(price.rate) * (area if item["kind"] == "roll" else need), 2) if price else None
+		(short if entry["short"] else choices).append(entry)
+	priced = bool(choices) and all(r["cost"] is not None for r in choices)
+	choices.sort(key=lambda r: (r["cost"] if priced else r["waste"], r["waste"], r["code"]))
+	return {"choices": choices, "short": short, "length_limited": length_limited, "basis": "cost" if priced else "waste"}
+
+
+def subcontract_bills(project):
+	"""Active net amounts per order line, excluding canceled documents and including returns."""
+	if not project or not frappe.db.has_column("Purchase Invoice Item", "atelier_sales_line"):
+		return {}
+	return {row.order_line: row for row in frappe.db.sql("""select i.atelier_sales_line as order_line,
+			sum(i.base_net_amount) amount, max(case when d.is_return=0 then d.name end) invoice
+		from `tabPurchase Invoice Item` i join `tabPurchase Invoice` d on d.name=i.parent
+		where i.project=%s and d.docstatus=1 and ifnull(i.atelier_sales_line, '')!=''
+		group by i.atelier_sales_line""", project, as_dict=True)}
+
+
+def order_costs(so):
+	from atelier import materials, studio
+
+	bills = subcontract_bills(so.project)
+	costs = []
+	ink_rate = materials._ink_per_m2()
+	for line in so.items:
+		plan = montage.actual_plan(line) or {}
+		setup = plan.get("execution")
+		if not setup:
+			continue
+		label = frappe.utils.strip_html(line.description or line.item_name)
+		prices = studio.purchase(plan, so.company)
+		if prices:
+			costs.append({"label": label, "type": _("خامات المونتاج"), "amount": (
+				round(sum(p["cost"] for p in prices), 2) if all(p["cost"] is not None for p in prices) else None)})
+		if setup["mode"] == "outside":
+			bill = bills.get(line.name)
+			costs.append({"label": label, "type": _("فاتورة المورد") if bill else _("تقدير المورد"),
+				"amount": float(bill.amount) if bill else plan["supplier_fee"], "invoice": bill.invoice if bill else None})
+		elif plan["kind"] == "roll" and ink_rate:
+			costs.append({"label": label, "type": _("حبر الطباعة"), "amount": round(plan["consumed_m2"] * ink_rate, 2)})
+	return costs
+
+
+def subcontract_lines(order, *, lock=False):
+	so = frappe.get_doc("Sales Order", order)
+	so.check_permission("read")
+	if so.company != montage._company() or so.docstatus == 2 or not so.project:
+		frappe.throw(_("اختر طلبًا نشطًا مرتبطًا بمشروع."))
+	if lock:
+		billed = {row[0] for row in frappe.db.sql("""select i.atelier_sales_line
+			from `tabPurchase Invoice Item` i join `tabPurchase Invoice` d on d.name=i.parent
+			where i.project=%s and d.docstatus=1 and d.is_return=0 and ifnull(i.atelier_sales_line, '')!=''
+			for update""", so.project)}
+	else:
+		billed = {key for key, row in subcontract_bills(so.project).items() if row.invoice}
+	rows = []
+	for line in so.items:
+		plan = montage.read_plan(line.get("atelier_montage")) or {}
+		info = plan.get("execution") or {}
+		if info.get("mode") != "outside" or line.name in billed:
+			continue
+		rows.append({"id": line.name, "label": line.description or line.item_name,
+			"supplier": info["supplier"], "amount": plan["supplier_fee"]})
+	return so, rows
+
+
+@frappe.whitelist()
+def unbilled_print_lines(order, supplier):
+	from atelier.simple import _need_buying
+
+	_need_buying()
+	_, rows = subcontract_lines(order)
+	return [{key: row[key] for key in ("id", "label")} for row in rows if row["supplier"] == supplier]

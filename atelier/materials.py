@@ -578,6 +578,14 @@ def material_ledger(item_code, limit=60):
 	return out
 
 
+def studio_paper(code):
+	from atelier import studio
+
+	family = _cfg_family(code)
+	cfg = _cfg_of(code)
+	return family == "roll" and bool(cfg["print_grade"]) or family in ("count", "", None) and bool(studio.sheet_size(cfg["size"]))
+
+
 def _needed(so, planned=None):
 	totals = {}
 	for line in so.items:
@@ -586,6 +594,9 @@ def _needed(so, planned=None):
 		grades = {_cfg_of(code)["print_grade"].casefold() for code in codes if _cfg_family(code) == "roll"} - {""}
 		for row in _recipe(line.item_code):
 			code = row["item_code"]
+			if (plan and plan.get("execution", {}).get("source") == "supplier"
+				and studio_paper(code)):
+				continue
 			if code in codes or (grades and _cfg_family(code) == "roll" and _cfg_of(code)["print_grade"].casefold() in grades):
 				continue  # Keep recipe components like a distinct laminating roll and eyelets.
 			totals[row["item_code"]] = totals.get(row["item_code"], 0) + flt(line.qty) * flt(row["qty"])
@@ -603,9 +614,8 @@ def order_materials(order):
 def _order_materials(so):
 	from atelier import montage, studio
 	store, rows = store_for(so.company), []
-	# printed at a supplier: our rolls and paper were not used, only what the recipes add (stands, eyelets…)
 	outsourced = _outsourced(so.name)
-	rolls = {} if outsourced else _rolls(store)
+	rolls = _rolls(store)
 	planned = {}
 	for line in so.items:
 		if plan := montage.actual_plan(line):
@@ -615,36 +625,35 @@ def _order_materials(so):
 				planned[line.name] = {**plan, "stale": True}
 		elif plan := montage.saved(line.get("atelier_montage")):
 			planned[line.name] = plan
-	current = montage._rolls(so.company) if planned and not outsourced else {}
+	current = montage._rolls(so.company) if planned else {}
 	codes = {row["item_code"] for p in planned.values() for row in p.get("stock", ())}
-	studio_media = studio.catalog(so.company, sorted(codes)) if codes and not outsourced else {}
+	studio_media = studio.catalog(so.company, sorted(codes)) if codes else {}
 	needed = _needed(so, planned)
-	if not outsourced:
-		for line in so.items:
-			if not (plan := planned.get(line.name)):
-				continue
-			if "stock" in plan:
-				for index, material in enumerate(plan["stock"]):
-					code = material["item_code"]
-					medium = studio_media.get(code)
-					valid = not plan.get("stale") and studio.stock_valid(material, medium)
-					if plan["kind"] == "roll" and valid:
-						valid = (material["width_mm"] <= montage._machine(so.company)["width_mm"]
-							and (not medium["height_mm"] or plan["length_mm"] / plan["input"]["runs"] <= medium["height_mm"] + 0.002))
-					rows.append({"item_code": code, "item_name": material["item_name"], "uom": material["uom"],
-						"line": _plain(line.description or line.item_name)[:80], "plan_ref": f"{line.name}:{index}",
-						"draw_length": plan["length_mm"] / 1000 if plan["length_mm"] else None,
-						"need": material["need"], "on_hand": medium["available"] if medium else 0, "plan_invalid": not valid})
-				continue
-			code = plan["item_code"]
-			roll = current.get(code)
-			cfg = material_cfg(roll.atelier_packs) if roll else {}
-			available = max(0, flt(roll.actual_qty) - max(0, flt(roll.reserved_qty))) if roll else 0
-			valid = cfg.get("width") == plan["roll_width"] and (not cfg.get("length") or cfg["length"] >= plan["length"])
-			rows.append({"item_code": code, "item_name": roll.item_name if roll else plan["item_name"], "uom": "م²",
-				"line": _plain(line.description or line.item_name)[:80], "plan_ref": line.name, "draw_length": plan["length"],
-				"need": plan["need"], "on_hand": available, "plan_invalid": not valid})
-	if rolls:
+	for line in so.items:
+		plan = planned.get(line.name)
+		if not plan or (outsourced and not plan.get("execution")):
+			continue
+		if "stock" in plan:
+			for index, material in enumerate(plan["stock"]):
+				code = material["item_code"]
+				medium = studio_media.get(code)
+				valid = not plan.get("stale") and studio.stock_valid(material, medium)
+				if valid:
+					valid = studio.stock_fits_plan(plan, material, medium, so.company)
+				rows.append({"item_code": code, "item_name": material["item_name"], "uom": material["uom"],
+					"line": _plain(line.description or line.item_name)[:80], "plan_ref": f"{line.name}:{index}",
+					"draw_length": plan["length_mm"] / 1000 if plan["length_mm"] else None,
+					"need": material["need"], "on_hand": medium["available"] if medium else 0, "plan_invalid": not valid})
+			continue
+		code = plan["item_code"]
+		roll = current.get(code)
+		cfg = material_cfg(roll.atelier_packs) if roll else {}
+		available = max(0, flt(roll.actual_qty) - max(0, flt(roll.reserved_qty))) if roll else 0
+		valid = cfg.get("width") == plan["roll_width"] and (not cfg.get("length") or cfg["length"] >= plan["length"])
+		rows.append({"item_code": code, "item_name": roll.item_name if roll else plan["item_name"], "uom": "م²",
+			"line": _plain(line.description or line.item_name)[:80], "plan_ref": line.name, "draw_length": plan["length"],
+			"need": plan["need"], "on_hand": available, "plan_invalid": not valid})
+	if rolls and not outsourced:
 		from atelier.simple import units
 		scale = {u["name"]: (0.0001 if u.get("scale") == "cm" else 1) for u in units() if u["calc"] == "area"}
 		for line in so.items:
@@ -724,7 +733,7 @@ def issue_order_materials(order, rows):
 	if cint(so.get("atelier_materials_done")):
 		frappe.throw(_("خُصمت مواد هذا الطلب من قبل"))
 	submitted = frappe.parse_json(rows) or []
-	if any(line.get("atelier_montage") for line in so.items) and not _outsourced(order):
+	if any(line.get("atelier_montage") for line in so.items):
 		if so.docstatus != 1:
 			frappe.throw(_("اعتمد الطلب قبل صرف مونتاجه."))
 		plans = {r["plan_ref"]: r for r in _order_materials(so)["rows"] if r.get("plan_ref")}
@@ -963,13 +972,31 @@ def profit_report(period="month", start=None, end=None):
 				continue  # already counted from the stock it took
 			else:
 				other[so_name] = other.get(so_name, 0) + flt(l.amount)
-	# a supplier invoice recorded on the order replaces the estimate (the real amount, never both)
-	for proj, amount in frappe.db.sql("""select pii.project, sum(pii.base_net_amount) from `tabPurchase Invoice Item` pii
+	# Unallocated supplier bills retain the legacy project-level replacement.
+	from atelier import montage
+	from atelier.studio_production import subcontract_bills
+
+	linked_field = frappe.db.has_column("Purchase Invoice Item", "atelier_sales_line")
+	unallocated = "and ifnull(pii.atelier_sales_line, '')=''" if linked_field else ""
+	for proj, amount in frappe.db.sql(f"""select pii.project, sum(pii.base_net_amount) from `tabPurchase Invoice Item` pii
 		join `tabPurchase Invoice` pi on pi.name=pii.parent left join `tabItem` it on it.name=pii.item_code
-		where pi.docstatus=1 and pii.project in %s and ifnull(it.is_stock_item, 0)=0 group by pii.project""", [list(projects) or [""]]):
-		so_name = projects.get(proj)
-		if so_name and flt(amount) > 0:
-			sup[so_name] = flt(amount)
+		where pi.docstatus=1 and pii.project in %s and ifnull(it.is_stock_item, 0)=0 {unallocated} group by pii.project""", [list(projects) or [""]]):
+		if flt(amount) > 0:
+			sup[projects[proj]] = flt(amount)
+	if frappe.db.has_column("Sales Order Item", "atelier_montage"):
+		bills = {}
+		for line in frappe.get_all("Sales Order Item", filters={"parent": ["in", [x.name for x in sos] or [""]],
+			"atelier_montage": ["is", "set"]}, fields=["name", "parent", "atelier_montage"]):
+			plan = montage.read_plan(line.atelier_montage) or {}
+			if (plan.get("execution") or {}).get("mode") != "outside":
+				continue
+			if line.parent not in bills:
+				project = frappe.db.get_value("Sales Order", line.parent, "project")
+				bills[line.parent] = subcontract_bills(project)
+			actual = bills[line.parent].get(line.name)
+			sup[line.parent] = sup.get(line.parent, 0) + (flt(actual.amount) if actual else flt(plan["supplier_fee"]))
+			if line.parent in m2 and plan["kind"] == "roll" and plan["execution"]["source"] == "stock":
+				m2[line.parent] = max(0, m2[line.parent] - plan["stock"][0]["need"])
 	rows = []
 	for s in sos:
 		parts = {"materials": round(mat.get(s.name, 0), 2), "supplier": round(sup.get(s.name, 0), 2), "recipes": round(rec.get(s.name, 0), 2),

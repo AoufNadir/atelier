@@ -8,7 +8,8 @@ build_dir=$(mktemp -d)
 trap 'rm -rf "$build_dir"' EXIT
 git -C "$source_repo" archive "$revision" | tar -x -C "$build_dir"
 cp "$bridge"/{index.html,vite.config.mts} "$build_dir/"
-cp "$bridge"/{studio-entry.tsx,theme.css} "$build_dir/src/"
+cp "$bridge"/{studio-entry.tsx,studio-production.tsx,theme.css} "$build_dir/src/"
+cp "$bridge/../../atelier/public/atelier/studio-media.css" "$build_dir/src/"
 cd "$build_dir"
 if [[ -n "${PRINTFLOW_NODE_MODULES:-}" ]]; then
   ln -s "$PRINTFLOW_NODE_MODULES" node_modules
@@ -54,10 +55,12 @@ old = """        <div className="flex flex-wrap items-center justify-between gap
 assert old in s
 s = s.replace(old, '        <StudioPageAction>')
 s = s.replace('>فتح مونتاج الكتيّبات</Link>\n        </div>', '>فتح مونتاج الكتيّبات</Link>\n        </StudioPageAction>')
-s = """import { createPortal } from 'react-dom';\n""" + s
+s = """import { StudioProductionBridge } from '@/studio-production';
+import { formatMeasure } from '@/lib/units';
+import { createPortal } from 'react-dom';\n""" + s
 s = s.replace('export default function Montage() {', """function StudioPageAction({ children }: { children: React.ReactNode }) {
   const [target, setTarget] = useState<HTMLElement | null>(null);
-  useEffect(() => setTarget(document.getElementById('studio-page-actions')), []);
+  useEffect(() => setTarget(parent.document.querySelector<HTMLElement>('[data-studio-actions]') ?? document.getElementById('studio-page-actions')), []);
   return target ? createPortal(children, target) : null;
 }
 
@@ -71,14 +74,23 @@ s = '\n'.join(line for line in s.split('\n') if 'animate={{ scale: result ?' not
 s = s.replace('className="h-11 rounded-[10px] bg-[var(--cyan-600)]', 'className="studio-adopt h-11 rounded-[10px] bg-[var(--cyan-600)]')
 start = s.index('        returnTarget && (\n        <div className="sticky top-3')
 end = s.index('        )\n      )}', start)
-s = s[:start] + '''        returnTarget && (
+s = s[:start] + '''        returnTarget && !studioReadOnly && (
           <StudioPageAction>
             <button type="button" className="studio-adopt studio-toolbar-button" onClick={onAdopt} disabled={computing || (!result && !hasStickerDrafts)}>
               {returnCopy.adopt}
             </button>
           </StudioPageAction>
 ''' + s[end:]
-s = s.replace('        <SheetCanvas', '        {state.kind === "roll" && <div className="studio-roll-direction"><span>عرض اللفّة ↔</span><span>اتجاه السحب ↓</span></div>}\n        <SheetCanvas', 1)
+s = s.replace('  const returnTarget = returnSession?.returnTo;', '  const returnTarget = returnSession?.returnTo;\n  const studioReadOnly = (returnSession?.payload as { readOnly?: boolean } | undefined)?.readOnly;')
+s = s.replace('{returnTarget && (', '{returnTarget && !studioReadOnly && (', 1)
+s = s.replace('xl:top-[88px]', 'xl:top-0').replace('rollMachine?.mediaWidthMm', 'rollMachine?.loadedMediaWidthMm ?? rollMachine?.mediaWidthMm')
+swaps = s.count('          <ControlsPanel')
+assert swaps == 1
+s = s.replace('          <ControlsPanel', '          <StudioProductionBridge state={state} />\n          <ControlsPanel', 1)
+s = s.replace('          className="min-w-0"\n        >\n          <StudioProductionBridge', '          className="min-w-0 studio-controls"\n        >\n          <StudioProductionBridge')
+s = s.replace("'h-[560px] min-w-0 xl:sticky", "'studio-canvas-slot h-[560px] min-w-0 xl:sticky")
+s = s.replace('          className="min-w-0"\n        >\n          <ResultsPanel', '          className="min-w-0 studio-result-slot"\n        >\n          <ResultsPanel')
+s = s.replace('        <SheetCanvas', '        {state.kind === "roll" && <div className="studio-roll-direction"><span>عرض اللفّة ↔ <bdi>{formatMeasure(state.sheetW, unit)} {unit}</bdi></span><span>اتجاه السحب ↓</span></div>}\n        <SheetCanvas', 1)
 # Reopen the precise manual layout attached to the current document, even on another device.
 s = s.replace('setManualPlaced(savedManualFor(JSON.stringify(buildEngineInput(effective)), calculation.result));',
 """const linked = getMontageSession<MontageUIState, { source?: string; placed?: PlacedPiece[] }>(sessionIdRef.current);
@@ -97,6 +109,7 @@ s = s.replace("'عرض الصفحة النهائي (mm)'", '`عرض الصفحة
 s = s.replace('{s.widthMm} × {s.heightMm} mm', '{formatMeasure(s.widthMm, unit)} × {formatMeasure(s.heightMm, unit)} {unit}')
 s = s.replace("'الرجوع إلى الدوفي'", "'الرجوع إلى البند'")
 s = s.replace('يشمل عدد الصفحات الغلاف إذا كان من نفس الورق. الغلاف بورق منفصل والتجليد اللاصق وملازم الأوفست لها مسارات لاحقة.', 'أدخل عدد الصفحات شامل الغلاف. عند اختيار خامة غلاف مستقلة في رقمي، تُحسب الورقة الخارجية من تلك الخامة.')
+s = s.replace('  return <div className="space-y-5" dir="rtl">', '  return <div className="space-y-5" dir="rtl">\n    <div data-studio-media-slot className="studio-booklet-media" />')
 p.write_text(s)
 # Keep the same precision when a measurement is viewed or edited in a different unit.
 p = Path('src/lib/units.ts')
@@ -118,15 +131,55 @@ p = Path('src/components/ds/DimensionGroup.tsx')
 s = p.read_text().replace('aria-label="العرض"', "aria-label={label ? label + ' — العرض' : 'العرض'}")
 s = s.replace('aria-label="الارتفاع"', "aria-label={label ? label + ' — الارتفاع' : 'الارتفاع'}")
 p.write_text(s)
+p = Path('src/lib/types.ts')
+s = p.read_text()
+start = s.index('export interface Machine {')
+p.write_text(s[:start] + s[start:].replace('  mediaWidthMm?: number;', '  mediaWidthMm?: number;\n  loadedMediaWidthMm?: number;', 1))
+p = Path('src/lib/roll-pricing.ts')
+s = p.read_text().replace('const mediaWidthMm = Number(machine.mediaWidthMm);', 'const mediaWidthMm = Number(machine.loadedMediaWidthMm ?? machine.mediaWidthMm);')
+p.write_text(s)
+p = Path('src/components/montage/montage-data.ts')
+s = p.read_text().replace('رول ${trimNumber((Number(machine.mediaWidthMm) || 0) / 10)}سم — جريمة حتى ${trimNumber(Number(machine.maxRunLengthM) || 0)}م', 'أقصى عرض ${trimNumber((Number(machine.mediaWidthMm) || 0) / 10)} سم')
+p.write_text(s)
+p = Path('src/components/montage/StageCard.tsx')
+s = p.read_text().replace('className="font-latin grid h-6', 'className="studio-stage-letter font-latin grid h-6', 1)
+p.write_text(s)
 p = Path('src/components/montage/ControlsPanel.tsx')
 s = "import { useUnit } from '@/components/layout-context';\n" + p.read_text()
 s = s.replace('formatMeasure, formatPercent, trimNumber', 'formatMeasure, formatPercent, parseDecimal, toMm, trimNumber')
 s = s.replace('  const [linked, setLinked] = useState(true);', "  const { unit } = useUnit();\n  const [linked, setLinked] = useState(true);", 1)
+start = s.index('        <div className="relative mb-3 grid grid-cols-3')
+end = s.index('        <AnimatePresence mode="wait">', start)
+s = s[:start] + '        {!production && (' + s[start:end] + ')}\n' + s[end:]
+s = s.replace('            <MachinePicker kind={state.kind} value={state.machineId} onChange={onMachineChange} />', '            {!production && <MachinePicker kind={state.kind} value={state.machineId} onChange={onMachineChange} />}')
+s = s.replace('title="نوع الطباعة" summary=', 'title={production ? "هوامش الطباعة" : "نوع الطباعة"} summary=')
+s = s.replace('<div className="flex flex-col gap-3">\n      {/* Stage A', '<div className="studio-advanced-controls flex flex-col gap-3">\n      {/* Stage A')
+s = s.replace('  const sheetSummary = state.kind', "  const production = new URLSearchParams(location.search).has('linked');\n  const sheetSummary = state.kind")
+start = s.index('    ? `رول ${formatMeasure')
+end = s.index('\n    : state.customSheet', start)
+s = s[:start] + "    ? `عرض اللفّة ${formatMeasure(state.sheetW, 'cm')} سم`" + s[end:]
+s = s.replace('Number(machine.mediaWidthMm) || state.sheetW || 1600', 'Number(machine.loadedMediaWidthMm ?? machine.mediaWidthMm) || state.sheetW')
+s = s.replace('عرض الرول ثابت حسب الماكينة، ويحسب النظام الطول المستهلك وعدد الجرائم تلقائيًا.', 'يُحسب طول السحب على عرض اللفّة المختارة.')
+s = s.replace("{state.kind !== 'roll' && <label", "{!production && state.kind !== 'roll' && <label", 1)
+s = s.replace("{state.kind !== 'roll' && state.customSheet &&", "{!production && state.kind !== 'roll' && state.customSheet &&")
+start = s.index('      {/* Stage B — sheet */}')
+end = s.index('      </StageCard>', start) + len('      </StageCard>')
+s = s[:start] + '      {!production && (<>\n' + s[start:end] + '\n      </>)}' + s[end:]
 s = s.replace('هوامش الماكينة (مم)', 'هوامش الماكينة ({unit})')
 s = s.replace('raw[key] ?? trimNumber(value[key])', 'raw[key] ?? formatMeasure(value[key], unit)')
 s = s.replace("Number(e.target.value.replace(',', '.'))", 'toMm(parseDecimal(e.target.value), unit)', 1)
 s = s.replace('sticky bottom-0 -mx-1 bg-gradient-to-t from-[var(--paper-50)] via-[var(--paper-50)] to-transparent px-1 pb-1 pt-4', 'mt-3')
 s = s.replace('الحساب يعمل تلقائيًا بعد تثبيت البيانات. استخدم الزر فقط عند الحاجة للتحديث الفوري.', 'يُحدّث المخطط تلقائيًا.')
+p.write_text(s)
+p = Path('src/components/montage/SheetCanvas.tsx')
+s = p.read_text()
+s = s.replace('  const pad = 56;', '  const pad = Math.max(14, Math.min(56, Math.min(size.w, size.h) * 0.08));')
+s = s.replace('{trimNumber(g.w)}×{trimNumber(g.h)}', '{formatMeasure(g.w, unit)} × {formatMeasure(g.h, unit)} {unit}')
+s = s.replace('{trimNumber(placed[hovered].w)}×{trimNumber(placed[hovered].h)}mm', '{formatMeasure(placed[hovered].w, unit)} × {formatMeasure(placed[hovered].h, unit)} {unit}')
+s = s.replace('            {trimNumber(p.w)}×{trimNumber(p.h)}', '            {formatMeasure(p.w, props.unit)} × {formatMeasure(p.h, props.unit)}')
+s = s.replace('            textAnchor="middle"\n            fontSize={Math.min(10, w / 5)}', '            textAnchor="middle"\n            direction="ltr"\n            fontSize={Math.min(10, w / 5)}')
+a = s.index('interface PieceProps')
+s = s[:a].replace('showLabel={', 'unit={unit} showLabel={') + s[a:].replace('  showLabel: boolean;', '  unit: Unit;\n  showLabel: boolean;', 1)
 p.write_text(s)
 p = Path('src/components/montage/ResultsPanel.tsx')
 s = p.read_text()
@@ -144,6 +197,19 @@ s = s.replace('<CountUp ', '<ProductionNumber ')
 start = s.index('  const sheetLabel = isRoll')
 end = s.index('  const verdictWords', start)
 s = s[:start] + '  const sheetLabel = `${formatMeasure(result.sheetWidthMm, unit)} × ${formatMeasure(result.sheetHeightMm, unit)} ${unit}`;\n' + s[end:]
+a = s.index('          {verdictWords.map(')
+b = s.index('        </p>', a)
+s = s[:a] + '          <bdi className="studio-dimensions">{sheetLabel}</bdi>\n' + s[b:]
+s = s.replace("  const verdictWords = [isRoll ? 'رول' : 'ورقة', sheetLabel];\n", '')
+s = s.replace("  const isRoll = state.kind === 'roll';", "  const isRoll = state.kind === 'roll';\n  const linkedProduction = new URLSearchParams(location.search).has('linked');")
+s = s.replace('>التوصية الذكية</h3>', '>{linkedProduction ? "نتيجة المونتاج" : "التوصية الذكية"}</h3>')
+a = s.index('        {/* why note */}')
+b = s.index('        {/* CTAs */}', a)
+note = s[a:b].replace('        <p className=', '        {!linkedProduction && <p className=', 1).replace('        </p>', '        </p>}', 1)
+s = s[:a] + note + s[b:]
+s = s.replace('العرض ثابت والطول محسوب من الاستهلاك الفعلي.', 'حُسب طول السحب على عرض اللفّة المختارة.')
+s = s.replace('جريمة', 'سحب').replace('جرائم', 'مرات السحب')
+
 s = s.replace('className="rounded-[14px] border border-[var(--cyan-100)] bg-[var(--cyan-50)] p-4 shadow-[var(--shadow-card)]"', 'className="studio-recommendation rounded-[14px] border p-4"')
 p.write_text(s)
 PY

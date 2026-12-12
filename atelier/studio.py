@@ -11,7 +11,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from atelier import montage
+from atelier import montage, studio_production
 
 VERSION = 1
 SHEET_SIZES = {"A4": (210, 297), "A3": (297, 420), "SRA3": (320, 450)}
@@ -51,6 +51,7 @@ def catalog(company, codes=None):
 			size = sheet_size(cfg["size"]) if row.atelier_family in ("count", None, "") and row.must_be_whole_number else ()
 		if size:
 			items[row.name] = {"item_code": row.name, "item_name": row.item_name, "kind": kind, "uom": row.stock_uom,
+				"group": (kind, cfg["print_grade"].casefold() or cfg["kind"].casefold() or row.name, cfg["gsm"], cfg["color"]),
 				"width_mm": size[0], "height_mm": size[1],
 				"available": max(0, flt(row.actual_qty) - max(0, flt(row.reserved_qty)))}
 	return items
@@ -94,6 +95,16 @@ def _geometry(raw, width, height):
 	counts = Counter()
 	trims = []
 	bottom = 0
+	left_margin, top_margin, right_margin, bottom_margin = (0, 0, 0, 0)
+	if raw.get("execution") and raw.get("kind") != "offset":
+		state = raw.get("state") or {}
+		if not isinstance(state, dict) or not isinstance(state.get("margins", {}), dict):
+			_invalid()
+		margins = state.get("margins", {})
+		left_margin, top_margin, right_margin, bottom_margin = (_amount(margins.get(k, 0), 0, 10000)
+			for k in ("left", "top", "right", "bottom"))
+		if raw["kind"] == "roll":
+			bottom_margin = 0  # The engine returns a trimmed height; the feed allowance is below.
 	for piece in pieces:
 		if not isinstance(piece, list) or len(piece) not in (8, 10):
 			_invalid()
@@ -104,8 +115,8 @@ def _geometry(raw, width, height):
 		if not isinstance(rotated, bool) or (w, h) != ((dh, dw) if rotated else (dw, dh)):
 			_invalid()
 		left, top = (_amount(n) for n in (extra or (0, 0)))
-		if (min(right, tail) < 0 or x - left < -0.004 or y - top < -0.004
-				or x + w + right > width + 0.004 or y + h + tail > height + 0.004):
+		if (min(right, tail) < 0 or x - left < left_margin - 0.004 or y - top < top_margin - 0.004
+				or x + w + right > width - right_margin + 0.004 or y + h + tail > height - bottom_margin + 0.004):
 			_invalid()
 		bottom = max(bottom, y + h + tail)
 		counts[group] += 1
@@ -160,16 +171,35 @@ def plan(raw, company):
 	cover_code = raw.get("cover_code")
 	if kind not in ("roll", "digital", "offset", "booklet") or not isinstance(code, str) or (cover_code and (not isinstance(cover_code, str) or kind != "booklet")):
 		_invalid()
-	items = catalog(company, [code, cover_code] if cover_code else [code])
-	item = items.get(code)
-	if not item or (cover_code and cover_code not in items):
-		frappe.throw(_("اختر خامة نشطة من المخزون لها مقاس محدد."))
 	width, height = (_amount(raw.get(key), 0.001) for key in ("sheet_width", "sheet_height"))
+	execution, machine = studio_production.execution({**raw, "sheet_width": width, "sheet_height": height}, company)
+	supplied = execution and execution["source"] == "supplier"
+	if supplied:
+		data = raw["execution"]
+		supply_w = _amount(data.get("media_width"), 0.001)
+		supply_h = _amount(data.get("media_height"), 0.001)
+		if kind == "roll":
+			if width != supply_w or height > supply_h + 0.002:
+				_invalid()
+		elif sorted((width, height)) != sorted((supply_w, supply_h)):
+			_invalid()
+		if code or cover_code:
+			_invalid()
+		items = {}
+		item = {"item_name": _("خامة المورد"), "item_code": "", "kind": "roll" if kind == "roll" else "sheet",
+			"width_mm": supply_w, "height_mm": supply_h, "uom": "م²" if kind == "roll" else "ورقة"}
+	else:
+		if not code:
+			_invalid()
+		items = catalog(company, [code, cover_code] if cover_code else [code])
+		item = items.get(code)
+		if not item or (cover_code and cover_code not in items):
+			frappe.throw(_("اختر خامة نشطة من المخزون لها مقاس محدد."))
 	length = None
 	if kind == "roll":
 		primary, runs, bottom = _geometry(raw, width, height)
-		machine = montage._machine(company)
-		if item["kind"] != "roll" or width != item["width_mm"] or width > machine["width_mm"]:
+		machine = machine or montage._machine(company)
+		if item["kind"] != "roll" or width != item["width_mm"] or ("width_mm" in machine and width > machine["width_mm"]):
 			_invalid()
 		block_end = _amount(raw.get("block_end") or 0, 0, height)
 		end = block_end or min(height, bottom + _amount(raw.get("tail") or 0))
@@ -181,17 +211,23 @@ def plan(raw, company):
 	else:
 		if not _paper(item, width, height):
 			_invalid()
-		machine = {"name": str(raw.get("machine") or "")[:100]}
+		machine = machine or {"name": str(raw.get("machine") or "")[:100]}
 		if kind == "booklet":
 			primary, rows = _booklet(raw, width, height, item, items.get(cover_code))
 		else:
-			primary, runs, _ = _geometry(raw, width, height)
+			primary, runs, _bottom = _geometry(raw, width, height)
 			rows = [_sheet_row(item, runs)]
 	w, h, qty = primary
-	return {"input": raw, "kind": kind, "item_name": item["item_name"], "machine": machine,
+	fee = None
+	if execution and execution["mode"] == "outside":
+		pieces = qty if kind == "booklet" else sum(g[2] for g in raw["designs"])
+		sheets = sum(row["need"] for row in rows) if kind != "roll" else 0
+		area = area if kind == "roll" else sheets * width * height / 1e6
+		fee = studio_production.supplier_fee(execution, pieces, sheets, area)
+	return {"input": raw, **({"execution": execution, "supplier_fee": fee} if execution else {}), "kind": kind, "item_name": item["item_name"], "machine": machine,
 		"width_mm": w, "height_mm": h, "qty": qty, "length_mm": length,
 		"consumed_m2": rows[0].get("draw"), "stock": [
-			{k: v for k, v in row.items() if k != "available"} for row in rows]}
+			{k: v for k, v in row.items() if k != "available"} for row in rows if not supplied]}
 
 
 def purchase(plan, company):
@@ -208,7 +244,7 @@ def fits_line(plan, line):
 	from atelier.simple import units
 
 	unit = next((u for u in units() if u["name"] == line.get("atelier_unit")), None)
-	if not unit or line.get("atelier_material") != plan["input"]["item_code"]:
+	if not unit or (line.get("atelier_material") or "") != plan["input"]["item_code"]:
 		return False
 	if plan["kind"] != "roll":
 		return unit["calc"] == "count" and flt(line.get("qty")) == plan["qty"]
@@ -221,3 +257,16 @@ def fits_line(plan, line):
 def stock_valid(row, current):
 	return current and all(row[key] == current[key] for key in ("kind", "width_mm", "uom")) and (
 		row["kind"] == "roll" or row["height_mm"] == current["height_mm"])
+
+
+def stock_fits_plan(plan, row, current, company):
+	setup = plan.get("execution")
+	if setup and setup["mode"] == "inside":
+		press = next((p for p in studio_production.presses(company) if p["id"] == setup["press"] and p["kind"] == setup["tech"]), None)
+		if not press or not studio_production.accepts(press, current["width_mm"], current["height_mm"]):
+			return False
+	if plan["kind"] != "roll":
+		return True
+	if not setup and row["width_mm"] > montage._machine(company)["width_mm"]:
+		return False
+	return not current["height_mm"] or plan["length_mm"] / plan["input"]["runs"] <= current["height_mm"] + 0.002

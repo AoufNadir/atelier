@@ -363,7 +363,8 @@ def _supplier_purchase_form(kind, doc):
 	from atelier import materials, production
 
 	external = production._external_item()
-	service = len(doc.items) == 1 and doc.items[0].item_code == external
+	allocated = kind == "inv" and bool(doc.items) and all(row.get("atelier_sales_line") for row in doc.items)
+	service = bool(doc.items) and all(row.item_code == external for row in doc.items) and (len(doc.items) == 1 or allocated)
 	stock = doc.update_stock if kind == "inv" else bool(doc.items and all(row.item_code != external for row in doc.items))
 	tax = doc.taxes[0] if len(doc.taxes) == 1 else None
 	vat = kind == "inv" and stock and tax and tax.charge_type == "On Net Total" and tax.rate in (9, 19) and (tax.description or "").startswith("TVA ")
@@ -389,7 +390,7 @@ def _supplier_purchase_form(kind, doc):
 				"create": None})
 	return {"kind": kind, "mode": "svc" if service else "mat", "original": doc.name, "modified": str(doc.modified),
 		"description": line.description or line.item_name, "amount": flt(doc.grand_total), "order": sale.name if sale else "",
-		"original_order": sale, "lines": lines, "account": (line.expense_account or "") if kind == "inv" else "",
+		"original_order": sale, "allocated_print": allocated, "lines": lines, "account": (line.expense_account or "") if kind == "inv" else "",
 		"schedule_date": str(doc.schedule_date) if kind == "po" and doc.schedule_date else "",
 		"bill_no": (doc.bill_no or "") if kind == "inv" else "",
 		"date": str(doc.posting_date) if kind == "inv" else "", "due_date": str(doc.due_date) if kind == "inv" and doc.due_date else "",

@@ -9,18 +9,18 @@ import ErrorBoundary from '@/components/ds/ErrorBoundary';
 import { GROUP_COLORS, initialStudioState, type MontageUIState } from '@/components/montage/montage-data';
 import { consumeMontageCommit, makeMontageSessionId, saveMontageSession } from '@/lib/montage-session';
 import { openLocalStore } from '@/lib/local-store';
-import { db, ensureSeeded } from '@/lib/storage';
+import { ensureSeeded } from '@/lib/storage';
 import { machineOrDefault, registerMachineSource } from '@/lib/machine-catalog';
 import type { Machine, PlacedPiece, Unit } from '@/lib/types';
 import '@/index.css';
 import './theme.css';
+import './studio-media.css';
 
 const origin = window.location.origin;
 const linked = new URLSearchParams(location.search).get('linked') === '1';
 const send = (type: string, data = {}) => parent.postMessage({ type, ...data }, origin);
 const units = ['mm', 'cm', 'm'] as const;
 const unitKey = 'raqmi-studio-display-unit';
-const draftKey = 'arteam-printflow:montage-state-draft';
 const zero = { left: 0, right: 0, top: 0, bottom: 0 };
 const mm = (n: number) => Number(n.toFixed(3));
 
@@ -33,54 +33,51 @@ interface StudioContext {
     lead_mm?: number;
     trail_mm?: number;
     gap_mm?: number;
+    pince_mm?: number;
     rotation?: 'auto' | 'fixed' | 'rotated';
   };
   media: { item_code: string; kind: 'roll' | 'sheet'; width_mm: number; height_mm: number };
   machine: { name: string; width_mm: number };
+  tech: Machine['kind'];
   saved?: { state: MontageUIState; pieces?: Geometry[] };
   target?: 'offer' | 'order' | 'calculator';
-  free: boolean;
+  readOnly?: boolean;
 }
 
 type Geometry = [number, number, number, number, number, number, number, boolean, number, number];
-type SessionData = { itemCode: string; placed?: PlacedPiece[]; target?: StudioContext['target'] };
+type SessionData = { itemCode: string; placed?: PlacedPiece[]; target?: StudioContext['target']; readOnly?: boolean };
 
-function recentDraft() {
-  try { return JSON.parse(localStorage.getItem(draftKey) || 'null') as MontageUIState | null; }
-  catch { return null; }
-}
-
-function initJob({ job, media, machine, saved, target, free }: StudioContext) {
-  const roll = media.kind === 'roll';
-  const recent = free ? recentDraft() : null;
-  const draft = recent && roll === (recent.kind === 'roll') ? recent : null;
-  const initial = saved?.state ?? draft ?? initialStudioState();
-  const legacyMargins = { left: job.side_mm || 0, right: job.side_mm || 0, top: job.lead_mm || 0, bottom: job.trail_mm || 0 };
-  const margins = saved || draft ? initial.margins : roll ? legacyMargins : initial.margins;
+function initJob({ job, media, machine, saved, target, readOnly, tech: kind }: StudioContext) {
+  const roll = kind === 'roll';
+  const initial = saved?.state ?? initialStudioState();
+  const margins = saved ? initial.margins : {
+    left: job.side_mm || 0, right: job.side_mm || 0, top: job.lead_mm || 0, bottom: job.trail_mm || 0,
+  };
   const width = media.width_mm;
   const height = media.height_mm || 50_000;
-  const kind = roll ? 'roll' : initial.kind === 'offset' ? 'offset' : 'digital';
-  let machineId = initial.machineId;
-  if (roll) {
-    const rollMachine: Machine = {
-      ...machineOrDefault(undefined, 'roll'), id: 'raqmi-linked-roll', name: machine.name,
-      mediaWidthMm: width, margins, maxRunLengthM: height / 1000, enabled: true, isDefault: false,
-    };
-    registerMachineSource(() => [...db.machines.list(), rollMachine]);
-    machineId = rollMachine.id;
-  }
+  const machineId = 'raqmi-selected-press';
+  const active: Machine = {
+    id: machineId, kind, name: machine.name, margins, enabled: true, isDefault: true,
+    mediaWidthMm: roll ? machine.width_mm : undefined,
+    loadedMediaWidthMm: roll ? width : undefined,
+    maxRunLengthM: roll ? height / 1000 : undefined,
+    priseDePince: margins.top,
+    sheetSizes: roll ? [] : [{ id: 'raqmi-stock-sheet', widthMm: width, heightMm: height, label: 'الورقة المختارة' }],
+  };
+  registerMachineSource(() => [active]);
   const horizontal = (job.width_mm || 0) >= (job.height_mm || 0);
   const orientation = !job.rotation || job.rotation === 'auto' ? 'auto'
     : (horizontal !== (job.rotation === 'rotated')) ? 'horizontal' : 'vertical';
   const state: MontageUIState = {
     ...initial, kind, machineId, margins, sheetW: width, sheetH: height, autoSuggest: false,
-    customSheet: !roll && !saved?.state.booklet,
-    ...(roll && !saved && !draft ? { bleedShared: zero } : {}),
-    stickers: saved || draft ? initial.stickers : [{
+    customSheet: false,
+    pinceMm: saved ? initial.pinceMm : job.pince_mm ?? initial.pinceMm,
+    ...(!saved ? { bleedShared: zero } : {}),
+    stickers: saved ? initial.stickers : [{
       ...initialStudioState().stickers[0], widthMm: job.width_mm || 0, heightMm: job.height_mm || 0,
-      quantity: job.qty || 1, ...(roll ? { bleed: zero, intraGapMm: job.gap_mm || 0, orientation } : {}),
+      quantity: job.qty || 1, bleed: zero, intraGapMm: job.gap_mm || 0, orientation,
     }],
-    rollBlocks: { ...initial.rollBlocks, ...(!saved && !draft ? { enabled: false } : {}), widthMm: width },
+    rollBlocks: { ...initial.rollBlocks, ...(!saved ? { enabled: false } : {}), widthMm: width },
   };
   const placed = saved?.pieces?.map(([i, x, y, w, h, right, bottom, rotated, left, top]) => ({
     x, y, w, h, rotated, groupId: state.stickers[i].id, color: GROUP_COLORS[i % GROUP_COLORS.length],
@@ -88,7 +85,7 @@ function initJob({ job, media, machine, saved, target, free }: StudioContext) {
   }));
   const id = makeMontageSessionId();
   saveMontageSession({ id, state, source: 'devis', returnTo: '/raqmi-return', createdAt: new Date().toISOString(),
-    payload: { source: 'raqmi', printKind: kind, itemCode: media.item_code, placed, target } });
+    payload: { source: 'raqmi', printKind: kind, itemCode: media.item_code, placed, target, readOnly } });
   const url = new URL(location.href);
   url.searchParams.set('session', id);
   history.replaceState(null, '', url);
@@ -105,14 +102,37 @@ function StudioLayout() {
     setUnitValue(value);
     localStorage.setItem(unitKey, value);
   };
+  useEffect(() => {
+    if (!linked) return;
+    const receive = (event: MessageEvent) => {
+      if (event.origin === origin && event.source === parent && event.data?.type === 'raqmi-unit') setUnitValue(event.data.unit);
+    };
+    window.addEventListener('message', receive);
+    return () => window.removeEventListener('message', receive);
+  }, []);
   useEffect(() => { send('raqmi-studio-view', { booklet: pathname === '/montage/booklet' }); }, [pathname]);
+  useEffect(() => {
+    if (!linked) return;
+    let previous: Element | null | undefined;
+    const sync = () => {
+      const current = document.querySelector('[data-studio-media-slot]');
+      if (current !== previous) {
+        previous = current;
+        send('raqmi-studio-media-slot');
+      }
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.querySelector('.studio-shell')!, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
   return <main className="studio-shell" dir="rtl">
-    <div className="studio-toolbar">
+    {!linked && <div className="studio-toolbar">
       <div className="studio-units" role="group" aria-label="وحدة القياس">
         {units.map((value) => <button key={value} type="button" aria-pressed={unit === value} onClick={() => setUnit(value)}>{value}</button>)}
       </div>
       <div id="studio-page-actions" className="studio-page-actions" />
-    </div>
+    </div>}
     <Outlet context={{ unit, setUnit }} />
   </main>;
 }

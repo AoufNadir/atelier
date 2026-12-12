@@ -1,9 +1,8 @@
-import { computed, onMounted, onBeforeUnmount, ref } from "./vendor/vue.esm-browser.prod.js";
+import { computed, onMounted, onBeforeUnmount, reactive, watch, ref, shallowRef } from "./vendor/vue.esm-browser.prod.js";
 
 const studio = "/assets/atelier/atelier/printflow-studio/index.html";
 const assetVersion = new URL(import.meta.url).searchParams.get("v");
 const origin = location.origin;
-const mediaSize = (item) => item.kind === "roll" ? item.width_mm / 1000 + " م" : item.width_mm + " × " + item.height_mm + " مم";
 const sameSize = (a, b) => [a.width_mm, a.height_mm].sort((x, y) => x - y).join() === [b.width_mm, b.height_mm].sort((x, y) => x - y).join();
 
 // The frame runs the original PrintFlow editor, worker and PDF exporter.
@@ -13,14 +12,151 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
     props: ["context", "boot"],
     emits: ["close"],
     setup(props, { emit }) {
-      const frame = ref(null), data = ref(null), error = ref(""), busy = ref(false);
+      const frame = ref(null), mediaSlot = shallowRef(null), data = ref(null), error = ref(""), busy = ref(false);
       const machineEdit = ref(null), result = ref(null), booklet = ref(false);
       const selected = ref(props.context?.input?.item_code || "");
       const cover = ref(props.context?.input?.cover_code || "");
+      const input = props.context?.input || {}, prior = input.execution || {};
+      const calculator = props.context?.target === "calculator";
+      const readOnly = props.context?.readOnly === true;
+      const mode = ref(prior.mode || (calculator || readOnly ? "inside" : ""));
+      const tech = ref(prior.tech || (input.kind === "booklet" ? "digital" : input.kind) || (props.context?.kind === "roll" ? "roll" : ""));
+      const pressId = ref(prior.press || (calculator ? "roll" : "")), source = ref(prior.source || "");
+      const suppliers = ref([]), supplier = ref(prior.supplier || ""), basis = ref(prior.basis || ""), rate = ref(prior.rate ?? "");
+      const dim = reactive({ width: prior.media_width || input.sheet_width || "", height: prior.media_height || input.sheet_height || "" });
+      const job = reactive({ width: input.width_mm || input.designs?.[0]?.[0] || "", height: input.height_mm || input.designs?.[0]?.[1] || "", qty: input.qty || input.designs?.[0]?.[2] || 1 });
+      const u = ref(localStorage.getItem("raqmi-studio-display-unit") || "mm");
+      const scale = computed(() => ({ mm: 1, cm: 10, m: 1000 })[u.value] || 1);
+      const display = (n) => n ? +(n / scale.value).toFixed(6) : "";
+      function setUnit(v) { u.value = v; localStorage.setItem("raqmi-studio-display-unit", v); reply("raqmi-unit", {unit:v}); }
       const catalog = computed(() => data.value?.media || []);
-      const choices = computed(() => props.context?.kind
-        ? catalog.value.filter((item) => item.kind === props.context.kind) : catalog.value);
-      const medium = computed(() => choices.value.find((item) => item.item_code === selected.value));
+      const presses = computed(() => (data.value?.presses || []).filter(p => p.kind === tech.value && (!calculator || p.id === "roll")));
+      const press = computed(() => presses.value.find(p => p.id === pressId.value));
+      const vendorMedia = computed(() => mode.value === "outside" && source.value === "supplier");
+      const choices = computed(() => catalog.value.filter(item => {
+        if (tech.value === "roll" ? item.kind !== "roll" : item.kind !== "sheet") return false;
+        if (mode.value !== "inside" || !press.value) return true;
+        if (item.kind === "roll") return item.width_mm <= press.value.width_mm;
+        const sizes = [item.width_mm, item.height_mm].sort((a,b)=>a-b);
+        const limits = [press.value.width_mm, press.value.height_mm].sort((a,b)=>a-b);
+        return sizes.every((v,i)=>v<=limits[i]);
+      }));
+      const savedMedium = computed(() => readOnly && input.studio ? {
+        item_code: input.item_code, item_name: input.item_code || "خامة المورد",
+        kind: input.kind === "roll" ? "roll" : "sheet",
+        width_mm: input.sheet_width, height_mm: input.sheet_height,
+      } : null);
+      const medium = computed(() => savedMedium.value || (vendorMedia.value ? (+dim.width > 0 && +dim.height > 0 ? {
+        item_code: "", item_name: "خامة المورد", kind: tech.value === "roll" ? "roll" : "sheet",
+        width_mm: +dim.width, height_mm: +dim.height } : null) : choices.value.find(i=>i.item_code===selected.value)));
+      const ready = computed(() => !!savedMedium.value || !!medium.value && !!tech.value && (mode.value === "inside" ? !!press.value :
+        mode.value === "outside" && !!source.value && !!supplier.value && !!basis.value && (+rate.value > 0 || (prior.rate === undefined && !props.boot.can.finance && !!input.studio))));
+      const running = ref(false), comparison = ref(null), comparing = ref(false), compareError = ref("");
+      const plannedMedia = ref("");
+      const liveSpec = shallowRef(null), carried = shallowRef(null);
+      const showMedia = computed(() => !readOnly && !!tech.value && (mode.value === "inside" ? !!press.value : mode.value === "outside" && !!source.value));
+      const listed = computed(() => choices.value.filter(item => item.available > 0));
+      const mediaTitle = computed(() => tech.value === "roll" ? "الخامة واللفّة" : "الخامة والورقة");
+      let compareTimer, switchTimer, pending;
+      let requestSequence = 0;
+      const compareOptions = reactive({
+        side_mm: input.side_mm ?? input.state?.margins?.left ?? 0,
+        lead_mm: input.lead_mm ?? input.state?.margins?.top ?? 0,
+        trail_mm: input.trail_mm ?? input.state?.margins?.bottom ?? 0,
+        gap_mm: input.gap_mm ?? input.state?.stickers?.[0]?.intraGapMm ?? 0,
+        pince_mm: input.state?.pinceMm ?? 12,
+      });
+      const comparisonInput = computed(() => {
+        if (readOnly || mode.value !== "inside" || !press.value || (running.value && (booklet.value || !liveSpec.value))) return null;
+        const spec = running.value ? liveSpec.value : { width_mm: job.width, height_mm: job.height, qty: job.qty, ...compareOptions, rotation: input.rotation || "auto" };
+        if (!(spec.width_mm > 0 && spec.height_mm > 0 && Number.isInteger(spec.qty) && spec.qty > 0)) return null;
+        const preferred = choices.value.find(item => item.item_code === plannedMedia.value);
+        return { ...spec, item_code: medium.value?.item_code || preferred?.item_code || "", press_id: press.value.id };
+      });
+      const comparisonKey = computed(() => comparisonInput.value ? JSON.stringify(comparisonInput.value) : "");
+      function scheduleComparison() {
+        const parameters = comparisonInput.value;
+        const request = ++requestSequence;
+        clearTimeout(compareTimer);
+        compareError.value = "";
+        comparing.value = !!parameters;
+        if (!parameters) {
+          comparison.value = null;
+          return;
+        }
+        compareTimer = setTimeout(async () => {
+          try {
+            const rows = await call("recommend_studio_media", parameters);
+            if (request === requestSequence) comparison.value = rows;
+          } catch (e) {
+            if (request === requestSequence) {
+              comparison.value = null;
+              compareError.value = e.message;
+            }
+          } finally {
+            if (request === requestSequence) comparing.value = false;
+          }
+        }, 250);
+      }
+      watch(comparisonKey, scheduleComparison, { immediate: true });
+      function resetWorkspace() {
+        clearTimeout(switchTimer);
+        pending = null;
+        running.value = false;
+        liveSpec.value = null;
+        carried.value = null;
+        mediaSlot.value = null;
+        booklet.value = false;
+        result.value = null;
+        error.value = "";
+      }
+      watch([mode, tech, pressId, source, supplier], resetWorkspace);
+      watch([() => dim.width, () => dim.height], resetWorkspace);
+      watch([basis, rate, cover], () => { result.value = null; });
+      watch(tech, () => { machineEdit.value = null; cover.value = ""; });
+      function chooseMode(v) { mode.value = v; machineEdit.value = null; }
+      function editPress(add) {
+        machineEdit.value = add ? { name: "", kind: tech.value, width_mm: "", height_mm: "" } : { ...press.value };
+      }
+      function useMedium(code, state = null) {
+        if (selected.value !== code) {
+          mediaSlot.value = null;
+          liveSpec.value = null;
+          result.value = null;
+          cover.value = "";
+        }
+        selected.value = code;
+        plannedMedia.value = code;
+        carried.value = state ? { state } : null;
+        running.value = ready.value;
+      }
+      function chooseMedium(code) {
+        if (!code || busy.value || pending || booklet.value || !choices.value.some(item => item.item_code === code)) return;
+        error.value = "";
+        if (!running.value || code === selected.value) {
+          if (!running.value) useMedium(code);
+          return;
+        }
+        pending = { code };
+        reply("raqmi-studio-request-state");
+        switchTimer = setTimeout(() => {
+          pending = null;
+          error.value = "تعذّر تبديل الخامة. أعد المحاولة بعد اكتمال الحساب.";
+        }, 3000);
+      }
+      function dimensions(item) {
+        if (!item) return "";
+        const width = display(item.width_mm), height = display(item.height_mm);
+        return (item.kind === "sheet" ? width + " × " + height : width) + " " + u.value;
+      }
+      function sizeLimit(p) {
+        return "\u2066" + display(p.width_mm) + (p.height_mm ? " × " + display(p.height_mm) : "") + " " + u.value + "\u2069";
+      }
+      const stockRows = computed(() => (comparison.value?.choices || []).map(row => ({
+        ...row, media: listed.value.find(item => item.item_code === row.code),
+      })).filter(row => row.media));
+      const suggested = computed(() => !comparing.value && comparisonKey.value ? stockRows.value[0] : null);
+      const picked = computed(() => medium.value && !vendorMedia.value ? stockRows.value.find(r => r.code === selected.value) : null);
       const covers = computed(() => medium.value?.kind === "sheet" ? catalog.value.filter((item) =>
         item.kind === "sheet" && item.item_code !== selected.value && sameSize(item, medium.value)) : []);
       const canOffer = computed(() => props.boot.can.order && !props.boot.worker);
@@ -34,20 +170,26 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         error.value = "";
         try {
           data.value = await call("montage_data");
-          if (!medium.value) selected.value = "";
+          if (prior.mode === "outside" && !readOnly) await loadSuppliers();
+          plannedMedia.value = selected.value;
+          if (input.studio && ready.value) running.value = true;
         } catch (e) { error.value = e.message; }
       }
-      function selectMedium() {
-        error.value = "";
-        result.value = null;
-        cover.value = "";
-        booklet.value = false;
+      async function loadSuppliers() {
+        if (!suppliers.value.length) {
+          try { suppliers.value=await call("supplier_names"); } catch(e) { error.value=e.message; }
+        }
       }
+      watch(mode, v=>{ if(v==="outside") void loadSuppliers(); });
       async function saveMachine() {
         busy.value = true;
         error.value = "";
         try {
-          data.value.machine = await call("save_montage_machine", machineEdit.value, true);
+          const edit = machineEdit.value;
+          data.value.presses = await call("save_studio_press", { name:edit.name, kind:edit.kind, width_mm:edit.width_mm,
+            height_mm:edit.height_mm || null, press_id:edit.id || null }, true);
+          resetWorkspace();
+          scheduleComparison();
           machineEdit.value = null;
         } catch (e) { error.value = e.message; }
         finally { busy.value = false; }
@@ -72,7 +214,11 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         return verified;
       }
       async function adopt(message) {
-        if (busy.value || !medium.value) return;
+        if (busy.value || !medium.value || readOnly) return;
+        if (!ready.value) {
+          reply("raqmi-studio-rejected", { message: "أكمل بيانات التنفيذ قبل اعتماد المخطط." });
+          return;
+        }
         busy.value = true;
         error.value = "";
         result.value = null;
@@ -82,8 +228,12 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
             verified = await verifyLegacy(message.legacy || {});
           } else {
             const job = message.job;
-            if (job?.item_code !== selected.value) throw new Error("اختر خامة المخطط ثم أعد الاعتماد.");
-            const input = { ...job, cover_code: job.kind === "booklet" ? cover.value || null : null };
+            if (job?.item_code !== medium.value.item_code || !ready.value) throw new Error("اختر خامة المخطط ثم أعد الاعتماد.");
+            const execution = mode.value === "inside" ? {mode:"inside",tech:tech.value,press:pressId.value} :
+              {mode:"outside",tech:tech.value,source:source.value,supplier:supplier.value,basis:basis.value,rate:+rate.value,
+               media_width:medium.value.width_mm,media_height:medium.value.height_mm};
+            if (!props.boot.can.finance && mode.value === "outside") throw new Error("تعديل تكلفة المورد متاح لحساب المالية.");
+            const input = { ...job, execution, cover_code: job.kind === "booklet" ? cover.value || null : null };
             verified = await call("calculate_montage", { data: JSON.stringify(input) }, true);
           }
           if (props.context?.accept) {
@@ -109,27 +259,49 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         if (event.origin !== origin || event.source !== frame.value?.contentWindow) return;
         const message = event.data;
         if (message?.type === "raqmi-studio-error") error.value = "تعذّر فتح استوديو المونتاج.";
+        if (message?.type === "raqmi-studio-media-slot") {
+          mediaSlot.value = !readOnly && frame.value?.contentDocument?.querySelector("[data-studio-media-slot]") || null;
+        }
+        if (message?.type === "raqmi-studio-comparison") liveSpec.value = message.spec || null;
+        if (message?.type === "raqmi-studio-keep-state" && pending) {
+          const { code } = pending;
+          pending = null;
+          clearTimeout(switchTimer);
+          if (message.state) useMedium(code, message.state);
+        }
         if (message?.type === "raqmi-studio-view") {
           if (!booklet.value && message.booklet && !result.value) cover.value = props.context?.input?.cover_code || cover.value;
           booklet.value = message.booklet;
         }
         if (message?.type === "raqmi-studio-ready" && medium.value) {
-          const job = props.context?.input || {};
+          const design = { ...input, ...compareOptions, width_mm:+job.width, height_mm:+job.height, qty:+job.qty };
           reply("raqmi-studio-job", { context: {
-            job, media: medium.value, machine: data.value.machine,
-            target: props.context?.target, free: !props.context?.accept,
-            saved: job.studio && job.item_code === selected.value ? job : null,
+            job: design, tech: tech.value, media: medium.value,
+            machine: press.value && mode.value === "inside" ? press.value :
+              { name: supplier.value || input.machine || "الماكينة المسجّلة", width_mm: medium.value.width_mm },
+            target: props.context?.target, readOnly,
+            saved: carried.value || (input.studio && input.item_code === medium.value.item_code && (!prior.tech || prior.tech===tech.value) && job.width===input.designs?.[0]?.[0] && job.height===input.designs?.[0]?.[1] && job.qty===input.designs?.[0]?.[2] ? input : null),
           } });
         } else if (message?.type === "raqmi-studio-adopt") void adopt(message);
         else if (message?.type === "raqmi-studio-close") {
           if (props.context) emit("close");
-          else selected.value = "";
+          else resetWorkspace();
         }
       }
       onMounted(() => { window.addEventListener("message", receive); load(); });
-      onBeforeUnmount(() => window.removeEventListener("message", receive));
-      return { frame, data, selected, cover, covers, medium, choices, src, error, busy, booklet, result, canOffer,
-        load, selectMedium, machineEdit, saveMachine, useResult, mediaSize, num, money, date };
+      onBeforeUnmount(() => {
+        window.removeEventListener("message", receive);
+        clearTimeout(compareTimer);
+        clearTimeout(switchTimer);
+      });
+      return {
+        frame, data, selected, cover, covers, medium, choices, listed, src, error, busy, booklet, result, canOffer,
+        load, mode, chooseMode, tech, pressId, presses, press, source, supplier, suppliers, basis, rate, dim, job,
+        u, scale, display, setUnit, vendorMedia, ready, running, comparison, comparing, compareError,
+        compareOptions, chooseMedium, editPress, machineEdit, saveMachine, useResult, num, money, date,
+        mediaSlot, mediaTitle, showMedia, plannedMedia, stockRows, suggested, picked, dimensions, sizeLimit,
+        scheduleComparison,
+      };
     },
     template: `
     <section class="printflow-studio" aria-label="المونتاج الذكي">
@@ -138,35 +310,120 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <h1 data-montage-heading tabindex="-1">المونتاج الذكي</h1>
           <span v-if="context" class="muted">{{ context.label }}</span>
         </div>
-        <label v-if="data" class="cl-fgroup">
-          <span class="printflow-stock-label">الخامة من المخزون <small v-if="medium" class="muted">· المتاح <b>{{ num(medium.available) }} {{ medium.uom }}</b></small></span>
-          <select class="input" v-model="selected" :disabled="busy" @change="selectMedium">
-            <option value="">اختر خامة</option>
-            <option v-for="item in choices" :key="item.item_code" :value="item.item_code">{{ item.item_name }} · {{ mediaSize(item) }}</option>
-          </select>
-        </label>
-        <label v-if="booklet && medium && covers.length" class="cl-fgroup">
-          <span>خامة الغلاف</span>
-          <select class="input" v-model="cover" :disabled="busy" @change="result = null">
-            <option value="">نفس ورق الداخل</option>
-            <option v-for="item in covers" :key="item.item_code" :value="item.item_code">{{ item.item_name }}</option>
-          </select>
-        </label>
-        <button v-if="data && boot.role === 'manager' && medium?.kind === 'roll'" type="button" class="cl-btn icon" aria-label="إعداد عرض الماكينة" title="إعداد عرض الماكينة" :disabled="busy" @click="machineEdit = { ...data.machine }"><Icon name="gear"/></button>
-        <button v-if="context" type="button" class="cl-btn" :disabled="busy" @click="$emit('close')">{{ context.back }}</button>
+        <div class="pf-units" role="group" aria-label="وحدة القياس" dir="ltr"><button v-for="unit in ['mm','cm','m']" type="button" :aria-pressed="u===unit" @click="setUnit(unit)">{{ unit }}</button></div>
+        <div :key="running && medium ? 'actions-for-' + selected : 'actions-idle'" class="pf-actions" data-studio-actions></div>
+        <button v-if="context" type="button" class="cl-btn" @click="$emit('close')">{{ context.back }}</button>
       </header>
-      <form v-if="machineEdit" class="printflow-studio-context" @submit.prevent="saveMachine">
-        <label class="cl-fgroup"><span>اسم الماكينة</span><input class="input" v-model.trim="machineEdit.name" required maxlength="80"></label>
-        <label class="cl-fgroup"><span>أقصى عرض (مم)</span><input class="input num" type="number" v-model.number="machineEdit.width_mm" min="1" max="10000" step="any" required></label>
-        <div class="btn-row"><button class="cl-btn primary" type="submit" :disabled="busy">حفظ</button><button class="cl-btn" type="button" :disabled="busy" @click="machineEdit = null">إلغاء</button></div>
-      </form>
+      <div class="pf-setup" v-if="data && !context?.readOnly">
+        <div class="pf-fields">
+          <label class="cl-fgroup"><span>مكان التنفيذ</span><select class="input" :value="mode" @change="chooseMode($event.target.value)" :disabled="busy || context?.target==='calculator'"><option value="">اختر مكان التنفيذ</option><option value="inside">داخل المطبعة</option><option value="outside" :disabled="!boot.can.finance && mode!=='outside'">عند مورد</option></select></label>
+          <label v-if="mode" class="cl-fgroup"><span>تقنية الطباعة</span><select class="input" v-model="tech" :disabled="busy"><option value="">اختر التقنية</option><option v-if="context?.kind!=='sheet'" value="roll">طباعة كبيرة · رولو</option><option v-if="context?.kind!=='roll'" value="digital">رقمية</option><option v-if="context?.kind!=='roll'" value="offset">أوفست</option></select></label>
+          <template v-if="mode==='inside' && tech">
+            <label class="cl-fgroup"><span>الماكينة</span><select class="input" v-model="pressId" :disabled="busy"><option value="">اختر ماكينة</option><option v-for="p in presses" :value="p.id">{{ p.name }} · حتى {{ sizeLimit(p) }}</option></select></label>
+            <button v-if="boot.role==='manager'" class="cl-btn" type="button" @click="editPress(!press)">{{ press ? 'إعداد الماكينة' : 'إضافة ماكينة' }}</button>
+          </template>
+          <template v-if="mode==='outside' && tech">
+            <label class="cl-fgroup"><span>المورد</span><select class="input" v-model="supplier" :disabled="busy"><option value="">اختر المورد</option><option v-for="s in suppliers" :value="s.name">{{ s.supplier_name }}</option></select></label>
+            <label class="cl-fgroup"><span>مصدر الخامة</span><select class="input" v-model="source" :disabled="busy"><option value="">اختر المصدر</option><option value="supplier">خامة المورد</option><option value="stock">من مخزون المطبعة</option></select></label>
+            <label class="cl-fgroup"><span>تسعير المورد</span><select class="input" v-model="basis" :disabled="busy"><option value="">اختر الأساس</option><option value="job">للعمل كاملًا</option><option value="piece">للقطعة المنتجة</option><option v-if="tech!=='roll'" value="sheet">للورقة</option><option value="area">للمتر المربع من الخامة</option></select></label>
+            <label class="cl-fgroup"><span>سعر المورد (دج)</span><input class="input" type="number" min="0.001" step="any" v-model.number="rate" :disabled="busy"></label>
+          </template>
+        </div>
+        <form v-if="machineEdit" class="pf-press" @submit.prevent="saveMachine" @keydown.esc.stop.prevent="machineEdit=null">
+          <strong>إعداد الماكينة</strong><div class="pf-fields">
+          <label class="cl-fgroup"><span>الاسم</span><input required class="input" v-model.trim="machineEdit.name"></label>
+          <label class="cl-fgroup"><span>أقصى عرض (مم)</span><input required class="input" type="number" min="1" max="10000" step="any" v-model.number="machineEdit.width_mm"></label>
+          <label v-if="machineEdit.kind!=='roll'" class="cl-fgroup"><span>أقصى طول (مم)</span><input required class="input" type="number" min="1" max="10000" step="any" v-model.number="machineEdit.height_mm"></label></div>
+          <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn" @click="machineEdit=null">إلغاء</button></div>
+        </form>
+      </div>
+      <p v-if="data && !mode && !context?.readOnly" class="printflow-studio-note muted">اختر مكان التنفيذ للبدء.</p>
+      <div v-if="showMedia" class="pf-media-host" :class="{ 'pf-media-host-embedded': running }">
+        <Teleport :to="mediaSlot || 'body'" :disabled="!mediaSlot">
+          <section class="pf-media" :aria-label="mediaTitle">
+            <h2 class="pf-media-title">{{ mediaTitle }}</h2>
+            <div class="pf-media-body">
+              <template v-if="vendorMedia">
+                <div v-if="!running" class="pf-media-grid">
+                  <label v-for="k in ['width','height']" :key="k">
+                    <span>{{ k==='width' ? 'عرض الخامة' : tech==='roll' ? 'طول اللفّة المتاح' : 'طول الورقة' }} ({{ u }})</span>
+                    <input type="number" min="0" step="any" :value="display(dim[k])" @input="dim[k]=+$event.target.value*scale">
+                  </label>
+                </div>
+                <div v-else class="pf-media-line">
+                  <strong>مقاس المورد</strong><bdi>{{ display(dim.width) }} × {{ display(dim.height) }} {{ u }}</bdi>
+                </div>
+              </template>
+              <div v-if="!running" class="pf-media-grid pf-media-job">
+                <label v-for="k in ['width','height']" :key="k">
+                  <span>{{ k==='width' ? 'عرض القطعة' : 'طول القطعة' }} ({{ u }})</span>
+                  <input type="number" min="0" step="any" :value="display(job[k])" @input="job[k]=+$event.target.value*scale">
+                </label>
+                <label><span>الكمية</span><input type="number" min="1" step="1" v-model.number="job.qty"></label>
+              </div>
+              <template v-if="!vendorMedia">
+                <div v-if="medium && suggested?.code!==selected" class="pf-media-current">
+                  <div class="pf-media-line"><strong dir="auto">{{ medium.item_name }}</strong><small>الخامة المختارة</small></div>
+                  <div class="pf-media-line"><bdi>{{ dimensions(medium) }}</bdi><span>المتاح {{ num(medium.available) }} {{ medium.uom }}</span></div>
+                  <small v-if="picked">الاستهلاك المقدّر {{ num(picked.need) }} {{ picked.uom }}<template v-if="picked.cost!=null"> · {{ money(picked.cost) }}</template></small>
+                </div>
+                <div v-if="mode==='inside'" aria-live="polite" class="pf-media-status">
+                  <p v-if="comparing">جارٍ مقارنة الخامات…</p>
+                  <p v-else-if="compareError" role="alert">{{ compareError }} <button class="pf-media-link" type="button" @click="scheduleComparison">أعد المحاولة</button></p>
+                  <p v-else-if="comparison && !suggested">لا توجد خامة متوافقة تكفي لهذه الكمية.</p>
+                  <p v-else-if="!comparison && listed.length && !running">أدخل أبعاد القطعة والكمية لعرض المقاس المقترح.</p>
+                  <p v-else-if="!listed.length">لا توجد خامة متوافقة برصيد متاح.</p>
+                </div>
+                <div v-if="suggested" class="pf-media-suggestion">
+                  <div class="pf-media-line"><strong dir="auto">{{ suggested.media.item_name }}</strong><small>{{ running && selected===suggested.code ? 'المقترح والمختار' : 'المقاس المقترح' }}</small></div>
+                  <div class="pf-media-line"><bdi>{{ dimensions(suggested.media) }}</bdi><span>المتاح {{ num(suggested.media.available) }} {{ suggested.media.uom }}</span></div>
+                  <small>{{ comparison.basis==='cost' ? 'أقل تكلفة مقدّرة' : 'أقل هدر مقدّر' }} · {{ num(suggested.need) }} {{ suggested.uom }}<template v-if="suggested.cost!=null"> · {{ money(suggested.cost) }}</template></small>
+                  <button v-if="!running || suggested.code!==selected" class="pf-media-button" type="button" :disabled="busy" @click="chooseMedium(suggested.code)">استخدم هذا المقاس</button>
+                </div>
+                <details v-if="listed.length && !booklet" class="pf-media-picker" :open="mode==='outside' || (!running && !suggested && !comparing)">
+                  <summary>{{ running || suggested ? 'بدائل ومقاسات المخزون' : 'الخامات المتاحة' }}</summary>
+                  <div v-if="stockRows.length>1" class="pf-media-alternatives">
+                    <button v-for="row in stockRows.slice(1,4)" :key="row.code" class="pf-media-alternative" type="button" :disabled="busy || (running && selected===row.code)" @click="chooseMedium(row.code)">
+                      <strong dir="auto">{{ row.media.item_name }}</strong><bdi>{{ dimensions(row.media) }}</bdi>
+                    </button>
+                  </div>
+                  <label><span>الخامة من المخزون</span>
+                    <select v-model="plannedMedia">
+                      <option value="">اختر خامة</option>
+                      <option v-for="item in listed" :key="item.item_code" :value="item.item_code">{{ item.item_name }} · ⁦{{ dimensions(item) }}⁩</option>
+                    </select>
+                  </label>
+                  <button class="pf-media-button" type="button" :disabled="busy || !plannedMedia || (running && plannedMedia===selected)" @click="chooseMedium(plannedMedia)">{{ running ? 'استخدم الخامة المختارة' : 'فتح المونتاج' }}</button>
+                </details>
+                <label v-if="booklet && covers.length"><span>خامة الغلاف</span><select v-model="cover" @change="result=null">
+                  <option value="">نفس ورق الداخل</option><option v-for="item in covers" :key="item.item_code" :value="item.item_code">{{ item.item_name }}</option>
+                </select></label>
+                <details v-if="comparison?.short?.length || comparison?.length_limited?.length" class="pf-media-picker">
+                  <summary>المقاسات التي لا تكفي</summary>
+                  <small v-for="r in comparison.short" :key="r.code">{{ r.name }} · ينقص {{ num(r.short) }} {{ r.uom }}</small>
+                  <small v-for="r in comparison.length_limited" :key="r.code">{{ r.name }} · يحتاج {{ display(r.need_mm) }} {{ u }}، طول اللفّة {{ display(r.max_mm) }} {{ u }}</small>
+                </details>
+              </template>
+              <details v-if="!running && mode==='inside'" class="pf-media-picker">
+                <summary>هوامش المقارنة</summary>
+                <div class="pf-media-grid">
+                  <label v-for="[key,label] in (tech==='offset' ? [['pince_mm','مسكة الورق'],['gap_mm','بين القطع']] : [['side_mm','كل جانب'],['lead_mm','البداية'],['trail_mm','النهاية'],['gap_mm','بين القطع']])" :key="key">
+                    <span>{{ label }} ({{ u }})</span><input type="number" min="0" step="any" :value="display(compareOptions[key] || 0) || 0" @input="compareOptions[key]=+$event.target.value*scale">
+                  </label>
+                </div>
+              </details>
+              <button v-if="!running && vendorMedia" class="pf-media-button" type="button" :disabled="!ready || busy" @click="running=true">فتح المونتاج</button>
+              <button v-else-if="running && vendorMedia && !booklet" class="pf-media-link" type="button" :disabled="busy" @click="running=false; mediaSlot=null; result=null">تعديل مقاس المورد</button>
+            </div>
+          </section>
+        </Teleport>
+      </div>
       <p v-if="error" role="alert" class="printflow-studio-note alert error">{{ error }}
         <button v-if="!data" type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button>
       </p>
-      <p v-if="!medium && context?.accept && data" class="printflow-studio-note muted">{{ choices.length ? 'اختر خامة المخطط من المخزون.' : 'أضف خامة بمقاس معروف في المخزون.' }}</p>
       <div v-if="result" class="printflow-studio-result" aria-live="polite">
         <div>
-          <strong>الخامات المطلوبة</strong>
+          <strong>{{ result.execution?.mode === "outside" ? "تنفيذ عند " + result.execution.supplier : "الخامات المطلوبة" }}</strong><p v-if="result.supplier_fee != null">أجرة المورد · {{ money(result.supplier_fee) }}</p>
           <p v-for="r in result.stock" :key="r.item_code">{{ r.item_name }} · <b>{{ num(r.need) }} {{ r.uom }}</b>
             <template v-if="catalogPrice(result, r)?.date"> · {{ money(catalogPrice(result, r).cost) }} · شراء {{ date(catalogPrice(result, r).date) }}</template>
             <template v-else-if="result.prices"> · سعر الشراء غير متوفر</template>
@@ -177,7 +434,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <button v-if="canOffer" type="button" class="cl-btn" @click="useResult(true)">استخدام في عرض سعر</button>
         </div>
       </div>
-      <iframe v-if="!context?.accept || medium" :key="selected" :src="src" ref="frame" title="استوديو المونتاج الذكي"></iframe>
+      <iframe v-if="running && medium" :key="selected" :src="src" ref="frame" title="استوديو المونتاج الذكي"></iframe>
     </section>`,
     methods: {
       catalogPrice(plan, row) { return plan.prices?.find((price) => price.item_code === row.item_code); },

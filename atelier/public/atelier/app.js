@@ -1316,7 +1316,11 @@ const montageMatches = (plan, l, scale) => {
   return shape.qty === +l.qty && (plan.input.studio && plan.kind !== "roll"
     ? !scale : !!scale && shape.width_mm === montageMm(l.width, scale) && shape.height_mm === montageMm(l.height, scale));
 };
-const montageSummary = (p) => p.stock
+const montageSummary = (p) => p.execution?.mode === "outside"
+  ? ["طباعة عند مورد", p.execution.source === "supplier" ? "بخامة المورد" : "بخامة المطبعة",
+    p.supplier_fee == null ? "" : money(p.supplier_fee), ...p.stock.map((r) => `${r.item_name} · ${num(r.need)} ${uom(r.uom)}`)]
+    .filter(Boolean).join(" · ")
+  : p.stock
   ? p.stock.map((r) => `${r.item_name} · ${num(r.need)} ${uom(r.uom)}`).join(" + ")
   : `${p.item_name} · ${num(p.length_mm / 1000)} م سحب · ${num(p.consumed_m2)} م²`;
 function draftFromMontage(plan, offerMode) {
@@ -1329,7 +1333,7 @@ function draftFromMontage(plan, offerMode) {
   state.sheet = { type: "order", offerMode, fill: { montage: {
     ...newLine(), text: plan.input.state.stickers[0]?.name || (plan.kind === "booklet" ? "طباعة كتيّب" : "طباعة " + plan.item_name),
     unit: unit.name, width: plan.width_mm / scale, height: plan.height_mm / scale,
-    qty: plan.qty, material: plan.input.item_code, montage: plan, matOpen: true,
+    qty: plan.qty, material: plan.input.item_code, montage: plan, matOpen: !!plan.input.item_code,
   } } };
 }
 const matState = reactive({ list: null, loading: false, pricing: null });
@@ -1551,7 +1555,7 @@ const BoardPanel = {
             l.height = (plan.height_mm ?? plan.input.height_mm) / scale;
           }
           l.qty = plan.qty ?? plan.input.qty;
-          l.material = plan.input.item_code; l.montage = { ...plan, purchase }; l.matOpen = true;
+          l.material = plan.input.item_code; l.montage = { ...plan, purchase }; l.matOpen = !!l.material;
           loadMats();
         },
       }, anchor);
@@ -2042,7 +2046,7 @@ const BoardPanel = {
                 <template v-if="!worker && !ro && l.text.trim() && matKind(l)">
                   <div v-if="state.boot.can.montage" class="montage-line-tools">
                     <button type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="15"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج الذكي' }}</button>
-                    <span v-if="validMontage(l)">{{ montageSummary(l.montage) }}<template v-if="state.boot.can.finance && l.montage.purchase"> · {{ money(l.montage.purchase.cost) }} للخامة</template><template v-else-if="state.boot.can.finance && l.montage.prices"> · {{ matInfo(l)?.cost == null ? 'سعر الشراء غير متوفر' : money(matInfo(l).cost) + ' للخامات' }}</template></span>
+                    <span v-if="validMontage(l)">{{ montageSummary(l.montage) }}<template v-if="state.boot.can.finance && l.montage.purchase"> · {{ money(l.montage.purchase.cost) }} للخامة</template><template v-else-if="state.boot.can.finance && l.montage.prices?.length"> · {{ matInfo(l)?.cost == null ? 'سعر الشراء غير متوفر' : money(matInfo(l).cost) + ' للخامات' }}</template></span>
                     <span v-else-if="l.montage?.input" class="muted">يحتاج تحديث المونتاج.</span>
                     <button v-if="l.montage?.input?.studio" class="cl-link" type="button" @click="l.montage = null">إزالة المخطط</button>
                   </div>
@@ -2062,9 +2066,9 @@ const BoardPanel = {
                 <RollMontage v-if="!validMontage(l) && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
               </div></fieldset>
             <template v-if="ro">
-              <div v-for="(l, i) in f.lines.filter(validMontage)" :key="l.row || i" class="montage-line-tools">
-                <span><b>{{ l.text }}</b> · {{ montageSummary(l.montage) }}</span>
-                <button v-if="l.montage?.input?.studio && state.boot.can.montage" type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget, true)">عرض المخطط</button>
+              <div v-for="(l, i) in f.lines" v-show="validMontage(l)" :key="l.row || i" class="montage-line-tools">
+                <span v-if="validMontage(l)"><b>{{ l.text }}</b> · {{ montageSummary(l.montage) }}</span>
+                <button v-if="validMontage(l) && l.montage?.input?.studio && state.boot.can.montage" type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget, true)">عرض المخطط</button>
               </div>
             </template>
             <div v-if="!ro" class="od-add"><button type="button" class="od-addb" @click="addLine"><Icon name="plus" :size="16"/>بند جديد</button><span class="spacer"></span>
@@ -2401,12 +2405,14 @@ const CostSection = {
     const typeOptions = (l) => (costTypes.value.some((c) => c.value === l.cost_type) ? costTypes.value : [...costTypes.value, { value: l.cost_type, label: l.cost_type }]);
     const isMaterial = (l) => l.cost_type === "Matière" || costTypes.value.some((c) => c.value === l.cost_type && c.material);
     const amount = (l) => (+l.qty || 0) * (moneyValue(l.rate) || 0) * (isMaterial(l) && l.source !== "montage" ? 1 + (+d.value.waste_percent || 0) / 100 : 1);
-    const total = computed(() => d.value.lines.reduce((sum, l) => sum + amount(l), 0));
+    const total = computed(() => d.value.lines.reduce((sum, l) => sum + amount(l), 0)
+      + (d.value.production_costs || []).reduce((sum, l) => sum + (l.amount || 0), 0));
     const unit = computed(() => (+d.value.qty ? total.value / +d.value.qty : 0));
-    const missing = computed(() => d.value.lines.filter((l) => l.description.trim() && (l.rate === "" || l.rate === null)).length);
-    const profit = computed(() => (d.value.selling_price === null ? null : d.value.selling_price - total.value));
-    const margin = computed(() => (d.value.selling_price ? Math.round(profit.value / d.value.selling_price * 100) : null));
-    const suggested = computed(() => { const m = +target.value; return m >= 0 && m < 100 && total.value ? Math.ceil(total.value / (1 - m / 100)) : null; });
+    const missing = computed(() => d.value.lines.filter((l) => l.description.trim() && (l.rate === "" || l.rate === null)).length
+      + (d.value.production_costs || []).filter((l) => l.amount === null).length);
+    const profit = computed(() => (missing.value || d.value.selling_price === null ? null : d.value.selling_price - total.value));
+    const margin = computed(() => (d.value.selling_price && profit.value !== null ? Math.round(profit.value / d.value.selling_price * 100) : null));
+    const suggested = computed(() => { const m = +target.value; return !missing.value && m >= 0 && m < 100 && total.value ? Math.ceil(total.value / (1 - m / 100)) : null; });
     const save = async () => {
       busy.value = true; error.value = null;
       try {
@@ -2421,9 +2427,13 @@ const CostSection = {
     return { d, error, busy, open, target, add, total, unit, missing, profit, margin, suggested, save, money, typeOptions, emit };
   },
   template: `
-  <div class="tm-money tm-cost"><button type="button" class="tm-fold" :aria-expanded="open" @click="open = !open"><b>التكلفة</b><span class="m">{{ d && d.lines.length ? money(total) : 'اختياري' }} {{ open ? '▴' : '▾' }}</span></button>
+  <div class="tm-money tm-cost"><button type="button" class="tm-fold" :aria-expanded="open" @click="open = !open"><b>التكلفة</b><span class="m">{{ d && (d.lines.length || d.production_costs?.length) ? money(total) : 'اختياري' }} {{ open ? '▴' : '▾' }}</span></button>
     <div v-if="error" class="alert error">{{ error }}</div>
     <template v-if="d && open">
+      <div v-for="(l, i) in d.production_costs" :key="i" class="cost-production">
+        <span>{{ l.label }} · {{ l.type }} <small v-if="l.invoice">{{ l.invoice }}</small></span>
+        <b>{{ l.amount === null ? 'سعر الشراء غير متوفر' : money(l.amount) }}</b>
+      </div>
       <template v-if="true">
         <div v-for="(l, i) in d.lines" :key="i" class="cost-line">
           <ListPicker v-model="l.cost_type" :list="typeOptions(l)" list-key="cost_types" value-key="value" label-key="label" noun="نوع" title="أنواع التكلفة"/>
@@ -4868,7 +4878,7 @@ const SuppliersPage = {
     }, form.value.original ? "حُفظ تعديل أمر الشراء" : "أُرسل أمر الشراء");
     const usedBuy = (x) => { if (form.value && x.amount) form.value.amount = x.amount; };
     const newInvoice = (po) => {
-      const base = { kind: "inv", description: "", amount: "", account: d.value.last_account || "", order: "", bill_no: "", due_date: "", date: todayISO(), tva: 0, paid: "", pay_mode: "", purchase_order: null, receive: null, pick_account: false };
+      const base = { kind: "inv", description: "", amount: "", account: d.value.last_account || "", order: "", bill_no: "", due_date: "", date: todayISO(), tva: 0, paid: "", pay_mode: "", purchase_order: null, receive: null, pick_account: false, print_lines: [] };
       if (po && po.stock) { loadMats();  // receiving goods ordered: the order's lines, what is still to arrive
         form.value = { ...base, mode: "mat", receive: po.name, lines: po.lines.filter((l) => l.left > 0).map((l) => ({ item_code: l.item_code, q: l.item_name, n: l.left, price: l.rate, po_detail: l.po_detail, ordered: l.ordered, left: l.left, uom_fixed: l.uom, create: null })) }; return; }
       if (po) { form.value = { ...base, mode: "svc", description: po.what, amount: po.grand_total, purchase_order: po.name }; return; }
@@ -4885,6 +4895,22 @@ const SuppliersPage = {
         form.value = { ...record, reason: "" };
       });
     };
+    const invoicePrintLines = ref([]);
+    const printOrder = computed(() => {
+      const f = form.value;
+      return f?.kind === "inv" && f.mode === "svc" && !f.original && !f.purchase_order ? f.order : "";
+    });
+    watch(printOrder, async (order, _, cleanup) => {
+      let current = true;
+      cleanup(() => { current = false; });
+      invoicePrintLines.value = [];
+      if (form.value?.kind === "inv") form.value.print_lines = [];
+      if (!order) return;
+      try {
+        const rows = await call("unbilled_print_lines", { order, supplier: d.value.name });
+        if (current) invoicePrintLines.value = rows;
+      } catch (e) { if (current) toast(e.message, "error"); }
+    });
     const saveInvoice = () => run("inv", async () => {
       const name = d.value.name, f = form.value, paid = payAmount.value;
       if (paid < 0 || paid > invTotal.value + 0.005) throw new Error("المبلغ المدفوع غير صالح");
@@ -4894,7 +4920,7 @@ const SuppliersPage = {
       if (f.mode === "mat") {
         checkLines(f);
         await savePurchase(f, "purchase_bill", { ...args, lines: payload(f), posting_date: f.date || null, tva_rate: +f.tva || 0, purchase_order: f.receive });
-      } else await savePurchase(f, "create_supplier_invoice", { ...args, description: f.description, amount: cents(moneyValue(f.amount)), account: f.account || null, order: f.order || null, purchase_order: f.purchase_order });
+      } else await savePurchase(f, "create_supplier_invoice", { ...args, description: f.description, amount: cents(moneyValue(f.amount)), account: f.account || null, order: f.order || null, purchase_order: f.purchase_order, print_lines: f.print_lines?.length ? JSON.stringify(f.print_lines) : null });
       await refreshPurchases(name, f, "invoices");
     }, form.value.original ? "حُفظ تعديل الفاتورة" : "سُجّلت فاتورة المورد");
     const cancelPurchase = async (row) => {
@@ -4970,7 +4996,7 @@ const SuppliersPage = {
       purchaseMenu, purchaseActions, togglePurchaseMenu, dismissPurchaseMenu,
       closeMenus, toggleMenu, selectFilter, selectSupply, filterOverview, supplierUrl, moveFocus, open, closeSupplier, lastWord, all, kpi, change,
       supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO, usedBuy, editPurchase, cancelPurchase, customerOrders, usedBuyAccount, mats, newLine, loadMats, matNewCreate, matTotal, matNet, matTax, stockIn, setMode, fixedAccount, pickPayMode, payAmount, invTotal, moneyValue,
-      newInvoice, saveInvoice, payInvoice, toggleDisabled, history, openPOs, openInvoices, oldest, overdue, nextDue, initials, matCanRemove, matRemoveLine,
+      newInvoice, saveInvoice, invoicePrintLines, payInvoice, toggleDisabled, history, openPOs, openInvoices, oldest, overdue, nextDue, initials, matCanRemove, matRemoveLine,
       waLink, money, fig, date, dueWord, state, go };
   },
   template: `
@@ -5211,7 +5237,11 @@ const SuppliersPage = {
             <template v-if="!form.purchase_order">
               <label class="cl-fgroup"><span>البيان *</span><BuyField v-model="form.description" :supplier="d.name" autofocus @pick="usedBuy($event); usedBuyAccount($event)" /></label>
               <label class="cl-fgroup"><span>المبلغ *</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="pay-currency" aria-hidden="true">دج</span></div></label>
-              <label class="cl-fgroup"><span>لأي طلب (اختياري)</span><select class="input" v-model="form.order"><option value="">بدون طلب</option><option v-for="o in customerOrders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
+              <label class="cl-fgroup"><span>لأي طلب (اختياري)</span><select class="input" v-model="form.order" :disabled="form.allocated_print"><option value="">بدون طلب</option><option v-for="o in customerOrders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
+              <fieldset v-if="invoicePrintLines.length" class="cl-fgroup">
+                <legend>بنود الطباعة التي تغطيها الفاتورة</legend>
+                <label v-for="line in invoicePrintLines" :key="line.id"><input type="checkbox" v-model="form.print_lines" :value="line.id"> {{ line.label }}</label>
+              </fieldset>
             </template>
             <template v-else>
               <div class="cl-fgroup"><span>أمر الشراء</span><span class="muted">{{ form.description }}<template v-if="!form.original"> · {{ money(form.amount) }}</template></span></div>

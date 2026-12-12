@@ -89,3 +89,92 @@ class TestStudioConsumption(unittest.TestCase):
 		self.assertAlmostEqual(materials._on_hand(roll, self.store), 53.5)
 		materials.issue_order_materials(order, [{**row, "qty": row["need"]}])
 		self.assertAlmostEqual(materials._on_hand(roll, self.store), 51.467)
+
+	def test_press_compares_same_stock_grade_with_its_own_capacity(self):
+		from atelier import studio_production
+
+		def add_roll(width, length=50, on_hand=53):
+			code = materials.add_material(f"Press test {width}", "م²", family="roll",
+				packs={"width": width, "length": length, "pack": "لفّة", "pack_qty": width * length, "print_grade": "Press test"})
+			materials.stock_count(code, on_hand, 200)
+			return code
+
+		narrow = add_roll(1.06)
+		wide = add_roll(1.60)
+		too_wide = add_roll(2)
+		too_short = add_roll(1.27, length=1.5)
+		short_stock = add_roll(1.37, on_hand=1)
+		with patch.object(montage, "_machine", return_value=montage.DEFAULT_MACHINE):
+			result = studio_production.recommend_studio_media(narrow, "roll", 850, 1900, 1)
+			self.assertEqual([r["code"] for r in result["choices"]], [narrow, wide])
+			self.assertEqual([r["code"] for r in result["short"]], [short_stock])
+			self.assertNotIn(too_short, [r["code"] for r in result["choices"]])
+			self.assertNotIn(too_wide, [r["code"] for r in result["choices"]])
+			input_ = {"studio": 1, "kind": "roll", "item_code": narrow, "execution": {"mode": "inside",
+				"tech": "roll", "press": "roll"}, "sheet_width": 1060, "sheet_height": 1900,
+				"runs": 1, "designs": [[850, 1900, 1]], "pieces": [[0, 0, 0, 850, 1900, 0, 0, False]]}
+			plan = studio.plan(input_, self.company)
+			self.assertEqual(plan["machine"]["width_mm"], 1800)
+			self.assertEqual(plan["consumed_m2"], 2.014)
+			with self.assertRaises(frappe.ValidationError):
+				studio.plan({**input_, "item_code": too_wide, "sheet_width": 2000}, self.company)
+
+	def test_sheet_suggestion_before_stock_choice_uses_the_press_grip(self):
+		from atelier import studio_production
+
+		presses = [
+			{"id": "digital-test", "kind": "digital", "width_mm": 330, "height_mm": 480},
+			{"id": "offset-test", "kind": "offset", "width_mm": 520, "height_mm": 720},
+		]
+		with patch.object(studio_production, "presses", return_value=presses):
+			digital = studio_production.recommend_studio_media("", "digital-test", 155, 220, 40)
+			offset = studio_production.recommend_studio_media("", "offset-test", 155, 220, 40, pince_mm=12)
+		self.assertEqual(next(r["need"] for r in digital["choices"] if r["code"] == self.paper), 10)
+		self.assertEqual(next(r["need"] for r in offset["choices"] if r["code"] == self.paper), 20)
+
+
+	def test_mixed_order_issues_only_our_material_and_replaces_linked_cost(self):
+		from atelier import studio_production
+
+		supplier = simple.save_supplier({"supplier_name": "Studio mixed work supplier"})
+		shop = {**self.flat(), "execution": {"mode": "inside", "tech": "digital", "press": "digital-test"}}
+		external = {"mode": "outside", "tech": "digital", "source": "supplier", "supplier": supplier,
+			"basis": "job", "rate": 3000, "media_width": 320, "media_height": 450}
+		vendor_media = {**self.flat(), "item_code": "", "execution": external}
+		shop_media = {**self.flat(), "execution": {**external, "source": "stock", "basis": "sheet", "rate": 20}}
+		with patch.object(studio_production, "presses", return_value=[{"id": "digital-test", "kind": "digital",
+			"name": "Test", "width_mm": 330, "height_mm": 480}]):
+			vendor = montage.calculate_montage(vendor_media)["plan"]
+			self.assertEqual(vendor["stock"], [])
+			self.assertEqual(vendor["supplier_fee"], 3000)
+			with patch.object(montage, "can_view_cost", return_value=False):
+				private = montage.calculate_montage(vendor_media)["plan"]
+				self.assertNotIn("rate", private["input"]["execution"])
+				self.assertIsNone(private["supplier_fee"])
+			lines = [self.line(job, 50) for job in [shop, vendor_media, shop_media]]
+			offer = api.save_sales_offer({"customer": self.customer, "lines": lines})
+			order = api.convert_sales_offer(offer["name"], offer["modified"])
+			self.assertEqual(api.convert_sales_offer(offer["name"], offer["modified"]), order)
+			materials.mark_outsourced(order)
+			rows = materials.order_materials(order)["rows"]
+			self.assertEqual([r["need"] for r in rows], [25, 25])
+			materials.issue_order_materials(order, [{**r, "qty": r["need"]} for r in rows])
+			self.assertEqual(materials._on_hand(self.paper, self.store), 450)
+			with self.assertRaises(frappe.ValidationError):
+				materials.issue_order_materials(order, [{**r, "qty": r["need"]} for r in rows])
+			so = frappe.get_doc("Sales Order", order)
+			self.assertEqual([line.rate for line in so.items], [40, 40, 40])
+			ids = [line.name for line in so.items[1:]]
+			self.assertEqual([r["id"] for r in studio_production.unbilled_print_lines(order, supplier)], ids)
+			kwargs = {"supplier": supplier, "description": "External printing", "amount": 4200, "order": order, "print_lines": ids}
+			invoice = simple.create_supplier_invoice(**kwargs)
+			doc = frappe.get_doc("Purchase Invoice", invoice)
+			self.assertEqual(doc.outstanding_amount, 4200)
+			self.assertEqual([r.net_amount for r in doc.items], [3600, 600])
+			self.assertEqual(studio_production.unbilled_print_lines(order, supplier), [])
+			with self.assertRaises(frappe.ValidationError):
+				simple.create_supplier_invoice(**kwargs)
+			billed = [r for r in simple.card_cost(order)["production_costs"] if r.get("invoice")]
+			self.assertEqual(sum(r["amount"] for r in billed), 4200)
+			api.cancel_supplier_invoice(invoice, "اختبار عكس التكلفة")
+			self.assertEqual([r["id"] for r in studio_production.unbilled_print_lines(order, supplier)], ids)

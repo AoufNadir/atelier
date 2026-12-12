@@ -51,7 +51,7 @@ def _state(doc):
 		"customer": {"name": doc.party_name, "customer_name": doc.customer_name,
 			"customer_type": frappe.db.get_value("Customer", doc.party_name, "customer_type")},
 		"subject": doc.atelier_subject, "description": doc.atelier_description,
-		"lines": record["lines"], "grand_total": doc.grand_total,
+		"lines": [{**row, "montage": montage.public_plan(row.get("montage"))} for row in record["lines"]], "grand_total": doc.grand_total,
 		**cost}
 
 
@@ -99,6 +99,8 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 			frappe.throw(_("تحقّق من الكمية وسعر البيع في كل بند."))
 		if row.get("montage") is None and row.get("material") and materials._cfg_family(row["material"]) == "roll":
 			frappe.throw(_("اعتمد مونتاج اللفّة في البند «{0}».").format(row.get("text")))
+	old_plans = [r.get("montage") for r in (previous or {}).get("lines", [])]
+	rows = [{**r, "montage": montage.restore_private_rate(r.get("montage"), old_plans)} for r in rows]
 	cooked = simple._order_lines({"lines": rows})
 	if sum(r["qty"] * r["rate"] for r in cooked) <= 0:
 		frappe.throw(_("حدّد سعر البيع قبل حفظ العرض."))
@@ -182,7 +184,7 @@ def delete_sales_offer(name, modified):
 
 def _consumption(rows, rolls, *, availability=False):
 	"""Return confirmed amounts, along with lines that lack an input for costing."""
-	required, missing = defaultdict(float), []
+	required, missing, production_costs = defaultdict(float), [], []
 	store = materials.store_for(api._company())
 	sheets = materials._sheets(store)
 	normalized, planned = [], {}
@@ -199,6 +201,14 @@ def _consumption(rows, rolls, *, availability=False):
 				if not studio.fits_line(plan, line):
 					frappe.throw(_("تغيّرت بيانات البند. أعد اعتماد المونتاج."))
 				planned[line.name] = plan
+				if plan.get("supplier_fee") is not None:
+					production_costs.append({"name": _("طباعة عند مورد") + " · " + (row.get("text") or ""),
+						"qty": 1, "uom": "", "amount": plan["supplier_fee"]})
+				elif plan.get("execution") and plan["kind"] == "roll" and not availability:
+					ink = materials._ink_per_m2()
+					if ink:
+						production_costs.append({"name": _("حبر الطباعة") + " · " + (row.get("text") or ""),
+							"qty": 1, "uom": "", "amount": round(ink * plan["consumed_m2"], 2)})
 				for material in plan["stock"]:
 					required[material["item_code"]] += material["need"] if availability else material.get("draw", material["need"])
 				normalized.append(line)
@@ -235,7 +245,7 @@ def _consumption(rows, rolls, *, availability=False):
 		if frappe.db.get_value("UOM", frappe.db.get_value("Item", code, "stock_uom"), "must_be_whole_number"):
 			qty = math.ceil(round(qty, 6))
 		required[code] += qty
-	return store, required, missing
+	return store, required, missing, production_costs
 
 
 @frappe.whitelist(methods=["POST"])
@@ -243,7 +253,7 @@ def sales_offer_cost(lines, customer_type=None):
 	if not _cost_access():
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	rows = frappe.parse_json(lines) or []
-	store, required, missing = _consumption(rows, montage._rolls(api._company()))
+	store, required, missing, production_costs = _consumption(rows, montage._rolls(api._company()))
 	costs = []
 	for code, qty in required.items():
 		item = frappe.db.get_value("Item", code, ["item_name", "stock_uom", "disabled", "last_purchase_rate"], as_dict=True)
@@ -256,7 +266,7 @@ def sales_offer_cost(lines, customer_type=None):
 			"amount": round(qty * rate, 2) if rate > 0 else None,
 			"purchase_date": str(purchase.posting_date) if purchase else None,
 			"last_purchase": flt(item.last_purchase_rate) if item and item.last_purchase_rate and flt(item.last_purchase_rate, 2) != flt(rate, 2) else None})
-	return {"materials": costs, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	return {"materials": [*costs, *production_costs], "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -268,7 +278,7 @@ def convert_sales_offer(name, modified):
 	if getdate(doc.valid_till) < getdate(nowdate()):
 		frappe.throw(_("انتهت صلاحية العرض. احفظ عرضًا صالحًا قبل التحويل."))
 	lines = _options(json.loads(doc.atelier_offer)["lines"])
-	store, required, _missing = _consumption(lines, montage._rolls(api._company()), availability=True)
+	store, required, _missing, _costs = _consumption(lines, montage._rolls(api._company()), availability=True)
 	for code, qty in required.items():
 		bin_ = frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, ["actual_qty", "reserved_qty"], as_dict=True)
 		available = (flt(bin_.actual_qty) - max(0, flt(bin_.reserved_qty))) if bin_ else 0

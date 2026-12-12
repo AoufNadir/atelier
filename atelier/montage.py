@@ -41,11 +41,11 @@ def _number(value, label, minimum, maximum, *, integer=False):
 def montage_data():
 	from atelier import materials
 
-	from atelier import studio
+	from atelier import studio, studio_production
 
 	company = _company()
 	rolls = materials._rolls(materials.store_for(company))
-	return {"machine": _machine(company), "media": list(studio.catalog(company).values()), "rolls": sorted(
+	return {"machine": _machine(company), "presses": studio_production.presses(company), "media": list(studio.catalog(company).values()), "rolls": sorted(
 		(r for r in rolls.values() if r["width"] > 0), key=lambda r: (r["item_name"], r["width"]))}
 
 
@@ -168,7 +168,7 @@ def calculate_montage(data):
 		plan = studio.plan(raw, company)
 		if can_view_cost():
 			plan["prices"] = studio.purchase(plan, company)
-		return {"plan": plan}
+		return {"plan": public_plan(plan)}
 	form = _options(raw)
 	plan, roll = _plan(form, company)
 	result = {"plan": plan, "available_m2": roll["on_hand"], "roll_length_m": roll["length"]}
@@ -183,6 +183,28 @@ def read_plan(value):
 	except (TypeError, ValueError):
 		return None
 	return data if isinstance(data, dict) and isinstance(data.get("input"), dict) else None
+
+
+def public_plan(plan, can_price=None):
+	if not plan or not plan.get("execution", {}).get("mode") == "outside":
+		return plan
+	if can_price if can_price is not None else can_view_cost():
+		return plan
+	execution = {k: v for k, v in plan["execution"].items() if k != "rate"}
+	raw = {**plan["input"], "execution": {k: v for k, v in plan["input"]["execution"].items() if k != "rate"}}
+	return {**plan, "input": raw, "execution": execution, "supplier_fee": None}
+
+
+def restore_private_rate(raw, previous):
+	if not isinstance(raw, dict) or not isinstance(raw.get("execution"), dict):
+		return raw
+	info = raw["execution"]
+	if info.get("mode") != "outside" or info.get("rate") is not None:
+		return raw
+	for old in previous:
+		if old and public_plan(old, False).get("input") == raw:
+			return old["input"]
+	return raw
 
 
 def _fits_line(form, line):
@@ -204,6 +226,7 @@ def order_plan(raw, line, previous=None, company=None):
 		from atelier import studio
 
 		old = read_plan(previous)
+		raw = restore_private_rate(raw, [old])
 		if old and old["input"] == raw and studio.fits_line(old, line):
 			return previous
 		plan = studio.plan(raw, company or _company())
@@ -247,7 +270,7 @@ def visible_plan(line, company, can_price):
 			plan["prices"] = studio.purchase(plan, company)
 		else:
 			plan["purchase"] = _purchase_cost(plan, company)
-	return plan
+	return public_plan(plan, can_price)
 
 
 DEFAULT_EDGE_CM = 2
