@@ -7059,3 +7059,9 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .pf-paper {width:180px}
 .pf-measures {gap:6px;font-size:.9em}
 }
+.pf-fields .pf-press-field {flex:1 1 100%;width:100%;max-width:100%}
+.pf-machines {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px}
+.pf-machines .pf-press-choice {border-radius:0;padding:10px;white-space:normal}
+.pf-machines .pf-press-choice img {inline-size:58px;block-size:38px}
+.pf-machines .pf-press-choice i {margin-inline-start:auto;font-style:normal;font-weight:bold}
+.pf-machines .pf-press-choice[aria-pressed=true] {border-color:#0876b8;background:#e5f3fc;color:#075d98}

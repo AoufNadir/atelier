@@ -25,7 +25,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
     emits: ["close"],
     setup(props, { emit }) {
       const frame = ref(null), mediaSlot = shallowRef(null), data = ref(null), error = ref(""), busy = ref(false);
-      const machineEdit = ref(null), pressPicker = ref(null), result = ref(null), booklet = ref(false);
+      const machineEdit = ref(null), result = ref(null), booklet = ref(false);
       const selected = ref(props.context?.input?.item_code || "");
       const cover = ref(props.context?.input?.cover_code || "");
       const input = props.context?.input || {}, prior = input.execution || {};
@@ -128,6 +128,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       watch([basis, rate, cover], () => { result.value = null; });
       watch(tech, () => { machineEdit.value = null; cover.value = ""; });
       const expanded=ref(false), search=ref(""), materialSearch=ref("");
+      const visiblePresses=computed(()=>presses.value.filter(p=>presses.value.length<=4 || p.name.toLowerCase().includes(search.value.trim().toLowerCase())));
       const templateRate=computed(() => data.value?.rates?.find(r=>r.tech===tech.value && r.source===source.value && r.supplier===supplier.value && r.basis===basis.value));
       watch([supplier,tech,source,basis],()=>{
         if(tech.value==="roll" && basis.value==="sheet") basis.value="";
@@ -149,18 +150,11 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         } catch(e){error.value=e.message;} finally{busy.value=false;}
       }
       function chooseMode(v) { mode.value = v; machineEdit.value = null; }
-      function closePressPicker(restoreFocus = false) {
-        if (!pressPicker.value?.open) return;
-        pressPicker.value.open = false;
-        if (restoreFocus) pressPicker.value.querySelector("summary")?.focus();
-      }
       function choosePress(id) {
         pressId.value = id;
         machineEdit.value = null;
-        closePressPicker(true);
       }
       function editPress(add) {
-        closePressPicker();
         machineEdit.value = add ? { name: "", kind: tech.value, width_mm: "", height_mm: "" } : { ...press.value };
       }
       function applyPressPreset(preset) {
@@ -346,8 +340,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       });
       return {
         frame, data, selected, cover, covers, medium, choices, listed, src, error, busy, booklet, result, canOffer,
-        expanded, search, materialSearch, templateRate, manage, load, mode, chooseMode, tech, pressId, presses, press, source, supplier, suppliers, basis, rate, dim, job,
-        calculator, presets, pressImage, pressPicker, choosePress, closePressPicker, applyPressPreset,
+        expanded, visiblePresses, search, materialSearch, templateRate, manage, load, mode, chooseMode, tech, pressId, presses, press, source, supplier, suppliers, basis, rate, dim, job,
+        calculator, presets, pressImage, choosePress, applyPressPreset,
         u, scale, display, setUnit, vendorMedia, ready, running, comparison, comparing, compareError,
         compareOptions, chooseMedium, editPress, machineEdit, saveMachine, useResult, num, money, date,
         mediaSlot, mediaTitle, showMedia, plannedMedia, stockRows, suggested, picked, dimensions, sizeLimit,
@@ -396,25 +390,15 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <template v-if="mode==='inside' && tech">
             <div class="cl-fgroup pf-press-field">
               <span>الماكينة</span>
-              <details v-if="presses.length" :key="tech" ref="pressPicker" class="pf-press-picker"
-                @keydown.esc.stop.prevent="closePressPicker(true)"
-                @focusout="!$event.currentTarget.contains($event.relatedTarget) && closePressPicker()">
-                <summary class="cl-btn pf-press-choice" :aria-label="press ? 'اختيار الماكينة، المختارة ' + press.name : 'اختيار الماكينة'">
-                  <img v-if="press" :src="pressImage(tech)" alt="">
-                  <span v-if="press"><bdi>{{ press.name }}</bdi><small>حتى {{ sizeLimit(press) }}</small></span>
-                  <span v-else>اختر ماكينة</span>
-                </summary>
-                <ul class="pf-press-options" aria-label="الماكينات المسجّلة">
-                  <li v-if="presses.length>4"><input class="input" type="search" v-model="search" placeholder="بحث عن ماكينة" aria-label="بحث عن ماكينة"></li>
-                  <li v-for="p in presses.filter(p=>p.name.toLowerCase().includes(search.trim().toLowerCase()))" :key="p.id">
-                    <button class="cl-btn pf-press-choice" type="button" :disabled="busy" :aria-pressed="p.id===pressId" @click="choosePress(p.id)">
-                      <img :src="pressImage(p.kind)" alt="">
-                      <span><bdi>{{ p.name }}</bdi><small>حتى {{ sizeLimit(p) }}</small></span>
-                    </button>
-                  </li>
-                </ul>
-              </details>
-              <button v-else class="cl-btn" type="button" disabled>لا توجد ماكينة مسجّلة</button>
+              <input v-if="presses.length>4" class="input" type="search" v-model="search" placeholder="بحث عن ماكينة" aria-label="بحث عن ماكينة">
+              <div v-if="presses.length" class="pf-machines" role="group" aria-label="الماكينات المسجّلة">
+                <button v-for="p in visiblePresses" :key="p.id" class="cl-btn pf-press-choice" type="button" :disabled="busy" :aria-pressed="p.id===pressId" @click="choosePress(p.id)">
+                  <img :src="pressImage(p.kind)" alt="">
+                  <span><bdi>{{ p.name }}</bdi><small>حتى {{ sizeLimit(p) }}</small></span>
+                  <i aria-hidden="true">{{p.id===pressId?'✓':''}}</i>
+                </button>
+                <span v-if="!visiblePresses.length">لا توجد ماكينة بهذا الاسم</span>
+              </div>
             </div>
             <details v-if="boot.role==='manager' && presses.length" class="pf-admin"><summary>إدارة الماكينات</summary>
             <button v-if="boot.role==='manager' && press" class="cl-btn" type="button" :disabled="busy" @click="editPress(false)">تعديل الماكينة</button>
@@ -468,7 +452,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <button v-if="boot.role==='manager' && !machineEdit" class="cl-btn primary" type="button" @click="editPress(true)">إضافة ماكينة</button>
         </template>
         <template v-else-if="mode==='inside'">
-          <h2>اختر ماكينة من القائمة</h2>
+          <h2>اختر الماكينة المناسبة</h2>
           <p>يقارن النظام خامات المخزون ومقاساتها ضمن حدود الماكينة المختارة.</p>
         </template>
         <template v-else>
