@@ -95,16 +95,35 @@ def _geometry(raw, width, height):
 	counts = Counter()
 	trims = []
 	bottom = 0
+	state = raw.get("state") or {}
+	if not isinstance(state, dict) or not isinstance(state.get("margins", {}), dict):
+		_invalid()
 	left_margin, top_margin, right_margin, bottom_margin = (0, 0, 0, 0)
-	if raw.get("execution") and raw.get("kind") != "offset":
-		state = raw.get("state") or {}
-		if not isinstance(state, dict) or not isinstance(state.get("margins", {}), dict):
-			_invalid()
-		margins = state.get("margins", {})
-		left_margin, top_margin, right_margin, bottom_margin = (_amount(margins.get(k, 0), 0, 10000)
+	axis = None
+	gutter = 0
+	if raw.get("kind") == "offset" and (raw.get("execution") or "pinceMm" in state):
+		pince = _amount(state.get("pinceMm", 12), 0, 1000)
+		if width >= height:
+			bottom_margin = pince
+		else:
+			right_margin = pince
+		method = state.get("method", "recto")
+		if method == "double-pince":
+			grip = _amount(state.get("gripMm", 10), 0, 1000)
+			axis = "width" if width <= height else "height"
+			if axis == "width":
+				left_margin, right_margin = grip, max(grip, right_margin)
+			else:
+				top_margin, bottom_margin = grip, max(grip, bottom_margin)
+		elif method == "bascule":
+			axis = "width" if width >= height else "height"
+			gutter = _amount(state.get("gutterMm", 10), 0, 1000)
+	elif raw.get("execution"):
+		left_margin, top_margin, right_margin, bottom_margin = (_amount(state.get("margins", {}).get(k, 0), 0, 10000)
 			for k in ("left", "top", "right", "bottom"))
 		if raw["kind"] == "roll":
 			bottom_margin = 0  # The engine returns a trimmed height; the feed allowance is below.
+
 	for piece in pieces:
 		if not isinstance(piece, list) or len(piece) not in (8, 10):
 			_invalid()
@@ -118,6 +137,10 @@ def _geometry(raw, width, height):
 		if (min(right, tail) < 0 or x - left < left_margin - 0.004 or y - top < top_margin - 0.004
 				or x + w + right > width - right_margin + 0.004 or y + h + tail > height - bottom_margin + 0.004):
 			_invalid()
+		if axis:
+			start, end, mid = (x - left, x + w + right, width / 2) if axis == "width" else (y - top, y + h + tail, height / 2)
+			if start < mid + gutter - 0.004 and end > mid - gutter + 0.004:
+				_invalid()
 		bottom = max(bottom, y + h + tail)
 		counts[group] += 1
 		trims.append((y, y + h, x, x + w))

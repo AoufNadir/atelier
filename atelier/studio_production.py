@@ -4,6 +4,7 @@ import math
 
 import frappe
 from frappe import _
+from frappe.utils import flt
 
 from atelier import montage
 
@@ -142,10 +143,53 @@ def subcontract_bills(project):
 		group by i.atelier_sales_line""", project, as_dict=True)}
 
 
+def print_plans(lines, supplier=None):
+	plans = {}
+	for line in lines:
+		plan = montage.read_plan(line.get("atelier_montage")) or {}
+		execution = plan.get("execution") or {}
+		if execution.get("mode") == "outside" and (not supplier or execution["supplier"] == supplier):
+			plans[line.name] = plan
+	return plans
+
+
+def unallocated_bills(project):
+	"""Supplier invoices with project-level costs, including historical bills without a category."""
+	if not project:
+		return []
+	has_line = frappe.db.has_column("Purchase Invoice Item", "atelier_sales_line")
+	scope = "ifnull(i.atelier_cost_scope, '')" if frappe.db.has_column("Purchase Invoice Item", "atelier_cost_scope") else "''"
+	return frappe.db.sql(f"""select d.name invoice, d.supplier, {scope} scope, sum(i.base_net_amount) amount
+		from `tabPurchase Invoice Item` i join `tabPurchase Invoice` d on d.name=i.parent
+		left join `tabItem` it on it.name=i.item_code
+		where i.project=%s and d.docstatus=1 and ifnull(it.is_stock_item, 0)=0
+		{"and ifnull(i.atelier_sales_line, '')=''" if has_line else ""}
+		group by d.name, d.supplier, scope order by d.name""", project, as_dict=True)
+
+
+def subcontract_costs(project, plans):
+	"""Use the same invoice/estimate decision in the card and the margin report."""
+	bills = subcontract_bills(project)
+	unallocated = unallocated_bills(project)
+	unresolved = {r.supplier for r in unallocated if r.scope != "other"}
+	lines = {}
+	for name, plan in plans.items():
+		if bill := bills.get(name):
+			lines[name] = {"type": _("فاتورة المورد"), "amount": flt(bill.amount), "invoice": bill.invoice}
+		elif plan["execution"]["supplier"] not in unresolved:
+			lines[name] = {"type": _("تقدير المورد"), "amount": flt(plan["supplier_fee"])}
+	extras = [{"type": _("مصروف مورد") if b.scope == "other" else _("فاتورة مورد غير موزّعة"),
+		"amount": flt(b.amount), "invoice": b.invoice, "scope": b.scope} for b in unallocated]
+	return lines, extras
+
+
 def order_costs(so):
 	from atelier import materials, studio
 
-	bills = subcontract_bills(so.project)
+	plans = print_plans(so.items)
+	print_costs, extras = subcontract_costs(so.project, plans)
+	if not plans:
+		extras = [r for r in extras if r["scope"] == "other"]
 	costs = []
 	ink_rate = materials._ink_per_m2()
 	for line in so.items:
@@ -159,12 +203,11 @@ def order_costs(so):
 			costs.append({"label": label, "type": _("خامات المونتاج"), "amount": (
 				round(sum(p["cost"] for p in prices), 2) if all(p["cost"] is not None for p in prices) else None)})
 		if setup["mode"] == "outside":
-			bill = bills.get(line.name)
-			costs.append({"label": label, "type": _("فاتورة المورد") if bill else _("تقدير المورد"),
-				"amount": float(bill.amount) if bill else plan["supplier_fee"], "invoice": bill.invoice if bill else None})
+			if charge := print_costs.get(line.name):
+				costs.append({"label": label, **charge})
 		elif plan["kind"] == "roll" and ink_rate:
 			costs.append({"label": label, "type": _("حبر الطباعة"), "amount": round(plan["consumed_m2"] * ink_rate, 2)})
-	return costs
+	return costs + [{"label": r["invoice"], **r} for r in extras]
 
 
 def subcontract_lines(order, *, lock=False):

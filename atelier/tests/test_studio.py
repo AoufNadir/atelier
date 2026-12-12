@@ -178,3 +178,81 @@ class TestStudioConsumption(unittest.TestCase):
 			self.assertEqual(sum(r["amount"] for r in billed), 4200)
 			api.cancel_supplier_invoice(invoice, "اختبار عكس التكلفة")
 			self.assertEqual([r["id"] for r in studio_production.unbilled_print_lines(order, supplier)], ids)
+
+	def test_receipt_retry_with_same_id_posts_once(self):
+		layout = self.flat()
+		order = simple.quick_order({"customer": self.customer, "lines": [self.line(layout, 50)]})["sales_order"]
+		before = simple.money3()["cash_balance"]
+		receipt = api.record_payment(self.customer, 300, "Cash", order, request_id="studio_receipt_retry_123")
+		self.assertEqual(api.record_payment(self.customer, 300, "Cash", order, request_id="studio_receipt_retry_123"), receipt)
+		self.assertAlmostEqual(simple.money3()["cash_balance"] - before, 300)
+		with self.assertRaises(frappe.ValidationError):
+			api.record_payment(self.customer, 400, "Cash", order, request_id="studio_receipt_retry_123")
+		api.record_payment(self.customer, 300, "Cash", order, request_id="studio_second_receipt_123")
+		self.assertAlmostEqual(simple.money3()["cash_balance"] - before, 600)
+
+	def test_montage_stock_requires_approved_rows_and_corrects_old_skip(self):
+		order = simple.quick_order({"customer": self.customer, "lines": [self.line(self.flat(), 50)]})["sales_order"]
+		row, = materials.order_materials(order)["rows"]
+		with self.assertRaises(frappe.ValidationError):
+			api.deliver_order(order)
+		with self.assertRaises(frappe.ValidationError):
+			materials.skip_materials(order)
+		approved = {**row, "qty": row["need"]}
+		with self.assertRaises(frappe.ValidationError):
+			materials.issue_order_materials(order, [approved, {"item_code": self.cover, "qty": 1}])
+		self.assertEqual(materials._on_hand(self.cover, self.store), 500)
+		frappe.db.set_value("Sales Order", order, "atelier_materials_done", 1)
+		self.assertEqual(materials.order_materials(order)["status"], "review")
+		materials.reopen_materials(order, "Old skip reviewed")
+		self.assertEqual(materials.order_materials(order)["status"], "pending")
+		materials.issue_order_materials(order, [approved])
+		self.assertEqual(materials.order_materials(order)["status"], "issued")
+		self.assertTrue(api.deliver_order(order))
+
+	def test_subcontract_cost_classification_and_historical_invoice(self):
+		supplier = simple.save_supplier({"supplier_name": "QA subcontract scope"})
+		layout = {**self.flat(), "item_code": "", "execution": {"mode": "outside", "tech": "digital", "source": "supplier",
+			"supplier": supplier, "basis": "job", "rate": 600, "media_width": 320, "media_height": 450}}
+		order = simple.quick_order({"customer": self.customer, "lines": [self.line(layout, 50)]})["sales_order"]
+		def costs():
+			return simple.card_cost(order)["production_costs"]
+		def report():
+			return next(r for r in materials.profit_report()["rows"] if r["order"] == order)["parts"]
+		with self.assertRaises(frappe.ValidationError):
+			simple.create_supplier_invoice(supplier, "Unclassified printing", 700, order=order)
+		invoice = simple.create_supplier_invoice(supplier, "Other expense", 700, order=order, cost_scope="other")
+		self.assertEqual(report()["supplier"], 600)
+		self.assertEqual(report()["other"], 700)
+		item = frappe.db.get_value("Purchase Invoice Item", {"parent": invoice}, "name")
+		frappe.db.set_value("Purchase Invoice Item", item, "atelier_cost_scope", None)
+		self.assertEqual(report()["supplier"], 700)
+		self.assertEqual(report()["other"], 0)
+		self.assertEqual([r["amount"] for r in costs()], [700])
+		from frappe.utils import nowdate
+
+		history = api.workshop_audit(nowdate(), nowdate(), page_length=200)
+		self.assertTrue(any(r["invoice"] == invoice for r in history["unallocated_print_invoices"]))
+		api.cancel_supplier_invoice(invoice, "Reclassify the previous document")
+		po = simple.create_purchase_order(supplier, "Printing", 700, order=order)
+		with self.assertRaises(frappe.ValidationError):
+			simple.create_supplier_invoice(supplier, "", None, purchase_order=po)
+		line = frappe.db.get_value("Sales Order Item", {"parent": order}, "name")
+		invoice = simple.create_supplier_invoice(supplier, "", None, purchase_order=po, print_lines=[line], cost_scope="print")
+		self.assertEqual(report()["supplier"], 700)
+		self.assertEqual(frappe.db.get_value("Purchase Invoice Item", {"parent": invoice}, "atelier_sales_line"), line)
+
+
+	def test_offset_approval_checks_grip_and_central_cut(self):
+		raw = self.flat("offset")
+		raw["state"] = {"pinceMm": 12}
+		offset = {**raw, "sheet_width": 450, "sheet_height": 320, "pieces": [*raw["pieces"]]}
+		offset["pieces"][0] = [0, 5, 262, 90, 50, 3, 3, False]
+		with self.assertRaises(frappe.ValidationError):
+			studio.plan(offset, self.company)
+		offset["pieces"][0][2] = 240
+		self.assertEqual(studio.plan(offset, self.company)["stock"][0]["need"], 25)
+		offset["state"].update(method="bascule", gutterMm=10)
+		offset["pieces"][0][1] = 205
+		with self.assertRaises(frappe.ValidationError):
+			studio.plan(offset, self.company)

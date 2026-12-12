@@ -249,22 +249,16 @@ def step_order_supplier(task, cost):
 
 
 @frappe.whitelist(methods=["POST"])
-def step_supplier_invoice(task):
-	"""Book the supplier's invoice for an external step (cost lands on the project)."""
-	from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_invoice
+def step_supplier_invoice(task, print_lines=None, cost_scope=None):
+	"""Use the same classification and posting rules as the supplier invoice screen."""
+	from atelier.simple import _create_supplier_invoice
 
-	if not frappe.has_permission("Purchase Invoice", "create"):
-		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	t = frappe.get_doc("Task", task)
+	t.check_permission("read")
 	if not t.atelier_po:
 		frappe.throw(_("لم يُرسل طلب لهذا المورد بعد"))
-	pi = make_purchase_invoice(t.atelier_po)
-	for row in pi.items:
-		row.project = t.project
-	pi.project = t.project
-	pi.insert()
-	pi.submit()
-	return pi.name
+	return _create_supplier_invoice(t.atelier_supplier, t.subject, t.atelier_cost, purchase_order=t.atelier_po,
+		print_lines=print_lines, cost_scope=cost_scope)
 
 
 @frappe.whitelist(methods=["POST"])

@@ -653,6 +653,16 @@ def delete_board_tag(kind, id):
 	return save_board(json.dumps({**cfg, kind: [x for x in cfg[kind] if x["id"] != id]}, ensure_ascii=False))
 
 
+def _materials_pending(so):
+	from atelier import materials
+
+	if so.docstatus != 1 or not api._can("Stock Entry", "create") or not _uses_materials(so):
+		return False
+	if any(i.get("atelier_montage") for i in so.items):
+		return materials._order_materials(so)["status"] in ("pending", "review")
+	return not (so.get("atelier_materials_done") or so.get("atelier_materials_resolution")) and flt(so.per_delivered) >= 100
+
+
 def _uses_materials(so):
 	from atelier import materials
 
@@ -751,9 +761,7 @@ def card(name):
 		"lines": [{**l, "rate": None, "amount": None} for l in _card_lines(so)] if worker else _card_lines(so), "lines_locked": _lines_locked(name),
 		"money": not worker,
 		"correction_docs": api._order_docs(so) if _is_manager() and not worker and so.docstatus < 2 else [],
-		"materials_pending": bool(not cint(so.get("atelier_materials_done")) and _uses_materials(so)
-			and (flt(so.per_delivered) >= 100 or (so.docstatus == 1 and any(i.get("atelier_montage") for i in so.items)))
-			and api._can("Stock Entry", "create")),
+		"materials_pending": _materials_pending(so),
 	}
 
 
@@ -2354,8 +2362,14 @@ def payment_order_field():
 	"""Payment Entry → the order an advance was taken for (used to keep advances on their own order)."""
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-	create_custom_fields({"Payment Entry": [{"fieldname": "atelier_order", "label": "طلب التسبيق", "fieldtype": "Link", "options": "Sales Order",
-		"insert_after": "party_name", "read_only": 1, "module": "Atelier"}]})
+	create_custom_fields({"Payment Entry": [
+		{"fieldname": "atelier_order", "label": "طلب التسبيق", "fieldtype": "Link", "options": "Sales Order",
+			"insert_after": "party_name", "read_only": 1, "module": "Atelier"},
+		{"fieldname": "atelier_receipt_key", "label": "معرّف محاولة التحصيل", "fieldtype": "Data", "unique": 1,
+			"insert_after": "atelier_order", "read_only": 1, "no_copy": 1, "hidden": 1, "module": "Atelier"},
+		{"fieldname": "atelier_receipt_input", "label": "بصمة محاولة التحصيل", "fieldtype": "Data",
+			"insert_after": "atelier_receipt_key", "read_only": 1, "no_copy": 1, "hidden": 1, "module": "Atelier"},
+	]})
 	frappe.db.commit()
 
 
@@ -2436,10 +2450,11 @@ def _cost_manager():
 
 
 def _cost_view(name):
-	from atelier.studio_production import order_costs
+	from atelier.studio_production import order_costs, print_plans
 
 	estimate = frappe.db.get_value("Cost Estimate", {"sales_order": name})
 	so = frappe.get_doc("Sales Order", name)
+	has_print_plan = bool(print_plans(so.items))
 	base = {"production_costs": order_costs(so), "selling_price": None if any(i.atelier_price_pending for i in so.items) else flt(so.net_total),
 		"default_qty": sum(flt(i.qty) for i in so.items) or 1}
 	if not estimate:
@@ -2449,7 +2464,7 @@ def _cost_view(name):
 		"unit_cost": doc.unit_cost, "estimated_margin": doc.estimated_margin, "margin_percent": doc.margin_percent,
 		"missing_count": doc.missing_count,
 		"lines": [{"cost_type": l.cost_type, "description": l.description, "qty": l.qty, "rate": l.rate if l.rate or l.zero_confirmed else None,
-			"amount": l.amount, "source": "montage" if l.rate_source == "Montage" else None} for l in doc.lines]}
+			"amount": l.amount, "superseded": has_print_plan and l.cost_type == "Sous-traitance", "source": "montage" if l.rate_source == "Montage" else None} for l in doc.lines]}
 
 
 @frappe.whitelist()
@@ -2857,7 +2872,9 @@ def supplier_fields():
 
 	create_custom_fields({"Supplier": [{**f, "module": "Atelier"} for f in SUPPLIER_FIELDS],
 		"Purchase Invoice Item": [{"fieldname": "atelier_sales_line", "label": "بند الطباعة", "fieldtype": "Data",
-			"insert_after": "project", "read_only": 1, "no_copy": 0, "module": "Atelier"}]})
+			"insert_after": "project", "read_only": 1, "no_copy": 0, "module": "Atelier"},
+			{"fieldname": "atelier_cost_scope", "label": "تصنيف تكلفة المورد", "fieldtype": "Data",
+				"insert_after": "atelier_sales_line", "read_only": 1, "no_copy": 0, "module": "Atelier"}]})
 	frappe.db.commit()
 
 
@@ -3054,15 +3071,46 @@ def _create_purchase_order(supplier, description, amount, order=None, schedule_d
 
 
 @frappe.whitelist(methods=["POST"])
-def create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None, print_lines=None):
-	return _create_supplier_invoice(supplier, description, amount, account, order, bill_no, due_date, purchase_order, paid, mode, print_lines=print_lines)
+def create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None, print_lines=None, cost_scope=None):
+	return _create_supplier_invoice(supplier, description, amount, account, order, bill_no, due_date, purchase_order, paid, mode, print_lines=print_lines, cost_scope=cost_scope)
 
 
-def _create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None, *, original=None, print_lines=None):
+def _create_supplier_invoice(supplier, description, amount, account=None, order=None, bill_no=None, due_date=None, purchase_order=None, paid=None, mode=None, *, original=None, print_lines=None, cost_scope=None):
 	"""A supplier invoice: from one of its purchase orders, or direct with an expense type."""
 	_need_buying()
 	if not frappe.has_permission("Purchase Invoice", "create"):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+	from atelier import studio_production
+
+	if purchase_order:
+		po = frappe.db.get_value("Purchase Order", purchase_order, ["project", "supplier", "company"], as_dict=True)
+		if not po or po.supplier != supplier or po.company != api._company():
+			frappe.throw(_("أمر الشراء لا يخص هذا المورد أو هذه الشركة."))
+		order = frappe.db.get_value("Sales Order", {"project": po.project}, "name") if po.project else None
+	linked = [r for r in original.items if r.get("atelier_sales_line")] if original else []
+	if linked:
+		order = frappe.db.get_value("Sales Order Item", linked[0].atelier_sales_line, "parent")
+	ids = [r.atelier_sales_line for r in linked] or (frappe.parse_json(print_lines) if print_lines else [])
+	if not isinstance(ids, list) or any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
+		frappe.throw(_("راجع بنود الطباعة المرتبطة."))
+	if original:
+		cost_scope = original.items[0].get("atelier_cost_scope")
+	if ids:
+		if cost_scope == "other":
+			frappe.throw(_("فاتورة الطباعة ومصروف آخر يحتاجان تصنيفًا مستقلاً."))
+		cost_scope = "print"
+	if cost_scope not in (None, "", "print", "other") or (cost_scope == "print" and not ids):
+		frappe.throw(_("اختر بنود الطباعة التي تغطيها الفاتورة."))
+	available = {}
+	if order:
+		if not original:
+			api.lock_order(order)
+		so, rows = studio_production.subcontract_lines(order, lock=bool(ids))
+		if not original and not cost_scope and studio_production.print_plans(so.items):
+			frappe.throw(_("اختر هل هذه فاتورة بنود طباعة أو مصروف آخر لهذا الطلب."))
+		available = {r["id"]: r for r in rows if r["supplier"] == supplier}
+	if not set(ids) <= available.keys():
+		frappe.throw(_("بعض البنود مفوتر أو مسند إلى مورد آخر."))
 	if purchase_order:
 		from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_invoice
 		pi = make_purchase_invoice(purchase_order)
@@ -3075,24 +3123,9 @@ def _create_supplier_invoice(supplier, description, amount, account=None, order=
 	else:
 		if flt(amount) <= 0 or not (description or "").strip():
 			frappe.throw(_("اكتب البيان والمبلغ"))
-		linked = [r for r in original.items if r.get("atelier_sales_line")] if original else []
-		if linked:
-			order = frappe.db.get_value("Sales Order Item", linked[0].atelier_sales_line, "parent")
-		ids = [r.atelier_sales_line for r in linked] or (frappe.parse_json(print_lines) if print_lines else [])
 		line = _external_line(description, amount, order, account)
 		items = [line]
 		if ids:
-			from atelier import studio_production
-
-			if not order or not isinstance(ids, list) or any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
-				frappe.throw(_("راجع بنود الطباعة المرتبطة."))
-			api.lock_order(order)
-			if not frappe.db.has_column("Purchase Invoice Item", "atelier_sales_line"):
-				frappe.throw(_("حدّث قاعدة البيانات قبل ربط فاتورة ببند الطباعة."))
-			so, rows = studio_production.subcontract_lines(order, lock=True)
-			available = {r["id"]: r for r in rows if r["supplier"] == supplier}
-			if not set(ids) <= available.keys():
-				frappe.throw(_("بعض البنود مفوتر أو مسند إلى مورد آخر."))
 			weights = [flt(r.base_net_amount) for r in linked] if linked else [available[i]["amount"] for i in ids]
 			amount_cents = round(flt(amount) * 100)
 			if not sum(weights):
@@ -3108,6 +3141,13 @@ def _create_supplier_invoice(supplier, description, amount, account=None, order=
 				"description": (description + " — " + frappe.utils.strip_html(available[i]["label"]))[:300]} for i, share in zip(ids, shares)]
 		pi = frappe.get_doc({"doctype": "Purchase Invoice", "disable_rounded_total": 1, "supplier": supplier, "company": api._company(), "posting_date": nowdate(),
 			"project": line.get("project"), "items": items})
+	if purchase_order and ids:
+		if len(ids) != 1 or len(pi.items) != 1:
+			frappe.throw(_("اختر بند طباعة واحدًا لفاتورة أمر الشراء. لتوزيع فاتورة على عدة بنود سجّل فاتورة مباشرة."))
+		pi.items[0].atelier_sales_line = ids[0]
+	for item in pi.items:
+		if cost_scope:
+			item.atelier_cost_scope = cost_scope
 	if original:
 		pi.amended_from = original.name
 		pi.posting_date = original.posting_date

@@ -318,9 +318,9 @@ def pack_cycle(item_code):
 	cands = []
 	has_mat = frappe.db.has_column("Sales Order Item", "atelier_material")
 	for so in frappe.get_all("Sales Order", filters={"docstatus": ["<", 2], "creation": [">=", since], "status": ["not in", ["Closed", "Cancelled"]]},
-			fields=["name", "atelier_subject", "atelier_materials_done", *(["atelier_outsourced"] if frappe.db.has_column("Sales Order", "atelier_outsourced") else [])],
+			fields=["name", "atelier_subject", "atelier_materials_done", "atelier_materials_resolution", *(["atelier_outsourced"] if frappe.db.has_column("Sales Order", "atelier_outsourced") else [])],
 			order_by="creation desc", limit=60):
-		if cint(so.get("atelier_materials_done")) or cint(so.get("atelier_outsourced")) or so.name in by_order:
+		if so.get("atelier_materials_resolution") or cint(so.get("atelier_materials_done")) or cint(so.get("atelier_outsourced")) or so.name in by_order:
 			continue
 		lines = frappe.get_all("Sales Order Item", filters={"parent": so.name},
 			fields=["qty", "item_code", "description", "atelier_unit", "atelier_width", "atelier_height", "atelier_pieces",
@@ -481,6 +481,8 @@ def custom_fields():
 			{"fieldname": "atelier_family", "label": "عائلة الوحدة", "fieldtype": "Data", "hidden": 1, "insert_after": "atelier_recipe", "module": "Atelier"},
 			{"fieldname": "atelier_packs", "label": "وحدات الشراء", "fieldtype": "Long Text", "hidden": 1, "insert_after": "atelier_family", "module": "Atelier"}],
 		"Sales Order": [{"fieldname": "atelier_materials_done", "label": "خُصمت المواد", "fieldtype": "Check", "read_only": 1, "insert_after": "atelier_due_time", "module": "Atelier"},
+			{"fieldname": "atelier_materials_resolution", "label": "سبب الإعفاء من الصرف", "fieldtype": "Small Text",
+				"read_only": 1, "no_copy": 1, "insert_after": "atelier_materials_done", "module": "Atelier"},
 			{"fieldname": "atelier_outsourced", "label": "طُبع عند مورد", "fieldtype": "Check", "read_only": 1, "insert_after": "atelier_materials_done", "module": "Atelier"}],
 	})
 
@@ -669,7 +671,7 @@ def _order_materials(so):
 			pick = rolls.get(line.get("atelier_material") or "") or fit[0]  # the roll chosen on the order, else the narrowest that fits
 			need = plan["consumed_m2"] if plan else area * (1 + pick["waste"] / 100)
 			rows.append({"item_code": pick["item_code"], "item_name": pick["item_name"], "uom": "م²", "line": (line.description or line.item_name or "")[:80],
-				"size": line.get("atelier_size") or "", "area": round(area, 3), "waste": pick["waste"],
+				"issue_ref": line.name, "size": line.get("atelier_size") or "", "area": round(area, 3), "waste": pick["waste"],
 				"need": round(need, 3), "montage": bool(plan), "on_hand": pick["on_hand"],
 				"choices": [] if plan else [{k: r[k] for k in ("item_code", "item_name", "on_hand", "waste")} for r in sorted(rolls.values(), key=lambda r: r["width"])]})
 	# lines counted by the sheet / piece and printed here: ask which paper (the user picks; nothing is guessed)
@@ -684,7 +686,7 @@ def _order_materials(so):
 			chosen, per = sheets.get(line.get("atelier_material") or ""), max(1, flt(line.get("atelier_per_sheet")) or 1)
 			need = math.ceil(round(flt(line.qty) / per * (1 + (chosen["waste"] if chosen else 0) / 100), 6)) if chosen else flt(line.qty)
 			rows.append({"item_code": chosen["item_code"] if chosen else "", "item_name": chosen["item_name"] if chosen else "", "uom": chosen["uom"] if chosen else "",
-				"line": (line.description or line.item_name or "")[:80], "size": line.get("atelier_size") or "", "base": flt(line.qty), "per": per,
+				"issue_ref": line.name, "line": (line.description or line.item_name or "")[:80], "size": line.get("atelier_size") or "", "base": flt(line.qty), "per": per,
 				"waste": chosen["waste"] if chosen else 0, "need": need, "on_hand": chosen["on_hand"] if chosen else 0, "ask": 1,
 				"choices": [{k: r[k] for k in ("item_code", "item_name", "on_hand", "waste", "uom")} for r in sheets.values()]})
 	for code, qty in needed.items():
@@ -693,8 +695,9 @@ def _order_materials(so):
 			continue
 		if frappe.db.get_value("UOM", item.stock_uom, "must_be_whole_number"):
 			qty = math.ceil(round(qty, 6))
-		rows.append({"item_code": code, "item_name": item.item_name, "uom": item.stock_uom, "need": round(qty, 3), "on_hand": _on_hand(code, store)})
-	return {"rows": rows, "done": cint(so.get("atelier_materials_done")), "delivered": flt(so.per_delivered) >= 100,
+		rows.append({"issue_ref": "recipe:" + code, "item_code": code, "item_name": item.item_name, "uom": item.stock_uom, "need": round(qty, 3), "on_hand": _on_hand(code, store)})
+	state = material_status(so, rows)
+	return {"rows": rows, **state, "done": state["status"] == "issued", "delivered": flt(so.per_delivered) >= 100,
 		"title": so.get("atelier_subject") or so.name, "outsourced": outsourced}
 
 
@@ -711,14 +714,100 @@ def _sheets(store):
 	return out
 
 
+def _project_issues(so):
+	if not so.project:
+		return {}
+	return dict(frappe.db.sql("""select d.item_code, sum(d.qty) from `tabStock Entry` e
+		join `tabStock Entry Detail` d on d.parent=e.name where e.project=%s
+		and e.docstatus=1 and e.stock_entry_type='Material Issue' group by d.item_code""", so.project))
+
+
+def material_status(so, rows):
+	planned = {}
+	for row in rows:
+		if row.get("plan_ref"):
+			code = row["item_code"]
+			planned[code] = planned.get(code, 0) + row["need"]
+	reason = so.get("atelier_materials_resolution")
+	if reason:
+		status = "exempt"
+	elif so.get("atelier_materials_done"):
+		issued = _project_issues(so) if planned else {}
+		status = "review" if any(flt(issued.get(code)) + 1e-8 < qty for code, qty in planned.items()) else "issued"
+	else:
+		status = "pending" if rows else "none"
+	return {"status": status, "required": bool(planned), "reason": reason,
+		"can_reopen": status == "review" and not issued, "can_resolve": status in ("pending", "review") and bool(planned)}
+
+
 @frappe.whitelist(methods=["POST"])
-def skip_materials(order):
-	"""«لم يُستهلك من المخزون»: close the question for this order without moving the stock."""
+def skip_materials(order, reason=None):
+	"""Record a reviewed no-consumption decision separately from an actual stock issue."""
+	from atelier import simple
+
 	api.lock_order(order)
 	so = frappe.get_doc("Sales Order", order)
 	so.check_permission("write")
-	so.db_set("atelier_materials_done", 1)
+	form = _order_materials(so)
+	if so.docstatus == 2 or form["status"] in ("issued", "exempt"):
+		frappe.throw(_("حالة الطلب لا تسمح بتجاوز صرف المواد."))
+	if form["required"]:
+		simple._manager_only()
+		if _project_issues(so):
+			frappe.throw(_("توجد حركات لهذا الطلب. راجعها قبل أي تسوية."))
+	if not (reason := (reason or "").strip()[:400]):
+		frappe.throw(_("أدخل سبب عدم الصرف."))
+	so.db_set({"atelier_materials_done": 0, "atelier_materials_resolution": reason})
+	simple._log(order, _("سجّل إعفاء من صرف المواد: {0}").format(reason))
 	return True
+
+
+@frappe.whitelist(methods=["POST"])
+def reopen_materials(order, reason):
+	from atelier import simple
+
+	simple._manager_only()
+	api.lock_order(order)
+	so = frappe.get_doc("Sales Order", order)
+	so.check_permission("write")
+	if so.docstatus == 2 or not _order_materials(so)["can_reopen"]:
+		frappe.throw(_("راجع حركات المخزون المرتبطة قبل إعادة فتح الصرف."))
+	if not (reason := (reason or "").strip()[:400]):
+		frappe.throw(_("أدخل سبب إعادة فتح الصرف."))
+	so.db_set("atelier_materials_done", 0)
+	simple._log(order, _("أعاد فتح صرف المواد: {0}").format(reason))
+	return True
+
+
+def _verified_issue(so, submitted):
+	form = _order_materials(so)
+	approved = {r.get("plan_ref") or r["issue_ref"]: r for r in form["rows"]}
+	missing = {r["plan_ref"] for r in form["rows"] if r.get("plan_ref")}
+	seen, totals, available = set(), {}, {}
+	for row in submitted:
+		ref = row.get("plan_ref") or row.get("issue_ref")
+		spec = approved.get(ref)
+		if not spec or ref in seen:
+			frappe.throw(_("يوجد سطر صرف مكرر أو غير معتمد لهذا الطلب. افتح نافذة الصرف مجددًا."))
+		seen.add(ref)
+		code, qty = row.get("item_code"), flt(row.get("qty"))
+		if spec.get("plan_ref"):
+			if spec["plan_invalid"] or code != spec["item_code"] or qty != spec["need"]:
+				frappe.throw(_("تغيّر مونتاج الطلب أو قياس الخامة. راجع البند قبل الصرف."))
+			missing.discard(ref)
+		if not code and spec.get("ask"):
+			continue
+		allowed = next((c for c in spec.get("choices", []) if c["item_code"] == code), None)
+		if not code or (code != spec["item_code"] and not allowed) or not math.isfinite(qty) or qty < 0:
+			frappe.throw(_("تحقق من المادة والكمية المعتمدتين لهذا البند."))
+		on_hand = flt((allowed or spec)["on_hand"])
+		available[code] = min(available.get(code, on_hand), on_hand)
+		totals[code] = totals.get(code, 0) + qty
+	if missing:
+		frappe.throw(_("أكمل جميع مواد المونتاج المعتمدة."))
+	for code, qty in totals.items():
+		if qty - available[code] > 1e-8:
+			frappe.throw(_("ينقص من «{0}» {1} لصرف مواد الطلب.").format(code, round(qty - available[code], 3)))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -730,31 +819,23 @@ def issue_order_materials(order, rows):
 	so.check_permission("write")
 	if so.docstatus == 2:
 		frappe.throw(_("سبق إلغاء هذا الطلب"))
+	if so.get("atelier_materials_resolution"):
+		frappe.throw(_("سُجّل إعفاء من صرف مواد هذا الطلب."))
 	if cint(so.get("atelier_materials_done")):
-		frappe.throw(_("خُصمت مواد هذا الطلب من قبل"))
+		frappe.throw(_("سُجّل إنهاء الصرف سابقًا. راجع حركاته قبل إعادة الصرف."))
 	submitted = frappe.parse_json(rows) or []
+	if not isinstance(submitted, list) or any(not isinstance(row, dict) for row in submitted):
+		frappe.throw(_("راجع مواد الطلب."))
 	if any(line.get("atelier_montage") for line in so.items):
 		if so.docstatus != 1:
 			frappe.throw(_("اعتمد الطلب قبل صرف مونتاجه."))
-		plans = {r["plan_ref"]: r for r in _order_materials(so)["rows"] if r.get("plan_ref")}
-		actual = [r for r in submitted if r.get("plan_ref")]
-		if len(actual) != len(plans) or {r["plan_ref"] for r in actual} != set(plans):
-			frappe.throw(_("تغيّر مونتاج الطلب. افتح نافذة الصرف مجددًا."))
-		totals = {}
-		for r in submitted:
-			if r.get("plan_ref"):
-				p = plans[r["plan_ref"]]
-				if p["plan_invalid"] or p["item_code"] != r.get("item_code") or p["need"] != flt(r.get("qty")):
-					frappe.throw(_("تغيّر مونتاج الطلب أو قياس الخامة. راجع البند قبل الصرف."))
-			code = r.get("item_code")
-			totals[code] = totals.get(code, 0) + max(0, flt(r.get("qty")))
-		for p in plans.values():
-			shortage = totals[p["item_code"]] - p["on_hand"]
-			if shortage > 1e-8:
-				frappe.throw(_("ينقص من «{0}» {1} {2} لصرف مواد الطلب.").format(p["item_name"], round(shortage, 3), p["uom"]))
+		_verified_issue(so, submitted)
 	frappe.db.savepoint("atelier_issue_materials")
 	try:
-		issued = [stock_issue(r["item_code"], r["qty"], order, _("مواد طلب {0}").format(order)) for r in submitted if r.get("item_code") and flt(r.get("qty")) > 0]
+		issued = [stock_issue(r["item_code"], r["qty"], order, _("مواد طلب {0}").format(order))
+			for r in submitted if r.get("item_code") and flt(r.get("qty")) > 0]
+		if not issued:
+			frappe.throw(_("اختر مادة وكمية للصرف."))
 		so.db_set("atelier_materials_done", 1)
 	except Exception:
 		frappe.db.rollback(save_point="atelier_issue_materials")
@@ -792,6 +873,11 @@ def outsource_cost(order, amount, supplier=None, note=None):
 	"""What the supplier charged for this order, added to its cost (type «عند مورد»)."""
 	from atelier import simple
 
+	from atelier.studio_production import print_plans
+
+	so = frappe.get_doc("Sales Order", order)
+	if print_plans(so.items):
+		frappe.throw(_("تُسجَّل تكلفة المورد لهذا الطلب من بنود المونتاج والفواتير المرتبطة بها."))
 	amount = flt(amount)
 	if amount <= 0:
 		frappe.throw(_("اكتب المبلغ"))
@@ -972,35 +1058,34 @@ def profit_report(period="month", start=None, end=None):
 				continue  # already counted from the stock it took
 			else:
 				other[so_name] = other.get(so_name, 0) + flt(l.amount)
-	# Unallocated supplier bills retain the legacy project-level replacement.
-	from atelier import montage
-	from atelier.studio_production import subcontract_bills
+	from atelier.studio_production import print_plans, subcontract_costs, unallocated_bills
 
-	linked_field = frappe.db.has_column("Purchase Invoice Item", "atelier_sales_line")
-	unallocated = "and ifnull(pii.atelier_sales_line, '')=''" if linked_field else ""
-	for proj, amount in frappe.db.sql(f"""select pii.project, sum(pii.base_net_amount) from `tabPurchase Invoice Item` pii
-		join `tabPurchase Invoice` pi on pi.name=pii.parent left join `tabItem` it on it.name=pii.item_code
-		where pi.docstatus=1 and pii.project in %s and ifnull(it.is_stock_item, 0)=0 {unallocated} group by pii.project""", [list(projects) or [""]]):
-		if flt(amount) > 0:
-			sup[projects[proj]] = flt(amount)
+	ink_area = m2.copy()
+	by_order = {}
 	if frappe.db.has_column("Sales Order Item", "atelier_montage"):
-		bills = {}
 		for line in frappe.get_all("Sales Order Item", filters={"parent": ["in", [x.name for x in sos] or [""]],
 			"atelier_montage": ["is", "set"]}, fields=["name", "parent", "atelier_montage"]):
-			plan = montage.read_plan(line.atelier_montage) or {}
-			if (plan.get("execution") or {}).get("mode") != "outside":
-				continue
-			if line.parent not in bills:
-				project = frappe.db.get_value("Sales Order", line.parent, "project")
-				bills[line.parent] = subcontract_bills(project)
-			actual = bills[line.parent].get(line.name)
-			sup[line.parent] = sup.get(line.parent, 0) + (flt(actual.amount) if actual else flt(plan["supplier_fee"]))
-			if line.parent in m2 and plan["kind"] == "roll" and plan["execution"]["source"] == "stock":
-				m2[line.parent] = max(0, m2[line.parent] - plan["stock"][0]["need"])
+			by_order.setdefault(line.parent, []).append(line)
+	for order in sos:
+		plans = print_plans(by_order.get(order.name, []))
+		if not plans:
+			legacy_bills = unallocated_bills(order.project)
+			legacy = sum(flt(r.amount) for r in legacy_bills if r.scope != "other")
+			if extra := sum(flt(r.amount) for r in legacy_bills if r.scope == "other"):
+				other[order.name] = other.get(order.name, 0) + extra
+			if legacy > 0:
+				sup[order.name] = legacy
+			continue
+		charges, extras = subcontract_costs(order.project, plans)
+		sup[order.name] = sum(r["amount"] for r in charges.values()) + sum(r["amount"] for r in extras if r["scope"] != "other")
+		other[order.name] = other.get(order.name, 0) + sum(r["amount"] for r in extras if r["scope"] == "other")
+		for plan in plans.values():
+			if plan["kind"] == "roll" and plan["execution"]["source"] == "stock":
+				ink_area[order.name] = max(0, ink_area.get(order.name, 0) - plan["stock"][0]["need"])
 	rows = []
 	for s in sos:
 		parts = {"materials": round(mat.get(s.name, 0), 2), "supplier": round(sup.get(s.name, 0), 2), "recipes": round(rec.get(s.name, 0), 2),
-			"ink": round(m2.get(s.name, 0) * info["ink_per_m2"], 2), "other": round(other.get(s.name, 0), 2)}
+			"ink": round(ink_area.get(s.name, 0) * info["ink_per_m2"], 2), "other": round(other.get(s.name, 0), 2)}
 		cost = sum(parts.values())
 		sale = flt(s.net_total)
 		rows.append({"order": s.name, "title": s.atelier_subject or s.name, "customer": s.customer_name, "date": str(s.transaction_date), "sale": sale,

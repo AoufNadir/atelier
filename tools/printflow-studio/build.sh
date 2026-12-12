@@ -19,10 +19,12 @@ fi
 python3 - <<'PY'
 from pathlib import Path
 prefix = '/assets/atelier/atelier/printflow-studio'
-for f in [*Path('src/components/montage').glob('*.tsx'), Path('src/components/settings/MachinesSection.tsx')]:
+for f in [*Path('src/components/montage').glob('*.tsx'), Path('src/components/settings/MachinesSection.tsx'),
+          Path('src/components/ds/ErrorState.tsx'), Path('src/components/ds/EmptyState.tsx')]:
     s = f.read_text()
-    for asset in ('empty-montage.svg', 'machine-digital.svg', 'machine-offset.svg', 'texture-grid.svg'):
+    for asset in ('empty-montage.svg', 'machine-digital.svg', 'machine-offset.svg', 'texture-grid.svg', 'texture-halftone.svg'):
         s = s.replace(f'"/{asset}"', f'"{prefix}/{asset}"').replace(f"'/{asset}'", f"'{prefix}/{asset}'")
+        s = s.replace(f'url(/{asset})', f'url({prefix}/{asset})')
     f.write_text(s)
 # The original desktop breakpoints include its sidebar. Here the frame gets
 # the content width after Raqmi has already reserved space for its sidebar.
@@ -215,7 +217,7 @@ p.write_text(s)
 PY
 # The original public folder includes assets for other PrintFlow pages. Only carry the studio's.
 mkdir studio-public
-cp public/{empty-montage,machine-digital,machine-offset,texture-grid}.svg studio-public/
+cp public/{empty-montage,machine-digital,machine-offset,texture-grid,texture-halftone}.svg studio-public/
 ./node_modules/.bin/tsc -b
 ./node_modules/.bin/vite build --config vite.config.mts --outDir dist-studio
 # Build output is replaced only after a successful compile.

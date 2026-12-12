@@ -1,6 +1,7 @@
 """API for the daily app (/atelier). Every read goes through frappe.get_list / permission checks,
 every write creates standard ERPNext documents (no parallel accounting)."""
 
+import hashlib
 import json
 import math
 import re
@@ -967,31 +968,50 @@ def _receive(customer, amount, mode, sales_order=None, order_name=None, *, posti
 
 
 @frappe.whitelist(methods=["POST"])
-def record_payment(customer, amount, mode_of_payment, sales_order=None, reference_no=None, reference_date=None):
-	"""Sales staff take payments without the accounting role that would also show them the books."""
+def record_payment(customer, amount, mode_of_payment, sales_order=None, reference_no=None, reference_date=None, request_id=None):
+	"""Record a receipt; retries of the same attempt return its existing voucher."""
 	from atelier.simple import app_role
 
 	_require_payment_mode(mode_of_payment)
 	amount = _amount(amount)
 	if mode_of_payment == "Cheque" and (not (reference_no or "").strip() or not reference_date):
 		frappe.throw(_("أدخل رقم الصك وتاريخه"))
-	if _can("Payment Entry", "create"):
-		return _with_ref(_record_payment(customer, amount, mode_of_payment, sales_order), reference_no, reference_date)
-	if app_role() != "sales":
-		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
-	if sales_order:
-		frappe.get_doc("Sales Order", sales_order).check_permission("read")
-	# ERPNext checks the Payment Entry role itself, so run as Administrator and keep the seller as the owner.
-	user = frappe.session.user
-	frappe.flags.atelier_seller = user
-	frappe.set_user("Administrator")
-	try:
-		name = _record_payment(customer, amount, mode_of_payment, sales_order)
-		frappe.db.set_value("Payment Entry", name, "owner", user, update_modified=False)
-		return _with_ref(name, reference_no, reference_date)
-	finally:
-		frappe.set_user(user)
-		frappe.flags.atelier_seller = None
+	can_create = _can("Payment Entry", "create")
+	if not can_create:
+		if app_role() != "sales":
+			frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+		if sales_order:
+			frappe.get_doc("Sales Order", sales_order).check_permission("read")
+	key = fingerprint = None
+	if request_id:
+		if not isinstance(request_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}", request_id):
+			frappe.throw(_("معرّف محاولة التحصيل غير صالح."))
+		company = _company()
+		key = hashlib.sha256(f"{company}:{request_id}".encode()).hexdigest()
+		fingerprint = hashlib.sha256(json.dumps([customer, amount, mode_of_payment, sales_order or "",
+			(reference_no or "").strip(), str(reference_date or "")], ensure_ascii=False).encode()).hexdigest()
+		# The connection holds this lock until the request commits or rolls back and closes.
+		if not frappe.flags.in_test:
+			if not frappe.db.sql("select get_lock(%s, 20)", f"atelier-receipt-{key[:40]}")[0][0]:
+				frappe.throw(_("التحصيل قيد التسجيل. أعد المحاولة من النافذة نفسها."))
+			frappe.db.commit()
+		existing = frappe.db.get_value("Payment Entry", {"atelier_receipt_key": key},
+			["name", "atelier_receipt_input", "docstatus", "owner"], as_dict=True)
+		if existing:
+			if not can_create and existing.owner != frappe.session.user:
+				frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+			if existing.atelier_receipt_input != fingerprint or existing.docstatus != 1:
+				frappe.throw(_("استُخدمت محاولة التحصيل سابقًا. راجع الوصل أو افتح تحصيلًا جديدًا."))
+			return existing.name
+
+	def receive():
+		name = _with_ref(_record_payment(customer, amount, mode_of_payment, sales_order), reference_no, reference_date)
+		if key:
+			frappe.db.set_value("Payment Entry", name, {"atelier_receipt_key": key, "atelier_receipt_input": fingerprint},
+				update_modified=False)
+		return name
+
+	return receive() if can_create else _as_cashier(receive)
 
 
 def _as_cashier(fn):
@@ -1438,6 +1458,12 @@ def deliver_order(name, qtys=None):
 		frappe.throw(_("اعتمد الطلب أولًا"))
 	if not _may_deliver():
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+	if any(i.get("atelier_montage") for i in so.items):
+		from atelier.materials import _order_materials
+
+		stock = _order_materials(so)
+		if stock["required"] and stock["status"] in ("pending", "review"):
+			frappe.throw(_("راجع صرف خامات المونتاج قبل تسليم الطلب."))
 	return _elevated(lambda: _make_delivery(so, make_delivery_note, qtys))
 
 
@@ -1657,7 +1683,7 @@ from atelier.simple import reports2, save_email, test_email  # noqa: E402, F401
 from atelier.simple import supplier_buys, forget_supplier_buy, create_purchase_order, create_supplier_invoice, save_supplier, set_supplier_disabled, supplier2, suppliers2  # noqa: E402, F401
 from atelier.simple import money3, pay_supplier, transfer_funds, close_cash, clear_cheque  # noqa: E402, F401
 from atelier.simple import backup_now, rename_fund, reset_link, save_alerts, save_doc_settings, save_profile, save_user, set_mode_account, settings  # noqa: E402, F401
-from atelier.materials import issue_order_materials, order_materials, recipes, save_recipe, add_material, remove_material, stock_count, stock_issue, stock_purchase, update_material, material_ledger, supplier_names, open_pack, set_closed_packs, mark_outsourced, outsource_cost, skip_materials, pack_cycle, close_pack, materials_report, material_detail, profit_report, pricing_info, set_target_margin, supplier_materials, create_material_po
+from atelier.materials import issue_order_materials, order_materials, recipes, save_recipe, add_material, remove_material, stock_count, stock_issue, stock_purchase, update_material, material_ledger, supplier_names, open_pack, set_closed_packs, mark_outsourced, outsource_cost, skip_materials, reopen_materials, pack_cycle, close_pack, materials_report, material_detail, profit_report, pricing_info, set_target_margin, supplier_materials, create_material_po
 from atelier.quotes import card_quote
 from atelier.simple import save_list, add_fund, add_mode, remove_fund, remove_mode, card_cost, save_card_cost, cancel_opening, opening_balances, save_opening, save_units, add_customer_log, customer_credit, merge_customers, save_customer2, save_customer_tags, set_customer_disabled  # noqa: E402, F401
 from atelier.simple import customer2, customers2, reorder_card, set_customer_extra  # noqa: E402, F401
@@ -1725,3 +1751,5 @@ def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, m
 		_amount(tva_rate), purchase_order)
 
 from atelier.studio_production import save_studio_press, recommend_studio_media, unbilled_print_lines  # noqa: E402, F401
+
+from atelier.workshop_audit import workshop_audit  # noqa: E402, F401

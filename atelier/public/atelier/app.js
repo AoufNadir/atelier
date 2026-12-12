@@ -56,6 +56,18 @@ function serverMessage(data) {
   return data.exception ? String(data.exception).split(":").slice(1).join(":").trim() || t("error_load") : t("error_load");
 }
 
+function receiptAttempt() {
+  let previous, id;
+  return args => {
+    const signature = JSON.stringify(args);
+    if (signature !== previous) {
+      previous = signature;
+      id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+    }
+    return { ...args, request_id: id };
+  };
+}
+
 async function call(method, args = {}, post = false) {
   const headers = { Accept: "application/json" };
   let url = `/api/method/atelier.api.${method}`;
@@ -717,6 +729,7 @@ const PaymentSheet = {
       return ask("تأكيد تعديل الدفعة\nسيُعكس القيد السابق وتُسجّل الدفعة المصحّحة في تاريخه.", { ok: "تأكيد التعديل",
         comparison: { reference: old.name, subject: sameCustomer.value ? old.customer.customer_name : "", rows } });
     }
+    const paymentAttempt = receiptAttempt();
     async function save() {
       attempted.value = true; error.value = null;
       if (saving.value || loading.value || receipt.value || (editing && !original.value) || Object.values(errs.value).some(Boolean)) return;
@@ -726,7 +739,7 @@ const PaymentSheet = {
       saving.value = true;
       try {
         if (editing && !(await confirmCorrection(args))) return;
-        const name = await call(editing ? "correct_customer_payment" : "record_payment", editing ? { ...args, name: original.value.name } : args, true);
+        const name = await call(editing ? "correct_customer_payment" : "record_payment", editing ? { ...args, name: original.value.name } : paymentAttempt(args), true);
         if (name) receipt.value = { name, ...submitted };
         state.rev++;
       } catch (e) { error.value = e.message; }
@@ -2404,11 +2417,11 @@ const CostSection = {
     const costTypes = computed(() => state.boot.lists.cost_types);
     const typeOptions = (l) => (costTypes.value.some((c) => c.value === l.cost_type) ? costTypes.value : [...costTypes.value, { value: l.cost_type, label: l.cost_type }]);
     const isMaterial = (l) => l.cost_type === "Matière" || costTypes.value.some((c) => c.value === l.cost_type && c.material);
-    const amount = (l) => (+l.qty || 0) * (moneyValue(l.rate) || 0) * (isMaterial(l) && l.source !== "montage" ? 1 + (+d.value.waste_percent || 0) / 100 : 1);
+    const amount = (l) => l.superseded ? 0 : (+l.qty || 0) * (moneyValue(l.rate) || 0) * (isMaterial(l) && l.source !== "montage" ? 1 + (+d.value.waste_percent || 0) / 100 : 1);
     const total = computed(() => d.value.lines.reduce((sum, l) => sum + amount(l), 0)
       + (d.value.production_costs || []).reduce((sum, l) => sum + (l.amount || 0), 0));
     const unit = computed(() => (+d.value.qty ? total.value / +d.value.qty : 0));
-    const missing = computed(() => d.value.lines.filter((l) => l.description.trim() && (l.rate === "" || l.rate === null)).length
+    const missing = computed(() => d.value.lines.filter((l) => !l.superseded && l.description.trim() && (l.rate === "" || l.rate === null)).length
       + (d.value.production_costs || []).filter((l) => l.amount === null).length);
     const profit = computed(() => (missing.value || d.value.selling_price === null ? null : d.value.selling_price - total.value));
     const margin = computed(() => (d.value.selling_price && profit.value !== null ? Math.round(profit.value / d.value.selling_price * 100) : null));
@@ -2439,7 +2452,7 @@ const CostSection = {
           <ListPicker v-model="l.cost_type" :list="typeOptions(l)" list-key="cost_types" value-key="value" label-key="label" noun="نوع" title="أنواع التكلفة"/>
           <input class="input" v-model="l.description" aria-label="البند" placeholder="البند، مثل: ورق 350غ">
           <input class="input num" inputmode="decimal" v-model="l.qty" aria-label="الكمية" placeholder="الكمية">
-          <input data-amount inputmode="text" class="input num" v-model="l.rate" aria-label="سعر الوحدة" placeholder="السعر">
+          <input data-amount inputmode="text" class="input num" v-model="l.rate" aria-label="سعر الوحدة" placeholder="السعر" :title="l.superseded ? 'تقدير سابق، تُحتسب تكلفة بنود الطباعة المعتمدة' : undefined">
           <button type="button" class="cl-btn icon ghost" :aria-label="'حذف ' + (l.description || 'البند')" @click="d.lines.splice(i, 1)">×</button>
         </div>
         <div class="cost-opts"><label><span class="m">الكمية المنتجة</span><input class="input num" inputmode="decimal" v-model="d.qty"></label>
@@ -4881,7 +4894,7 @@ const SuppliersPage = {
       const base = { kind: "inv", description: "", amount: "", account: d.value.last_account || "", order: "", bill_no: "", due_date: "", date: todayISO(), tva: 0, paid: "", pay_mode: "", purchase_order: null, receive: null, pick_account: false, print_lines: [] };
       if (po && po.stock) { loadMats();  // receiving goods ordered: the order's lines, what is still to arrive
         form.value = { ...base, mode: "mat", receive: po.name, lines: po.lines.filter((l) => l.left > 0).map((l) => ({ item_code: l.item_code, q: l.item_name, n: l.left, price: l.rate, po_detail: l.po_detail, ordered: l.ordered, left: l.left, uom_fixed: l.uom, create: null })) }; return; }
-      if (po) { form.value = { ...base, mode: "svc", description: po.what, amount: po.grand_total, purchase_order: po.name }; return; }
+      if (po) { form.value = { ...base, mode: "svc", description: po.what, amount: po.grand_total, purchase_order: po.name, order: po.order_name || "" }; return; }
       const mode = d.value.last_kind || "mat"; if (mode === "mat") loadMats();
       form.value = { ...base, mode, lines: [newLine()] };
     };
@@ -4898,13 +4911,13 @@ const SuppliersPage = {
     const invoicePrintLines = ref([]);
     const printOrder = computed(() => {
       const f = form.value;
-      return f?.kind === "inv" && f.mode === "svc" && !f.original && !f.purchase_order ? f.order : "";
+      return f?.kind === "inv" && f.mode === "svc" && !f.original ? f.order : "";
     });
     watch(printOrder, async (order, _, cleanup) => {
       let current = true;
       cleanup(() => { current = false; });
       invoicePrintLines.value = [];
-      if (form.value?.kind === "inv") form.value.print_lines = [];
+      if (form.value?.kind === "inv" && !form.value.original) { form.value.print_lines = []; form.value.cost_scope = ""; }
       if (!order) return;
       try {
         const rows = await call("unbilled_print_lines", { order, supplier: d.value.name });
@@ -4914,13 +4927,14 @@ const SuppliersPage = {
     const saveInvoice = () => run("inv", async () => {
       const name = d.value.name, f = form.value, paid = payAmount.value;
       if (paid < 0 || paid > invTotal.value + 0.005) throw new Error("المبلغ المدفوع غير صالح");
+      if (f.cost_scope === "print" && !f.print_lines?.length) throw new Error("اختر بنود الطباعة التي تغطيها الفاتورة");
       if (paid > 0 && !validMode(f.pay_mode)) throw new Error("اختر طريقة الدفع");
       const args = { supplier: name, bill_no: f.bill_no, paid: cents(paid), mode: paid > 0 ? f.pay_mode : null,
         due_date: invTotal.value - paid > 0.005 ? f.due_date || null : null };
       if (f.mode === "mat") {
         checkLines(f);
         await savePurchase(f, "purchase_bill", { ...args, lines: payload(f), posting_date: f.date || null, tva_rate: +f.tva || 0, purchase_order: f.receive });
-      } else await savePurchase(f, "create_supplier_invoice", { ...args, description: f.description, amount: cents(moneyValue(f.amount)), account: f.account || null, order: f.order || null, purchase_order: f.purchase_order, print_lines: f.print_lines?.length ? JSON.stringify(f.print_lines) : null });
+      } else await savePurchase(f, "create_supplier_invoice", { ...args, description: f.description, amount: cents(moneyValue(f.amount)), account: f.account || null, order: f.order || null, purchase_order: f.purchase_order, print_lines: f.print_lines?.length ? JSON.stringify(f.print_lines) : null, cost_scope: f.cost_scope || null });
       await refreshPurchases(name, f, "invoices");
     }, form.value.original ? "حُفظ تعديل الفاتورة" : "سُجّلت فاتورة المورد");
     const cancelPurchase = async (row) => {
@@ -5238,15 +5252,19 @@ const SuppliersPage = {
               <label class="cl-fgroup"><span>البيان *</span><BuyField v-model="form.description" :supplier="d.name" autofocus @pick="usedBuy($event); usedBuyAccount($event)" /></label>
               <label class="cl-fgroup"><span>المبلغ *</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.amount"><span class="pay-currency" aria-hidden="true">دج</span></div></label>
               <label class="cl-fgroup"><span>لأي طلب (اختياري)</span><select class="input" v-model="form.order" :disabled="form.allocated_print"><option value="">بدون طلب</option><option v-for="o in customerOrders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
-              <fieldset v-if="invoicePrintLines.length" class="cl-fgroup">
-                <legend>بنود الطباعة التي تغطيها الفاتورة</legend>
-                <label v-for="line in invoicePrintLines" :key="line.id"><input type="checkbox" v-model="form.print_lines" :value="line.id"> {{ line.label }}</label>
-              </fieldset>
             </template>
             <template v-else>
               <div class="cl-fgroup"><span>أمر الشراء</span><span class="muted">{{ form.description }}<template v-if="!form.original"> · {{ money(form.amount) }}</template></span></div>
               <label v-if="form.original" class="cl-fgroup"><span>المبلغ *</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.amount" :readonly="form.price_locked"><span class="pay-currency" aria-hidden="true">دج</span></div></label>
             </template>
+              <label v-if="form.order && !form.original" class="cl-fgroup"><span>نوع تكلفة المورد</span>
+                <select class="input" v-model="form.cost_scope" @change="form.print_lines=[]"><option value="">اختر نوع التكلفة</option><option value="print">فاتورة بنود طباعة</option><option value="other">مصروف آخر للطلب</option></select>
+              </label>
+              <p v-if="form.cost_scope==='print' && !invoicePrintLines.length" class="muted">لا توجد بنود طباعة مفتوحة لهذا المورد في الطلب.</p>
+              <fieldset v-if="form.cost_scope==='print' && invoicePrintLines.length" class="cl-fgroup">
+                <legend>بنود الطباعة التي تغطيها الفاتورة</legend>
+                <label v-for="line in invoicePrintLines" :key="line.id"><input type="checkbox" v-model="form.print_lines" :value="line.id" :disabled="form.purchase_order && form.print_lines.length>0 && !form.print_lines.includes(line.id)"> {{ line.label }}</label>
+              </fieldset>
             <label class="cl-fgroup"><span>رقم فاتورة المورد</span><input class="input" v-model="form.bill_no" dir="ltr" :autofocus="!!form.purchase_order"></label>
             <div v-if="!form.purchase_order && d.accounts.length" class="cl-fgroup"><span>يُحسب في التقارير تحت</span>
               <select v-if="form.pick_account" class="input" v-model="form.account"><option value="">المصاريف العامة</option><option v-for="a in d.accounts" :key="a.name" :value="a.name">{{ a.account_name }}</option></select>
@@ -7579,6 +7597,7 @@ const CollectSheet = {
     const canChooseMethod = computed(() => !problem.value && got.value > 0);
     const close = () => { if (!busy.value) state.sheet = null; };
     onMounted(() => amountInput.value?.focus());
+    const paymentAttempt = receiptAttempt();
     const save = async () => {
       if (busy.value || debtOnly.value) return;
       attempted.value = true;
@@ -7588,8 +7607,8 @@ const CollectSheet = {
       const paid = got.value, balance = remaining.value;
       busy.value = true;
       try {
-        await call("record_payment", { customer: o.customer, amount: paid, mode_of_payment: mode.value, sales_order: o.order,
-          ...(mode.value === "Cheque" ? { reference_no: cheque.number.trim(), reference_date: cheque.date } : {}) }, true);
+        await call("record_payment", paymentAttempt({ customer: o.customer, amount: paid, mode_of_payment: mode.value, sales_order: o.order,
+          ...(mode.value === "Cheque" ? { reference_no: cheque.number.trim(), reference_date: cheque.date } : {}) }), true);
         toast(balance > 0 ? `سُجّل التحصيل — يبقى على العميل ${money(balance)}` : "سُجّل التحصيل — خالص");
         state.rev++;
         state.sheet = null;
@@ -7848,8 +7867,8 @@ function afterColumnEnter(c, col, canCost, cols) {
 async function offerMaterials(order, sub = false) {
   try {
     const m = await call("order_materials", { order });
-    if (!m.rows.length || m.done) return;
-    const sheet = { type: "materials", sub, order, title: m.title, rows: m.rows.map((r) => ({ ...r, qty: r.plan_ref ? r.need : r.ask && !r.item_code ? "" : +Math.min(r.need, r.on_hand).toFixed(3) })) };
+    if (!m.rows.length || ["issued", "exempt"].includes(m.status)) return;
+    const sheet = { type: "materials", sub, order, title: m.title, status: m.status, required: m.required, canReopen: m.can_reopen, rows: m.rows.map((r) => ({ ...r, qty: r.plan_ref ? r.need : r.ask && !r.item_code ? "" : +Math.min(r.need, r.on_hand).toFixed(3) })) };
     if (sub) state.subsheet = sheet;
     else showSheet(sheet);
   } catch (e) { if (sub) toast(e.message, "error"); }
@@ -7897,18 +7916,31 @@ const MaterialsSheet = {
     const plans = computed(() => rows.value.filter((r) => r.plan_ref));
     const planShort = (r) => r.plan_invalid || rows.value.filter((x) => x.item_code === r.item_code).reduce((sum, x) => sum + (+x.qty || 0), 0) - r.on_hand > 1e-8;
     const ready = computed(() => !plans.value.some(planShort) && rows.value.some((r) => r.item_code && +r.qty > 0));
-    const skip = async () => { busy.value = true; try { await call("skip_materials", { order: props.opts.order }, true); toast("لن يُسأل عن مواد هذا الطلب"); close(); } catch (e) { err.value = e.message; } finally { busy.value = false; } };
+    const resolution = ref(""), reason = ref("");
+    const canResolve = !props.opts.required || state.boot.role === "manager";
+    async function resolve() {
+      if (busy.value || !reason.value.trim()) return;
+      busy.value = true; err.value = null;
+      try {
+        const reopen = resolution.value === "reopen";
+        await call(reopen ? "reopen_materials" : "skip_materials", { order: props.opts.order, reason: reason.value.trim() }, true);
+        toast(reopen ? "أُعيد فتح صرف المواد" : "سُجّل سبب الإعفاء من الصرف");
+        state.rev++; close();
+      } catch (e) { err.value = e.message; } finally { busy.value = false; }
+    }
     const left = (r) => +(r.on_hand - (+r.qty || 0)).toFixed(3);
     const submit = async () => {
+      if (busy.value || resolution.value || props.opts.status === "review" || !ready.value) return;
       busy.value = true; err.value = null;
       try { await call("issue_order_materials", { order: props.opts.order, rows: JSON.stringify(rows.value) }, true); toast("خُصمت المواد من المخزون"); state.rev++; close(); }
       catch (e) { err.value = e.message; } finally { busy.value = false; }
     };
-    return { rows, busy, err, close, short, planShort, submit, uom, choose, left, num, setPer, ready, skip, dialog, keepDialogFocus, opts: props.opts };
+    return { rows, busy, err, close, short, planShort, submit, uom, choose, left, num, setPer, ready, resolution, reason, canResolve, resolve, dialog, keepDialogFocus, opts: props.opts };
   },
   template: `
   <div ref="dialog" tabindex="-1" class="overlay" @keydown.tab="keepDialogFocus" @keydown.esc.stop="!busy && close()" @click.self="!busy && close()" role="dialog" aria-modal="true" aria-labelledby="materials-title"><form class="sheet form2 aligned-form dialog-surface mt-sheet" @submit.prevent="submit"><div class="sh-head"><span class="pay-icon"><Icon name="box" :size="19"/></span><div><h2 id="materials-title">مواد هذا الطلب</h2><span v-if="opts.title" class="muted">{{ opts.title }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="close"><Icon name="x" :size="18"/></button></div>
     <div v-if="err" class="alert error">{{ err }}</div>
+    <p v-if="opts.status==='review'" class="alert">حركات المخزون تحتاج مراجعة. يمكن إعادة فتح الصرف إذا لم تُسجّل أي حركة للطلب.</p>
     <div v-for="(r, k) in rows" :key="k" class="mt-line">
       <div class="mt-what"><b>{{ r.line || r.item_name }}</b><span class="muted">{{ r.plan_ref ? r.draw_length ? 'حسب المونتاج · سحب ' + num(r.draw_length) + ' م' : 'حسب المونتاج' : r.area ? (r.size ? r.size + ' · ' : '') + num(r.area) + ' م²' + (r.waste ? ' + تالف ' + num(r.waste) + '%' : '') : r.ask ? num(r.base) + ' قطعة' + (+r.per > 1 ? ' ÷ ' + r.per + ' في الورقة' : '') : 'من وصفة الخدمة' }}</span>
         <label v-if="r.ask && r.item_code" class="mt-per">في كل ورقة <input class="input" inputmode="numeric" :value="r.per" aria-label="كم قطعة في الورقة" @input="setPer(r, $event.target.value)"></label></div>
@@ -7916,8 +7948,14 @@ const MaterialsSheet = {
       <span v-else class="mt-mat">{{ r.item_name }}</span>
       <label class="mt-q"><input class="input num" inputmode="decimal" v-model="r.qty" :readonly="!!r.plan_ref" :aria-label="'كمية ' + r.item_name"><span>{{ uom(r.uom) }}</span></label>
       <span v-if="r.item_code" class="muted mt-left" :class="{'bd-late': short(r) || left(r) < 0 || (r.plan_ref && planShort(r))}">{{ r.plan_invalid ? 'راجع خامة المونتاج في البند' : left(r) < 0 || (r.plan_ref && planShort(r)) ? 'المتاح لا يكفي · ' + num(r.on_hand) : 'يبقى ' + num(left(r)) }}</span></div>
-    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !ready">خصم المواد</button><button type="button" class="cl-btn" :disabled="busy" @click="close">لاحقًا</button><span class="spacer"></span>
-      <button type="button" class="cl-link" :disabled="busy" aria-label="لم يُستهلك من المخزون" @click="skip"><span class="mt-skip-full">لم يُستهلك من المخزون</span><span class="mt-skip-short" aria-hidden="true">بلا خصم</span></button></div>
+    <label v-if="resolution" class="field"><span>سبب {{ resolution==='reopen' ? 'إعادة فتح الصرف' : 'الإعفاء من الصرف' }}</span><input v-model="reason" maxlength="400" class="input"></label>
+    <div class="sh-foot btn-row">
+      <button v-if="resolution" type="button" class="cl-btn primary" :disabled="busy || !reason.trim()" @click="resolve">تأكيد</button>
+      <button v-else-if="opts.status!=='review'" type="submit" class="cl-btn primary" :disabled="busy || !ready">خصم المواد</button>
+      <button type="button" class="cl-btn" :disabled="busy" @click="close">لاحقًا</button><span class="spacer"></span>
+      <button v-if="!resolution && opts.canReopen && canResolve" type="button" class="cl-link" :disabled="busy" @click="resolution='reopen'">إعادة فتح الصرف</button>
+      <button v-if="!resolution && canResolve && (opts.status!=='review' || opts.canReopen)" type="button" class="cl-link" :disabled="busy" @click="resolution='exempt'">تسجيل إعفاء من الصرف</button>
+    </div>
   </form></div>`,
 };
 const RecipesCard = {
