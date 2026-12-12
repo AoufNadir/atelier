@@ -4,6 +4,18 @@ const studio = "/assets/atelier/atelier/printflow-studio/index.html";
 const assetVersion = new URL(import.meta.url).searchParams.get("v");
 const origin = location.origin;
 const sameSize = (a, b) => [a.width_mm, a.height_mm].sort((x, y) => x - y).join() === [b.width_mm, b.height_mm].sort((x, y) => x - y).join();
+const pressPresets = {
+  digital: [{ name: "Xerox Versant 180" }, { name: "Xerox PrimeLink" }, { name: "Canon imagePRESS" }],
+  offset: [{ name: "Heidelberg SM 52" }, { name: "Ryobi 2 لون" }],
+  roll: [
+    { name: "Galaxy 1.6m", width_mm: 1600 }, { name: "Galaxy 3.2m", width_mm: 3100 },
+    { name: "Roland 1.6m", width_mm: 1600 }, { name: "Audley 1.8m", width_mm: 1800 },
+  ],
+};
+const pressImage = kind => new URL(
+  kind === "digital" ? "./printflow-studio/machine-digital.svg" : "./printflow-studio/machine-offset.svg",
+  import.meta.url,
+).href;
 
 // The frame runs the original PrintFlow editor, worker and PDF exporter.
 export function makeMontagePage({ Icon, call, num, money, date, draft }) {
@@ -13,7 +25,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
     emits: ["close"],
     setup(props, { emit }) {
       const frame = ref(null), mediaSlot = shallowRef(null), data = ref(null), error = ref(""), busy = ref(false);
-      const machineEdit = ref(null), result = ref(null), booklet = ref(false);
+      const machineEdit = ref(null), pressPicker = ref(null), result = ref(null), booklet = ref(false);
       const selected = ref(props.context?.input?.item_code || "");
       const cover = ref(props.context?.input?.cover_code || "");
       const input = props.context?.input || {}, prior = input.execution || {};
@@ -32,6 +44,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       const catalog = computed(() => data.value?.media || []);
       const presses = computed(() => (data.value?.presses || []).filter(p => p.kind === tech.value && (!calculator || p.id === "roll")));
       const press = computed(() => presses.value.find(p => p.id === pressId.value));
+      const presets = computed(() => pressPresets[tech.value] || []);
       const vendorMedia = computed(() => mode.value === "outside" && source.value === "supplier");
       const choices = computed(() => catalog.value.filter(item => {
         if (tech.value === "roll" ? item.kind !== "roll" : item.kind !== "sheet") return false;
@@ -115,8 +128,24 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       watch([basis, rate, cover], () => { result.value = null; });
       watch(tech, () => { machineEdit.value = null; cover.value = ""; });
       function chooseMode(v) { mode.value = v; machineEdit.value = null; }
+      function closePressPicker(restoreFocus = false) {
+        if (!pressPicker.value?.open) return;
+        pressPicker.value.open = false;
+        if (restoreFocus) pressPicker.value.querySelector("summary")?.focus();
+      }
+      function choosePress(id) {
+        pressId.value = id;
+        machineEdit.value = null;
+        closePressPicker(true);
+      }
       function editPress(add) {
+        closePressPicker();
         machineEdit.value = add ? { name: "", kind: tech.value, width_mm: "", height_mm: "" } : { ...press.value };
+      }
+      function applyPressPreset(preset) {
+        Object.assign(machineEdit.value, {
+          preset: preset.name, name: preset.name, width_mm: preset.width_mm || "", height_mm: "",
+        });
       }
       function useMedium(code, state = null) {
         if (selected.value !== code) {
@@ -297,6 +326,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       return {
         frame, data, selected, cover, covers, medium, choices, listed, src, error, busy, booklet, result, canOffer,
         load, mode, chooseMode, tech, pressId, presses, press, source, supplier, suppliers, basis, rate, dim, job,
+        calculator, presets, pressImage, pressPicker, choosePress, closePressPicker, applyPressPreset,
         u, scale, display, setUnit, vendorMedia, ready, running, comparison, comparing, compareError,
         compareOptions, chooseMedium, editPress, machineEdit, saveMachine, useResult, num, money, date,
         mediaSlot, mediaTitle, showMedia, plannedMedia, stockRows, suggested, picked, dimensions, sizeLimit,
@@ -319,8 +349,29 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <label class="cl-fgroup"><span>مكان التنفيذ</span><select class="input" :value="mode" @change="chooseMode($event.target.value)" :disabled="busy || context?.target==='calculator'"><option value="">اختر مكان التنفيذ</option><option value="inside">داخل المطبعة</option><option value="outside" :disabled="!boot.can.finance && mode!=='outside'">عند مورد</option></select></label>
           <label v-if="mode" class="cl-fgroup"><span>تقنية الطباعة</span><select class="input" v-model="tech" :disabled="busy"><option value="">اختر التقنية</option><option v-if="context?.kind!=='sheet'" value="roll">طباعة كبيرة · رولو</option><option v-if="context?.kind!=='roll'" value="digital">رقمية</option><option v-if="context?.kind!=='roll'" value="offset">أوفست</option></select></label>
           <template v-if="mode==='inside' && tech">
-            <label class="cl-fgroup"><span>الماكينة</span><select class="input" v-model="pressId" :disabled="busy || !presses.length"><option value="">{{ presses.length ? 'اختر ماكينة' : 'لا توجد ماكينة مسجّلة' }}</option><option v-for="p in presses" :value="p.id">{{ p.name }} · حتى {{ sizeLimit(p) }}</option></select></label>
-            <button v-if="boot.role==='manager' && presses.length" class="cl-btn" type="button" @click="editPress(!press)">{{ press ? 'إعداد الماكينة' : 'إضافة ماكينة' }}</button>
+            <div class="cl-fgroup pf-press-field">
+              <span>الماكينة</span>
+              <details v-if="presses.length" :key="tech" ref="pressPicker" class="pf-press-picker"
+                @keydown.esc.stop.prevent="closePressPicker(true)"
+                @focusout="!$event.currentTarget.contains($event.relatedTarget) && closePressPicker()">
+                <summary class="cl-btn pf-press-choice" :aria-label="press ? 'اختيار الماكينة، المختارة ' + press.name : 'اختيار الماكينة'">
+                  <img v-if="press" :src="pressImage(tech)" alt="">
+                  <span v-if="press"><bdi>{{ press.name }}</bdi><small>حتى {{ sizeLimit(press) }}</small></span>
+                  <span v-else>اختر ماكينة</span>
+                </summary>
+                <ul class="pf-press-options" aria-label="الماكينات المسجّلة">
+                  <li v-for="p in presses" :key="p.id">
+                    <button class="cl-btn pf-press-choice" type="button" :disabled="busy" :aria-pressed="p.id===pressId" @click="choosePress(p.id)">
+                      <img :src="pressImage(p.kind)" alt="">
+                      <span><bdi>{{ p.name }}</bdi><small>حتى {{ sizeLimit(p) }}</small></span>
+                    </button>
+                  </li>
+                </ul>
+              </details>
+              <button v-else class="cl-btn" type="button" disabled>لا توجد ماكينة مسجّلة</button>
+            </div>
+            <button v-if="boot.role==='manager' && press" class="cl-btn" type="button" :disabled="busy" @click="editPress(false)">إعداد الماكينة</button>
+            <button v-if="boot.role==='manager' && presses.length && !calculator" class="cl-btn" type="button" :disabled="busy" @click="editPress(true)">إضافة ماكينة</button>
           </template>
           <template v-if="mode==='outside' && tech">
             <label class="cl-fgroup"><span>المورد</span><select class="input" v-model="supplier" :disabled="busy"><option value="">اختر المورد</option><option v-for="s in suppliers" :value="s.name">{{ s.supplier_name }}</option></select></label>
@@ -330,7 +381,17 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           </template>
         </div>
         <form v-if="machineEdit" class="pf-press" @submit.prevent="saveMachine" @keydown.esc.stop.prevent="machineEdit=null">
-          <strong>إعداد الماكينة</strong><div class="pf-fields">
+          <h2>{{ machineEdit.id ? 'إعداد الماكينة' : 'إضافة ماكينة' }}</h2>
+          <template v-if="!machineEdit.id">
+            <p class="muted">اختر نموذجًا أو أدخل اسم ماكينة أخرى. راجع أقصى مقاس تقبله ماكينتك قبل الحفظ.</p>
+            <div class="pf-press-presets" role="group" aria-label="نماذج الماكينات">
+              <button v-for="preset in presets" :key="preset.name" type="button" class="cl-btn pf-press-choice"
+                :aria-pressed="machineEdit.preset===preset.name" :disabled="busy" @click="applyPressPreset(preset)">
+                <img :src="pressImage(tech)" alt=""><bdi>{{ preset.name }}</bdi>
+              </button>
+            </div>
+          </template>
+          <div class="pf-fields">
           <label class="cl-fgroup"><span>الاسم</span><input required class="input" v-model.trim="machineEdit.name"></label>
           <label class="cl-fgroup"><span>أقصى عرض (مم)</span><input required class="input" type="number" min="1" max="10000" step="any" v-model.number="machineEdit.width_mm"></label>
           <label v-if="machineEdit.kind!=='roll'" class="cl-fgroup"><span>أقصى طول (مم)</span><input required class="input" type="number" min="1" max="10000" step="any" v-model.number="machineEdit.height_mm"></label></div>
