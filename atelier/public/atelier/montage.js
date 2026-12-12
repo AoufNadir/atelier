@@ -365,7 +365,21 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         <div :key="running && medium ? 'actions-for-' + selected : 'actions-idle'" class="pf-actions" data-studio-actions></div>
         <button v-if="context" type="button" class="cl-btn" @click="$emit('close')">{{ context.back }}</button>
       </header>
+      <div class="pf-desk">
+      <div class="pf-form">
       <div class="pf-setup" v-if="data && !context?.readOnly">
+        <template v-if="!running">
+          <h2>مقاس القطعة النهائية</h2>
+          <p class="muted">أدخل مقاس قطعة واحدة بعد القص وعدد النسخ المطلوبة.</p>
+              <div v-if="!running" class="pf-measures">
+                <label v-for="k in ['width','height']" :key="k">
+                  <span>{{ k==='width' ? 'عرض القطعة' : 'طول القطعة' }} ({{ u }})</span>
+                  <input class="input" type="number" min="0" step="any" :value="display(job[k])" @input="job[k]=+$event.target.value*scale">
+                </label>
+                <label><span>الكمية</span><input class="input" type="number" min="1" step="1" v-model.number="job.qty"></label>
+              </div>
+          <h2>إعداد الطباعة</h2>
+        </template>
         <div v-if="running" class="pf-summary">
           <strong>{{ mode==='inside'?'داخل المطبعة':'عند المورد' }}</strong>
           <span>{{ {roll:'رولو',digital:'رقمية',offset:'أوفست'}[tech] }}</span>
@@ -376,7 +390,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <div class="pf-line"><strong>مكان التنفيذ</strong><div class="pf-switch">
             <button v-for="(label,k) in {inside:'داخل المطبعة',outside:'عند مورد'}" type="button" :aria-pressed="mode===k" @click="chooseMode(k)" :disabled="busy || calculator || (k==='outside' && !boot.can.finance)">{{label}}</button>
           </div></div>
-          <div v-if="mode" class="pf-line"><strong>تقنية الطباعة</strong><div class="pf-switch">
+          <div class="pf-line"><strong>تقنية الطباعة</strong><div class="pf-switch">
             <button v-for="(label,k) in {digital:'رقمية',offset:'أوفست',roll:'رولو'}" v-show="!context?.kind || (context.kind==='roll')===(k==='roll')" type="button" :disabled="busy" :aria-pressed="tech===k" @click="tech=k">{{label}}</button>
           </div></div>
           <template v-if="mode==='inside' && tech">
@@ -402,10 +416,12 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
               </details>
               <button v-else class="cl-btn" type="button" disabled>لا توجد ماكينة مسجّلة</button>
             </div>
+            <details v-if="boot.role==='manager' && presses.length" class="pf-admin"><summary>إدارة الماكينات</summary>
             <button v-if="boot.role==='manager' && press" class="cl-btn" type="button" :disabled="busy" @click="editPress(false)">تعديل الماكينة</button>
             <button v-if="boot.role==='manager' && press && press.id!=='roll' && !press.archived" class="cl-btn" type="button" :disabled="busy" @click="manage('archive')">تعطيل الماكينة</button>
             <button v-if="boot.role==='manager' && press && press.id!=='roll' && !press.archived" class="cl-btn" type="button" :disabled="busy" @click="manage('remove')">حذف الماكينة</button>
             <button v-if="boot.role==='manager' && presses.length && !calculator" class="cl-btn" type="button" :disabled="busy" @click="editPress(true)">إضافة ماكينة</button>
+            </details>
           </template>
           <template v-if="mode==='outside' && tech">
             <label class="cl-fgroup"><span>المورد</span><select class="input" v-model="supplier" :disabled="busy"><option value="">اختر المورد</option><option v-for="s in suppliers" :value="s.name">{{ s.supplier_name }}</option></select></label>
@@ -448,7 +464,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         <template v-else-if="mode==='inside' && !presses.length">
           <h2>لا توجد ماكينة مسجّلة لهذه التقنية</h2>
           <p v-if="boot.role==='manager'">أضف ماكينة وحدّد أقصى مقاس تقبله. يمكنك بعدها اختيارها لعرض الخامات المتوافقة من المخزون.</p>
-          <p v-else>اطلب من مدير المطبعة إضافة ماكينة لهذه التقنية، ثم أعد فتح المونتاج.</p>
+          <p v-else>اطلب من مدير المطبعة إضافة ماكينة لهذه التقنية، ثم أعد معاينة المونتاج.</p>
           <button v-if="boot.role==='manager' && !machineEdit" class="cl-btn primary" type="button" @click="editPress(true)">إضافة ماكينة</button>
         </template>
         <template v-else-if="mode==='inside'">
@@ -476,13 +492,6 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   <strong>مقاس المورد</strong><bdi>{{ display(dim.width) }} × {{ display(dim.height) }} {{ u }}</bdi>
                 </div>
               </template>
-              <div v-if="!running" class="pf-media-grid pf-media-job">
-                <label v-for="k in ['width','height']" :key="k">
-                  <span>{{ k==='width' ? 'عرض القطعة' : 'طول القطعة' }} ({{ u }})</span>
-                  <input type="number" min="0" step="any" :value="display(job[k])" @input="job[k]=+$event.target.value*scale">
-                </label>
-                <label><span>الكمية</span><input type="number" min="1" step="1" v-model.number="job.qty"></label>
-              </div>
               <template v-if="!vendorMedia">
                 <div v-if="medium && suggested?.code!==selected" class="pf-media-current">
                   <div class="pf-media-line"><strong dir="auto">{{ medium.item_name }}</strong><small>الخامة المختارة</small></div>
@@ -518,7 +527,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                       <option v-for="item in listed.filter(i=>i.item_name.toLowerCase().includes(materialSearch.toLowerCase()))" :key="item.item_code" :value="item.item_code">{{ item.item_name }} · ⁦{{ dimensions(item) }}⁩</option>
                     </select>
                   </label>
-                  <button class="pf-media-button" type="button" :disabled="busy || !plannedMedia || (running && plannedMedia===selected)" @click="chooseMedium(plannedMedia)">{{ running ? 'استخدم الخامة المختارة' : 'فتح المونتاج' }}</button>
+                  <button class="pf-media-button" type="button" :disabled="busy || !plannedMedia || (running && plannedMedia===selected)" @click="chooseMedium(plannedMedia)">{{ running ? 'استخدم الخامة المختارة' : 'معاينة المونتاج' }}</button>
                 </details>
                 <label v-if="booklet && covers.length"><span>خامة الغلاف</span><select v-model="cover" @change="result=null">
                   <option value="">نفس ورق الداخل</option><option v-for="item in covers" :key="item.item_code" :value="item.item_code">{{ item.item_name }}</option>
@@ -537,11 +546,27 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   </label>
                 </div>
               </details>
-              <button v-if="!running && vendorMedia" class="pf-media-button" type="button" :disabled="!ready || busy" @click="running=true">فتح المونتاج</button>
+              <button v-if="!running && vendorMedia" class="pf-media-button" type="button" :disabled="!ready || busy" @click="running=true">معاينة المونتاج</button>
               <button v-else-if="running && vendorMedia && !booklet" class="pf-media-link" type="button" :disabled="busy" @click="running=false; mediaSlot=null; result=null">تعديل مقاس المورد</button>
             </div>
           </section>
         </Teleport>
+      </div>
+      </div>
+      <aside v-if="data && !running && !context?.readOnly" class="pf-proof">
+        <h2>معاينة القطعة</h2>
+        <div class="pf-paper">
+          <div v-if="job.width>0 && job.height>0" class="pf-cut" :style="{width:78*job.width/Math.max(job.width,job.height)+'%',height:78*job.height/Math.max(job.width,job.height)+'%'}"></div>
+          <svg v-else width="136" height="154" viewBox="0 0 136 154" fill="none" stroke="#5085a8" stroke-width="1.5" aria-hidden="true">
+            <path d="M26 27H114V137H26Z" fill="white" stroke-dasharray="5 4"/>
+            <path d="M26 17V7M114 17V7M26 12H114M11 27H1M11 137H1M6 27V137M116 27H128M114 29V41M26 123V135M13 137H25"/>
+            <path d="M48 82H92M70 60V104" stroke="#0876b8"/>
+          </svg>
+        </div>
+        <strong v-if="job.width>0 && job.height>0" dir="ltr">{{display(job.width)}} × {{display(job.height)}} {{u}}</strong>
+        <span v-else>أدخل العرض والطول لرؤية شكل القطعة</span>
+        <p v-if="job.width>0 && job.height>0 && job.qty>0">مساحة القطع قبل الهدر · {{num(job.width*job.height*job.qty/1000000)}} م²</p>
+      </aside>
       </div>
       <p v-if="error" role="alert" class="printflow-studio-note alert error">{{ error }}
         <button v-if="!data" type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button>

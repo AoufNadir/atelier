@@ -7034,3 +7034,28 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .pf-switch button[aria-pressed=true] {color:#075d98;background:#e5f3fc;box-shadow:inset 0 -2px #0876b8;font-weight:bold}
 .pf-switch button:disabled {cursor:default;opacity:.65}
 @media(max-width:760px){.pf-start .pf-setup {padding:10px}.pf-line {gap:6px}.pf-line strong {width:100%}.pf-fields .cl-fgroup {flex:1 1 100%}}
+
+.pf-desk,.pf-form {display:contents}
+.pf-start .pf-desk {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(280px,1fr);width:min(1100px,96%);margin:32px auto;align-items:start;background:var(--surface);border:1px solid var(--line)}
+.pf-start .pf-form {display:block;min-width:0;padding:0 24px 18px}
+.pf-start .pf-form :is(.pf-setup,.pf-setup-help,.pf-media-host) {width:100%;margin:0;padding:0;border:none}
+.pf-start .pf-form .pf-setup-help {padding-top:18px}
+.pf-start .pf-form .pf-media {border:0;border-top:1px solid var(--line);margin-top:18px}
+.pf-start .pf-desk h2 {font-size:1.1rem;margin:22px 0 8px}
+.pf-start .pf-desk p {margin:0 0 14px}
+.pf-measures {display:grid;grid-template-columns:1fr 1fr .8fr;gap:12px;border-bottom:1px solid var(--line);padding-bottom:22px}
+.pf-measures label {display:grid;gap:6px;min-width:0}
+.pf-measures .input {min-width:0;width:100%}
+.pf-admin summary {cursor:pointer;color:#076fab;padding:9px}
+.pf-proof {align-self:stretch;display:flex;align-items:center;flex-direction:column;gap:10px;padding:0 20px 24px;background:#f8fafc;border-inline-start:1px solid var(--line);color:#415874;text-align:center}
+.pf-paper {width:min(100%,345px);aspect-ratio:1;display:grid;grid-template:100% / 100%;place-items:center;background:radial-gradient(#cad8e4 .9px,transparent 1px) center/16px 16px;border:1px solid #dae4ed}
+.pf-cut {background:#e1f2fc;border:1px solid #0876b8;box-shadow:0 4px 10px #13578212}
+.od-new-actions .od-help,.od-new-actions .od-x {border:0;background:transparent;padding:6px;min-width:34px;width:34px}
+.od-hd .quote-switch {border-radius:0}
+@media(max-width:850px){
+.pf-start .pf-desk {grid-template-columns:100%;margin:12px auto}
+.pf-start .pf-form {padding:0 12px 12px}
+.pf-proof {border:0;border-top:1px solid var(--line)}
+.pf-paper {width:180px}
+.pf-measures {gap:6px;font-size:.9em}
+}

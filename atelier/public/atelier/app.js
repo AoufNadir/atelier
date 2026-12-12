@@ -1990,14 +1990,14 @@ const BoardPanel = {
                 <button v-if="state.boot.role === 'manager' && ed.docstatus < 2" type="button" class="tm-pop-row mx-row tm3-danger" @click="correctCard('sale', ed.name)"><Icon name="back" :size="15"/><span class="mx-t"><b>تصحيح طلب سُجّل بالخطأ</b><small>راجع أثره على العميل والصندوق والمخزون</small></span></button></div></div></span>
         </template>
         <template v-if="!editing">
-          <div class="od-new-heading"><img class="od-brand" src="/assets/atelier/atelier/icon.svg" alt="" width="36" height="36">
-            <div><h2 id="od-h">{{ isOffer ? (offer ? 'عرض سعر' : 'عرض سعر جديد') : 'طلب جديد' }}</h2><span class="m">{{ isOffer ? (offer?.name || 'يمكن تحويله إلى بون بعد موافقة العميل') : f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
+          <div class="od-new-heading">
+            <div><h2 id="od-h">{{ isOffer ? (offer ? 'عرض سعر' : 'عرض سعر جديد') : 'طلب جديد' }}</h2><span class="m">{{ isOffer ? (offer?.name || 'يمكن تحويله إلى بون بعد موافقة العميل') : f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات عند الحفظ' }}</span></div>
           </div>
           <div v-if="!offerName && !offer && !f.from_archive && !queued.length" class="seg quote-switch" role="group" aria-label="نوع المستند">
-            <button type="button" :aria-pressed="!isOffer" @click="isOffer = false">بون طلب</button>
+            <button type="button" :aria-pressed="!isOffer" @click="isOffer = false">بون طلب · للتنفيذ</button>
             <button type="button" :aria-pressed="isOffer" @click="isOffer = true">عرض سعر</button></div>
           <div class="od-new-actions">
-            <button v-if="!isOffer && state.boot.can.order" type="button" class="cl-btn sm od-help" aria-label="جولة هذه النافذة" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/><span>جولة النافذة</span></button>
+            <button v-if="!isOffer && state.boot.can.order" type="button" class="cl-btn sm od-help" aria-label="جولة هذه النافذة" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
             <button type="button" class="od-x" aria-label="إغلاق" @click="isOffer ? cancelNew() : $emit('close')"><Icon name="x" :size="18"/></button>
           </div>
         </template>
