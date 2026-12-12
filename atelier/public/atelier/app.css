@@ -7152,3 +7152,48 @@ body:has(.mobile-sections[open]) {overflow:hidden}
   #main .cb .tb-head.r3-ph .ph-title {flex:0 1 auto}
   #main .cb .tb-head.r3-ph .cl-btn:not(.icon) {padding-inline:6px;font-size:var(--fs-meta)}
 }
+
+/* A single readout follows the user while editing a long order. */
+.order-readout,.bill-shortcuts,.operations-bill .bill-section {
+  display:flex; align-items:center; flex-wrap:wrap; gap:var(--s2);
+}
+.order-readout {font-size:var(--fs-meta); color:var(--ink-2)}
+.order-readout b {font-size:var(--fs-section);color:var(--ink)}
+.order-readout b + span {border-inline-start:1px solid var(--line);padding-inline-start:var(--s2)}
+.order-readout .cl-link {color:var(--warning);text-decoration:underline;text-underline-offset:4px}
+.operations-bill .bill-section {
+  margin-block:var(--s1) 0; padding-block-start:var(--s3); border-block-start:1px solid var(--workspace-line);
+  color:var(--ink); font-size:var(--fs-section); justify-content:space-between;
+}
+.operations-bill .bill-section small {font-weight:var(--fw-medium);color:var(--ink-3)}
+.operations-bill .bill-shortcuts button {flex:1 1 auto;min-height:40px}
+.operations-bill .bill-shortcuts [aria-pressed=true] {color:var(--primary-hover);background:var(--primary-weak);border-color:var(--primary)}
+.operations-bill .bill-actions {flex-wrap:wrap;align-items:center}
+#bl-problem {flex:1 1 150px;font-size:var(--fs-meta);font-weight:var(--fw-strong);color:var(--ink-2);overflow-wrap:anywhere}
+.operations-bill .stk-pay {border:0;padding-top:0}
+.operations-bill .sp-mat-body {min-width:0}
+.report-range-note {font-size:var(--fs-meta);color:var(--ink-2);align-self:center}
+.report-explain {background:var(--surface);padding:var(--s2) var(--s3);border:1px solid var(--workspace-line);color:var(--ink-2)}
+.report-explain summary {cursor:pointer;color:var(--primary-hover);font-weight:var(--fw-strong)}
+.report-explain p {margin:var(--s2) 0;line-height:1.85}
+.report-metrics > div {border-radius:var(--r-card)}
+.report-metrics > div:nth-child(4) {border-block-start:3px solid var(--primary);padding-block-start:calc(var(--s3) - 2px)}
+@media(min-width:721px) {
+  .sheet.form2.operations-bill .bill-identity {display:grid; grid-template-columns:1.25fr 1fr 1fr; gap:var(--s3);align-items:start}
+  .sheet.form2.operations-bill .bill-identity > .field {display:flex;flex-direction:column;align-items:stretch;min-width:0}
+  .sheet.form2.operations-bill .bill-identity label {white-space:normal;font-size:var(--fs-meta)}
+}
+@media(max-width:1023px) {
+  .od-new .order-readout {grid-row:1;justify-content:space-between}
+  .od-new .order-readout .cl-link {padding-block:4px}
+}
+@media(max-width:720px) {
+  .sheet.form2.operations-bill .bill-actions #bl-problem {flex-basis:100%}
+  .sheet.form2.operations-bill .field.sp-mat,
+  .sheet.form2.operations-bill .field:has(.sp-mat-links),
+  .sheet.form2.operations-bill .field:has(.sp-in) {display:flex;flex-direction:column;align-items:stretch}
+  .operations-bill .sp-mat-links {display:flex;justify-content:space-between;gap:var(--s2);flex-wrap:wrap}
+  .operations-bill .sp-mat-links button {min-height:36px}
+  .operations-bill .bill-shortcuts button {min-height:44px}
+  .report-explain summary {padding-block:var(--s2)}
+}

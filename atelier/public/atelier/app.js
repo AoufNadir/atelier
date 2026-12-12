@@ -1615,6 +1615,11 @@ const BoardPanel = {
     const dropLine = (i) => { f.lines.splice(i, 1); if (!f.lines.length) addLine(); };
     const filled = computed(() => f.lines.filter((l) => l.text.trim()));
     const total = computed(() => (filled.value.length && filled.value.every((l) => lineTotal(l) !== null) ? filled.value.reduce((sum, l) => sum + lineTotal(l), 0) : null));
+    const reviewLine = () => {
+      const index = f.lines.findIndex(l => l.text.trim() && lineTotal(l) === null);
+      const fields = document.querySelectorAll(".od-new .lb-f")[index];
+      fields?.querySelector("input.miss, input[data-amount]")?.focus();
+    };
     const offerData = () => ({ customer: f.customer?.name || null, subject: f.subject.trim(), description: f.description,
       new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, type: f.type },
       lines: filled.value.map(lineData), extra: readAmount(extra.value), margin: readAmount(margin.value) });
@@ -1631,7 +1636,7 @@ const BoardPanel = {
     const saveOffer = async () => {
       if (!canChangeOffer.value) return;
       if (montageProblem()) { error.value = "تغيّرت بيانات بند. حدّث مونتاجه أو أزله قبل الحفظ."; return; }
-      if (total.value === null || !(total.value > 0)) { error.value = "أكمل قياسات وكميات وأسعار البنود قبل حفظ العرض."; return; }
+      if (total.value === null || !(total.value > 0)) { reviewLine(); error.value = "أكمل قياسات وكميات وأسعار البنود قبل حفظ العرض."; return; }
       if (canQuoteCost.value && extra.value !== "" && !(Number.isFinite(readAmount(extra.value)) && readAmount(extra.value) >= 0)) { error.value = "أدخل مبلغ تكاليف صحيحًا."; return; }
       if (canQuoteCost.value && margin.value !== "" && !(+margin.value >= 0 && +margin.value < 100)) { error.value = "أدخل هامش ربح أقل من 100٪."; return; }
       saving.value = true;
@@ -1688,7 +1693,10 @@ const BoardPanel = {
       if (isOffer.value) return saveOffer();
       if (montageProblem()) { error.value = "تغيّرت بيانات بند. حدّث مونتاجه أو أزله قبل الحفظ."; return; }
       if (!f.customer && !validPhone(f.phone)) return (error.value = "أدخل رقم هاتف صالحًا للتواصل");
-      if (!filled.value.length) return (error.value = "اكتب ماذا يريد العميل");
+      if (!filled.value.length) {
+        document.querySelector(".od-new .lb-desc")?.focus();
+        return (error.value = "أدخل وصف بند واحد على الأقل.");
+      }
       miss.column = startColumns.value.length > 0 && !f.column; miss.status = boardStatuses.value.length > 0 && !f.status.length;
       if (miss.column || miss.status) { nextTick(() => document.querySelector(".od-miss")?.scrollIntoView({ block: "center", behavior: "smooth" }));
         return (error.value = miss.column && miss.status ? "اختر العمود والحالة قبل الحفظ" : miss.column ? "اختر العمود الذي يبدأ فيه الطلب" : "اختر حالة واحدة على الأقل"); }
@@ -1963,7 +1971,7 @@ const BoardPanel = {
     const windowTour = () => editing.value
       ? startGuideTour(productionGuide.value, 1, { currentCard: props.edit })
       : startGuideTour("sale", 1, { opened: "order-cust" });
-    return { windowTour, productionGuide, recent, correctCard, correctionDocs, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
       canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, recommended, profit, unknownCosts,
@@ -2058,7 +2066,7 @@ const BoardPanel = {
                     <label class="lb-c"><span>العرض ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.width > 0)}" inputmode="decimal" v-model="l.width" :aria-label="'العرض ' + (i + 1)"></label>
                     <label class="lb-c"><span>الارتفاع ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" :aria-label="'الارتفاع ' + (i + 1)"></label></div>
                   <label v-else-if="calcOf(l) === 'length'" class="lb-c lb-measure"><span>الطول ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" :aria-label="'الطول ' + (i + 1)"></label>
-                  <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" inputmode="decimal" v-model="l.qty"></label>
+                  <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" :class="{miss: !(+l.qty > 0)}" inputmode="decimal" v-model="l.qty"></label>
                   <label v-if="!worker" class="lb-c"><span>{{ isOffer ? 'سعر البيع للوحدة' : 'سعر الوحدة' }}</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا"></label>
                   <div v-if="!worker && ((editing && l.text.trim()) || lineTotal(l) !== null || (l.rate !== '' && calcOf(l) !== 'count' && l.text.trim()))" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
                 </div>
@@ -2102,7 +2110,7 @@ const BoardPanel = {
               <div v-if="noSize"><span>بنود ينقصها المقاس أو الكمية</span><span class="warn">{{ noSize }}</span></div>
               <div v-if="editing && paid > 0.005"><span>المدفوع</span><span class="num od-ok">− {{ money(paid) }}</span></div>
               <div v-else-if="!editing && advanceValue > 0"><span>التسبيق</span><span class="num od-ok">− {{ money(advanceValue) }}</span></div>
-              <div class="od-g-row"><span>الباقي على العميل</span><span class="num">{{ money(Math.max(0, remain)) }}</span></div></div></div>
+              <div v-if="!unpriced" class="od-g-row"><span>الباقي على العميل</span><span class="num">{{ money(Math.max(0, remain)) }}</span></div></div></div>
           </section>
 
           <div class="od-secbar" role="group" aria-label="أقسام إضافية">
@@ -2152,7 +2160,7 @@ const BoardPanel = {
             <div class="od-pad"><div v-if="offer" class="r3-sl"><span>صالح إلى</span><b>{{ date(offer.valid_till) }}</b></div>
               <div class="r3-sl"><span>المجموع خارج الرسم</span><b>{{ money(priced) }}</b></div>
               <div v-if="taxRate" class="r3-sl"><span>TVA {{ taxRate }}%</span><b>{{ money(tax) }}</b></div>
-              <div class="r3-tot"><span>الإجمالي للعميل</span><b>{{ money(gross) }}</b></div>
+              <div class="r3-tot"><span>{{ unpriced ? 'مجموع البنود المسعّرة' : 'الإجمالي للعميل' }}</span><b>{{ filled.length > unpriced ? money(gross) : '—' }}</b></div>
               <div v-if="unpriced" class="r3-sl warn">{{ unpriced }} من البنود تحتاج سعرًا أو مقاسًا</div></div></section>
           <section v-if="!editing && canQuoteCost && canChangeOffer" class="od-card quote-cost"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة والتسعير</b></div>
             <div class="od-pad">
@@ -2178,8 +2186,8 @@ const BoardPanel = {
             <div class="r3-sl"><span>التسليم</span><b>{{ f.due ? dueWord(f.due) : 'بلا موعد' }}</b></div>
             <div v-if="advanceValue > 0" class="r3-sl"><span>التسبيق</span><b class="num">− {{ money(advanceValue) }}</b></div>
             <template v-if="filled.length > unpriced || advanceValue > 0">
-              <div class="r3-tot"><span>الإجمالي</span><b class="num">{{ money(gross) }}</b></div>
-              <div class="r3-sl"><span>الباقي بعد التسبيق</span><b class="num">{{ money(Math.max(0, remain)) }}</b></div></template></div></section>
+              <div class="r3-tot"><span>{{ unpriced ? 'مجموع البنود المسعّرة' : 'الإجمالي' }}</span><b class="num">{{ filled.length > unpriced ? money(gross) : '—' }}</b></div>
+              <div v-if="!unpriced && filled.length" class="r3-sl" :class="{bad: remain < -0.005}"><span>{{ remain < -0.005 ? 'التسبيق يتجاوز الإجمالي بمقدار' : 'الباقي بعد التسبيق' }}</span><b class="num">{{ money(Math.abs(remain)) }}</b></div></template></div></section>
           <section class="od-card"><div class="od-ch"><Icon name="calendar" :size="18"/><b>التسليم</b></div><div class="od-pad">
             <div class="bd-chips od-due-chips"><button v-for="c in dueChips" :key="c[1]" type="button" class="bd-chip" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1])">{{ c[0] }}</button></div>
             <button type="button" class="cl-link od-nodue" :class="{on: !f.due}" @click="f.due = ''; f.due_time = ''">{{ f.due ? 'بلا موعد' : 'بلا موعد ✓' }}</button>
@@ -2264,7 +2272,13 @@ const BoardPanel = {
           <button type="button" class="cl-btn od-btn" title="Esc" @click="cancelNew">إلغاء</button></div>
         <div v-if="error" class="alert error od-err" role="alert">{{ error }}</div>
         <span v-if="editing" class="spacer"></span>
-        <span v-if="!editing && !isOffer" class="m od-kb">Ctrl Enter للحفظ · Esc للإلغاء</span>
+        <div v-if="!editing && !worker && !offerPreview && !offer && filled.length && !error" class="order-readout" role="status">
+          <button v-if="unpriced" class="cl-link" type="button" @click="reviewLine">مراجعة البنود غير المكتملة ({{ unpriced }})</button>
+          <template v-else><span>{{ isOffer ? 'إجمالي العرض' : 'إجمالي الطلب' }}</span><b class="num">{{ money(gross) }}</b>
+            <template v-if="!isOffer && advanceValue > 0 && remain >= 0"><span>الباقي</span><b class="num">{{ money(remain) }}</b></template>
+          </template>
+        </div>
+        <span v-else-if="!editing && !isOffer && !error" class="m od-kb">Ctrl Enter للحفظ · Esc للإلغاء</span>
       </footer>
     </form>
     </div>
@@ -7337,6 +7351,8 @@ const ReportsPage2 = {
           <label class="cl-fgroup"><span>من</span><input type="date" class="input" v-model="from"></label>
           <label class="cl-fgroup"><span>إلى</span><input type="date" class="input" :min="from || null" v-model="to"></label>
           <button type="submit" class="cl-btn primary" :disabled="!from || !to || from > to">عرض</button>
+          <button type="button" class="cl-btn" @click="custom=false">إلغاء</button>
+          <span role="status" class="report-range-note">{{ from && to && from > to ? 'تاريخ النهاية يسبق البداية.' : 'اضغط «عرض» لتحديث الأرقام.' }}</span>
         </form>
       </div>
       <div class="operations-body">
@@ -7347,13 +7363,19 @@ const ReportsPage2 = {
       <div v-else-if="s.error" class="alert error operations-error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
       <template v-else-if="d">
         <div class="report-metrics" aria-label="ملخص المال والمبيعات">
-          <div><span>المبيعات المفوترة</span><b class="money">{{ money(d.now.invoiced) }}</b><small>{{ cmp(d.now.invoiced, d.prev.invoiced) }}</small></div>
-          <div><span>المحصّل</span><b class="money ok">{{ money(d.now.collected) }}</b><small>{{ d.now.invoiced ? pct(d.now.collected, d.now.invoiced) + '% من المفوتر' : '—' }}</small></div>
-          <div><span>المصاريف</span><b class="money bad">{{ money(d.now.expenses) }}</b><small>{{ cmp(d.now.expenses, d.prev.expenses) }}</small></div>
-          <div><span>الربح</span><b class="money" :class="{bad: d.now.profit < 0}">{{ money(d.now.profit) }}</b><small>{{ d.now.income ? 'هامش ' + pct(d.now.profit, d.now.income) + '%' : '—' }}<template v-if="Math.abs(d.now.income - d.now.invoiced) > 0.5"> · = إيرادات الحسابات {{ fig(d.now.income) }} − المصاريف{{ d.now.income - d.now.invoiced < 0 ? ' (منها تسويات تُنقص الدخل ' + fig(d.now.invoiced - d.now.income) + ')' : ' (منها دخل آخر ' + fig(d.now.income - d.now.invoiced) + ')' }}</template></small></div>
+          <div><span>المبيعات دون الرسم</span><b class="money">{{ money(d.now.invoiced) }}</b><small>{{ cmp(d.now.invoiced, d.prev.invoiced) }}</small></div>
+          <div><span>صافي المقبوضات</span><b class="money" :class="{ok:d.now.collected>0,bad:d.now.collected<0}">{{ money(d.now.collected) }}</b><small>بعد ردّ المبالغ للعملاء</small></div>
+          <div><span>المصاريف</span><b class="money" :class="{bad:d.now.expenses>0}">{{ money(d.now.expenses) }}</b><small>{{ cmp(d.now.expenses, d.prev.expenses) }}</small></div>
+          <div><span>الربح المحاسبي</span><b class="money" :class="{bad:d.now.profit<0, ok:d.now.profit>0}">{{ money(d.now.profit) }}</b><small>{{ d.now.income > 0 ? 'هامش ' + pct(d.now.profit, d.now.income) + '%' : 'الإيرادات ناقص المصاريف' }}</small></div>
           <div><span>عدد الطلبات</span><b>{{ d.now.orders }}</b><small>{{ d.now.orders ? 'متوسط الطلب ' + fig(d.now.orders_total / d.now.orders) + ' دج' : '—' }}</small></div>
           <div><span>في الوقت</span><b>{{ d.now.delivered ? pct(d.now.delivered - d.now.late, d.now.delivered) + '%' : '—' }}</b><small>{{ d.now.delivered ? d.now.late + ' من ' + d.now.delivered + ' سُلّمت متأخرة' : 'لا تسليمات في الفترة' }}</small></div>
         </div>
+        <details class="report-explain">
+          <summary>ما الفرق بين المبيعات والمقبوضات والربح؟</summary>
+          <p>المبيعات هي صافي الفواتير دون الرسم. تشمل المقبوضات دفعات العملاء خلال الفترة، وقد تضم تسبيقات أو تحصيل فواتير قديمة.</p>
+          <p>الربح المحاسبي = الإيرادات المسجّلة <b>{{ money(d.now.income) }}</b> − المصاريف <b>{{ money(d.now.expenses) }}</b> = <b>{{ money(d.now.profit) }}</b></p>
+          <p v-if="Math.abs(d.now.income - d.now.invoiced) > 0.5">الفرق بين الإيرادات والمبيعات المفوترة <b>{{ money(d.now.income - d.now.invoiced) }}</b> وقد يشمل دخلًا آخر أو تسويات.</p>
+        </details>
         <div class="mn-grid reports-grid">
           <div class="mn-col">
             <section class="mn-card"><div class="mn-card-h"><b>المبيعات والمصاريف</b><span class="mn-legend"><span><i class="rp-s"></i>المبيعات</span><span><i class="rp-e"></i>المصاريف</span><span>آخر 12 شهرًا · بالآلاف</span></span></div>
@@ -8411,11 +8433,30 @@ const StockPage = {
     const packOf = (i) => { const c = i?.cfg || {}, w = wayOf(i); return (w === "roll" || w === "count") && c.pack_qty > 0 ? { name: w === "roll" ? "لفّة" : c.pack || "رزمة", qty: c.pack_qty } : null; };
     // the materials list of the purchase window: the chosen supplier's materials first, with their last price
     const billMats = ref([]);
-    const loadBillMats = async () => { try { billMats.value = await call("supplier_materials", { supplier: bill.value?.supplier || "" }); } catch { billMats.value = billMats.value || []; } return billMats.value; };
-    watch(() => bill.value?.supplier, (v, old) => { if (bill.value && v !== old) loadBillMats(); });
+    const billCatalog = ref("idle");
+    let catalogRequest = 0;
+    const loadBillMats = async () => {
+      const request = ++catalogRequest;
+      const current = bill.value;
+      billCatalog.value = "loading";
+      try {
+        const rows = await call("supplier_materials", { supplier: current?.supplier || "" });
+        if (request === catalogRequest && current === bill.value) {
+          billMats.value = rows;
+          billCatalog.value = "ready";
+        }
+      } catch {
+        if (request === catalogRequest && current === bill.value) billCatalog.value = "error";
+      }
+      return billMats.value;
+    };
+    watch(() => bill.value?.supplier, () => {
+      billMats.value = [];
+      if (bill.value) loadBillMats();
+    });
     const newBill = (item) => { rowMenu.value = null; loadSuppliers();
       bill.value = { supplier: "", bill_no: "", date: "", mode: "", paid: "", due: "", busy: false, err: null, tva: null,
-        lines: [matNewLine(item ? { item_code: item.item_code, q: item.item_name } : {})] }; loadBillMats(); };
+        lines: [matNewLine(item ? { item_code: item.item_code, q: item.item_name } : {})] }; };
     const billStockIn = computed(() => matStockIn(billMats.value, bill.value?.lines || []));
     const billItem = (l) => (s.data?.items || []).find((i) => i.item_code === l.item_code);
     const billUnit = (l) => { const i = billItem(l); return i ? (packOf(i)?.name || stockUnitLabel(i.uom)) : ""; };
@@ -8424,9 +8465,15 @@ const StockPage = {
     const billTax = computed(() => Math.round(billNet.value * (+bill.value?.tva || 0)) / 100);
     const billTotal = computed(() => billNet.value + billTax.value);
     const billPaid = computed(() => readAmount(bill.value?.paid));
-    const billProblem = computed(() => {
+    const billDue = computed(() => cents(cents(billTotal.value) - cents(billPaid.value)));
+    const validBillPayment = computed(() => Number.isFinite(billPaid.value) && billPaid.value >= 0 &&
+      (billPaid.value === 0 || cents(billPaid.value) > 0) && billDue.value >= 0);
+    const payBillTotal = () => { bill.value.paid = cents(billTotal.value).toFixed(2); };
+    const billDetailsProblem = computed(() => {
       const b = bill.value;
       if (!b) return "";
+      if (billCatalog.value === "loading") return "جارٍ تحميل المواد…";
+      if (billCatalog.value === "error") return "تعذّر تحميل المواد.";
       if (!b.supplier) return "اختر المورد.";
       if (!b.date) return "أدخل تاريخ الشراء.";
       for (const [index, line] of b.lines.entries()) {
@@ -8438,9 +8485,14 @@ const StockPage = {
       }
       if (!Number.isFinite(billTotal.value) || cents(billTotal.value) <= 0) return "أدخل بنودًا بمجموع أكبر من صفر.";
       if (b.tva === null) return "اختر نسبة TVA أو اختر «بلا».";
+      return "";
+    });
+    const billProblem = computed(() => {
+      const b = bill.value;
+      if (!b || billDetailsProblem.value) return billDetailsProblem.value;
       const amount = billPaid.value;
       if (amount === null) return "أدخل المبلغ المدفوع أو اختر «آجل».";
-      if (!(amount >= 0) || (amount > 0 && cents(amount) === 0) || cents(amount) > cents(billTotal.value)) return "المبلغ المدفوع غير صالح.";
+      if (!validBillPayment.value) return billDue.value < 0 ? "المدفوع يتجاوز إجمالي الفاتورة." : "أدخل مبلغًا صالحًا أو اختر آجل.";
       if (amount > 0 && (!validMode(b.mode) || b.mode === "Cheque")) return "اختر طريقة الدفع.";
       return "";
     });
@@ -8642,7 +8694,7 @@ const StockPage = {
     const useInMontage = (item, anchor) => openMontage({
       label: item.item_name, back: "العودة إلى المخزون", input: { item_code: item.item_code },
     }, anchor);
-    return { ...details, dialog, keepDialogFocus, selectMaterial, useInMontage, moneyValue, setBillDebt, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueReasons, issueReasonChanged, issueLength, issueQty, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { ...details, dialog, keepDialogFocus, selectMaterial, useInMontage, moneyValue, setBillDebt, payBillTotal, billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueReasons, issueReasonChanged, issueLength, issueQty, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -8740,13 +8792,15 @@ const StockPage = {
     <Teleport to="body">
     <div v-if="bill" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!bill.busy && (bill = null)" @keydown.esc.stop="!bill.busy && (bill = null)" role="dialog" aria-modal="true" aria-labelledby="stock-bill-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog operations-bill" @submit.prevent="saveBill"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="invoice" :size="19"/></span><h2 id="stock-bill-title">شراء من مورد</h2><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="bill.busy" @click="bill = null"><Icon name="x" :size="18"/></button></div>
       <div v-if="bill.err" class="alert error" role="alert">{{ bill.err }}</div>
-      <div class="stk-g3"><div class="field"><label for="bl-s">المورد *</label><select id="bl-s" class="input" v-model="bill.supplier" required><option value="" disabled>{{ suppliers.length ? 'اختر المورد' : 'لا موردين بعد' }}</option><option v-for="x in suppliers" :key="x.name" :value="x.name">{{ x.supplier_name }}</option></select>
+      <div class="stk-g3 bill-identity"><div class="field"><label for="bl-s">المورد *</label><select id="bl-s" class="input" v-model="bill.supplier" required><option value="" disabled>{{ suppliers.length ? 'اختر المورد' : 'لا موردين بعد' }}</option><option v-for="x in suppliers" :key="x.name" :value="x.name">{{ x.supplier_name }}</option></select>
           <button type="button" class="cl-link" style="align-self:flex-start;font-size:12px" @click="quickSupplierBill">+ مورد جديد</button></div>
         <div class="field"><label for="bl-n">رقم الفاتورة أو البون (اختياري)</label><input id="bl-n" class="input" v-model="bill.bill_no" dir="ltr"></div>
         <div class="field"><label for="bl-d">التاريخ *</label><input id="bl-d" class="input" type="date" v-model="bill.date" required></div></div>
+      <div v-if="billCatalog==='error'" class="alert error" role="alert">تعذّر تحميل قائمة المواد.<button type="button" class="cl-link" @click="loadBillMats">إعادة المحاولة</button></div>
+      <h3 class="bill-section">مواد الشراء <small>أدخل سعر الوحدة دون الرسم</small></h3>
       <div v-for="(l, k) in bill.lines" :key="k" class="field sp-mat"><span class="label">المادة {{ bill.lines.length > 1 ? k + 1 : '' }} *</span>
         <MatLine :line="l" :mats="billMats" :supplier="bill.supplier" :require-price-entry="true" :removable="matCanRemove(bill.lines, l)" :reload="loadBillMats" @remove="matRemoveLine(bill.lines, k)" /></div>
-      <div class="field"><span class="label"></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="bill.lines.push(matNewLine())">+ مادة أخرى</button><button type="button" class="cl-link" @click="bill.lines.push(matNewLine({ create: { name: '', way: 'count', unit: 'قطعة', width: '', length: '', busy: false } }))">+ مادة جديدة (ليست في المخزون بعد)</button></div></div>
+      <div class="field"><span class="label"></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="bill.lines.push(matNewLine())">+ إضافة بند</button><button type="button" class="cl-link" @click="bill.lines.push(matNewLine({ create: { name: '', way: 'count', unit: 'قطعة', width: '', length: '', busy: false } }))">+ تعريف مادة جديدة</button></div></div>
       <div class="field"><span class="label">TVA على الفاتورة *</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="bill.tva === t" @click="bill.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
       <div class="field pay-account"><span class="label" id="bill-summary">ملخّص الفاتورة</span>
         <dl class="pay-summary" aria-labelledby="bill-summary">
@@ -8755,13 +8809,18 @@ const StockPage = {
         </dl>
       </div>
       <div v-if="billStockIn.length" class="field"><span class="label">يدخل المخزون عند التسجيل</span><div class="sp-in"><ul><li v-for="x in billStockIn" :key="x.key"><b dir="auto">{{ x.name }}</b><span><bdi dir="ltr">{{ x.add }}</bdi> {{ x.unit }}<template v-if="x.equivalent"> ({{ x.equivalent }})</template></span></li></ul></div></div>
-      <div class="stk-pay"><div class="stk-g3"><div class="field"><label for="bl-p">دفعت الآن *</label><div class="stk-suf"><input data-amount inputmode="text" id="bl-p" class="input" v-model="bill.paid"><em>دج</em></div></div>
-          <div class="field"><span class="label">الطريقة</span><div class="pay-methods" role="group" aria-label="طريقة الدفع"><button type="button" :aria-pressed="billPaid === 0" @click="setBillDebt">آجل</button><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="billPaid > 0 && bill.mode === m.value" :disabled="!(billPaid > 0)" @click="bill.mode = m.value">{{ m.label }}</button></div></div></div>
-        <div v-if="billPaid !== null" class="field"><span class="label">أثر الدفع</span><p class="stk-payres"><template v-if="billPaid > 0">يخرج <b>{{ money(billPaid) }}</b><template v-if="bill.mode"> ({{ modeLabel(bill.mode) }})</template></template><template v-else>لا يخرج شيء الآن</template>
-          <template v-if="billTotal - billPaid > 0.005"> · يبقى دين للمورد <b class="warn">{{ money(billTotal - billPaid) }}</b></template><template v-else-if="billPaid > 0 && billPaid === billTotal"> · لا يبقى دين</template></p></div>
-        <div v-if="billPaid !== null && billTotal - billPaid > 0.005" class="field"><label for="bl-due">يُدفع قبل (اختياري)</label><input id="bl-due" class="input" type="date" v-model="bill.due"></div></div>
-      <p v-if="billProblem" id="bl-problem" class="muted" role="status">{{ billProblem }}</p>
-      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="bill.busy || !!billProblem" :aria-describedby="billProblem ? 'bl-problem' : null">تسجيل الشراء</button><button type="button" class="cl-btn" :disabled="bill.busy" @click="bill = null">إلغاء</button></div>
+      <h3 class="bill-section">الدفع للمورد</h3>
+      <div class="stk-pay">
+        <div class="bill-shortcuts">
+          <button type="button" class="cl-btn" :disabled="bill.busy || !!billDetailsProblem" @click="payBillTotal">دفع كامل المبلغ</button>
+          <button type="button" class="cl-btn" :aria-pressed="billPaid===0" :disabled="bill.busy" @click="setBillDebt">آجل</button>
+        </div><div class="stk-g3"><div class="field"><label for="bl-p">دفعت الآن *</label><div class="stk-suf"><input data-amount inputmode="text" id="bl-p" class="input" v-model="bill.paid"><em>دج</em></div></div>
+          <div v-if="billPaid>0" class="field"><span class="label">طريقة الدفع *</span><div class="pay-methods" role="group" aria-label="طريقة الدفع"><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="billPaid > 0 && bill.mode === m.value" :disabled="!(billPaid > 0)" @click="bill.mode = m.value">{{ m.label }}</button></div></div></div>
+        <div v-if="!billDetailsProblem && validBillPayment" class="field"><span class="label">أثر الدفع</span><p class="stk-payres"><template v-if="billPaid > 0">يخرج <b>{{ money(billPaid) }}</b><template v-if="bill.mode"> ({{ modeLabel(bill.mode) }})</template></template><template v-else>لا يخرج شيء الآن</template>
+          <template v-if="billDue > 0"> · يبقى دين للمورد <b class="warn">{{ money(billDue) }}</b></template><template v-else-if="billPaid > 0 && billDue === 0"> · لا يبقى دين</template></p></div>
+        <div v-if="!billDetailsProblem && validBillPayment && billDue > 0" class="field"><label for="bl-due">يُدفع قبل (اختياري)</label><input id="bl-due" class="input" type="date" v-model="bill.due"></div></div>
+      <div class="sh-foot bill-actions">
+        <span id="bl-problem" role="status">{{ billProblem || ('الإجمالي ' + money(billTotal)) }}</span><button type="submit" class="cl-btn primary" :disabled="bill.busy || !!billProblem" :aria-describedby="billProblem ? 'bl-problem' : null">{{ bill.busy ? 'جارٍ التسجيل…' : 'تسجيل الشراء' }}</button><button type="button" class="cl-btn" :disabled="bill.busy" @click="bill = null">إلغاء</button></div>
     </form></div>
 
     <div v-if="closing" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!closing.busy && (closing = null)" @keydown.esc.stop="!closing.busy && (closing = null)" role="dialog" aria-modal="true" aria-labelledby="stock-cycle-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="confirmClose"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span><div><h2 id="stock-cycle-title">انتهت {{ closing.d ? closing.d.pack : '' }} — {{ closing.item.item_name }}</h2>
