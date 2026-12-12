@@ -6951,6 +6951,10 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .pf-units button { border:0; background:transparent; color:inherit; padding:5px 10px; border-radius:5px; }
 .pf-units button[aria-pressed=true] { background:#e5f2fa; color:#095e95; font-weight:700; }
 .pf-setup { padding:10px 16px; background:var(--surface); border-block-end:1px solid var(--line); overflow:auto; max-height:55dvh; }
+.pf-setup-help { align-self:flex-start; margin:16px; padding:16px; background:var(--surface); border:1px solid var(--line); }
+.pf-setup-help h2 { margin:0; font-size:var(--fs-base, 1rem); }
+.pf-setup-help p { margin:6px 0 0; color:var(--muted); }
+.pf-setup-help button { margin-block-start:12px; }
 .pf-fields { align-items:flex-end; gap:8px 12px; }
 .pf-fields .cl-fgroup { margin:0; min-width:0; max-width:100%; }
 .pf-fields .input { width:100%; min-width:9em; }

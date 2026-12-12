@@ -319,8 +319,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <label class="cl-fgroup"><span>مكان التنفيذ</span><select class="input" :value="mode" @change="chooseMode($event.target.value)" :disabled="busy || context?.target==='calculator'"><option value="">اختر مكان التنفيذ</option><option value="inside">داخل المطبعة</option><option value="outside" :disabled="!boot.can.finance && mode!=='outside'">عند مورد</option></select></label>
           <label v-if="mode" class="cl-fgroup"><span>تقنية الطباعة</span><select class="input" v-model="tech" :disabled="busy"><option value="">اختر التقنية</option><option v-if="context?.kind!=='sheet'" value="roll">طباعة كبيرة · رولو</option><option v-if="context?.kind!=='roll'" value="digital">رقمية</option><option v-if="context?.kind!=='roll'" value="offset">أوفست</option></select></label>
           <template v-if="mode==='inside' && tech">
-            <label class="cl-fgroup"><span>الماكينة</span><select class="input" v-model="pressId" :disabled="busy"><option value="">اختر ماكينة</option><option v-for="p in presses" :value="p.id">{{ p.name }} · حتى {{ sizeLimit(p) }}</option></select></label>
-            <button v-if="boot.role==='manager'" class="cl-btn" type="button" @click="editPress(!press)">{{ press ? 'إعداد الماكينة' : 'إضافة ماكينة' }}</button>
+            <label class="cl-fgroup"><span>الماكينة</span><select class="input" v-model="pressId" :disabled="busy || !presses.length"><option value="">{{ presses.length ? 'اختر ماكينة' : 'لا توجد ماكينة مسجّلة' }}</option><option v-for="p in presses" :value="p.id">{{ p.name }} · حتى {{ sizeLimit(p) }}</option></select></label>
+            <button v-if="boot.role==='manager' && presses.length" class="cl-btn" type="button" @click="editPress(!press)">{{ press ? 'إعداد الماكينة' : 'إضافة ماكينة' }}</button>
           </template>
           <template v-if="mode==='outside' && tech">
             <label class="cl-fgroup"><span>المورد</span><select class="input" v-model="supplier" :disabled="busy"><option value="">اختر المورد</option><option v-for="s in suppliers" :value="s.name">{{ s.supplier_name }}</option></select></label>
@@ -337,7 +337,24 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn" @click="machineEdit=null">إلغاء</button></div>
         </form>
       </div>
-      <p v-if="data && !mode && !context?.readOnly" class="printflow-studio-note muted">اختر مكان التنفيذ للبدء.</p>
+      <section v-if="data && !showMedia && !context?.readOnly" class="pf-setup-help" aria-label="إعداد المونتاج">
+        <h2 v-if="!mode">اختر مكان التنفيذ</h2>
+        <h2 v-else-if="!tech">اختر تقنية الطباعة</h2>
+        <template v-else-if="mode==='inside' && !presses.length">
+          <h2>لا توجد ماكينة مسجّلة لهذه التقنية</h2>
+          <p v-if="boot.role==='manager'">أضف ماكينة وحدّد أقصى مقاس تقبله. يمكنك بعدها اختيارها لعرض الخامات المتوافقة من المخزون.</p>
+          <p v-else>اطلب من مدير المطبعة إضافة ماكينة لهذه التقنية، ثم أعد فتح المونتاج.</p>
+          <button v-if="boot.role==='manager' && !machineEdit" class="cl-btn primary" type="button" @click="editPress(true)">إضافة ماكينة</button>
+        </template>
+        <template v-else-if="mode==='inside'">
+          <h2>اختر ماكينة من القائمة</h2>
+          <p>يقارن النظام خامات المخزون ومقاساتها ضمن حدود الماكينة المختارة.</p>
+        </template>
+        <template v-else>
+          <h2>اختر مصدر الخامة</h2>
+          <p>اختر خامة المورد لإدخال مقاسها، أو اختر مخزون المطبعة لعرض الخامات المتاحة.</p>
+        </template>
+      </section>
       <div v-if="showMedia" class="pf-media-host" :class="{ 'pf-media-host-embedded': running }">
         <Teleport :to="mediaSlot || 'body'" :disabled="!mediaSlot">
           <section class="pf-media" :aria-label="mediaTitle">
