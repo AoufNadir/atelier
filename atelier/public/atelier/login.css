@@ -86,3 +86,16 @@ h1 { margin: 0; font-size: 28px; font-weight: 800; line-height: 1.3; }
 .auth-guide ol { margin-block: 14px; padding-inline-start: 22px; }
 .auth-guide li { font-size: 14px; line-height: 1.65; }
 .auth-guide p { margin: 3px 0 12px; }
+.box {border-color:#8997ab}
+.box:has([aria-invalid=true]) {border-color:var(--bad);background:var(--bad-bg)}
+.box:focus-within {outline:2px solid var(--primary);outline-offset:2px}
+@media(max-width:760px) {.link,.check {min-height:44px}}
+@media(prefers-reduced-motion:reduce) {* {transition:none!important;animation:none!important}}
+/* Keep the guide below the form rather than sharing its input row. */
+.form-wrap {flex-direction:column;justify-content:center;min-width:0}
+.form-wrap > form, .side {min-width:0}
+@media (max-width:900px) {
+  .lg {grid-template-columns:minmax(0,1fr)}
+  .form-wrap {justify-content:flex-start;align-items:center}
+  .mark-row,.foot {width:min(100%,380px);margin-inline:auto}
+}

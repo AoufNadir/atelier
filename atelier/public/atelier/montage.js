@@ -359,7 +359,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         <div :key="running && medium ? 'actions-for-' + selected : 'actions-idle'" class="pf-actions" data-studio-actions></div>
         <button v-if="context" type="button" class="cl-btn" @click="$emit('close')">{{ context.back }}</button>
       </header>
-      <div class="pf-desk">
+      <p v-if="!data && !error" role="status" class="ws-loading">جارٍ تحميل الماكينات والخامات…</p>
+      <div v-show="data" class="pf-desk">
       <div class="pf-form">
       <div class="pf-setup" v-if="data && !context?.readOnly">
         <template v-if="!running">
@@ -370,8 +371,9 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   <span>{{ k==='width' ? 'عرض القطعة' : 'طول القطعة' }} ({{ u }})</span>
                   <input class="input" type="number" min="0" step="any" :value="display(job[k])" @input="job[k]=+$event.target.value*scale">
                 </label>
-                <label><span>الكمية</span><input class="input" type="number" min="1" step="1" v-model.number="job.qty"></label>
+                <label><span>الكمية</span><input class="input" type="number" min="1" step="1" v-model.number="job.qty" :aria-invalid="!(job.qty>0 && Number.isInteger(job.qty))"></label>
               </div>
+          <small v-if="!(job.qty>0 && Number.isInteger(job.qty))" role="alert" class="bad">أدخل عددًا صحيحًا من القطع يبدأ من 1.</small>
           <h2>إعداد الطباعة</h2>
         </template>
         <div v-if="running" class="pf-summary">

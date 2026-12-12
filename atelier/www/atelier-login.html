@@ -19,7 +19,7 @@
     <div class="form-wrap">
       <form id="login" novalidate>
         <div><h1>مرحبًا بعودتك</h1><div class="sub">{% if workshop_name %}سجّل الدخول إلى <b>{{ workshop_name }}</b>{% else %}أدخل بريدك وكلمة السر للمتابعة.{% endif %}</div></div>
-        <label class="field"><span class="lbl">البريد الإلكتروني</span><span class="box"><input id="usr" type="email" autocomplete="username" placeholder="name@example.com" required autofocus></span></label>
+        <label class="field"><span class="lbl">البريد الإلكتروني</span><span class="box"><input id="usr" dir="ltr" type="email" autocomplete="username" placeholder="name@example.com" required autofocus></span></label>
         <div class="field"><div class="lbl-row"><label for="pwd" class="lbl">كلمة السر</label><button type="button" class="link" id="forgot">نسيت كلمة السر؟</button></div>
           <span class="box"><input id="pwd" type="password" autocomplete="current-password" required><button type="button" class="link" id="show" aria-controls="pwd">إظهار</button></span></div>
         <label class="check"><input id="remember" type="checkbox" checked> تذكّرني على هذا الجهاز</label>
@@ -76,10 +76,29 @@
   const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/atelier";
   const say = (text, ok) => { const m = $("msg"); m.textContent = text; m.className = "msg " + (ok ? "ok" : "err"); m.hidden = !text; };
   $("show").addEventListener("click", () => { const p = $("pwd"); const hide = p.type === "text"; p.type = hide ? "password" : "text"; $("show").textContent = hide ? "إظهار" : "إخفاء"; });
+  $("login").addEventListener("input", ({target}) => {
+    if (target.hasAttribute("aria-invalid")) {
+      target.removeAttribute("aria-invalid");
+      target.removeAttribute("aria-describedby");
+      say("");
+    }
+  });
   $("login").addEventListener("submit", async (e) => {
     e.preventDefault(); say("");
     const usr = $("usr").value.trim(), pwd = $("pwd").value;
-    if (!usr || !pwd) { say("اكتب البريد وكلمة السر."); return; }
+    if (!usr || !pwd) {
+      const field = $(usr ? "pwd" : "usr");
+      say(usr ? "أدخل كلمة السر." : "أدخل بريدك الإلكتروني.");
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", "msg");
+      field.focus();
+      field.addEventListener("input", () => {
+        field.removeAttribute("aria-invalid");
+        field.removeAttribute("aria-describedby");
+        say("");
+      }, {once:true});
+      return;
+    }
     $("go").disabled = true; $("go").textContent = "جارٍ الدخول…";
     try {
       const r = await fetch("/api/method/login", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ usr, pwd }) });
