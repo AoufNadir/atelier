@@ -1989,15 +1989,19 @@ const BoardPanel = {
                 <button v-else type="button" class="tm-pop-row mx-row tm3-danger" disabled><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف البطاقة</b><small>غير متاح: سُلِّمت أو قُبضت عليها دفعة. استعمل «أرشفة».</small></span></button>
                 <button v-if="state.boot.role === 'manager' && ed.docstatus < 2" type="button" class="tm-pop-row mx-row tm3-danger" @click="correctCard('sale', ed.name)"><Icon name="back" :size="15"/><span class="mx-t"><b>تصحيح طلب سُجّل بالخطأ</b><small>راجع أثره على العميل والصندوق والمخزون</small></span></button></div></div></span>
         </template>
-        <template v-else>
-          <img v-if="!editing" class="od-brand" src="/assets/atelier/atelier/icon.svg" alt="" width="36" height="36">
-          <button v-if="!editing && !isOffer && state.boot.can.order" type="button" class="cl-btn sm od-help" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="15"/>جولة هذه النافذة</button>
-          <div><h2 id="od-h">{{ isOffer ? (offer ? 'عرض سعر' : 'عرض سعر جديد') : 'طلب جديد' }}</h2><span class="m">{{ isOffer ? (offer?.name || 'يمكن تحويله إلى بون بعد موافقة العميل') : f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
+        <template v-if="!editing">
+          <div class="od-new-heading"><img class="od-brand" src="/assets/atelier/atelier/icon.svg" alt="" width="36" height="36">
+            <div><h2 id="od-h">{{ isOffer ? (offer ? 'عرض سعر' : 'عرض سعر جديد') : 'طلب جديد' }}</h2><span class="m">{{ isOffer ? (offer?.name || 'يمكن تحويله إلى بون بعد موافقة العميل') : f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات' }}</span></div>
+          </div>
           <div v-if="!offerName && !offer && !f.from_archive && !queued.length" class="seg quote-switch" role="group" aria-label="نوع المستند">
             <button type="button" :aria-pressed="!isOffer" @click="isOffer = false">بون طلب</button>
             <button type="button" :aria-pressed="isOffer" @click="isOffer = true">عرض سعر</button></div>
+          <div class="od-new-actions">
+            <button v-if="!isOffer && state.boot.can.order" type="button" class="cl-btn sm od-help" aria-label="جولة هذه النافذة" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/><span>جولة النافذة</span></button>
+            <button type="button" class="od-x" aria-label="إغلاق" @click="isOffer ? cancelNew() : $emit('close')"><Icon name="x" :size="18"/></button>
+          </div>
         </template>
-        <button type="button" class="od-x" aria-label="إغلاق" @click="editing ? closeEdit() : isOffer ? cancelNew() : $emit('close')"><Icon name="x" :size="18"/></button></header>
+        <button v-if="editing" type="button" class="od-x" aria-label="إغلاق" @click="closeEdit"><Icon name="x" :size="18"/></button></header>
       <template v-if="editing && ed && stages.length > 1"><div class="tk-perf" aria-hidden="true"></div>
       <nav class="tk-stamps" aria-label="مراحل الطلب"><template v-for="(c, i) in stages" :key="c.id"><span v-if="i" class="tk-ln" :class="{done: i <= stageAt}"></span>
         <button type="button" class="tk-stamp" :class="{done: i < stageAt, now: i === stageAt}" :aria-current="i === stageAt ? 'step' : null" :disabled="!ed.can_edit || i === stageAt" :title="i === stageAt ? 'المرحلة الحالية' : 'انقل إلى «' + c.name + '»'" @click="f.column = c.id"><span class="s"><Icon v-if="i < stageAt" name="check" :size="15"/><template v-else>{{ i + 1 }}</template></span><span class="t">{{ c.name }}</span></button></template>
@@ -7120,6 +7124,18 @@ const MaterialsReport = {
         <div><span>التالف</span><b class="money" :class="{warn: d.waste_value > 0}">{{ money(d.waste_value) }}</b><small>{{ d.used_value ? Math.round(d.waste_value / d.used_value * 100) + '% من الاستهلاك' : '—' }}<template v-if="d.weak_value > 0"> · وفرق غير مفسّر {{ money(d.weak_value) }} في دورات ضعيفة التغطية</template></small></div>
         <div><span>لفّات ورزم منتهية</span><b>{{ d.cycles }}</b><small>{{ d.good }} موثوقة<template v-if="d.cycles - d.good"> · {{ d.cycles - d.good }} تغطيتها ضعيفة</template></small></div>
         <div><span>المخزون الآن</span><b class="money">{{ money(d.stock_value) }}</b><small>{{ d.low ? d.low + ' مادة تنقص قريبًا' : 'لا شيء ينقص' }}</small></div></div>
+      <details v-if="d.printer_tests" class="mn-card mr-tests" :open="d.printer_tests.count > 0">
+        <summary class="mn-card-h"><b>استهلاك اختبارات الطابعة</b>
+          <small>{{ num(d.printer_tests.count) }} عملية صرف<template v-if="d.printer_tests.length_m > 0"> · {{ num(d.printer_tests.length_m) }} م طولي</template> · {{ money(d.printer_tests.value) }}</small>
+        </summary>
+        <div v-if="d.printer_tests.count" class="mr-tests-table">
+          <table class="cl-table mr-t"><thead><tr><th>المادة</th><th class="n">عمليات الصرف</th><th class="n">الكمية المصروفة</th><th class="n">الطول</th><th class="n">تكلفة المخزون</th></tr></thead>
+            <tbody><tr v-for="r in d.printer_tests.rows" :key="r.item_code"><td>{{ r.item_name }}</td><td class="n">{{ num(r.test_count) }}</td>
+              <td class="n">{{ num(r.qty) }} {{ u(r.uom) }}</td><td class="n">{{ r.length_m > 0 ? num(r.length_m) + ' م' : '—' }}</td><td class="n">{{ money(r.value) }}</td></tr></tbody>
+          </table>
+        </div>
+        <p v-else class="muted">لا يوجد صرف مسجّل لاختبارات الطابعة في هذه الفترة.</p>
+      </details>
       <section class="mn-card"><div class="mn-card-h"><b>كل مادة</b><span class="muted">مرتبة حسب قيمة التالف — ما يستحق انتباهك أولًا</span></div>
         <table class="cl-table mr-t"><thead><tr><th>المادة</th><th class="n">استُهلك</th><th class="n">التالف</th><th class="n">تكلفة الوحدة (شراء)</th><th class="n">تكلفة الوحدة (حقيقية)</th><th class="n">الفرق</th><th>الثقة</th></tr></thead>
           <tbody><tr v-for="r in d.rows" :key="r.item_code" :class="{sel: sel && sel.item_code === r.item_code}" tabindex="0" @click="open(r)" @keydown.enter="open(r)">
@@ -8490,11 +8506,31 @@ const StockPage = {
       const sec = item ? secOf(item) : way.value !== "all" ? way.value : "";
       sheet.value = { kind, item, section: sec, name: item?.item_name || "", way: item ? wayOf(item) : (sections.value.find((x) => x.name === sec)?.way || "roll"), uom: item?.uom || "ورقة", min_qty: item?.safety_stock || 0,
         width: c.width || "", length: c.length || "", print_grade: c.print_grade || "", pack: c.pack || "", color: c.color || "", ptype: c.kind || "", gsm: c.gsm || "", size: c.size || "", autoName: !item, min_n: item ? +((item.safety_stock || 0) / (c.pack_qty > 0 ? c.pack_qty : 1)).toFixed(2) || "" : "", pack_qty: c.pack_qty || "", waste: c.waste || "",
-        qty: "", n: "", price: "", rate: "", supplier: "", order: "", note: "", bill: "", by: "pack", open_n: "", open_price: "", closed: "", part: null,
+        qty: "", n: "", price: "", rate: "", supplier: "", order: "", note: "", issueReason: "", bill: "", by: "pack", open_n: "", open_price: "", closed: "", part: null,
         len: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", len0: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", packs: item && c.pack_qty > 0 ? Math.floor(item.qty / c.pack_qty) : "", loose: item && c.pack_qty > 0 ? +(item.qty % c.pack_qty).toFixed(3) : "" };
       if (kind === "buy") loadSuppliers();
-      if (kind === "issue") { try { orders.value = (await call("board2")).cards; } catch { orders.value = []; } }
     };
+    const issueReasons = { order: "صرف لطلب", manual: "صرف يدوي", printer_test: "اختبار طابعة" };
+    const issueReasonChanged = async (reason) => {
+      const f = sheet.value;
+      if (f.issueReason === reason) return;
+      Object.assign(f, { issueReason: reason, order: "", qty: "" });
+      err.value = null;
+      if (reason === "order") {
+        orders.value = [];
+        try { orders.value = (await call("board2")).cards; }
+        catch (e) { if (sheet.value === f && f.issueReason === reason) err.value = e.message; }
+      }
+    };
+    const issueLength = computed(() => sheet.value?.issueReason === "printer_test" && sheet.value.way === "roll");
+    const issueQty = computed(() => {
+      const amount = readAmount(sheet.value?.qty);
+      return amount > 0 ? amount * (issueLength.value ? (sheet.value.item.cfg?.width || 0) : 1) : 0;
+    });
+    const canIssue = computed(() => {
+      const f = sheet.value;
+      return f?.issueReason && (f.issueReason !== "order" || !!f.order) && issueQty.value > 0 && issueQty.value <= f.item.qty + 1e-9;
+    });
     const TITLES = { add: "مادة جديدة", edit: "تعديل المادة", buy: "شراء من مورد", issue: "صرف مادة", count: "جرد" };
     watch(() => sheet.value?.way, (w) => {
       const f = sheet.value;
@@ -8548,6 +8584,7 @@ const StockPage = {
     const rollArea = computed(() => { const f = sheet.value; return f && n2(f.width) > 0 && n2(f.length) > 0 ? +(n2(f.width) * n2(f.length)).toFixed(3) : 0; });
     const submit = async () => {
       const f = sheet.value, code = f.item?.item_code, c = conv.value;
+      if (busy.value || (f.kind === "issue" && !canIssue.value)) return;
       busy.value = true; err.value = null;
       try {
         const cfg = JSON.stringify({ width: n2(f.width), length: n2(f.length), print_grade: f.way === "roll" ? f.print_grade.trim() : "", pack: f.way === "roll" ? "لفّة" : f.pack, pack_qty: f.way === "roll" ? rollArea.value : n2(f.pack_qty), waste: n2(f.waste),
@@ -8571,7 +8608,11 @@ const StockPage = {
           const byPack = pack.value && f.by !== "unit";
           await call("stock_purchase", byPack ? { item_code: code, qty: n2(f.n), rate: moneyValue(f.price), uom: pack.value.name, supplier: f.supplier, bill_no: f.bill }
             : { item_code: code, qty: c.stockQty, rate: moneyValue(f.price), supplier: f.supplier, bill_no: f.bill }, true); }
-        if (f.kind === "issue") await call("stock_issue", { item_code: code, qty: n2(f.qty), sales_order: f.order, note: f.note }, true);
+        if (f.kind === "issue") await call("stock_issue", {
+          item_code: code, note: f.note, sales_order: f.issueReason === "order" ? f.order : null,
+          printer_test: f.issueReason === "printer_test" ? 1 : 0,
+          ...(issueLength.value ? { test_length_m: readAmount(f.qty) } : { qty: issueQty.value }),
+        }, true);
         if (f.kind === "count") {
           if (counted.value === null) throw new Error(pack.value ? "أدخل عدد المغلق واختر كمية المفتوح." : "أدخل الكمية المعدودة.");
           const rate = readAmount(f.rate);
@@ -8598,7 +8639,7 @@ const StockPage = {
     const useInMontage = (item, anchor) => openMontage({
       label: item.item_name, back: "العودة إلى المخزون", input: { item_code: item.item_code },
     }, anchor);
-    return { ...details, dialog, keepDialogFocus, selectMaterial, useInMontage, moneyValue, setBillDebt, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { ...details, dialog, keepDialogFocus, selectMaterial, useInMontage, moneyValue, setBillDebt, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueReasons, issueReasonChanged, issueLength, issueQty, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -8684,7 +8725,9 @@ const StockPage = {
         <div v-if="!ledger" class="m stk-small">جارٍ التحميل…</div><div v-else-if="ledger.error" class="alert error operations-error" role="alert">{{ ledger.error }} <button type="button" class="cl-btn sm" @click="pick(selItem)">إعادة المحاولة</button></div>
         <table v-else class="cl-table stk-led"><thead><tr><th>التاريخ</th><th>الحركة</th><th class="n">الكمية</th><th class="n">الرصيد</th><th v-if="state.boot.role === 'manager'"><span class="sr-only">إجراء</span></th></tr></thead>
           <tbody><tr v-for="(m, k) in ledger.rows" :key="k"><td class="m">{{ date(m.posting_date) }}</td>
-            <td><span class="stk-tag" :class="MOVE_TAG[m.voucher_type]">{{ MOVE[m.voucher_type] || m.voucher_type }}</span> <a v-if="m.order" class="cl-link" href="#" @click.prevent="go('/?card=' + encodeURIComponent(m.order))">{{ m.order_title }}</a><span v-else-if="m.note" class="m">{{ m.note }}</span></td>
+            <td><span class="stk-tag" :class="MOVE_TAG[m.voucher_type]">{{ m.printer_test ? 'اختبار طابعة' : MOVE[m.voucher_type] || m.voucher_type }}</span>
+              <small v-if="m.test_length_m" class="m"> {{ num(m.test_length_m) }} م طولي</small>
+              <a v-if="m.order" class="cl-link" href="#" @click.prevent="go('/?card=' + encodeURIComponent(m.order))">{{ m.order_title }}</a><span v-else-if="m.note" class="m">{{ m.note }}</span></td>
             <td class="n" dir="ltr" :class="m.voucher_type === 'Stock Reconciliation' ? '' : m.actual_qty < 0 ? 'stk-minus' : 'stk-plus'">{{ (m.actual_qty < 0 ? '−' : '+') + qn(selItem, Math.abs(m.actual_qty)) }}</td><td class="n">{{ qn(selItem, m.qty_after_transaction) }}</td>
             <td v-if="state.boot.role === 'manager'"><button v-if="stockCorrectionKind(m.voucher_type)" type="button" class="cl-link" :aria-label="'تصحيح ' + m.voucher_no" @click="correctStock(m)">تصحيح</button></td></tr>
             <tr v-if="!ledger.rows.length"><td :colspan="state.boot.role === 'manager' ? 5 : 4" class="m" style="text-align:center">لا حركات بعد.</td></tr></tbody></table>
@@ -8732,7 +8775,12 @@ const StockPage = {
         <p v-if="!(closing.d.closed > 0)" class="alert warn">لا {{ closing.d.pack }} مغلقة مسجّلة. صحّح العدد من «جرد» أو سجّل شراءً أولًا.</p></template>
       <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="!closing.d || closing.busy || !(closing.d.closed > 0)">تأكيد — فتحت الجديدة</button><button type="button" class="cl-btn" @click="closing = null" :disabled="closing.busy">إلغاء</button></div>
     </form></div>
-    <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="stock-editor-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="submit"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span><h2 id="stock-editor-title">{{ TITLES[sheet.kind] }}<template v-if="sheet.item"> · {{ sheet.item.item_name }}</template></h2><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="busy"><Icon name="x" :size="18"/></button></div>
+    <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="stock-editor-title">
+      <form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="submit">
+      <div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span>
+        <div class="stock-editor-heading"><h2 id="stock-editor-title">{{ TITLES[sheet.kind] }}</h2><small v-if="sheet.item" class="muted"><bdi>{{ sheet.item.item_name }}</bdi></small></div>
+        <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="busy"><Icon name="x" :size="18"/></button>
+      </div>
       <div v-if="err" class="alert error">{{ err }}</div>
       <template v-if="sheet.kind === 'add' || sheet.kind === 'edit'">
         <div class="field"><span class="label">نوع المادة</span><div class="pay-methods three-options" role="group" aria-label="نوع المادة"><button v-for="(w, k) in STOCK_WAYS" :key="k" type="button" :aria-pressed="sheet.way === k" :disabled="sheet.kind === 'edit' && sheet.item.has_moves && sheet.way !== k" @click="sheet.way = k">{{ k === 'roll' ? 'لفّة' : k === 'bottle' ? 'قارورة حبر' : 'ورق / قطع' }}</button></div></div>
@@ -8772,6 +8820,24 @@ const StockPage = {
         <div class="field"><label for="st-sup">المورد</label><select id="st-sup" class="input" v-model="sheet.supplier"><option value="" disabled>{{ suppliers.length ? 'اختر المورد' : 'لا موردين بعد' }}</option><option v-for="x in suppliers" :key="x.name" :value="x.name">{{ x.supplier_name }}</option></select>
           <button type="button" class="cl-link" style="align-self:flex-start" @click="quickSupplier">+ مورد جديد</button></div>
         <div class="field"><label for="st-bill">رقم فاتورة المورد (اختياري)</label><input id="st-bill" class="input" v-model="sheet.bill"></div></template>
+      <template v-else-if="sheet.kind === 'issue'">
+        <div class="field"><span class="label">سبب الصرف</span><div class="pay-methods three-options" role="group" aria-label="سبب الصرف">
+          <button v-for="(label, reason) in issueReasons" :key="reason" type="button" :aria-pressed="sheet.issueReason === reason" :disabled="busy" @click="issueReasonChanged(reason)">{{ label }}</button>
+        </div></div>
+        <template v-if="sheet.issueReason">
+          <div v-if="sheet.issueReason === 'order'" class="field"><label for="st-order">الطلب</label><select id="st-order" class="input" v-model="sheet.order" :disabled="busy"><option value="" disabled>اختر الطلب</option><option v-for="o in orders" :key="o.name" :value="o.name">{{ o.title || o.name }}</option></select></div>
+          <div class="field"><label for="st-qty">{{ issueLength ? 'الطول المسحوب (م)' : 'الكمية (' + unitWord + ')' }}</label><div>
+            <input id="st-qty" class="input" data-amount inputmode="text" v-model="sheet.qty" :disabled="busy || (issueLength && !sheet.item.cfg?.width)" aria-describedby="st-issue-balance">
+            <small id="st-issue-balance" class="muted">المتوفر {{ num(sheet.item.qty) }} {{ unitWord }}<template v-if="issueLength && sheet.item.cfg?.width"> · عرض اللفّة {{ num(sheet.item.cfg.width) }} م</template></small>
+          </div></div>
+          <p v-if="issueLength && !sheet.item.cfg?.width" class="alert warn stk-unit-note">اضبط عرض اللفّة في بيانات المادة أولًا.</p>
+          <div v-if="issueQty > 0" class="stk-calc" role="status">
+            <template v-if="issueQty > sheet.item.qty + 1e-9">الكمية تتجاوز الرصيد المتوفر.</template>
+            <template v-else>يُخصم <b>{{ num(issueQty) }} {{ unitWord }}</b> · يبقى في المخزون {{ num(Math.max(0, sheet.item.qty - issueQty)) }} {{ unitWord }}</template>
+          </div>
+          <div class="field"><label for="st-note">ملاحظة (اختيارية)</label><input id="st-note" class="input" v-model="sheet.note" maxlength="140" :disabled="busy" :placeholder="sheet.issueReason === 'printer_test' ? 'مثلًا: اسم الطابعة أو سبب الاختبار' : ''"></div>
+        </template>
+      </template>
       <template v-else>
         <p v-if="sheet.kind === 'count'" class="alert info stk-unit-note">أدخل ما وجدته فعليًا في المخزن. لإلغاء شراء مسجّل بالخطأ، افتح «تصحيح» بجانب حركة الشراء.</p>
         <template v-if="sheet.kind === 'count' && pack">
@@ -8781,9 +8847,8 @@ const StockPage = {
         <div v-else class="field"><label for="st-qty">{{ sheet.kind === 'count' ? 'الكمية الموجودة الآن' : 'الكمية' }} ({{ unitWord }})</label><input id="st-qty" class="input" inputmode="decimal" v-model="sheet.qty">
           <span class="m">{{ sheet.kind === 'count' ? 'كان ' + num(sheet.item.qty) : 'المتوفر ' + num(sheet.item.qty) }}</span></div>
         <div v-if="sheet.kind === 'count' && !sheet.item.has_moves" class="field"><label for="st-rate">سعر {{ unitWord === 'م²' ? 'المتر المربع' : 'ال' + unitWord }} (دج)<span class="hint"> — مطلوب للرصيد الأول فقط</span></label><input data-amount inputmode="text" id="st-rate" class="input" v-model="sheet.rate"></div>
-        <template v-if="sheet.kind === 'issue'"><div class="field"><label for="st-order">الطلب (اختياري)</label><select id="st-order" class="input" v-model="sheet.order"><option value="">بدون طلب</option><option v-for="o in orders" :key="o.name" :value="o.name">{{ o.title || o.name }}</option></select></div>
-          <div class="field"><label for="st-note">ملاحظة</label><input id="st-note" class="input" v-model="sheet.note" placeholder="مثلًا: تجربة، تلف"></div></template></template>
-      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || (sheet.kind === 'count' && counted === null)">حفظ</button><button type="button" class="cl-btn" @click="sheet = null" :disabled="busy">إلغاء</button></div>
+      </template>
+      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || (sheet.kind === 'count' && counted === null) || (sheet.kind === 'issue' && !canIssue)">{{ sheet.kind === 'issue' ? (sheet.issueReason === 'printer_test' ? 'تسجيل الاختبار' : 'تسجيل الصرف') : 'حفظ' }}</button><button type="button" class="cl-btn" @click="sheet = null" :disabled="busy">إلغاء</button></div>
     </form></div>
     </Teleport>
   </div>`,

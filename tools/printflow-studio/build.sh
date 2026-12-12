@@ -9,6 +9,7 @@ trap 'rm -rf "$build_dir"' EXIT
 git -C "$source_repo" archive "$revision" | tar -x -C "$build_dir"
 cp "$bridge"/{index.html,vite.config.mts} "$build_dir/"
 cp "$bridge"/{studio-entry.tsx,studio-production.tsx,theme.css} "$build_dir/src/"
+cp "$bridge/studio-roll-feed.ts" "$build_dir/src/components/montage/"
 cp "$bridge/../../atelier/public/atelier/studio-media.css" "$build_dir/src/"
 cd "$build_dir"
 if [[ -n "${PRINTFLOW_NODE_MODULES:-}" ]]; then
@@ -136,9 +137,47 @@ p.write_text(s)
 p = Path('src/lib/types.ts')
 s = p.read_text()
 start = s.index('export interface Machine {')
-p.write_text(s[:start] + s[start:].replace('  mediaWidthMm?: number;', '  mediaWidthMm?: number;\n  loadedMediaWidthMm?: number;', 1))
+s = s[:start] + s[start:].replace('  mediaWidthMm?: number;', '  mediaWidthMm?: number;\n  loadedMediaWidthMm?: number;', 1)
+s = s.replace('export interface RollBlockSettings {', 'export interface RollBlockSettings {\n  independentFeeds?: boolean;')
+s = s.replace('  rollBlocks?: RollBlockSummary[];', '  rollBlocks?: RollBlockSummary[];\n  rollFeeds?: { start: number; end: number }[];')
+p.write_text(s)
+p = Path('src/components/montage/montage-compute.ts')
+s = p.read_text()
+assert s.count('const machine = machineOf(state);') == 1
+s = s.replace('const machine = machineOf(state);', 'const machine = effectiveMachineOf(state);')
+if s.count('machineOf') == 1:
+    s = s.replace('  machineOf,\n', '').replace('machineOf, ', '').replace(', machineOf', '')
+p.write_text(s)
 p = Path('src/lib/roll-pricing.ts')
 s = p.read_text().replace('const mediaWidthMm = Number(machine.mediaWidthMm);', 'const mediaWidthMm = Number(machine.loadedMediaWidthMm ?? machine.mediaWidthMm);')
+s = s.replace('    enabled: Boolean(source.enabled),', '    enabled: Boolean(source.enabled),\n    independentFeeds: source.independentFeeds === true,')
+s = s.replace('  const block = sanitizeRollBlockSettings(blockSettings, mediaWidthMm);\n  const blockX = Math.max(0, (mediaWidthMm - block.widthMm) / 2);', '''  const margins = machine.margins;
+  const availableWidth = mediaWidthMm - margins.left - margins.right;
+  if (availableWidth <= 0 || (blockSettings.widthMode === 'custom' && blockSettings.widthMm > availableWidth)) {
+    return { error: 'عرض البلوك يتجاوز المساحة المتاحة بعد الهوامش الجانبية.' };
+  }
+  const block = sanitizeRollBlockSettings(blockSettings, availableWidth);
+  const blockX = margins.left + (availableWidth - block.widthMm) / 2;
+  const interval = block.lengthMm + (block.independentFeeds ? margins.top + margins.bottom : block.gapMm);''')
+s = s.replace('    const y = blockIndex * (block.lengthMm + block.gapMm);', '    const y = margins.top + blockIndex * interval;')
+s = s.replace('  const consumedLengthMm = rollBlocks.length > 0\n    ? rollBlocks[rollBlocks.length - 1].y + rollBlocks[rollBlocks.length - 1].h\n    : block.lengthMm;', '''  const consumedLengthMm = rollBlocks.at(-1)!.y + block.lengthMm + margins.bottom;
+  const rollFeeds = block.independentFeeds
+    ? rollBlocks.map(({ y, h }) => ({ start: y - margins.top, end: y + h + margins.bottom }))
+    : [{ start: 0, end: consumedLengthMm }];''')
+s = s.replace('printableArea: { x: 0, y: 0, w: mediaWidthMm, h: consumedLengthMm },',
+              'printableArea: { x: margins.left, y: margins.top, w: availableWidth, h: consumedLengthMm - margins.top - margins.bottom },')
+s = s.replace("    rollBlocks,\n    alternatives:", "    rollBlocks,\n    rollFeeds,\n    alternatives:")
+start = s.index('  // consumed = max(y+h)')
+end = s.index('\n}', start)
+s = s[:start] + '''  const contentEndMm = montage.placed.reduce((end, p) => Math.max(end, p.y + p.h + (p.bleed?.bottom ?? 0)), 0);
+  const consumedLengthMm = contentEndMm + margins.bottom;
+  const consumedM2 = (mediaWidthMm / 1000) * (consumedLengthMm / 1000);
+  const printableArea = { ...montage.printableArea, h: contentEndMm - montage.printableArea.y };
+  const wastePercent = Math.max(0, 100 * (1 - montage.placed.reduce((sum, p) => sum + p.w * p.h, 0) / (mediaWidthMm * consumedLengthMm)));
+  const rollFeeds = [{ start: 0, end: consumedLengthMm }];
+  return { montage: { ...montage, sheetHeightMm: consumedLengthMm, printableArea, wastePercent, rollFeeds },
+    mediaWidthMm, consumedLengthMm, consumedM2, runs: 1, maxRunLengthM };''' + s[end:]
+s = s.replace('  const runs = Math.max(1, Math.ceil(consumedLengthMm / (maxRunLengthM * 1000)));', '  const runs = rollFeeds.length;')
 p.write_text(s)
 p = Path('src/components/montage/montage-data.ts')
 s = p.read_text().replace('رول ${trimNumber((Number(machine.mediaWidthMm) || 0) / 10)}سم — جريمة حتى ${trimNumber(Number(machine.maxRunLengthM) || 0)}م', 'أقصى عرض ${trimNumber((Number(machine.mediaWidthMm) || 0) / 10)} سم')
@@ -149,7 +188,8 @@ p.write_text(s)
 p = Path('src/components/montage/ControlsPanel.tsx')
 s = "import { useUnit } from '@/components/layout-context';\n" + p.read_text()
 s = s.replace('formatMeasure, formatPercent, trimNumber', 'formatMeasure, formatPercent, parseDecimal, toMm, trimNumber')
-s = s.replace('  const [linked, setLinked] = useState(true);', "  const { unit } = useUnit();\n  const [linked, setLinked] = useState(true);", 1)
+s = s.replace('  const [linked, setLinked] = useState(true);', "  const { unit } = useUnit();\n  const [linked, setLinked] = useState(false);", 1)
+s = s.replace("          title={linked ? 'فك الارتباط' : 'ربط الجهات'}", "          aria-pressed={linked}\n          title={linked ? 'فك الارتباط' : 'ربط الجهات'}", 1)
 start = s.index('        <div className="relative mb-3 grid grid-cols-3')
 end = s.index('        <AnimatePresence mode="wait">', start)
 s = s[:start] + '        {!production && (' + s[start:end] + ')}\n' + s[end:]
@@ -172,6 +212,14 @@ s = s.replace('raw[key] ?? trimNumber(value[key])', 'raw[key] ?? formatMeasure(v
 s = s.replace("Number(e.target.value.replace(',', '.'))", 'toMm(parseDecimal(e.target.value), unit)', 1)
 s = s.replace('sticky bottom-0 -mx-1 bg-gradient-to-t from-[var(--paper-50)] via-[var(--paper-50)] to-transparent px-1 pb-1 pt-4', 'mt-3')
 s = s.replace('الحساب يعمل تلقائيًا بعد تثبيت البيانات. استخدم الزر فقط عند الحاجة للتحديث الفوري.', 'يُحدّث المخطط تلقائيًا.')
+s = s.replace('{state.rollBlocks.enabled && (', '''{state.rollBlocks.enabled && (
+                <label className="mb-2 flex items-center gap-2">
+                  <input type="checkbox" checked={!!state.rollBlocks.independentFeeds}
+                    onChange={(event) => updateRollBlocks({ independentFeeds: event.target.checked })} />
+                  سحب مستقل لكل بلوك
+                </label>
+              )}
+              {state.rollBlocks.enabled && (''', 1)
 p.write_text(s)
 p = Path('src/components/montage/SheetCanvas.tsx')
 s = p.read_text()
@@ -182,6 +230,33 @@ s = s.replace('            {trimNumber(p.w)}×{trimNumber(p.h)}', '            {
 s = s.replace('            textAnchor="middle"\n            fontSize={Math.min(10, w / 5)}', '            textAnchor="middle"\n            direction="ltr"\n            fontSize={Math.min(10, w / 5)}')
 a = s.index('interface PieceProps')
 s = s[:a].replace('showLabel={', 'unit={unit} showLabel={') + s[a:].replace('  showLabel: boolean;', '  unit: Unit;\n  showLabel: boolean;', 1)
+p.write_text(s)
+p = Path('src/components/montage/SheetCanvas.tsx')
+s = "import { internalFeedBands } from './studio-roll-feed';\n" + p.read_text()
+s = s.replace('() => forbiddenBands(state, area, result),',
+              '() => [...forbiddenBands(state, area, result), ...internalFeedBands(state, result)],')
+s = s.replace('{bands.map((b, bi) => (', '''{state.kind === 'roll' && bands.map((b, bi) => (
+                <rect key={bi} x={b.x} y={b.y} width={b.w} height={b.h} fill="url(#mg-hatch-gutter)" pointerEvents="none" />
+              ))}
+              {state.kind !== 'roll' && bands.map((b, bi) => (''')
+p.write_text(s)
+p = Path('src/components/montage/pdf-export.ts')
+s = "import { internalFeedBands } from './studio-roll-feed';\n" + p.read_text()
+s = s.replace("    doc.rect(a.x, a.y, a.w, a.h, 'F');",
+              "    doc.rect(a.x, a.y, a.w, a.h, 'F');\n    for (const band of internalFeedBands(state, result)) {\n      hatchRect(doc, band.x, band.y, band.w, band.h, PAPER_200, LINE_STRONG, 1);\n    }")
+p.write_text(s)
+p = Path('src/components/montage/manual-layout.ts')
+s = p.read_text()
+s = s.replace('  const counts = new Map<string, number>();', '''  if (state.kind === 'roll') {
+    const contentEnd = placed.reduce((end, p) => Math.max(end, p.y + p.h + (p.bleed?.bottom ?? 0)), state.margins.top);
+    const height = result.rollBlocks?.length || !placed.length ? result.sheetHeightMm : contentEnd + state.margins.bottom;
+    const waste = 1 - placed.reduce((sum, p) => sum + p.w * p.h, 0) / (result.sheetWidthMm * height);
+    return { ...result, placed, copiesPerSheet: placed.length,
+      sheetHeightMm: height, wastePercent: Math.max(0, waste * 100),
+      printableArea: { ...result.printableArea, h: height - state.margins.top - state.margins.bottom },
+      rollFeeds: result.rollBlocks?.length ? result.rollFeeds : [{ start: 0, end: height }] };
+  }
+  const counts = new Map<string, number>();''')
 p.write_text(s)
 p = Path('src/components/montage/ResultsPanel.tsx')
 s = p.read_text()
@@ -204,6 +279,16 @@ b = s.index('        </p>', a)
 s = s[:a] + '          <bdi className="studio-dimensions">{sheetLabel}</bdi>\n' + s[b:]
 s = s.replace("  const verdictWords = [isRoll ? 'رول' : 'ورقة', sheetLabel];\n", '')
 s = s.replace("  const isRoll = state.kind === 'roll';", "  const isRoll = state.kind === 'roll';\n  const linkedProduction = new URLSearchParams(location.search).has('linked');")
+s = s.replace('Math.max(1, Math.ceil(result.sheetHeightMm / ((Number(machine.maxRunLengthM) || 10) * 1000)))', '(result.rollFeeds?.length ?? 1)')
+s = s.replace('        {/* why note */}', '''        {isRoll && result.rollFeeds && (
+          <p className="mb-2 text-[13px] text-[var(--ink-500)]">
+            الترتيب والتباعد <bdi>{formatMeasure(result.sheetHeightMm - runCount * (state.margins.top + state.margins.bottom), unit)} {unit}</bdi>
+            {' · '}البداية <bdi>{formatMeasure(state.margins.top, unit)} {unit}</bdi>
+            {' · '}النهاية <bdi>{formatMeasure(state.margins.bottom, unit)} {unit}</bdi>
+            {runCount > 1 ? ' لكل سحب' : ''}
+          </p>
+        )}
+        {/* why note */}''')
 s = s.replace('>التوصية الذكية</h3>', '>{linkedProduction ? "نتيجة المونتاج" : "التوصية الذكية"}</h3>')
 a = s.index('        {/* why note */}')
 b = s.index('        {/* CTAs */}', a)

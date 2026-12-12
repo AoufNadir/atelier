@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import frappe
 
-from atelier import api, materials, montage, simple, studio
+from atelier import api, materials, montage, simple, studio, studio_production
 
 
 class TestStudioConsumption(unittest.TestCase):
@@ -30,6 +30,78 @@ class TestStudioConsumption(unittest.TestCase):
 	def line(self, layout, qty):
 		return {"text": "ملصقات", "qty": qty, "pieces": qty, "unit": "قطعة", "rate": 40,
 			"material": layout["item_code"], "montage": layout}
+
+	def test_roll_feed_allowances_are_verified_and_issued(self):
+		roll = materials.add_material("Studio 106 cm", "م²", family="roll",
+			packs={"width": 1.06, "length": 50, "pack": "لفّة", "pack_qty": 53})
+		materials.stock_count(roll, 53, 100)
+		raw = {"studio": 1, "kind": "roll", "item_code": roll, "sheet_width": 1060, "sheet_height": 2050,
+			"runs": 1, "designs": [[850, 1800, 1]], "pieces": [[0, 50, 50, 850, 1800, 0, 0, False]],
+			"roll_feed_version": 1, "block_count": 0, "execution": {"mode": "inside", "tech": "roll", "press": "roll"},
+			"state": {"margins": {"left": 50, "right": 50, "top": 50, "bottom": 200}}}
+		plan = studio.plan(raw, self.company)
+		self.assertEqual((plan["length_mm"], plan["feed_count"], plan["consumed_m2"]), (2050, 1, 2.173))
+		with self.assertRaises(frappe.ValidationError):
+			studio.plan({**raw, "sheet_height": 1850}, self.company)
+		with self.assertRaises(frappe.ValidationError):
+			studio.plan({**raw, "pieces": [[0, 50, 0, 850, 1800, 0, 0, False]]}, self.company)
+		material_unit = next(u["name"] for u in simple.units() if u["calc"] == "area" and u.get("scale") != "cm")
+		line = {**self.line(raw, 1), "width": 0.85, "height": 1.8, "unit": material_unit}
+		offer = api.save_sales_offer({"customer": self.customer, "lines": [line]})
+		order = api.convert_sales_offer(offer["name"], offer["modified"])
+		row, = materials.order_materials(order)["rows"]
+		self.assertEqual(row["need"], 2.173)
+		self.assertEqual(materials._on_hand(roll, self.store), 53)
+		default = frappe.db.get_default
+		def precision(digits):
+			return patch.object(frappe.db, "get_default", side_effect=lambda key, *a, **kw:
+				digits if key == "float_precision" else default(key, *a, **kw))
+
+		with precision("2"), self.assertRaises(frappe.ValidationError):
+			materials.issue_order_materials(order, [{**row, "qty": row["need"]}])
+		self.assertEqual(materials._on_hand(roll, self.store), 53)
+		with precision("6"):
+			materials.issue_order_materials(order, [{**row, "qty": row["need"]}])
+		self.assertAlmostEqual(materials._on_hand(roll, self.store), 50.827)
+
+		blocks = {**raw, "sheet_height": 2500, "block_count": 2, "designs": [[850, 900, 2]],
+			"pieces": [[0, 50, 50, 850, 900, 0, 0, False], [0, 50, 1300, 850, 900, 0, 0, False]],
+			"state": {**raw["state"], "rollBlocks": {"enabled": True, "lengthMm": 1000, "independentFeeds": True}}}
+		plan = studio.plan(blocks, self.company)
+		self.assertEqual((plan["length_mm"], plan["feed_count"], plan["consumed_m2"]), (2500, 2, 2.65))
+		with self.assertRaises(frappe.ValidationError):
+			studio.plan({**blocks, "pieces": [blocks["pieces"][0], [0, 50, 1100, 850, 900, 0, 0, False]]}, self.company)
+
+	def test_printer_test_totals_follow_posted_stock_and_exclude_cancellation(self):
+		roll = materials.add_material("Printer test roll", "م²", family="roll",
+			packs={"width": 1.06, "length": 50, "pack": "لفّة", "pack_qty": 53})
+		materials.stock_count(roll, 53, 100)
+		test = materials.stock_issue(roll, test_length_m=1.5, printer_test=1, note="Nozzle test")
+		ordinary = materials.stock_issue(roll, 1)
+		self.assertAlmostEqual(materials._on_hand(roll, self.store), 50.41)
+		row = next(r for r in materials.materials_report()["printer_tests"]["rows"] if r.item_code == roll)
+		self.assertEqual((float(row.qty), float(row.length_m), float(row.value), row.test_count), (1.59, 1.5, 159, 1))
+		ledger = materials.material_ledger(roll)["rows"]
+		self.assertTrue(next(r for r in ledger if r.voucher_no == test).printer_test)
+		self.assertFalse(next(r for r in ledger if r.voucher_no == ordinary).get("printer_test"))
+		frappe.get_doc("Stock Entry", test).cancel()
+		self.assertEqual(materials._on_hand(roll, self.store), 52)
+		self.assertFalse(any(r.item_code == roll for r in materials.materials_report()["printer_tests"]["rows"]))
+
+	def test_sheet_recommendations_reserve_digital_and_offset_margins(self):
+		digital = studio_production.save_studio_press("QA Digital", "digital", 320, 450)[-1]["id"]
+		offset = studio_production.save_studio_press("QA Offset", "offset", 450, 320)[-1]["id"]
+
+		def sheets(press, width, height, **margins):
+			comparison = studio_production.recommend_studio_media(
+				self.paper, press, width, height, 10, rotation="fixed", **margins,
+			)
+			return next(row["need"] for row in comparison["choices"] if row["code"] == self.paper)
+
+		self.assertEqual(sheets(digital, 150, 200), 3)
+		self.assertEqual(sheets(digital, 150, 200, side_mm=20), 5)
+		self.assertEqual(sheets(offset, 200, 155, pince_mm=0), 3)
+		self.assertEqual(sheets(offset, 200, 155, pince_mm=12), 5)
 
 	def test_flat_sheet_plan_replaces_estimate_and_rejects_stale_inputs(self):
 		layout = self.flat("offset")

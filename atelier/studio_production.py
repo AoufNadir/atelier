@@ -80,7 +80,10 @@ def supplier_fee(info, quantity, sheets, area):
 
 
 @frappe.whitelist()
-def recommend_studio_media(item_code, press_id, width_mm, height_mm, qty, side_mm=0, lead_mm=0, trail_mm=0, gap_mm=0, pince_mm=12, rotation="auto"):
+def recommend_studio_media(
+	item_code, press_id, width_mm, height_mm, qty, side_mm=0, lead_mm=0, trail_mm=0,
+	gap_mm=0, pince_mm=12, rotation="auto", method="recto", gutter_mm=10, grip_mm=10,
+):
 	from atelier import studio
 
 	company = montage._company()
@@ -94,7 +97,9 @@ def recommend_studio_media(item_code, press_id, width_mm, height_mm, qty, side_m
 	form = montage._options({"item_code": item_code or "stock", "rotation": rotation, "width_mm": width_mm, "height_mm": height_mm,
 		"qty": qty, "side_mm": side_mm, "lead_mm": lead_mm, "trail_mm": trail_mm, "gap_mm": gap_mm})
 	w, h, q, gap = (form[k] for k in ("width_mm", "height_mm", "qty", "gap_mm"))
-	grip = montage._number(pince_mm, "مسكة الورق", 0, 1000) if press["kind"] == "offset" else 0
+	pince = montage._number(pince_mm, "مسكة الورق", 0, 1000) if press["kind"] == "offset" else 0
+	gutter = montage._number(gutter_mm, "مساحة القلب", 0, 1000) if method == "bascule" else 0
+	grip = montage._number(grip_mm, "مسكتا الورق", 0, 1000) if method == "double-pince" else 0
 	orientations = [(a, b) for key, a, b in (("fixed", w, h), ("rotated", h, w)) if rotation in ("auto", key)]
 	choices, short, length_limited = [], [], []
 	price_access = montage.can_view_cost()
@@ -115,9 +120,23 @@ def recommend_studio_media(item_code, press_id, width_mm, height_mm, qty, side_m
 				continue
 			area = layout["consumed_m2"]
 		else:
-			usable_h = H - form["lead_mm"] - form["trail_mm"] - grip
+			usable_h = H - form["lead_mm"] - form["trail_mm"]
+			folded = method in ("bascule", "double-pince")
+			if method == "bascule":
+				usable = W / 2 - gutter - max(form["side_mm"], 0)
+				usable_h -= pince
+			elif method == "double-pince":
+				if W <= H:
+					usable = W / 2 - max(form["side_mm"], grip)
+					usable_h -= pince
+				else:
+					usable_h = H / 2 - max(form["lead_mm"], form["trail_mm"] + pince, grip)
+			else:
+				usable_h -= pince
 			per = max(max(0, math.floor((usable + gap) / (a + gap))) * max(0, math.floor((usable_h + gap) / (b + gap)))
 				for a, b in orientations)
+			if folded:
+				per *= 2
 			if not per:
 				continue
 			need = math.ceil(q / per)

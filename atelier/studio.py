@@ -4,7 +4,7 @@ import heapq
 import json
 import math
 import re
-from bisect import bisect_left, insort
+from bisect import bisect_left, bisect_right, insort
 from collections import Counter
 
 import frappe
@@ -50,10 +50,14 @@ def catalog(company, codes=None):
 		else:
 			size = sheet_size(cfg["size"]) if row.atelier_family in ("count", None, "") and row.must_be_whole_number else ()
 		if size:
-			items[row.name] = {"item_code": row.name, "item_name": row.item_name, "kind": kind, "uom": row.stock_uom,
+			item = {"item_code": row.name, "item_name": row.item_name, "kind": kind, "uom": row.stock_uom,
 				"group": (kind, cfg["print_grade"].casefold() or cfg["kind"].casefold() or row.name, cfg["gsm"], cfg["color"]),
 				"width_mm": size[0], "height_mm": size[1],
 				"available": max(0, flt(row.actual_qty) - max(0, flt(row.reserved_qty)))}
+			if kind == "roll":
+				active = materials.open_roll_length(cfg, flt(row.actual_qty))
+				item["open_length_mm"] = round(active * 1000, 3) if active is not None else None
+			items[row.name] = item
 	return items
 
 
@@ -81,7 +85,7 @@ def _check_trims(rectangles):
 		heapq.heappush(edges, (bottom, interval))
 
 
-def _geometry(raw, width, height):
+def _geometry(raw, width, height, bands=()):
 	groups = raw.get("designs")
 	pieces = raw.get("pieces")
 	if not isinstance(groups, list) or not 1 <= len(groups) <= 10 or not isinstance(pieces, list) or not 1 <= len(pieces) <= 10000:
@@ -112,17 +116,19 @@ def _geometry(raw, width, height):
 			grip = _amount(state.get("gripMm", 10), 0, 1000)
 			axis = "width" if width <= height else "height"
 			if axis == "width":
-				left_margin, right_margin = grip, max(grip, right_margin)
+				left_margin = right_margin = max(grip, right_margin)
 			else:
-				top_margin, bottom_margin = grip, max(grip, bottom_margin)
+				top_margin = bottom_margin = max(grip, bottom_margin)
 		elif method == "bascule":
 			axis = "width" if width >= height else "height"
 			gutter = _amount(state.get("gutterMm", 10), 0, 1000)
-	elif raw.get("execution"):
+	elif raw.get("execution") or raw.get("roll_feed_version") == 1:
 		left_margin, top_margin, right_margin, bottom_margin = (_amount(state.get("margins", {}).get(k, 0), 0, 10000)
 			for k in ("left", "top", "right", "bottom"))
 		if raw["kind"] == "roll":
 			bottom_margin = 0  # The engine returns a trimmed height; the feed allowance is below.
+	band_starts = [first for first, _last in bands]
+	used_bands = set()
 
 	for piece in pieces:
 		if not isinstance(piece, list) or len(piece) not in (8, 10):
@@ -137,6 +143,11 @@ def _geometry(raw, width, height):
 		if (min(right, tail) < 0 or x - left < left_margin - 0.004 or y - top < top_margin - 0.004
 				or x + w + right > width - right_margin + 0.004 or y + h + tail > height - bottom_margin + 0.004):
 			_invalid()
+		if bands:
+			index = bisect_right(band_starts, y - top + 0.004) - 1
+			if index < 0 or y + h + tail > bands[index][1] + 0.004:
+				_invalid()
+			used_bands.add(index)
 		if axis:
 			start, end, mid = (x - left, x + w + right, width / 2) if axis == "width" else (y - top, y + h + tail, height / 2)
 			if start < mid + gutter - 0.004 and end > mid - gutter + 0.004:
@@ -146,7 +157,7 @@ def _geometry(raw, width, height):
 		trims.append((y, y + h, x, x + w))
 	_check_trims(trims)
 	runs = _amount(raw.get("runs"), 1, integer=True)
-	if any(counts[i] * runs < shape[2] for i, shape in designs.items()):
+	if (bands and len(used_bands) != len(bands)) or any(counts[i] * runs < shape[2] for i, shape in designs.items()):
 		_invalid()
 	return designs[0], runs, bottom
 
@@ -157,6 +168,35 @@ def _paper(item, width, height):
 
 def _sheet_row(item, qty):
 	return {**item, "need": qty}
+
+
+def _roll_feed(raw, width, height):
+	"""Recompute the physical feed from placed pieces and the selected block settings."""
+	state = raw.get("state")
+	if not isinstance(state, dict) or not isinstance(state.get("margins"), dict):
+		_invalid()
+	lead, trail = (_amount(state["margins"].get(k), 0, 10000) for k in ("top", "bottom"))
+	n_blocks = _amount(raw.get("block_count"), 0, 10000, integer=True)
+	config = state.get("rollBlocks", {})
+	if not isinstance(config, dict) or bool(n_blocks) != (config.get("enabled") is True):
+		_invalid()
+	feeds = 1
+	if n_blocks:
+		length = _amount(config.get("lengthMm"), 50)
+		separate = config.get("independentFeeds") is True
+		gap = lead + trail if separate else _amount(config.get("gapMm"))
+		pitch = length + gap
+		bands = [(lead + i * pitch, lead + i * pitch + length) for i in range(n_blocks)]
+		consumed = bands[-1][1] + trail
+		feeds = n_blocks if separate else 1
+	else:
+		bands = [(lead, height - trail)]
+	primary, copies, last_piece = _geometry(raw, width, height, bands)
+	if not n_blocks:
+		consumed = last_piece + trail
+	if copies != 1 or abs(height - consumed) > 0.006:
+		_invalid()
+	return primary, round(consumed, 3), feeds
 
 
 def _booklet(raw, width, height, item, cover):
@@ -219,16 +259,22 @@ def plan(raw, company):
 		if not item or (cover_code and cover_code not in items):
 			frappe.throw(_("اختر خامة نشطة من المخزون لها مقاس محدد."))
 	length = None
+	feeds = None
 	if kind == "roll":
-		primary, runs, bottom = _geometry(raw, width, height)
 		machine = machine or montage._machine(company)
 		if item["kind"] != "roll" or width != item["width_mm"] or ("width_mm" in machine and width > machine["width_mm"]):
 			_invalid()
-		block_end = _amount(raw.get("block_end") or 0, 0, height)
-		end = block_end or min(height, bottom + _amount(raw.get("tail") or 0))
-		if end + 0.002 < bottom or (item["height_mm"] and end > item["height_mm"] + 0.002):
-			_invalid()
-		length = end * runs
+		if raw.get("roll_feed_version") == 1:
+			primary, length, feeds = _roll_feed(raw, width, height)
+			if item["height_mm"] and length > item["height_mm"] + 0.006:
+				frappe.throw(_("الطول المطلوب يتجاوز طول اللفّة المحددة. راجع الخامة."))
+		else:
+			primary, runs, bottom = _geometry(raw, width, height)
+			block_end = _amount(raw.get("block_end") or 0, 0, height)
+			end = block_end or min(height, bottom + _amount(raw.get("tail") or 0))
+			if end + 0.002 < bottom or (item["height_mm"] and end > item["height_mm"] + 0.002):
+				_invalid()
+			length = end * runs
 		area = width * length / 1_000_000
 		rows = [{**item, "need": math.ceil(round(area * 1000, 8)) / 1000, "draw": round(area, 9)}]
 	else:
@@ -248,7 +294,7 @@ def plan(raw, company):
 		area = area if kind == "roll" else sheets * width * height / 1e6
 		fee = studio_production.supplier_fee(execution, pieces, sheets, area)
 	return {"input": raw, **({"execution": execution, "supplier_fee": fee} if execution else {}), "kind": kind, "item_name": item["item_name"], "machine": machine,
-		"width_mm": w, "height_mm": h, "qty": qty, "length_mm": length,
+		"width_mm": w, "height_mm": h, "qty": qty, "length_mm": length, "feed_count": feeds,
 		"consumed_m2": rows[0].get("draw"), "stock": [
 			{k: v for k, v in row.items() if k != "available"} for row in rows if not supplied]}
 

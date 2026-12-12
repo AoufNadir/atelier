@@ -14,15 +14,16 @@ function comparisonSpec(state: MontageUIState) {
   const bleed = stickerBleed(state, design);
   const width = design.widthMm + bleed.left + bleed.right;
   const height = design.heightMm + bleed.top + bleed.bottom;
-  // Reserve the largest of unequal margins so a candidate cannot promise a tighter fit.
   const rotation = !design.orientation || design.orientation === 'auto' ? 'auto' :
     (width >= height) === (design.orientation === 'horizontal') ? 'fixed' : 'rotated';
   return {
     width_mm: round(width), height_mm: round(height), qty: design.quantity,
-    side_mm: Math.max(state.margins.left, state.margins.right),
-    lead_mm: state.margins.top, trail_mm: state.margins.bottom,
+    side_mm: state.kind === 'offset' ? 0 : (state.margins.left + state.margins.right) / 2,
+    lead_mm: state.kind === 'offset' ? 0 : state.margins.top,
+    trail_mm: state.kind === 'offset' ? 0 : state.margins.bottom,
     gap_mm: Math.max(design.intraGapMm ?? 0, state.defaultGapMm ?? 0, state.doubleCut ? state.gutterMm : 0),
     pince_mm: state.pinceMm, rotation,
+    method: state.method, gutter_mm: state.gutterMm, grip_mm: state.gripMm,
   };
 }
 

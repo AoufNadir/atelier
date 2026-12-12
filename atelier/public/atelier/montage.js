@@ -443,6 +443,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                 <div v-if="medium && suggested?.code!==selected" class="pf-media-current">
                   <div class="pf-media-line"><strong dir="auto">{{ medium.item_name }}</strong><small>الخامة المختارة</small></div>
                   <div class="pf-media-line"><bdi>{{ dimensions(medium) }}</bdi><span>المتاح {{ num(medium.available) }} {{ medium.uom }}</span></div>
+                  <small v-if="medium.open_length_mm != null">المتبقي في المفتوحة حسب الرصيد: {{ num(medium.open_length_mm / 1000) }} م</small>
                   <small v-if="picked">الاستهلاك المقدّر {{ num(picked.need) }} {{ picked.uom }}<template v-if="picked.cost!=null"> · {{ money(picked.cost) }}</template></small>
                 </div>
                 <div v-if="mode==='inside'" aria-live="polite" class="pf-media-status">
@@ -455,6 +456,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                 <div v-if="suggested" class="pf-media-suggestion">
                   <div class="pf-media-line"><strong dir="auto">{{ suggested.media.item_name }}</strong><small>{{ running && selected===suggested.code ? 'المقترح والمختار' : 'المقاس المقترح' }}</small></div>
                   <div class="pf-media-line"><bdi>{{ dimensions(suggested.media) }}</bdi><span>المتاح {{ num(suggested.media.available) }} {{ suggested.media.uom }}</span></div>
+                  <small v-if="suggested.media.open_length_mm != null">المتبقي في المفتوحة حسب الرصيد: {{ num(suggested.media.open_length_mm / 1000) }} م</small>
                   <small>{{ comparison.basis==='cost' ? 'أقل تكلفة مقدّرة' : 'أقل هدر مقدّر' }} · {{ num(suggested.need) }} {{ suggested.uom }}<template v-if="suggested.cost!=null"> · {{ money(suggested.cost) }}</template></small>
                   <button v-if="!running || suggested.code!==selected" class="pf-media-button" type="button" :disabled="busy" @click="chooseMedium(suggested.code)">استخدم هذا المقاس</button>
                 </div>

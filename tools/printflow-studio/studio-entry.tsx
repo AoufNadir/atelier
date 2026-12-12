@@ -168,18 +168,18 @@ function ReturnToRaqmi() {
         kind: state.kind, designCount: drawings.length, calcMode: state.calcMode, item_code: session.payload.itemCode,
         width_mm: design?.widthMm, height_mm: design?.heightMm, qty: design?.quantity,
         rollWidth: result.sheetWidthMm,
-        length: placed.reduce((end, piece) => Math.max(end, piece.y + piece.h), 0) + state.margins.bottom,
+        length: result.sheetHeightMm,
         placedCount: placed.length, blocked: state.rollBlocks.enabled, margins: state.margins,
         gap: design?.intraGapMm ?? 0, bleed: design?.bleed, rotated: placed[0]?.rotated,
       } });
     } else {
-      const blockEnd = result.rollBlocks?.reduce((end, block) => Math.max(end, block.y + block.h), 0);
       send('raqmi-studio-adopt', { job: {
         studio: 1, kind: result.book ? 'booklet' : state.kind, item_code: session.payload?.itemCode,
         machine: machineOrDefault(state.machineId, state.kind).name,
         sheet_width: mm(result.sheetWidthMm), sheet_height: mm(result.sheetHeightMm),
         designs: drawings.map((s) => [mm(s.widthMm), mm(s.heightMm), s.quantity]),
-        pieces, runs: result.sheetsNeeded, tail: state.margins.bottom, block_end: blockEnd,
+        pieces, runs: result.sheetsNeeded,
+        ...(state.kind === 'roll' ? { roll_feed_version: 1, block_count: result.rollBlocks?.length ?? 0 } : {}),
         book: result.book?.input, state: { ...state, stickers: drawings },
         mode: state.calcMode,
       } });

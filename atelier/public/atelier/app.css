@@ -6814,7 +6814,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .gt-back .gt-ghost { background: transparent; color: #fff; border-color: #4A5577; }
 .gt-back .btn-row { flex-wrap: nowrap; }
 @media (max-width: 700px) { .gt-back { flex-wrap: wrap; bottom: 72px; } .gt-back .btn-row { width: 100%; flex-wrap: wrap; } }
-.od-help { margin-inline-start: auto; order: 3; white-space: nowrap; }
+.od-help { white-space: nowrap; }
 .tour-bub { max-height: calc(100vh - 24px); overflow-y: auto; }
 
 /* Contextual help uses the browser's top layer so it also works over native dialogs. */
@@ -6898,7 +6898,11 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 @media (max-width: 760px) { .printflow-studio { height: calc(100dvh - 64px); } }
 /* Sales offers share the order editor and the workshop document format. */
 .od-hd:has(.quote-switch) { flex-wrap: wrap; }
-.quote-switch { margin-inline-start: auto; }
+.od-new-heading, .od-new-actions { display: flex; align-items: center; gap: var(--s2); }
+.od-new-heading { min-width: 0; }
+.od-new-actions { margin-inline-start: auto; flex: none; }
+.od-new-actions .od-x { margin: 0; }
+.quote-switch { margin-inline-start: var(--s2); }
 .quote-switch > button { min-height: 36px; }
 .quote-montage-actions { align-items: end; gap: 8px; }
 .quote-montage-actions label { min-width: 0; flex: 1; }
@@ -6919,9 +6923,20 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .quote-list-row small { display: block; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   .quote-switch { order: 3; margin-inline-start: 0; flex: 1 0 100%; }
+  .od-new-heading { flex: 1; }
+  .od-new-actions .od-help { width: 36px; min-width: 36px; padding: 0; }
+  .od-new-actions .od-help span { display: none; }
   .quote-montage-actions { flex-wrap: wrap; }
   .quote-montage-actions label { flex-basis: 100%; }
 }
+.stock-editor-heading { flex: 1; min-width: 0; }
+.stock-editor-heading small { display: block; overflow-wrap: anywhere; }
+.mr-tests summary { cursor: pointer; flex-wrap: wrap; }
+.mr-tests summary::after { content: "▾"; }
+.mr-tests[open] summary::after { content: "▴"; }
+.mr-tests summary small { color: var(--ink-3); }
+.mr-tests p { margin: var(--s3); }
+.mr-tests-table { overflow-x: auto; }
 .quote-cost-lines dt small { display: block; }
 @media (max-width: 460px) {
   .operations-calc .workspace-actions:has(button:nth-child(3)) { width: 100%; overflow-x: auto; }

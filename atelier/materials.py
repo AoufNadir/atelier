@@ -73,6 +73,16 @@ def material_cfg(raw):
 		"closed": cint(v.get("closed")), "opens": (v.get("opens") or [])[-12:] if isinstance(v.get("opens"), list) else []}
 
 
+def open_roll_length(cfg, on_hand):
+	width, nominal, pack = (cfg[key] for key in ("width", "length", "pack_qty"))
+	if min(width, nominal, pack) <= 0 or abs(pack - width * nominal) > 0.001:
+		return None
+	left = on_hand - cfg["closed"] * pack
+	if left < -0.001 or left > pack + 0.001:
+		return None
+	return max(0, left / width)
+
+
 def _packs(packs):
 	"""Purchase units of a material: [{name, qty}] where qty is in the stock unit (a roll of 3.20 × 50 = 160 م²)."""
 	out, seen = [], set()
@@ -419,19 +429,56 @@ def open_pack(item_code):
 
 
 @frappe.whitelist(methods=["POST"])
-def stock_issue(item_code, qty, sales_order=None, note=None):
+def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None):
 	"""Material used up. With an order, its cost lands on that order's project."""
 	_need("Stock Entry")
-	item, qty = _material(item_code), _quantity(qty)
+	item = _material(item_code)
+	test = bool(cint(printer_test))
+	test_fields = {}
+	if test:
+		if sales_order:
+			frappe.throw(_("سجّل اختبار الطابعة دون ربطه بطلب."))
+		if not frappe.db.has_column("Stock Entry", "atelier_printer_test"):
+			frappe.throw(_("رحّل قاعدة البيانات قبل تسجيل اختبارات الطابعة."))
+		test_fields["atelier_printer_test"] = 1
+		area_units = ("م²", "m²", "m2")
+		family = _cfg_family(item.name)
+		if family == "roll" or (not family and item.stock_uom in area_units):
+			cfg = _cfg_of(item.name)
+			width = cfg["width"]
+			if width <= 0 or item.stock_uom not in area_units:
+				frappe.throw(_("اضبط عرض اللفّة ووحدة المتر المربع في بيانات المادة أولًا."))
+			length = _quantity(test_length_m)
+			if not math.isfinite(length):
+				frappe.throw(_("طول الاختبار غير صالح."))
+			test_fields["atelier_test_length_m"] = length
+			qty = width * length
+		elif test_length_m is not None:
+			frappe.throw(_("أدخل كمية الاختبار بوحدة هذه المادة."))
+	qty = _quantity(qty)
+	if not math.isfinite(qty):
+		frappe.throw(_("كمية غير صالحة."))
 	company = frappe.db.get_value("Sales Order", sales_order, "company") if sales_order else api._company()
 	store = store_for(company)
-	if qty > _on_hand(item.name, store):
-		frappe.throw(_("الكمية المتوفرة {0} فقط").format(_on_hand(item.name, store)))
+	on_hand = _on_hand(item.name, store)
+	if qty - on_hand > 1e-9:
+		frappe.throw(_("الكمية المتوفرة {0} فقط").format(on_hand))
+	if "atelier_test_length_m" in test_fields:
+		active = open_roll_length(cfg, on_hand)
+		if active is not None and length > active + 1e-6:
+			frappe.throw(_("الطول يتجاوز المتبقي في اللفّة المفتوحة. راجع الجرد أو افتح لفّة جديدة."))
 	project = frappe.db.get_value("Sales Order", sales_order, "project") if sales_order else None
 	entry = frappe.get_doc({"doctype": "Stock Entry", "stock_entry_type": "Material Issue", "company": company, "project": project,
 		"remarks": (note or "").strip()[:140] or sales_order, "from_warehouse": store,
 		"items": [{"item_code": item.name, "qty": qty, "s_warehouse": store, "project": project,
-			"expense_account": frappe.db.get_value("Company", company, "stock_adjustment_account")}]})
+			"expense_account": frappe.db.get_value("Company", company, "stock_adjustment_account")}], **test_fields})
+	# ERPNext rounds the running balance independently of Stock Entry Detail.
+	if test or item.stock_uom in ("م²", "m²", "m2"):
+		precision = min(cint(frappe.db.get_default("float_precision")) or 2,
+			entry.items[0].precision("qty"), entry.items[0].precision("transfer_qty"))
+		if (not flt(qty, precision) or abs(flt(qty, precision) - qty) > 1e-9
+				or abs(flt(on_hand - qty, precision) - (on_hand - qty)) > 1e-9):
+			frappe.throw(_("دقة الكميات الحالية ستغيّر رصيد المخزون. راجع دقة الأعداد العشرية في إعدادات النظام قبل الصرف."))
 	entry.insert()
 	entry.submit()
 	return entry.name
@@ -480,6 +527,11 @@ def custom_fields():
 		"Item": [{"fieldname": "atelier_recipe", "label": "وصفة المواد", "fieldtype": "Long Text", "hidden": 1, "insert_after": "atelier_steps", "module": "Atelier"},
 			{"fieldname": "atelier_family", "label": "عائلة الوحدة", "fieldtype": "Data", "hidden": 1, "insert_after": "atelier_recipe", "module": "Atelier"},
 			{"fieldname": "atelier_packs", "label": "وحدات الشراء", "fieldtype": "Long Text", "hidden": 1, "insert_after": "atelier_family", "module": "Atelier"}],
+		"Stock Entry": [
+			{"fieldname": "atelier_printer_test", "label": "اختبار طابعة", "fieldtype": "Check", "hidden": 1, "no_copy": 1,
+				"insert_after": "remarks", "module": "Atelier"},
+			{"fieldname": "atelier_test_length_m", "label": "طول الاختبار (م)", "fieldtype": "Float", "precision": "6",
+				"hidden": 1, "no_copy": 1, "insert_after": "atelier_printer_test", "module": "Atelier"}],
 		"Sales Order": [{"fieldname": "atelier_materials_done", "label": "خُصمت المواد", "fieldtype": "Check", "read_only": 1, "insert_after": "atelier_due_time", "module": "Atelier"},
 			{"fieldname": "atelier_materials_resolution", "label": "سبب الإعفاء من الصرف", "fieldtype": "Small Text",
 				"read_only": 1, "no_copy": 1, "insert_after": "atelier_materials_done", "module": "Atelier"},
@@ -541,7 +593,8 @@ def material_ledger(item_code, limit=60):
 		fields=["posting_date", "voucher_type", "voucher_no", "actual_qty", "qty_after_transaction", "valuation_rate"],
 		order_by="posting_date desc, posting_time desc, creation desc", limit=cint(limit) or 60)
 	entries = [r.voucher_no for r in rows if r.voucher_type == "Stock Entry"] or [""]
-	info = {e.name: e for e in frappe.get_all("Stock Entry", filters={"name": ["in", entries]}, fields=["name", "project", "remarks"])}
+	entry_fields = ["atelier_printer_test", "atelier_test_length_m"] if frappe.db.has_column("Stock Entry", "atelier_printer_test") else []
+	info = {e.name: e for e in frappe.get_all("Stock Entry", filters={"name": ["in", entries]}, fields=["name", "project", "remarks", *entry_fields])}
 	orders = {o.project: o for o in frappe.get_all("Sales Order", filters={"project": ["in", [e.project for e in info.values() if e.project] or [""]]}, fields=["name", "project", "atelier_subject"])}
 	bills = [r.voucher_no for r in rows if r.voucher_type == "Purchase Invoice"] or [""]
 	sup = dict(frappe.db.sql("select name, supplier_name from `tabPurchase Invoice` where name in %s", [bills]))
@@ -555,6 +608,9 @@ def material_ledger(item_code, limit=60):
 		so = orders.get(e.project) if e and e.project else None
 		r.order, r.order_title = (so.name, so.atelier_subject or so.name) if so else (None, None)
 		r.note = (e.remarks if e and not so else None) or sup.get(r.voucher_no)
+		if e and e.get("atelier_printer_test"):
+			r.printer_test = True
+			r.test_length_m = flt(e.atelier_test_length_m) or None
 	month = str(frappe.utils.get_first_day(nowdate()))
 	used = -flt(frappe.db.sql("""select sum(actual_qty) from `tabStock Ledger Entry` where item_code=%s and is_cancelled=0
 		and voucher_type='Stock Entry' and actual_qty<0 and posting_date>=%s""", (item_code, month))[0][0])
@@ -645,7 +701,9 @@ def _order_materials(so):
 				rows.append({"item_code": code, "item_name": material["item_name"], "uom": material["uom"],
 					"line": _plain(line.description or line.item_name)[:80], "plan_ref": f"{line.name}:{index}",
 					"draw_length": plan["length_mm"] / 1000 if plan["length_mm"] else None,
-					"need": material["need"], "on_hand": medium["available"] if medium else 0, "plan_invalid": not valid})
+					"need": material["need"], "on_hand": medium["available"] if medium else 0, "plan_invalid": not valid,
+					"open_area": medium["open_length_mm"] * medium["width_mm"] / 1e6
+						if medium and medium.get("open_length_mm") is not None and plan["input"].get("roll_feed_version") == 1 else None})
 			continue
 		code = plan["item_code"]
 		roll = current.get(code)
@@ -783,7 +841,7 @@ def _verified_issue(so, submitted):
 	form = _order_materials(so)
 	approved = {r.get("plan_ref") or r["issue_ref"]: r for r in form["rows"]}
 	missing = {r["plan_ref"] for r in form["rows"] if r.get("plan_ref")}
-	seen, totals, available = set(), {}, {}
+	seen, totals, available, open_area = set(), {}, {}, {}
 	for row in submitted:
 		ref = row.get("plan_ref") or row.get("issue_ref")
 		spec = approved.get(ref)
@@ -795,6 +853,8 @@ def _verified_issue(so, submitted):
 			if spec["plan_invalid"] or code != spec["item_code"] or qty != spec["need"]:
 				frappe.throw(_("تغيّر مونتاج الطلب أو قياس الخامة. راجع البند قبل الصرف."))
 			missing.discard(ref)
+			if spec.get("open_area") is not None:
+				open_area[code] = math.ceil(round(spec["open_area"] * 1000, 8)) / 1000
 		if not code and spec.get("ask"):
 			continue
 		allowed = next((c for c in spec.get("choices", []) if c["item_code"] == code), None)
@@ -808,6 +868,8 @@ def _verified_issue(so, submitted):
 	for code, qty in totals.items():
 		if qty - available[code] > 1e-8:
 			frappe.throw(_("ينقص من «{0}» {1} لصرف مواد الطلب.").format(code, round(qty - available[code], 3)))
+		if code in open_area and qty - open_area[code] > 1e-8:
+			frappe.throw(_("المتبقي في اللفّة المفتوحة لا يكفي لصرف «{0}». راجع الجرد أو افتح لفّة جديدة.").format(code))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -907,7 +969,8 @@ def materials_report(period="month", start=None, end=None):
 	from atelier.simple import _period
 
 	a, b = _period(period, start, end)[:2]
-	store = store_for(api._company())
+	company = api._company()
+	store = store_for(company)
 	fam = ["atelier_family"] if _has("atelier_family") else []
 	items = frappe.get_all("Item", filters={"disabled": 0, "is_stock_item": 1}, fields=["name", "item_name", "stock_uom", "safety_stock", "atelier_packs", *fam])
 	used = {r[0]: (-flt(r[1]), -flt(r[2])) for r in frappe.db.sql("""select item_code, sum(actual_qty), sum(stock_value_difference) from `tabStock Ledger Entry`
@@ -948,10 +1011,34 @@ def materials_report(period="month", start=None, end=None):
 		if r["way"] == "bottle":
 			r["per_m2"] = round(r["used_value"] / printed_m2, 2) if printed_m2 > 0 else None
 	rows.sort(key=lambda r: (-r["waste_value"], -r["used_value"]))
+	tests = _printer_test_totals(company, a, b)
 	return {"from": str(a), "to": str(b), "rows": rows,
+		"printer_tests": {"rows": tests, "count": sum(r["test_count"] for r in tests),
+			"length_m": round(sum(flt(r["length_m"]) for r in tests), 6),
+			"value": round(sum(flt(r["value"]) for r in tests), 2)},
 		"used_value": round(sum(r["used_value"] for r in rows), 2), "waste_value": round(sum(r["waste_value"] for r in rows), 2), "weak_value": round(sum(r["weak_value"] for r in rows), 2),
 		"cycles": sum(r["cycles"] for r in rows), "good": sum(r["good"] for r in rows), "stock_value": round(sum(r["stock_value"] for r in rows), 2),
 		"low": sum(1 for r in rows if r["low"]), "ink_per_m2": round(ink / printed_m2, 2) if printed_m2 > 0 else None}
+
+
+def _printer_test_totals(company, start, end):
+	if not frappe.db.has_column("Stock Entry", "atelier_printer_test"):
+		return []
+	return frappe.db.sql("""with test_issues as (
+			select sle.voucher_no, sle.item_code, sum(-sle.actual_qty) as qty,
+				sum(-sle.stock_value_difference) as value, max(se.atelier_test_length_m) as length_m
+			from `tabStock Ledger Entry` sle
+			join `tabStock Entry` se on se.name=sle.voucher_no
+			where sle.voucher_type='Stock Entry' and sle.is_cancelled=0 and sle.actual_qty<0
+				and se.docstatus=1 and se.stock_entry_type='Material Issue' and se.atelier_printer_test=1
+				and se.company=%s and sle.posting_date between %s and %s
+			group by sle.voucher_no, sle.item_code
+		)
+		select t.item_code, i.item_name, i.stock_uom as uom, count(*) as test_count,
+			sum(t.qty) as qty, sum(t.value) as value, sum(t.length_m) as length_m
+		from test_issues t join `tabItem` i on i.name=t.item_code
+		group by t.item_code, i.item_name, i.stock_uom
+		order by value desc, i.item_name, t.item_code""", (company, start, end), as_dict=True)
 
 
 @frappe.whitelist()
