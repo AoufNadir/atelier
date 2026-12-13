@@ -143,6 +143,8 @@ def recommend_studio_media(
 			area = need * W * H / 1e6
 		entry = {"code": code, "name": item["item_name"], "need": need, "uom": item["uom"],
 			"short": round(max(0, need - item["available"]), 3), "waste": round(area - q*w*h/1e6, 6)}
+		if item["kind"] == "sheet":
+			entry["per_sheet"] = per
 		price = montage._purchase(code, company) if price_access else None
 		entry["cost"] = round(float(price.rate) * (area if item["kind"] == "roll" else need), 2) if price else None
 		(short if entry["short"] else choices).append(entry)

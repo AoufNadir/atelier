@@ -90,6 +90,9 @@ class TestBooksAfterScenarios(unittest.TestCase):
 			last = stock
 		d = materials.material_ledger(item)
 		self.assertEqual(d["good_cycles"], 3)
+		history = materials._cycle_allowances()[item]
+		self.assertEqual(history["cycles"], 3)
+		self.assertAlmostEqual(history["percent"], 55 / 245 * 100, places=5)
 		self.assertAlmostEqual(d["real_cost"], 3000 / 245, places=2)
 		self.assertEqual(books_check.run(rollback=False), 0)
 

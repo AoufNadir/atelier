@@ -1734,7 +1734,7 @@ from atelier.simple import owner_move  # noqa: E402, F401
 from atelier.simple import save_stock_section, delete_stock_section  # noqa: E402, F401
 from atelier.simple import save_list_item, delete_list_item  # noqa: E402, F401
 from atelier.simple import save_board_tag, delete_board_tag  # noqa: E402, F401
-from atelier.materials import services_overview  # noqa: E402, F401
+from atelier.materials import services_overview, sheet_prices, workshop_health  # noqa: E402, F401
 from atelier.printing import pdf  # noqa: E402, F401
 from atelier.returns import cancel_info, cancel_order, cancel_payment, cancel_supplier_invoice, cancel_supplier_order, correct_supplier_purchase, supplier_purchase_for_edit, payment_cancel_effect, correct_customer_payment, customer_payment, return_info, create_return, purge_mistaken_order, undeliver_order
 from atelier.corrections import correction_preview, reverse_mistaken_record

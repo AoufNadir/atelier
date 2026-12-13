@@ -1519,14 +1519,90 @@ def _purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, 
 	return {"invoice": inv.name, "total": flt(inv.grand_total), "paid": min(pay, flt(inv.grand_total)), "owed": round(max(0, flt(inv.grand_total) - pay), 2), "payment": payment}
 
 
+def _cycle_allowances():
+	"""Extra area or sheets per recorded unit, weighted by usage, excluding incomplete counts."""
+	if not _cycles_ok():
+		return {}
+	rows = frappe.db.sql("""select item, count(*) as cycles, sum(gap) / sum(recorded) as extra
+		from `tabMaterial Cycle` where coverage>=70 and recorded>0 and gap>=0
+		and abs(size-recorded-gap)<0.001 group by item having count(*)>=3""", as_dict=True)
+	return {r.item: {"cycles": cint(r.cycles), "percent": round(100 * flt(r.extra), 6)} for r in rows}
+
+
+def _selling_price(cost, margin, qty=1):
+	if not cost or not 0 <= margin < 100:
+		return None
+	return math.ceil(round(cost * 100 / (1 - margin / 100) / qty, 8)) / 100
+
+
+@frappe.whitelist()
+def sheet_prices(data):
+	"""One-sided estimates only. No inventory movement or price-list write."""
+	from atelier import calculator, montage, simple, studio_production
+
+	if simple.app_role() != "manager":
+		frappe.throw(_("التسعير للمدير فقط."), frappe.PermissionError)
+	api._require("Bin")
+	api._require("GL Entry")
+	spec = frappe.parse_json(data)
+	if not isinstance(spec, dict):
+		frappe.throw(_("راجع مقاسات الطباعة."))
+	company = api._company()
+	press = next((p for p in studio_production.presses(company) if p["id"] == spec.get("press_id")
+		and p["kind"] in ("digital", "offset") and not p.get("archived")), None)
+	if not press:
+		frappe.throw(_("اختر ماكينة رقمية أو أوفست متاحة."))
+	form = montage._options({**spec, "item_code": "stock"})
+	setup = 0
+	pince = 0
+	if press["kind"] == "offset":
+		pince = montage._number(spec.get("pince_mm", 12), "مسكة الورق", 0, 1000)
+		setup = None if spec.get("setup") in (None, "") else montage._number(spec["setup"], "تجهيز الأوفست", 0, 1e9)
+	comparison = studio_production.recommend_studio_media(None, press["id"], form["width_mm"], form["height_mm"],
+		form["qty"], form["side_mm"], form["lead_mm"], form["trail_mm"], form["gap_mm"], pince, form["rotation"])
+	history = _cycle_allowances()
+	model = ink.rates(company).get(press["id"]) or {}
+	ink_rate = None if model.get("pending") else model.get("rate")
+	overhead, target = calculator.overhead(), target_margin()
+	valuation = {b.item_code: flt(b.valuation_rate) for b in frappe.get_all("Bin",
+		filters={"warehouse": store_for(company)}, fields=["item_code", "valuation_rate"])}
+	rows = []
+	for entry in comparison["choices"] + comparison["short"]:
+		code, sheets = entry["code"], entry["need"]
+		h = history.get(code)
+		stock = entry["cost"]
+		source = "purchase"
+		if not stock or stock <= 0:
+			stock = sheets * valuation[code] if valuation.get(code, 0) > 0 else None
+			source = "valuation"
+		# Repeated identical impressions also print excess copies on the last sheet.
+		impressions = min(form["qty"], entry["per_sheet"]) * sheets
+		area = impressions * form["width_mm"] * form["height_mm"] / 1e6
+		ink_cost = round(area * ink_rate, 2) if ink_rate else None
+		loss = round(stock * h["percent"] / 100, 2) if stock and h else 0
+		missing = [label for label, value in ((_('سعر الورق'), stock), (_('الحبر'), ink_cost),
+			(_('التشغيل'), overhead), (_('تجهيز الأوفست'), setup)) if value is None]
+		total = None
+		if not missing:
+			direct = flt(stock + loss + ink_cost + setup, 2)
+			total = flt(direct + flt(direct * overhead / 100, 2), 2)
+		unit = _selling_price(total, target, form["qty"])
+		rows.append({**entry, "stock": stock, "source": source, "history": h, "loss": loss,
+			"impressions": impressions, "ink": ink_cost, "missing": missing, "total": total, "unit": unit,
+			"sale": round(unit * form["qty"], 2) if unit is not None else None})
+	rows.sort(key=lambda r: (bool(r["short"]), r["total"] is None, r["total"] or 0, r["waste"], r["code"]))
+	return {"rows": rows, "target": target, "overhead": overhead, "setup": setup, "cycles": model.get("cycles", 0)}
+
+
 def _stock_prices(info):
 	"""Read-only unit benchmarks. Actual orders use the approved layout instead."""
-	from atelier import calculator, simple
+	from atelier import calculator, simple, studio_production
 
 	if simple.app_role() != "manager" or not api._can("Bin") or not api._can("GL Entry"):
 		return None
 	overhead = calculator.overhead()
 	target = info["target"]
+	history = _cycle_allowances()
 	rows = []
 	for item in frappe.db.sql("""select i.item_code, i.item_name, i.stock_uom as uom, i.atelier_family,
 			i.atelier_packs, b.valuation_rate, b.actual_qty, b.reserved_qty
@@ -1539,7 +1615,8 @@ def _stock_prices(info):
 		cfg = material_cfg(item.atelier_packs)
 		roll = item.atelier_family == "roll" and item.uom in ("م²", "m²")
 		for printing in ((False, True) if roll else (False,)):
-			waste = max(0, cfg["waste"]) if printing else 0
+			h = history.get(item.item_code) if printing else None
+			waste = h["percent"] if h else max(0, cfg["waste"]) if printing else 0
 			rate = flt(item.valuation_rate)
 			stock = rate * (1 + waste / 100) if rate > 0 else None
 			ink_rate = info["ink_per_m2"] if printing else 0
@@ -1553,13 +1630,18 @@ def _stock_prices(info):
 			cost = None if missing else (stock + ink_rate) * (1 + overhead / 100)
 			rows.append({"item_code": item.item_code, "item_name": item.item_name, "uom": item.uom,
 				"available": available, "printing": printing, "grade": cfg["print_grade"] if printing else "",
-				"waste": waste, "stock": stock, "ink": ink_rate, "missing": missing, "cost": cost,
-				"suggested": math.ceil(round(cost / (1 - target / 100) * 100, 8)) / 100 if cost and target < 100 else None})
-	return {"overhead": overhead, "rows": rows}
+				"waste": waste, "history": h, "stock": stock, "ink": ink_rate, "missing": missing, "cost": cost,
+				"suggested": _selling_price(cost, target)})
+	return {"overhead": overhead, "rows": rows, "presses": [p for p in studio_production.presses(api._company())
+		if p["kind"] in ("digital", "offset") and not p.get("archived")]}
 
 
 @frappe.whitelist()
 def services_overview():
+	return _services_overview(include_stock=True)
+
+
+def _services_overview(*, include_stock):
 	"""Each sales service: prices, cost per unit from its recipe (real unit cost when known), margin, and its sales."""
 	from frappe.utils import add_months, get_first_day, nowdate
 
@@ -1626,4 +1708,48 @@ def services_overview():
 		out.append({**i, "cost": cost, "parts": parts, "margin": margin,
 			"min_price": round(cost / (1 - target / 100), 2) if cost and target < 100 else None,
 			"sales": sales.get(i.item_code), "months": [months.get(i.item_code, {}).get(k, 0) for k in keys], "top": top.get(i.item_code)})
-	return {"stock_prices": _stock_prices(info), "items": out, "target": target, "months": keys, "can_edit": api._can("Item Price", "write"), "lists": {k: api._price_list(k) for k in PRICE_LISTS}}
+	return {"stock_prices": _stock_prices(info) if include_stock else None, "items": out, "target": target, "months": keys, "can_edit": api._can("Item Price", "write"), "lists": {k: api._price_list(k) for k in PRICE_LISTS}}
+
+
+@frappe.whitelist()
+def workshop_health():
+	"""Current exceptions only. The nightly bookkeeping audit runs separately."""
+	from atelier import simple, studio_production
+
+	if simple.app_role() != "manager":
+		frappe.throw(_("المراجعة للمدير فقط."), frappe.PermissionError)
+	for dt in ("GL Entry", "Bin", "Sales Invoice", "Sales Order"):
+		api._require(dt)
+	company = api._company()
+	store = store_for(company)
+	invoices = frappe.db.sql("""select si.name, si.customer_name, si.outstanding_amount, si.currency, si.due_date
+		from `tabSales Invoice` si where si.company=%s and si.docstatus=1 and si.is_return=0
+		and si.outstanding_amount>0.005 and exists (
+			select 1 from `tabSales Invoice Item` line join `tabSales Order` so on so.name=line.sales_order
+			where line.parent=si.name and so.docstatus=1 and so.per_delivered>=100)
+		order by si.due_date,si.name""", company, as_dict=True)
+	pending = frappe.db.sql("""select so.name, so.atelier_subject as title, so.customer_name
+		from `tabSales Order` so where so.company=%s and so.docstatus=1 and so.status!='Closed'
+		and coalesce(so.atelier_materials_done,0)=0 and coalesce(so.atelier_materials_resolution,'')=''
+		and coalesce(so.atelier_expected_stock,'')!='' order by so.creation""", company, as_dict=True)
+	rolls, unvalued = [], []
+	for item in frappe.db.sql("""select i.name, i.item_name, i.atelier_family, i.atelier_packs, b.actual_qty, b.valuation_rate
+		from `tabItem` i join `tabBin` b on b.item_code=i.name where b.warehouse=%s
+		and i.disabled=0 and i.is_stock_item=1 order by i.item_name""", store, as_dict=True):
+		if item.actual_qty > 0 and flt(item.valuation_rate) <= 0:
+			unvalued.append(item.item_name)
+		if item.atelier_family == "roll":
+			cfg = material_cfg(item.atelier_packs)
+			if (item.actual_qty or cfg["closed"]) and open_roll_length(cfg, item.actual_qty) is None:
+				rolls.append(item.item_name)
+	models = ink.rates(company)
+	presses = [p["name"] for p in studio_production.presses(company) if not p.get("archived")
+		and (not models.get(p["id"], {}).get("rate") or models[p["id"]].get("pending"))]
+	under = []
+	services = _services_overview(include_stock=False)["items"]
+	for item in services:
+		for key, label in (("price_company", _("مؤسسات")), ("price_individual", _("أفراد"))):
+			if item["cost"] and item.get(key) is not None and flt(item[key]) < item["cost"]:
+				under.append({"name": item["item_name"], "tier": label, "price": item[key], "cost": item["cost"]})
+	return {"invoices": invoices, "pending": pending, "rolls": rolls, "unvalued": unvalued, "presses": presses,
+		"under": under, "checked": len(services), "books": frappe.parse_json(frappe.db.get_default("atelier_books_check") or "{}")}

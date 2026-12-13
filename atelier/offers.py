@@ -189,7 +189,7 @@ def _consumption(rows, rolls, *, availability=False):
 	store = materials.store_for(api._company())
 	sheets = materials._sheets(store)
 	normalized, planned = [], {}
-	models = None
+	models = history = None
 	for index, row in enumerate(rows):
 		qty = api._amount(row.get("qty"))
 		if qty <= 0:
@@ -217,6 +217,15 @@ def _consumption(rows, rolls, *, availability=False):
 					production_costs.append({"name": _("الحبر التقديري") + " · " + (row.get("text") or ""),
 						"qty": ink.printed_area(plan), "uom": "م²", "amount": amount, "ink": True})
 				for material in plan["stock"]:
+					if not availability and plan["kind"] in ("digital", "offset") and (plan.get("execution") or {}).get("mode") == "inside":
+						if history is None:
+							history = materials._cycle_allowances()
+						code = material["item_code"]
+						if h := history.get(code):
+							last = montage._purchase(code, api._company())
+							rate = flt(last.rate) if last and flt(last.rate)>0 else flt(frappe.db.get_value("Bin", {"warehouse": store, "item_code": code}, "valuation_rate"))
+							production_costs.append({"name": _("فرق الجرد التقديري") + " · " + (row.get("text") or ""),
+								"qty": h["percent"], "uom": "%", "amount": round(round(material["need"] * rate, 2) * h["percent"] / 100, 2) if rate > 0 else None})
 					required[material["item_code"]] += material["need"] if availability else material.get("draw", material["need"])
 				normalized.append(line)
 				continue
@@ -269,9 +278,13 @@ def sales_offer_cost(lines, customer_type=None):
 		purchase = montage._purchase(code, api._company()) if is_studio else None
 		rate = (flt(purchase.rate) if purchase else 0) if is_studio else (
 			flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate")) if item and not item.disabled else 0)
-		costs.append({"item_code": code, "unit_cost": rate or None, "name": item.item_name if item else code, "qty": qty, "uom": item.stock_uom if item else "",
+		valuation = False
+		if rate <= 0 and is_studio and item and not item.disabled and materials._cfg_family(code) == "count":
+			rate = flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate"))
+			valuation = rate > 0
+		costs.append({"item_code": code, "valuation": valuation, "unit_cost": rate or None, "name": item.item_name if item else code, "qty": qty, "uom": item.stock_uom if item else "",
 			"amount": round(qty * rate, 2) if rate > 0 else None,
-			"purchase_date": str(purchase.posting_date) if purchase else None,
+			"purchase_date": str(purchase.posting_date) if purchase and not valuation else None,
 			"last_purchase": flt(item.last_purchase_rate) if item and item.last_purchase_rate and flt(item.last_purchase_rate, 2) != flt(rate, 2) else None})
 	pending = any(r.get("ink") and r["amount"] is None for r in production_costs)
 	return {"overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}

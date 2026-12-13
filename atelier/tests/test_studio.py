@@ -22,6 +22,7 @@ class TestStudioConsumption(unittest.TestCase):
 		self.assertEqual(materials._on_hand(bottle, self.store), 5)
 		rows = materials.order_materials(order)["rows"]
 		self.assertEqual([r["need"] for r in rows], [2, 4])
+		self.assertIn(order, [r.name for r in api.workshop_health()["pending"]])
 		with self.assertRaises(frappe.ValidationError):
 			materials.issue_order_materials(order, [{**rows[0], "qty": 1}])
 		materials.issue_order_materials(order, [{**r, "qty": r["need"]} for r in rows])
@@ -32,6 +33,7 @@ class TestStudioConsumption(unittest.TestCase):
 		self.assertEqual(report["stock_estimate"], 940)
 		self.assertEqual(report["stock_actual"], 940)
 		self.assertEqual(report["stock_variance"], 0)
+		self.assertNotIn(order, [r.name for r in api.workshop_health()["pending"]])
 		reasons = {r.item_code: r.reason for r in materials.materials_report()["issue_breakdown"]}
 		self.assertEqual((reasons[bottle], reasons[self.paper]), ("sale", "finish"))
 		with self.assertRaises(frappe.ValidationError):
@@ -97,6 +99,50 @@ class TestStudioConsumption(unittest.TestCase):
 		self.assertEqual(materials.order_materials(order)["rows"], [])
 		self.assertEqual(materials._on_hand(roll, self.store), 53)
 		self.assertTrue(all("atelier_recipe" not in row for row in api.boot()["items"]))
+
+	def test_sheet_prices_use_press_geometry_and_separate_losses(self):
+		from atelier import calculator, ink
+		calculator.save_overhead(30)
+		digital = studio_production.save_studio_press("Sheet QA", "digital", 320, 450)[-1]["id"]
+		offset = studio_production.save_studio_press("Offset QA", "offset", 450, 320)[-1]["id"]
+		job = {"press_id": digital, "width_mm": 150, "height_mm": 200, "qty": 10, "rotation": "fixed"}
+		def preview(**args):
+			result = api.sheet_prices({**job, **args})
+			return next(r for r in result["rows"] if r["code"] == self.paper)
+		self.assertIsNone(preview()["sale"])
+		with patch.object(ink, "rates", return_value={p: {"rate": 100, "cycles": 3} for p in (digital, offset)}), patch.object(materials, "target_margin", return_value=40):
+			r = preview()
+			self.assertEqual((r["need"], r["per_sheet"], r["impressions"]), (3, 4, 12))
+			self.assertAlmostEqual(r["ink"], 36)
+			self.assertAlmostEqual(r["total"], 85.8)
+			self.assertEqual((r["unit"], r["sale"]), (14.3, 143))
+			self.assertEqual(preview(side_mm=20)["need"], 5)
+			self.assertTrue(preview(qty=3000)["short"])
+			job.update(press_id=offset, width_mm=200, height_mm=155)
+			self.assertEqual(preview(pince_mm=0)["need"], 3)
+			self.assertEqual(preview(pince_mm=12)["need"], 5)
+			self.assertIsNone(preview()["sale"])
+			with patch.object(materials, "_cycle_allowances", return_value={self.paper: {"percent": 10, "cycles": 4}}):
+				r = preview(setup=100)
+				self.assertEqual((r["loss"], r["need"]), (5, 5))
+				self.assertAlmostEqual(r["total"], (50+5+31+100)*1.3)
+				layout = {"studio": 1, "kind": "offset", "item_code": self.paper,
+					"sheet_width": 450, "sheet_height": 320, "runs": 5, "designs": [[200,155,10]],
+					"pieces": [[0,x,0,200,155,0,0,False] for x in (0,200)],
+					"state": {"pinceMm": 12}, "execution": {"mode": "inside", "tech": "offset", "press": offset}}
+				line = self.line(layout, 10)
+				cost = api.sales_offer_cost([line])
+				self.assertAlmostEqual(sum(x["amount"] for x in cost["materials"]), 86)
+				offer = api.save_sales_offer({"customer": self.customer, "lines": [line], "extra": 100})
+				order = api.convert_sales_offer(offer["name"], offer["modified"])
+				row, = api.order_materials(order)["rows"]
+				self.assertEqual(row["need"], 5)
+		self.assertEqual(materials._on_hand(self.paper, self.store), 500)
+		with patch.object(simple, "app_role", return_value="sales"):
+			with self.assertRaises(frappe.PermissionError):
+				api.sheet_prices(job)
+			with self.assertRaises(frappe.PermissionError):
+				api.workshop_health()
 
 	def test_stock_price_preview_separates_sale_and_print(self):
 		from atelier import calculator

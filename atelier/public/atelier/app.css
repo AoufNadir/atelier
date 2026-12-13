@@ -7285,3 +7285,22 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .stock-benchmarks { overflow:auto; background:var(--surface); padding:18px; border:1px solid var(--line); }
 .stock-benchmarks input[type=search] { width:300px; margin-inline-start:auto; }
 .stock-benchmarks .issue-items small { white-space:normal; }
+.sheet-pricing { margin-block:20px; }
+.price-presses, .price-spec { display:flex; gap:12px; flex-wrap:wrap; align-items:end; margin-block:16px; }
+.price-presses .cl-btn { border-radius:0; }
+.price-presses .cl-btn[aria-pressed=true] { background:#e5f4fc; color:#055b90; border-color:#0b77b8; }
+.price-presses bdi { margin-inline-start:8px; font-size:13px; }
+.price-spec label { display:grid; gap:5px; width:148px; font-size:14px; }
+.price-spec input { direction:ltr; text-align:right; }
+.sheet-pricing summary { cursor:pointer; color:#05689f; }
+.sheet-pricing .issue-items small { white-space:normal; line-height:1.6; }
+.sheet-pricing .issue-items { margin-block:14px; }
+.workshop-health { background:var(--surface); padding:20px; border:1px solid var(--line); }
+.workshop-health h2 { margin:0; flex:1; }
+.workshop-health details { border-block-start:1px solid var(--line); }
+.workshop-health summary { cursor:pointer; padding:14px 4px; font-weight:700; }
+.workshop-health summary b { float:inline-end; color:#066da7; }
+.workshop-health details button { display:grid; width:100%; gap:12px; grid-template-columns:1fr 1fr auto; text-align:start; padding:10px 16px; color:inherit; background:transparent; border:none; font:inherit; cursor:pointer; }
+.workshop-health details button:hover { background:#eef7fc; }
+.workshop-health details button span:last-child { color:#05689f; }
+.workshop-health small { display:block; margin-top:16px; color:var(--ink-3); }

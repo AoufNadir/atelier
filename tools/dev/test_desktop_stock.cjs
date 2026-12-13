@@ -31,10 +31,11 @@ const fixture = {
       if (pathname.startsWith(assets)) {
         return route.fulfill({path:path.join(root, pathname.slice(assets.length))});
       }
+      if (pathname.endsWith("atelier.api.reports2")) return route.fulfill({json:{message:null}});
       if (pathname.startsWith("/api/method/atelier.api.")) {
         return route.fulfill({json:{message:fixture[pathname.split(".").at(-1)] ?? []}});
       }
-      if (!["/atelier/stock","/atelier/prices"].includes(pathname)) return route.abort();
+      if (!["/atelier/stock","/atelier/prices","/atelier/reports"].includes(pathname)) return route.abort();
       return route.fulfill({contentType:"text/html; charset=utf-8", body:
         `<!doctype html><html dir="rtl" lang="ar"><link href="${assets}app.css" rel="stylesheet">
           <div id="app"></div><script>window.csrf_token="test"</script>
@@ -107,7 +108,11 @@ const fixture = {
       assert.ok(await dialog.locator("button[type=submit]").isDisabled());
     }
     await dialog.getByRole("button",{name:"إلغاء"}).click();
-    fixture.services_overview = {items:[],target:40,stock_prices:{overhead:30,rows:[{
+    fixture.services_overview = {items:[],target:40,stock_prices:{overhead:30,presses:[
+      {id:"d1",kind:"digital",name:"Press A",width_mm:320,height_mm:450},
+      {id:"d2",kind:"digital",name:"Press B",width_mm:320,height_mm:450},
+      {id:"o1",kind:"offset",name:"Offset",width_mm:450,height_mm:320}
+    ],rows:[{
       printing:true,item_code:"Roll",item_name:"Autocollant",uom:"م²",available:53,
       waste:10,stock:110,ink:10,cost:156,suggested:260,missing:[]
     }]}};
@@ -115,10 +120,33 @@ const fixture = {
     await page.goto(base+"/atelier/prices");
     await page.getByRole("button",{name:"تسعير من المخزون"}).click();
     assert.match(await page.locator(".stock-benchmarks tbody").innerText(),/260/);
+    fixture.sheet_prices = {target:40,overhead:30,cycles:3,rows:[{code:"A3",name:"SRA3",need:3,
+      per_sheet:4,impressions:12,stock:30,ink:36,missing:[],unit:14.3,sale:143,total:85.8,waste:0.132}]};
+    const prices = page.locator(".stock-benchmarks");
+    await prices.getByRole("button",{name:"رقمية",exact:true}).click();
+    assert.equal(await prices.locator(".price-presses button").count(),2);
+    await prices.locator(".price-presses button").last().click();
+    for (const [i,v] of ["150","200","10"].entries()) await prices.locator(".price-spec input").nth(i).fill(v);
+    await prices.getByRole("button",{name:"مقارنة الأسعار"}).click();
+    await prices.locator("tbody").waitFor();
+    assert.match(await prices.locator("tbody").innerText(),/143/);
+    await prices.locator(".price-spec input").first().fill("151");
+    assert.equal(await prices.locator("tbody").count(),0);
+    await prices.getByRole("button",{name:"أوفست",exact:true}).click();
+    assert.equal(await prices.locator(".price-presses button").count(),1);
+    await prices.locator("summary").click();
+    assert.equal(await prices.locator("details input").last().inputValue(),"12");
+    await prices.getByRole("button",{name:"طباعة الرولو"}).click();
     await page.locator(".stock-benchmarks tbody button").click();
     await page.locator(".od-new").waitFor();
     assert.equal(await page.locator(".lb input[data-amount]").first().inputValue(),"260");
     assert.equal(await page.locator(".quote-switch button").last().getAttribute("aria-pressed"),"true");
+    fixture.workshop_health={books:{},invoices:[],pending:[{name:"SO-001",title:"Print QA"}],
+      presses:[],rolls:[],unvalued:[],under:[],checked:1};
+    await page.goto(base+"/atelier/reports");
+    await page.getByRole("tab",{name:"صحة المطبعة"}).click();
+    await page.getByText("Print QA").waitFor();
+    assert.equal(await page.locator(".workshop-health details").count(),6);
     assert.deepEqual(errors, []);
     console.log("Desktop stock, order and quotation checks passed");
   } finally {
