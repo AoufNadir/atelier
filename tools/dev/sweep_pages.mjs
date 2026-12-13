@@ -1,4 +1,4 @@
-// Read-only sweep of every page, for each role, at 1440 (desktop) and 390 (phone): opens the page, waits, and
+// Read-only sweep of every page, for each role, at desktop widths: opens the page, waits, and
 // reports browser errors, failed server calls, text under 12px, sideways page scroll and action rows that wrap.
 // Nothing is clicked that changes data. TEST SITES ONLY. Uses the sessions saved by check_partial_opening.mjs --login.
 //   node tools/dev/sweep_pages.mjs            (NASAQ_BASE=http://test.localhost:8000 for a local throwaway site)
@@ -18,15 +18,15 @@ const PAGES = {
   seller: ["", "orders", "orders/new", "customers", "box", "stock"],
   printer: ["", "stock"],
 };
-const WIDTHS = [[1440, 900, false], [390, 844, true]];
+const WIDTHS = [[1280, 720], [1366, 768], [1440, 900], [1920, 1080]];
 const issues = [];
 const note = (role, path, w, kind, detail) => { issues.push({ role, path, w, kind, detail }); console.log(`ISSUE ${role} /${path} @${w} ${kind}: ${detail}`); };
 
 const browser = await chromium.launch();
 for (const role of Object.keys(PAGES)) {
   if (!existsSync(`${STATE}state-${role}.json`)) { console.log(`skip ${role}: no saved session`); continue; }
-  for (const [w, h, mobile] of WIDTHS) {
-    const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile, locale: "ar", storageState: `${STATE}state-${role}.json` });
+  for (const [w, h] of WIDTHS) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, locale: "ar", storageState: `${STATE}state-${role}.json` });
     await ctx.route("**/*", (r) => (new URL(r.request().url()).host === HOST || r.request().url().startsWith("data:") ? r.continue() : r.abort()));
     // first customer / supplier pages too, when the role may see them
     const extra = [];

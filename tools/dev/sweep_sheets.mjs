@@ -1,6 +1,6 @@
 // Read-only sweep of the windows (sheets) people open every day: opens each one, measures it, closes it without
 // saving. Reports browser errors, failed server calls, text under 12px, rows of buttons that wrap, and windows wider
-// than the screen. 1440 and 390. TEST SITES ONLY; manager session saved by check_partial_opening.mjs --login.
+// than the screen. desktop widths. TEST SITES ONLY; manager session saved by check_partial_opening.mjs --login.
 import { chromium } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
 
@@ -30,8 +30,8 @@ const browser = await chromium.launch();
   if (open) OPENERS.push([`?card=${open}`, "إلغاء الطلب", "المستندات"], [`?card=${open}`, "تسليم جزء من الطلب", "المستندات"]);
   await ctx.close();
 }
-for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile, locale: "ar", storageState: STATE });
+for (const [w, h] of [[1280, 720], [1366, 768], [1440, 900], [1920, 1080]]) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, locale: "ar", storageState: STATE });
   await ctx.route("**/*", (r) => (new URL(r.request().url()).host === HOST || r.request().url().startsWith("data:") ? r.continue() : r.abort()));
   // never let a click save anything: refuse every POST except reading calls
   await ctx.route("**/api/method/**", (r) => (r.request().method() === "POST" && !/login|logout/.test(r.request().url()) ? r.abort() : r.continue()));

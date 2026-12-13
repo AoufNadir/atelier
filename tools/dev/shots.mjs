@@ -14,7 +14,7 @@ mkdirSync(OUT, { recursive: true });
 for (const f of readdirSync(OUT)) if (f.endsWith(".png")) rmSync(join(OUT, f));
 
 const ALPHA = "/atelier/customers/Client%20Alpha%20(D%C3%89MO)";
-const D = [1366, 1440, 1920], M = [360, 390, 430];
+const D = [1280, 1366, 1440, 1920];
 const SHOTS = [
   ...D.map((w) => [`d${w}-1-home`, "/atelier", { width: w, height: 900 }]),
   ["d1440-1b-home-kpi-open", "/atelier", { width: 1440, height: 900 }, "openKpi"],
@@ -23,38 +23,21 @@ const SHOTS = [
   ["d1440-3b-customer-ledger", ALPHA, { width: 1440, height: 900 }, "ledgerTab"],
   ["d1366-4-orders", "/atelier/orders", { width: 1366, height: 900 }],
   ["d1440-5-collapsed", "/atelier", { width: 1440, height: 900 }, "collapse"],
-  ...M.map((w) => [`m${w}-1-home`, "/atelier", { width: w, height: 800, mobile: true }, null, false]),
-  ...M.map((w) => [`m${w}-2-order-items`, "/atelier/orders/new", { width: w, height: 800, mobile: true }, "fillOrderItems", false]),
-  ...M.map((w) => [`m${w}-3-order-end`, "/atelier/orders/new", { width: w, height: 800, mobile: true }, "fillOrderEnd", false]),
-  ...M.map((w) => [`m${w}-4-customer`, ALPHA, { width: w, height: 800, mobile: true }, null, false]),
-  ["m390-5-payment", "/atelier?action=payment", { width: 390, height: 844, mobile: true }, null, false],
   ...["suppliers", "suppliers?s=" + encodeURIComponent("مطبعة أوفست خارجية (تجريبي)")].flatMap((p, i) => [
     ...D.map((w) => [`d${w}-20${"ab"[i]}-supplier`, `/atelier/${p}`, { width: w, height: 900 }]),
-    ...M.map((w) => [`m${w}-20${"ab"[i]}-supplier`, `/atelier/${p}`, { width: w, height: 800, mobile: true }]),
   ]),
   ...["money", "stock", "machines", "reports", "calc"].flatMap((p, i) => [
     ...D.map((w) => [`d${w}-${6 + i}-${p}`, `/atelier/${p}`, { width: w, height: 900 }]),
-    ...M.map((w) => [`m${w}-${6 + i}-${p}`, `/atelier/${p}`, { width: w, height: 800, mobile: true }]),
   ]),
   ["d1440-10-expense", "/atelier/money?action=expense", { width: 1440, height: 900 }, null, false],
-  ...M.map((w) => [`m${w}-10-expense`, "/atelier/money?action=expense", { width: w, height: 800, mobile: true }, null, false]),
   ...D.map((w) => [`d${w}-11-customers`, "/atelier/customers", { width: w, height: 900 }]),
-  ...M.map((w) => [`m${w}-11-customers`, "/atelier/customers", { width: w, height: 800, mobile: true }]),
   ["d1440-12-customer-edit", ALPHA, { width: 1440, height: 900 }, "editCustomer", false],
-  ["m390-12-customer-edit", ALPHA, { width: 390, height: 800, mobile: true }, "editCustomer", false],
-  ["m390-13-new-customer", "/atelier/customers", { width: 390, height: 844, mobile: true }, "newCompanySub", false],
   ...D.map((w) => [`d${w}-14-prices`, "/atelier/prices", { width: w, height: 900 }]),
-  ...M.map((w) => [`m${w}-14-prices`, "/atelier/prices", { width: w, height: 800, mobile: true }]),
   ["d1440-15-order-company", "/atelier/orders/new?customer=Client%20Beta%20(D%C3%89MO)", { width: 1440, height: 900 }, "companyOrder", false],
   ...[1366, 1440].map((w) => [`d${w}-16-order-pricing`, "/atelier/orders/SAL-ORD-2026-00005", { width: w, height: 900 }]),
   ["d1440-17-order-done", "/atelier/orders/SAL-ORD-2026-00006", { width: 1440, height: 900 }],
-  ...M.map((w) => [`m${w}-16-order-pricing`, "/atelier/orders/SAL-ORD-2026-00005", { width: w, height: 800, mobile: true }]),
-  ["m390-17-order-done", "/atelier/orders/SAL-ORD-2026-00006", { width: 390, height: 800, mobile: true }],
   ["d1440-18-new-item", "/atelier/prices", { width: 1440, height: 900 }, "newItem", false],
-  ["m390-18-new-item", "/atelier/prices", { width: 390, height: 844, mobile: true }, "newItem", false],
   ["d1440-19-design-system", "/atelier/ds", { width: 1440, height: 900 }],
-  ["m390-19-design-system", "/atelier/ds", { width: 390, height: 800, mobile: true }],
-  ["m390-9-more", "/atelier/more", { width: 390, height: 800, mobile: true }, null, false],
 ].filter((s) => !/^fillOrder/.test(s[3] || "")); // the old multi-step order form is gone: the board's one-form panel replaced it
 
 const ITEMS = [
@@ -102,8 +85,6 @@ const ACTIONS = {
   newItem: `(async () => { [...document.querySelectorAll('button')].find(b => b.textContent.includes('خدمة أو منتج جديد')).click(); await new Promise(r => setTimeout(r, 500)); document.activeElement?.blur(); })()`,
   editCustomer: `(async () => { [...document.querySelectorAll('button')].find(b => b.textContent.includes('تعديل البيانات')).click(); await new Promise(r => setTimeout(r, 1200)); })()`,
 };
-ACTIONS.fillOrderItems = `${ACTIONS.fillOrder}.then(() => { const s = document.getElementById('it-0').closest('section'); window.scrollTo(0, s.getBoundingClientRect().top + scrollY - 70); })`;
-ACTIONS.fillOrderEnd = `${ACTIONS.fillOrder}.then(() => window.scrollTo(0, document.body.scrollHeight))`;
 
 // Checks run on every page.
 const CHECKS = `(() => {
@@ -113,13 +94,6 @@ const CHECKS = `(() => {
 r.font = document.fonts.check('15px "Cairo"') && getComputedStyle(document.body).fontFamily.includes('Cairo');
   // Vertical clipping of Arabic glyphs in single-line ellipsis elements.
   r.clipped = [...document.querySelectorAll('.ellipsis')].filter(e => e.offsetParent && e.scrollHeight > e.clientHeight + 1).length;
-  const nav = document.querySelector('.bottom-nav'), bar = document.querySelector('.save-bar');
-  r.bottomNavVisible = !!(nav && nav.offsetParent);
-  r.saveBarVisible = !!(bar && getComputedStyle(bar).display !== 'none');
-  if (r.saveBarVisible && r.bottomNavVisible) {
-    const a = bar.getBoundingClientRect(), b = nav.getBoundingClientRect(); r.overlap = a.bottom > b.top && a.top < b.bottom;
-  }
-  r.fabVisible = !!document.querySelector('.bottom-nav .fab')?.offsetParent;
   r.smallText = [...document.querySelectorAll('body *')].filter(e => e.offsetParent && e.childNodes.length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 12).length;
   return r;
 })()`;
@@ -134,8 +108,8 @@ const send = (method, params = {}) => new Promise((res, rej) => {
   const i = ++id; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params }));
 });
 const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.value;
-const setViewport = (vp, height = vp.height) => send("Emulation.setDeviceMetricsOverride", { width: vp.width, height, deviceScaleFactor: vp.mobile ? 2 : 1,
-  mobile: !!vp.mobile, screenWidth: vp.width, screenHeight: vp.height });
+const setViewport = (vp, height = vp.height) => send("Emulation.setDeviceMetricsOverride", { width: vp.width, height, deviceScaleFactor: 1,
+  mobile: false, screenWidth: vp.width, screenHeight: vp.height });
 const key = async (k, code, keyCode, shift = false) => {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: keyCode, modifiers: shift ? 8 : 0, ...(k === "Enter" ? { text: "\r" } : {}) });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: keyCode, modifiers: shift ? 8 : 0 });
@@ -154,7 +128,6 @@ try {
 
   for (const [name, path, vp, action, fullPage = true] of SHOTS) {
     await setViewport(vp);
-    await send("Emulation.setTouchEmulationEnabled", { enabled: !!vp.mobile });
     await evaluate(`localStorage.removeItem('atelier.orderDraft.v1'); localStorage.removeItem('atelier.sidebarCollapsed')`);
     await send("Page.navigate", { url: BASE + path }); await sleep(2800);
     await evaluate("document.fonts.ready.then(() => true)");
@@ -165,28 +138,9 @@ try {
       ? await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: vp.width, height, scale: 1 } })
       : await send("Page.captureScreenshot", { format: "png" });
     writeFileSync(join(OUT, `${name}.png`), Buffer.from(shot.data, "base64"));
-    const flags = [c.overflow && "OVERFLOW", !c.font && "FONT-NOT-LOADED", c.clipped && `CLIPPED:${c.clipped}`, c.overlap && "SAVEBAR-OVERLAP",
-      path.includes("orders/new") && vp.mobile && (c.bottomNavVisible || c.fabVisible) && "NAV-VISIBLE-WHILE-EDITING",
-      path.includes("orders/new") && vp.mobile && !c.saveBarVisible && "NO-SAVE-BAR", c.smallText && `TEXT<12px:${c.smallText}`].filter(Boolean);
+    const flags = [c.overflow && "OVERFLOW", !c.font && "FONT-NOT-LOADED", c.clipped && `CLIPPED:${c.clipped}`, c.smallText && `TEXT<12px:${c.smallText}`].filter(Boolean);
     if (flags.length) problems.push(`${name}: ${flags.join(", ")}`);
     console.log(name.padEnd(30), `${vp.width}x${height}`, flags.length ? flags.join(", ") : "ok");
-  }
-
-  // Phone keyboard: focus the last field, shrink the viewport like a real keyboard (resizes-content), check visibility.
-  for (const w of []) { // old order-form keyboard check, kept for when a phone form test returns
-    const vp = { width: w, height: 800, mobile: true };
-    await setViewport(vp); await evaluate(`localStorage.removeItem('atelier.orderDraft.v1')`);
-    await send("Page.navigate", { url: `${BASE}/atelier/orders/new` }); await sleep(2500);
-    await evaluate(ACTIONS.fillOrder); await sleep(400);
-    await evaluate(`document.getElementById('f-adv').focus()`);
-    await setViewport(vp, 440); await sleep(900);
-    const k = await evaluate(`(() => { const el = document.activeElement.getBoundingClientRect(), bar = document.querySelector('.save-bar').getBoundingClientRect();
-      return { keyboard: document.body.classList.contains('keyboard-open'), fieldVisible: el.top >= 0 && el.bottom <= bar.top, barBottom: Math.round(bar.bottom), vh: innerHeight }; })()`);
-    const shot = await send("Page.captureScreenshot", { format: "png" });
-    writeFileSync(join(OUT, `m${w}-6-keyboard.png`), Buffer.from(shot.data, "base64"));
-    const ok = k.keyboard && k.fieldVisible && k.barBottom <= k.vh;
-    if (!ok) problems.push(`keyboard ${w}: ${JSON.stringify(k)}`);
-    console.log(`keyboard ${w}`.padEnd(30), ok ? "ok (field visible above save bar)" : JSON.stringify(k));
   }
 
   //   // Keyboard-only navigation on desktop: Tab through the order form, the save button must be reachable with a visible focus ring.

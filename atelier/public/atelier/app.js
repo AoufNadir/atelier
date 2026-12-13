@@ -113,7 +113,7 @@ function useLoad(fn) {
 const state = reactive({
   palette: false,
   path: location.pathname, query: new URLSearchParams(location.search),
-  boot: null, toast: null, sheet: null, montageContext: null, correction: null, online: navigator.onLine, keyboard: false, editing: false,
+  boot: null, toast: null, sheet: null, montageContext: null, correction: null, online: navigator.onLine, editing: false,
   collapsed: !!store.get("atelier.sidebarCollapsed"), rev: 0,
 });
 watch(() => state.collapsed, (v) => store.set("atelier.sidebarCollapsed", v));
@@ -159,31 +159,9 @@ window.addEventListener("popstate", (event) => {
 });
 window.addEventListener("online", () => (state.online = true));
 window.addEventListener("offline", () => (state.online = false));
-if (window.visualViewport) {
-  // Phone keyboard: hide the bottom navigation and keep the focused field in view above the save bar.
-  const onVV = () => {
-    const was = state.keyboard;
-    state.keyboard = window.visualViewport.height < window.innerHeight * 0.75 || window.visualViewport.height < screen.height * 0.6;
-    document.body.classList.toggle("keyboard-open", state.keyboard);
-    // The keyboard opens after focus: bring the active field back into view once the screen has shrunk.
-    if (state.keyboard && !was) setTimeout(revealActive, 50);
-  };
-  window.visualViewport.addEventListener("resize", onVV);
-  window.addEventListener("resize", onVV);
-}
-function revealActive() {
-  const el = document.activeElement;
-  if (!(el instanceof HTMLElement) || !el.matches("input, select, textarea") || window.innerWidth >= 1024) return;
-  // Centre the field in the space left above the save bar.
-  const bar = document.querySelector(".save-bar");
-  const bottom = bar && getComputedStyle(bar).display !== "none" ? bar.getBoundingClientRect().top : window.innerHeight;
-  const r = el.getBoundingClientRect();
-  if (r.top < 64 || r.bottom > bottom - 8) window.scrollBy({ top: r.top - (bottom - r.height) / 2, behavior: "instant" });
-}
 document.addEventListener("focusin", ({ target }) => {
   if (!(target instanceof HTMLElement)) return;
   if (target.matches("input[data-amount]")) target.title = "يمكن كتابة عملية حسابية مثل (100 + 50) × 2";
-  setTimeout(revealActive, 300);
 });
 // Quantities use the decimal keypad. Amount fields use the text keyboard for arithmetic operators.
 // While typing: Arabic-Indic digits → 0-9, «٫» → «.», spaces dropped; commas and a leading minus are kept, because
@@ -601,7 +579,7 @@ const DataTable = {
     </div>
     <div v-if="!shown.length" class="empty">{{ (rows||[]).length ? t('none_filter') : (empty || t('none')) }}</div>
     <template v-else>
-      <div class="desktop-only table-wrap">
+      <div class="table-wrap">
         <table class="t">
           <thead><tr>
             <th v-for="c in cols" :key="c.k" :class="[{n: c.type==='money'||c.type==='num', sortable: c.sort}]" :aria-sort="c.sort ? ariaSort(c.k) : null">
@@ -612,17 +590,6 @@ const DataTable = {
               <slot name="cell" :row="r" :col="c"><span :class="{money: c.type==='money'}">{{ fmt(c, r[c.k]) }}</span></slot></td>
           </tr></tbody>
         </table>
-      </div>
-      <div class="mobile-only list">
-        <div v-for="r in shown" :key="r[rowKey]" class="list-item static">
-          <span class="main-col">
-            <span class="row" style="justify-content:space-between;gap:8px;align-items:flex-start">
-              <span class="medium clamp2"><slot name="cell" :row="r" :col="cols[0]">{{ fmt(cols[0], r[cols[0].k]) }}</slot></span>
-              <span v-if="cols.find(c=>c.main)" class="money medium" style="flex-shrink:0"><slot name="cell" :row="r" :col="cols.find(c=>c.main)">{{ fmt(cols.find(c=>c.main), r[cols.find(c=>c.main).k]) }}</slot></span></span>
-            <span class="row wrap meta" style="gap:4px 12px">
-              <span v-for="c in cols.slice(1).filter(c=>!c.main)" :key="c.k"><span class="muted">{{ c.label }}:</span> <slot name="cell" :row="r" :col="c">{{ fmt(c, r[c.k]) }}</slot></span></span>
-          </span>
-        </div>
       </div>
     </template>
   </section>`,
@@ -2236,7 +2203,7 @@ const BoardPanel = {
                   <span class="od-file-acts"><button v-if="isImg(x)" type="button" class="cl-link" @click="cardSet(ed.cover === x.file_url ? {cover: ''} : {cover: x.file_url})">{{ ed.cover === x.file_url ? 'إزالة الغلاف' : 'غلاف' }}</button>
                     <button type="button" class="cl-link" @click="cardSet({final: ed.final === x.file_url ? '' : x.file_url})">{{ ed.final === x.file_url ? '✓ نهائي' : 'نهائي' }}</button>
                     <button type="button" class="cl-link bad" @click="delFile(x)">حذف</button></span></div></div>
-              <span v-if="(editing ? !files.length : !queued.length)" class="m">لا مرفقات.<span class="hint"> أضف الشعار أو ملف التصميم أو صورة من الهاتف.</span></span>
+              <span v-if="(editing ? !files.length : !queued.length)" class="m">لا مرفقات.<span class="hint"> أضف الشعار أو ملف التصميم أو صورة من الحاسوب.</span></span>
               <div v-if="editing && ed" class="od-meta"><div class="od-cover"><span class="od-k">الغلاف</span><button v-for="c in COVER_COLORS" :key="c" type="button" class="bs-sw" :style="{background: c}" :aria-pressed="!ed.cover && ed.cover_color === c" :aria-label="'لون ' + c" @click="cardSet({cover: '', cover_color: c})"></button>
                 <button type="button" class="bs-sw none" :aria-pressed="!ed.cover && !ed.cover_color" title="بلا غلاف" aria-label="بلا غلاف" @click="cardSet({cover: '', cover_color: ''})"></button></div>
               <div v-if="ed.folder" class="od-folder"><span class="od-k">المجلد</span><div class="od-path"><code dir="ltr" :title="ed.folder">{{ ed.folder }}</code><button type="button" class="od-pbtn" title="نسخ المسار" @click="copyPath">نسخ</button><a class="od-pbtn pri" :href="folderLink(ed.folder)" title="يفتح المجلد في مستكشف Windows" @click="folderHint">فتح المجلد</a></div></div></div></div></section>
@@ -5877,7 +5844,7 @@ async function startGuideTour(id, stage = 0, opts = {}) {
 const TourLayer = {
   components: { Icon },
   setup() {
-    const rect = ref(null), mobile = ref(false), blocked = ref("");
+    const rect = ref(null), blocked = ref("");
     const tourDialog = ref(null);
     let focusBefore = null, lastTarget = null, lastStep = null;
     const first = computed(() => String(state.boot?.full_name || "").split(" ")[0]);
@@ -5886,7 +5853,6 @@ const TourLayer = {
     const find = (st) => { for (const q of st.sel) { const el = [...document.querySelectorAll(q)].find(visible); if (el) return el; } return null; };
     let timer = null, waited = 0;
     const place = () => {
-      mobile.value = window.innerWidth < 700;
       if (!step.value) { rect.value = null; return; }
       const lesson = state.tour, st = step.value;
       let el = find(st);
@@ -5977,7 +5943,7 @@ const TourLayer = {
     const later = async () => { state.tour = null; try { await call("tour_mark", { action: "later" }, true); } catch { /* ignore */ } state.boot.tour_pending = false; };
     const begin = () => { state.tour = { i: 0, steps: TOURS[tourRole()] }; nextTick(go2); };
     const bubble = computed(() => {
-      const r = rect.value; if (!r || mobile.value) return null;
+      const r = rect.value; if (!r) return null;
       const z = zoomOf(), W = window.innerWidth / z, H = window.innerHeight / z;
       // the bubble's height from what it holds: it goes below the target if it fits, else above, and never off screen
       const st = step.value || {}, w = st.choices ? 400 : st.stage !== undefined ? 360 : 330;
@@ -6016,7 +5982,7 @@ const TourLayer = {
         state.tour = null;
       }
     });
-    return { state, rect, step, bubble, mobile, blocked, tourDialog, move, finish, later, begin, first, jump, backDraft, backNext, backGuide };
+    return { state, rect, step, bubble, blocked, tourDialog, move, finish, later, begin, first, jump, backDraft, backNext, backGuide };
   },
   template: `
   <div v-if="state.tour && state.tour.welcome" class="overlay tour-wel" role="dialog" aria-modal="true" aria-labelledby="tour-h">
@@ -6028,7 +5994,7 @@ const TourLayer = {
   <div v-else-if="state.tour && step" class="tour" ref="tourDialog" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="tour-t">
     <div v-if="rect" class="tour-hole" :style="{top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', height: rect.height + 'px'}"></div>
     <div v-else class="tour-dim"></div>
-    <div class="tour-bub dialog-surface" :class="{sheet: mobile || !bubble, top: (mobile || !bubble) && rect && rect.low}" :style="bubble || {}" aria-live="polite">
+    <div class="tour-bub dialog-surface" :class="{sheet: !bubble, top: !bubble && rect && rect.low}" :style="bubble || {}" aria-live="polite">
       <div v-if="state.tour.guide && state.tour.stages.length" class="gt-head"><span class="gt-lvl" :class="{win: step.level === 'window'}">{{ step.level === 'window' ? 'جولة النافذة' : 'جولة الصفحة' }} · {{ state.tour.stages[step.stage] }}</span>
         <span class="gt-trail" aria-label="مراحل المسار"><template v-for="(n, k) in state.tour.stages" :key="k"><i v-if="k" aria-hidden="true">←</i><b v-if="k === step.stage">{{ n }}</b><span v-else>{{ n }}</span></template></span></div>
       <small>الخطوة {{ state.tour.i + 1 }} من {{ state.tour.steps.length }}</small><b id="tour-t">{{ blocked ? (step.level === 'page' ? 'الطلبات' : 'بطاقة الطلب') : step.t }}</b><p>{{ blocked || step.x }}</p>
@@ -6439,7 +6405,7 @@ const ProjectsPage = {
           <div v-if="state.boot.can.finance"><dt>الباقي على العملاء</dt><dd class="num" :class="{bad: summaryOwed > 0.005}">{{ money(summaryOwed) }}</dd></div>
         </dl>
         <div class="btn-row pj-head-actions"><button v-if="manager" ref="entryButton" data-guide-open="projects-entry" type="button" class="cl-btn primary" :disabled="!s.data" @click="openEntry"><Icon name="plus" :size="16"/>مشروع منجز</button>
-          <button v-if="state.boot.can.order" type="button" class="cl-btn mobile-only" @click="newOrder">مشروع جديد</button></div>
+        </div>
       </header>
       <section class="pj-controls" aria-label="أدوات المشاريع">
         <div class="pj-stage-tabs" role="group" aria-label="مرحلة المشاريع"><button v-for="[key, label] in PROJ_TABS" :key="key" type="button" :data-guide-open="key === 'archive' ? 'projects-archive' : null" :aria-pressed="tab === key" @click="selectTab(key)">{{ label }}<b class="num">{{ counts[key] }}</b></button></div>
@@ -7096,7 +7062,7 @@ const SettingsPage = {
                         <p v-else class="alert success">حُفظت. يدخل {{ pw.name }} ببريده <bdi>{{ pw.email }}</bdi> وكلمة السر التي كتبتها.</p>
                       </template>
                       <template v-else>
-                        <p class="muted pw-note">يفتح الموظف الرابط من هاتفه ويختار كلمة سره. الرابط لمرة واحدة.</p>
+                        <p class="muted pw-note">يفتح الموظف الرابط على حاسوبه ويختار كلمة سره. الرابط لمرة واحدة.</p>
                         <div v-if="pw.url" class="field"><label for="pw-reset-url">الرابط</label><input id="pw-reset-url" class="input" :value="pw.url" readonly dir="ltr" @focus="$event.target.select()"></div>
                       </template>
                     </div>
@@ -7507,10 +7473,10 @@ const ReportsPage2 = {
                   <span class="rp-v">{{ kfig(m.sales) }}</span><span class="rp-v2">{{ kfig(m.expenses) }}</span>
                   <div class="mn-bars"><span class="rp-s" :style="{height: (m.sales / maxM * 100) + '%'}"></span><span class="rp-e" :style="{height: (m.expenses / maxM * 100) + '%'}"></span></div><small>{{ mlabel(m.month) }}</small></div></div></div></section>
             <section class="mn-card"><div class="mn-card-h"><b>ربحية الطلبات</b><span class="muted">الأقل ربحًا أولًا</span></div>
-              <table class="cl-table mn-table"><thead><tr><th>الطلب</th><th class="n">المبيعات</th><th class="n desktop-only" title="المواد المصروفة والتكاليف المسجّلة على الطلب، دون الحبر التقديري (تبويب «الربح» يضيفه)">التكلفة المسجّلة</th><th class="n">الربح</th><th class="n">الهامش</th></tr></thead><tbody>
+              <table class="cl-table mn-table"><thead><tr><th>الطلب</th><th class="n">المبيعات</th><th class="n" title="المواد المصروفة والتكاليف المسجّلة على الطلب، دون الحبر التقديري (تبويب «الربح» يضيفه)">التكلفة المسجّلة</th><th class="n">الربح</th><th class="n">الهامش</th></tr></thead><tbody>
                 <tr v-if="!d.profit.length"><td colspan="5" class="cl-empty">لا طلبات مفوترة في هذه الفترة.</td></tr>
                 <tr v-for="r in d.profit" :key="r.name" @click="go('/?card=' + encodeURIComponent(r.name))"><td style="white-space:normal"><a class="cl-name cl-link" :href="'/atelier?card=' + encodeURIComponent(r.name)" @click.stop.prevent="go('/?card=' + encodeURIComponent(r.name))">{{ r.title }}</a><span class="muted" style="display:block">{{ r.customer }}</span></td>
-                  <td class="n">{{ fig(r.revenue) }}</td><td class="n desktop-only muted">{{ fig(r.cost) }}</td><td class="n"><span class="cl-bal" :class="r.result < 0 ? 'bad' : ''">{{ fig(r.result) }}</span></td>
+                  <td class="n">{{ fig(r.revenue) }}</td><td class="n muted">{{ fig(r.cost) }}</td><td class="n"><span class="cl-bal" :class="r.result < 0 ? 'bad' : ''">{{ fig(r.result) }}</span></td>
                   <td class="n"><span class="rp-m" :class="marginTone(r.margin)">{{ r.margin === null ? '—' : r.margin + '%' }}</span></td></tr></tbody></table></section>
             <section class="mn-card"><div class="mn-card-h"><b>أعمار الديون</b><b class="bad">{{ money(ageTotal) }}</b></div>
               <div class="rp-ages"><button v-for="x in AGES" :key="x[0]" type="button" class="rp-age" :aria-pressed="ageOpen === x[0]" :disabled="!(d.debtors && d.debtors[x[0]] || []).length" @click="ageOpen = ageOpen === x[0] ? null : x[0]"><span class="muted">{{ x[1] }}</span><b :style="{color: x[2]}">{{ fig(d.ageing[x[0]]) }}</b><i :style="{background: x[2], width: Math.max(2, pct(d.ageing[x[0]], ageTotal)) + '%'}"></i></button></div>
@@ -9567,18 +9533,10 @@ const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draft
 const App = {
   components: { MontagePage, ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
-    const bootErr = ref(null), mobileMenu = ref(null);
+    const bootErr = ref(null);
     const allowed = n => (!n.need || state.boot.can[n.need]) && (!n.manager || state.boot.role === "manager");
     const primary = computed(() => NAV.filter(allowed));
     const sections = computed(() => SECTION_NAV.filter(n => !["machines", "team"].includes(n.key) && allowed(n)));
-    const moreLinks = computed(() => [
-      ...primary.value.filter(n => ["projects", "suppliers", "money", "box"].includes(n.key)),
-      ...sections.value,
-      { key:"help", path:"/help", icon:"help", label:"nav_help", match:["help"], text:"الدليل" },
-      ...(state.boot.can.prices ? [{key:"settings", path:"/settings", icon:"gear", label:"nav_settings", match:["settings"]}] : []),
-    ]);
-    const closeMenu = () => mobileMenu.value?.close();
-    watch(() => state.path, closeMenu);
     const loadBoot = async () => {
       bootErr.value = null;
       try { state.boot = await call("boot"); applyScale(state.boot.ui_scale); sizeState.zoom = zoomOf();
@@ -9614,16 +9572,13 @@ const App = {
       const el = document.activeElement; if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
       e.preventDefault(); state.sheet = { type: "order" }; };
     onMounted(() => window.addEventListener("keydown", onN)); onBeforeUnmount(() => window.removeEventListener("keydown", onN));
-    const titles = { today: "nav_home", ds: "ds_title", "order-new": "of_title", customer: "c_title", customers: "c_title", order: "nav_orders", orders: "orders_title",
-      money: "nav_money", box: "nav_box", suppliers: "nav_suppliers", supplier: "nav_suppliers", stock: "nav_stock", calc: "nav_calc", machines: "nav_machines", reports: "nav_reports", more: "nav_more", prices: "nav_prices", team: "nav_team", "board-settings": "nav_board_settings", settings: "nav_settings" };
-    const back = () => (history.length > 1 ? history.back() : go("/"));
     const initials = (n) => String(n || "").split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join(" ");
     const logout = async () => {
       try { await fetch("/api/method/logout", { method: "POST", headers: { "X-Frappe-CSRF-Token": window.csrf_token } }); } catch { /* go to the sign-in page anyway */ }
       try { localStorage.removeItem("atelier.remember"); } catch { /* private mode */ }
       location.href = "/atelier-login";
     };
-    return { logout, state, route, primary, sections, mobileMenu, closeMenu, moreLinks, closeMontage, isActive, bootErr, loadBoot, t, go, titles, back, initials };
+    return { logout, state, route, primary, sections, closeMontage, isActive, bootErr, loadBoot, t, go, initials };
   },
   template: `
   <div v-if="bootErr" class="page"><div class="alert error" role="alert"><span style="flex:1">{{ bootErr }}</span><button class="cl-btn sm" @click="loadBoot">{{ t('retry') }}</button></div></div>
@@ -9643,7 +9598,7 @@ const App = {
       <div class="spacer"></div>
       <a class="nav" data-tour="nav-help" :class="{active: route.name==='help'}" :aria-current="route.name === 'help' ? 'page' : null" href="/atelier/help" @click.prevent="go('/help')"><Icon name="help"/><span class="lbl">الدليل</span></a>
       <a v-if="state.boot.can.prices" class="nav" data-tour="nav-settings" :aria-current="route.name==='settings' ? 'page' : null" :class="{active: route.name==='settings'}" href="/atelier/settings" @click.prevent="go('/settings')"><Icon name="gear"/><span class="lbl">{{ t('nav_settings') }}</span></a>
-      <div class="side-size desktop-only"><span>حجم العرض</span><SizeControl cls="who-out"/></div>
+      <div class="side-size"><span>حجم العرض</span><SizeControl cls="who-out"/></div>
       <div class="who-row"><span class="who-av">{{ initials(state.boot.full_name) }}</span><span class="who-txt"><span class="who-name">{{ state.boot.full_name }}</span><span class="who-role">{{ state.boot.can.prices ? t('role_manager') : 'موظف' }}</span></span>
         <button type="button" class="who-out" aria-label="تسجيل الخروج" title="تسجيل الخروج" @click="logout"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg></button></div>
     </nav>
@@ -9651,14 +9606,6 @@ const App = {
     <div class="main">
       <div v-if="state.boot.is_demo && route.name!=='home'" class="demo-banner" role="note"><Icon name="alert" :size="15"/>{{ t('demo_banner') }}</div>
       <div v-if="!state.online" class="alert warn" role="status" style="border-radius:0"><Icon name="wifi" :size="16"/>{{ t('offline') }}</div>
-      <header v-show="!state.montageContext" v-if="!['today', 'customer', 'customers', 'supplier', 'suppliers', 'money', 'stock', 'purchase-requests', 'montage'].includes(route.name) && !(state.boot.can.finance && ['prices', 'calc', 'reports'].includes(route.name))" class="topbar" :class="{'own-header': true, 'no-bar': ['home', 'orders', 'order-new', 'order'].includes(route.name)}">
-        <button type="button" v-if="route.name!=='home'" class="cl-btn icon ghost mobile-only" :aria-label="t('back')" @click="back"><Icon name="back"/></button>
-        <span v-if="route.name!=='home'" class="title mobile-only ellipsis">{{ t(titles[route.name] || 'app_name') }}</span>
-        <nav class="crumbs desktop-only" aria-label="المسار"><span class="crumb-root">{{ t('crumb_root') }}</span><Icon name="chev" :size="14"/><span>{{ route.name==='home' ? t('crumb_today') : t(titles[route.name] || 'app_name') }}</span></nav>
-        <div class="spacer desktop-only"></div>
-        <SearchBox :class="{'desktop-only': route.name!=='home'}"/>
-        <button v-if="state.boot.can.order" type="button" class="cl-btn primary desktop-only tb-new-g" data-tour="new-order" title="N" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
-      </header>
       <main v-if="state.montageContext" id="main" tabindex="-1" style="outline:none">
         <MontagePage :boot="state.boot" :context="state.montageContext" @close="closeMontage"/>
       </main>
@@ -9688,25 +9635,6 @@ const App = {
         <GuidePage v-else-if="route.name==='help'" :key="state.query.get('s') || state.query.get('from') || ''"/>
       </main>
     </div>
-
-    <nav class="bottom-nav" aria-label="التنقل الرئيسي">
-      <a v-if="state.boot.role === 'manager'" href="/atelier/today" :class="{active: route.name==='today'}" @click.prevent="go('/today')"><Icon name="home"/>{{ t('nav_home') }}</a>
-      <a href="/atelier/orders" data-tour="nav-orders" :class="{active: ['home','orders','order'].includes(route.name)}" @click.prevent="go('/orders')"><Icon name="orders"/>{{ t('nav_orders') }}</a>
-      <a v-if="state.boot.can.order" class="fab" data-tour="new-order" href="/atelier/orders/new" :aria-disabled="!!state.montageContext" @click.prevent="!state.montageContext && (state.sheet = {type: 'order'})"><span class="fab-circle"><Icon name="plus" :size="22"/></span><span class="lbl">{{ t('new_order') }}</span></a>
-      <a v-if="state.boot.can.customer" href="/atelier/customers" data-tour="nav-customers" :class="{active: ['customer','customers'].includes(route.name)}" @click.prevent="go('/customers')"><Icon name="users"/>{{ t('nav_customers') }}</a>
-      <button type="button" aria-haspopup="dialog" :class="{active:moreLinks.some(isActive)}" @click="mobileMenu.showModal()"><Icon name="more"/>المزيد</button>
-    </nav>
-    <dialog ref="mobileMenu" class="mobile-sections" aria-labelledby="sections-title" @click.self="closeMenu" @keydown.stop>
-      <div>
-        <header><h2 id="sections-title">أقسام المطبعة</h2><button type="button" autofocus class="cl-btn icon ghost" aria-label="إغلاق القائمة" @click="closeMenu"><Icon name="x"/></button></header>
-        <nav aria-label="أقسام إضافية">
-          <a v-for="n in moreLinks" :key="n.key" :href="'/atelier'+n.path" :aria-current="isActive(n)?'page':null" @click.prevent="closeMenu(); go(n.path)">
-            <Icon :name="n.icon"/>{{ n.text || t(n.label) }}
-          </a>
-        </nav>
-        <footer><SizeControl cls="who-out"/><button class="cl-btn" type="button" @click="logout">تسجيل الخروج</button></footer>
-      </div>
-    </dialog>
 
     <TourLayer/>
     <ContextGuide :route-name="route.name" :boot="state.boot" :request="state.contextGuide" :busy="!!state.tour"/>
