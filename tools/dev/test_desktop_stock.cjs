@@ -24,13 +24,17 @@ const fixture = {
     page.setDefaultTimeout(6000);
     await page.route("**/*", route => {
       const {pathname} = new URL(route.request().url());
+      if (pathname === assets + "app.js") {
+        const source = require("node:fs").readFileSync(path.join(root, "app.js"), "utf8");
+        return route.fulfill({contentType:"text/javascript",body:source+"\nwindow.testMaterials = offerMaterials;"});
+      }
       if (pathname.startsWith(assets)) {
         return route.fulfill({path:path.join(root, pathname.slice(assets.length))});
       }
       if (pathname.startsWith("/api/method/atelier.api.")) {
         return route.fulfill({json:{message:fixture[pathname.split(".").at(-1)] ?? []}});
       }
-      if (pathname !== "/atelier/stock") return route.abort();
+      if (!["/atelier/stock","/atelier/prices"].includes(pathname)) return route.abort();
       return route.fulfill({contentType:"text/html; charset=utf-8", body:
         `<!doctype html><html dir="rtl" lang="ar"><link href="${assets}app.css" rel="stylesheet">
           <div id="app"></div><script>window.csrf_token="test"</script>
@@ -69,6 +73,37 @@ const fixture = {
       const metrics = await page.evaluate(()=>[document.body.scrollWidth,innerWidth,document.querySelector('.sidebar').offsetWidth,document.querySelector('.od-new').offsetWidth]);
       assert.equal(metrics[0],width); assert.ok(metrics[2] > 0 && metrics[3] <= width);
     }
+    await page.goto(base + "/atelier/stock");
+    await page.locator(".sidebar .sb3-new").waitFor();
+    fixture.order_materials = {rows:[], status:"none"};
+    await page.evaluate(() => window.testMaterials("Design"));
+    assert.equal(await page.locator(".mt-sheet").count(),0);
+    for (const available of [7, 500]) {
+      fixture.order_materials = {status:"pending", required:true, rows:[1,2].map(i=>({
+        item_code:"ABC99", item_name:"Œillet 12 mm", uom:"قطعة", need:4,
+        on_hand:available, plan_ref:String(i), unit_cost:3.6
+      }))};
+      await page.evaluate(() => window.testMaterials("Mixed"));
+      const sheet = page.locator(".mt-sheet");
+      await sheet.waitFor();
+      assert.equal(await sheet.locator("select").count(),0);
+      assert.equal(await sheet.locator("button[type=submit]").isEnabled(),available===500);
+      assert.match(await sheet.locator("tbody").innerText(),available===500 ? /492/ : /ينقص/);
+      assert.match(await sheet.locator(".issue-total").innerText(),/28[.,]8/);
+      await sheet.getByRole("button",{name:"لاحقًا"}).click();
+    }
+    fixture.services_overview = {items:[],target:40,stock_prices:{overhead:30,rows:[{
+      printing:true,item_code:"Roll",item_name:"Autocollant",uom:"م²",available:53,
+      waste:10,stock:110,ink:10,cost:156,suggested:260,missing:[]
+    }]}};
+    await page.setViewportSize({width:1366,height:768});
+    await page.goto(base+"/atelier/prices");
+    await page.getByRole("button",{name:"تسعير من المخزون"}).click();
+    assert.match(await page.locator(".stock-benchmarks tbody").innerText(),/260/);
+    await page.locator(".stock-benchmarks tbody button").click();
+    await page.locator(".od-new").waitFor();
+    assert.equal(await page.locator(".lb input[data-amount]").first().inputValue(),"260");
+    assert.equal(await page.locator(".quote-switch button").last().getAttribute("aria-pressed"),"true");
     assert.deepEqual(errors, []);
     console.log("Desktop stock, order and quotation checks passed");
   } finally {

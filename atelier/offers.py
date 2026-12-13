@@ -242,8 +242,8 @@ def _consumption(rows, rolls, *, availability=False):
 			required[plan["item_code"]] += plan["need" if availability else "draw"]
 		recipe = materials._recipe(line.item_code) if line.item_code else []
 		sheet = sheets.get(row.get("material"))
-		if sheet and not any(c["item_code"] in sheets for c in recipe):
-			per = max(1, api._amount(row.get("per"), optional=True))
+		if sheet and line.name not in planned and not any(c["item_code"] == row["material"] for c in recipe):
+			per = max(1, api._amount(row.get("per"), optional=True)) if sheet["paper"] else 1
 			required[row["material"]] += math.ceil(round(line.qty / per * (1 + sheet["waste"] / 100), 6))
 		if not (line.name in planned or sheet or recipe):
 			missing.append(row.get("text"))

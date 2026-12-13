@@ -701,15 +701,13 @@ def _materials_pending(so):
 
 	if so.docstatus != 1 or not api._can("Stock Entry", "create") or not _uses_materials(so):
 		return False
-	if any(i.get("atelier_montage") for i in so.items):
-		return materials._order_materials(so)["status"] in ("pending", "review")
-	return not (so.get("atelier_materials_done") or so.get("atelier_materials_resolution")) and flt(so.per_delivered) >= 100
+	return materials._order_materials(so)["status"] in ("pending", "review")
 
 
 def _uses_materials(so):
 	from atelier import materials
 
-	return any(i.get("atelier_montage") for i in so.items) or bool(materials._needed(so))
+	return any(i.get("atelier_montage") or i.get("atelier_material") for i in so.items) or bool(materials._needed(so))
 
 
 def _cash_customer():

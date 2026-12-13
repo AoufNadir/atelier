@@ -7261,3 +7261,27 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   .shell .dialog-surface {--pay-gap:16px;--pay-control:40px;--pay-inset:18px}
   .shell .dialog-surface :is(.sh-head,.sh-foot) {padding-block:9px}
 }
+
+/* Desktop order headers and stock confirmation */
+.od-hd .quote-switch { display:flex; gap:4px; border-bottom:1px solid var(--line); }
+.od-hd .quote-switch button, .tk-meta .ticket-copy { cursor:pointer; font:inherit; color:var(--ink-3); background:transparent; border:0; border-radius:0; }
+.od-hd .quote-switch button { padding:8px 20px; border-bottom:3px solid transparent; font-weight:700; }
+.od-hd .quote-switch button:hover, .tk-meta .ticket-copy:hover { background:#eff7fc; }
+.od-hd .quote-switch button[aria-pressed=true] { border-color:#0873b2; color:#05689f; }
+.od.od-edit .tk-meta .ticket-copy { display:inline-flex; gap:6px; align-items:center; vertical-align:middle; padding:4px 12px; margin-inline-start:8px; border-inline-start:1px solid var(--line); font-size:14px; color:#066da7; }
+.od.od-edit .tk-meta .m a { color:#066da7; text-decoration:none; }
+.od.od-edit .tk-meta .m a:hover { text-decoration:underline; }
+.overlay .sheet.form2.dialog-surface.mt-sheet { width:min(920px,95vw); max-width:95vw; border-radius:0; }
+.mt-sheet .issue-body { overflow:auto; padding:16px 24px; }
+.issue-items { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.issue-items :is(th,td) { padding:12px; text-align:start; white-space:nowrap; border-bottom:1px solid #dce5ed; }
+.issue-items th { background:#f3f7fb; color:#425873; font-size:14px; }
+.issue-items td:first-child { white-space:normal; overflow-wrap:anywhere; min-width:170px; font-weight:700; }
+.issue-items small { display:block; font-weight:400; color:var(--ink-3); }
+.issue-items strong, .issue-total { color:#05689f; font-weight:700; }
+.issue-total { text-align:end; margin-block:14px; }
+.issue-options summary { cursor:pointer; color:var(--ink-3); }
+.issue-options button { margin:8px 0 8px 16px; }
+.stock-benchmarks { overflow:auto; background:var(--surface); padding:18px; border:1px solid var(--line); }
+.stock-benchmarks input[type=search] { width:300px; margin-inline-start:auto; }
+.stock-benchmarks .issue-items small { white-space:normal; }

@@ -302,6 +302,7 @@ const ICONS = {
   factory: "M3 21V10l6 3V10l6 3V6l6 3v12Z",
   filter: "M4 5h16l-6 8v5l-4 2v-7L4 5Z",
   msg: "M21 12a8 8 0 0 1-11.6 7.2L4 21l1.8-5.4A8 8 0 1 1 21 12Z",
+  copy: "M8 8h13v13H8zM16 5V3H3v13h2",
   pin: "M12 17v5M5 17h14l-2-4V6h1V3H6v3h1v7Z",
   star: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z"
 };
@@ -831,6 +832,14 @@ const ServicesPage = {
     const { s, load } = useLoad(() => call("services_overview"));
     onMounted(load); watch(() => state.rev, load);
     const q = ref(""), chip = ref("all"), sel = ref(null), busy = ref(null);
+    const stockTab = ref(false), printing = ref(true), stockQuery = ref("");
+    const benchmarks = computed(() => (s.data?.stock_prices?.rows || []).filter(r =>
+      r.printing === printing.value && [r.item_name,r.grade,r.item_code].join(" ").toLowerCase().includes(stockQuery.value.trim().toLowerCase())));
+    const draftPrice = r => {
+      state.sheet = {type:"order", offerMode:true, fill:{montage:{...newLine(), unit:r.uom,
+        material:r.item_code, rate:r.suggested ?? "", text:r.printing ? "طباعة " + r.item_name : r.item_name,
+        category:r.printing ? "طباعة رولو" : "", stock_role:r.printing ? null : "sale"}}};
+    };
     const target = ref(null);
     watch(() => s.data, (d) => { if (d) target.value = d.target; }, { immediate: true });
     const priceOf = (i) => (i.price_company ?? i.price_individual);
@@ -863,13 +872,14 @@ const ServicesPage = {
     const onKeys = (e) => { if (!["ArrowDown", "ArrowUp"].includes(e.key) || !e.target.matches(".catalog-item")) return;
       const l = groups.value.flatMap((g) => g[1]); const k = l.findIndex((i) => i.item_code === sel.value); const n = l[k + (e.key === "ArrowDown" ? 1 : -1)]; if (n) { sel.value = n.item_code; details.focusItem(); e.preventDefault(); } };
     onMounted(() => document.addEventListener("keydown", onKeys)); onBeforeUnmount(() => document.removeEventListener("keydown", onKeys));
-    return { ...details, s, load, q, chip, sel, busy, target, CHIPS, count, groups, cur, tone, mgText, setPrice, setNameFr, saveTarget, monthName, maxMonth, priceOf, money, num, uom, state, go };
+    return { ...details, stockTab, printing, stockQuery, benchmarks, draftPrice, s, load, q, chip, sel, busy, target, CHIPS, count, groups, cur, tone, mgText, setPrice, setNameFr, saveTarget, monthName, maxMonth, priceOf, money, num, uom, state, go };
   },
   template: `
   <div class="page sv workspace-page operations-workspace operations-prices">
     <header class="operations-head">
       <button type="button" class="cl-btn icon ghost operations-back" aria-label="رجوع" @click="$emit('back')"><Icon name="back" :size="19"/></button>
       <h1>قائمة الأسعار</h1>
+      <button v-if="s.data?.stock_prices" type="button" class="cl-btn" :aria-pressed="stockTab" @click="stockTab=!stockTab">{{ stockTab ? 'العودة للأسعار المحفوظة' : 'تسعير من المخزون' }}</button>
       <dl v-if="s.data" class="workspace-summary" aria-label="ملخص الأسعار">
         <div><dt>الخدمات والمنتجات</dt><dd class="num">{{ count('all') }}</dd></div>
         <div><dt>بلا سعر</dt><dd class="num">{{ count('noprice') }}</dd></div>
@@ -881,7 +891,21 @@ const ServicesPage = {
     <div class="operations-body">
       <div v-if="s.error" class="alert error operations-error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
       <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الأسعار…</div>
-      <div v-if="s.data" class="sv-grid catalog-grid" :class="{'detail-open': detailOpen && cur}">
+      <section v-if="stockTab && s.data?.stock_prices" class="stock-benchmarks">
+        <div class="btn-row"><button v-for="opt in [true,false]" :key="String(opt)" class="cl-btn" :class="{primary:printing===opt}" @click="printing=opt">{{ opt ? 'طباعة الرولو' : 'بيع مباشر' }}</button>
+          <input v-model="stockQuery" type="search" class="input" aria-label="بحث في الخامات" placeholder="اسم الخامة أو رمزها"></div>
+        <p>تقدير لكل وحدة · التشغيل {{ s.data.stock_prices.overhead == null ? 'غير محدد' : num(s.data.stock_prices.overhead) + '%' }} · هامش الربح {{ num(s.data.target) }}%</p>
+        <p v-if="printing" class="muted">تشمل الخامة الهدر المحدد في المخزون. يحلّ استهلاك المونتاج محلّ هذا التقدير عند اعتماده. التشطيب يُضاف كبند مستقل.</p>
+        <table class="issue-items"><thead><tr><th>الخامة</th><th>المتاح</th><th v-if="printing">هدر إضافي</th><th>الخامة للوحدة</th><th v-if="printing">الحبر</th><th>مع التشغيل</th><th>البيع المقترح</th><th></th></tr></thead>
+          <tbody><tr v-for="r in benchmarks" :key="r.item_code">
+            <td><bdi>{{ r.item_name }}</bdi><small>{{ r.grade }} · {{ uom(r.uom) }}</small></td><td>{{ num(r.available) }}</td>
+            <td v-if="printing">{{ num(r.waste) }}%</td><td>{{ money(r.stock) }}</td><td v-if="printing">{{ money(r.ink || null) }}</td><td>{{ money(r.cost) }}</td>
+            <td><small v-if="r.missing.length">ينقص {{ r.missing.join(' و') }}</small><strong v-else>{{ money(r.suggested) }}</strong></td>
+            <td><button v-if="state.boot.can.order" class="cl-btn sm" @click="draftPrice(r)">عرض سعر</button></td>
+          </tr></tbody></table>
+        <p v-if="!benchmarks.length">لا توجد خامات متاحة تطابق الاختيار.</p>
+      </section>
+      <div v-else-if="s.data" class="sv-grid catalog-grid" :class="{'detail-open': detailOpen && cur}">
         <section class="mn-card sv-card catalog-list" ref="catalogList" aria-labelledby="price-list-title">
           <div class="operations-panel-head"><h2 id="price-list-title">الخدمات والمنتجات</h2><span class="muted">{{ groups.reduce((total, group) => total + group[1].length, 0) }} نتيجة</span></div>
           <div class="catalog-tools"><label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الخدمات</span><input type="search" v-model="q" placeholder="ابحث عن خدمة"></label>
@@ -1534,6 +1558,9 @@ const BoardPanel = {
     const calcOf = (l) => l.stock_role ? "count" : unitOf(l).calc;
     const sym = (l) => (unitOf(l).scale === "cm" ? "سم" : "م");
     // optional «المادة» under a line: rolls for m² lines, paper and pieces for counted lines
+    const needsPrintStock = (l) => !l.material && !l.montage &&
+      /^(طباعة|طباعة رقمية|طباعة أوفست|طباعة رولو|رقمية|أوفست|رولو)$/.test(l.category || "") &&
+      !state.boot.items?.find(i => i.item_code === l.item_code)?.has_recipe;
     const matKind = (l) => l.stock_role ? null : (calcOf(l) === "area" ? "roll" : calcOf(l) === "count" && !/خدمة|ساعة/.test(l.unit) ? "sheet" : null);
     const isRollMat = (i) => i.family === "roll" || (!i.family && /م²|m²/.test(i.uom || ""));
     const matChoices = (l) => (matState.list || []).filter((i) => (matKind(l) === "roll" ? isRollMat(i) : !isRollMat(i) && i.family !== "bottle" && !/لتر|Litre|قارورة/.test(i.uom || "")));
@@ -1565,7 +1592,7 @@ const BoardPanel = {
       const area = (+l.width || 0) * (+l.height || 0) * (+l.qty || 0) * (unitOf(l).scale === "cm" ? 0.0001 : 1);
       const montage = validMontage(l) ? l.montage : null;
       const primary = montage?.stock?.[0];
-      const need = primary ? primary.need : montage ? montage.consumed_m2 : k === "roll" ? +(area * (1 + waste)).toFixed(2) : Math.ceil(((+l.qty || 0) / Math.max(1, +l.per || 1)) * (1 + waste));
+      const need = primary ? primary.need : montage ? montage.consumed_m2 : k === "roll" ? +(area * (1 + waste)).toFixed(3) : Math.ceil(+(((+l.qty || 0) / (paper(m) ? Math.max(1, +l.per || 1) : 1)) * (1 + waste)).toFixed(6));
       const unitCost = montage ? montage.purchase?.rate || 0 : m.qty > 0 ? m.value / m.qty : 0;
       const prices = montage?.prices;
       const cost = primary ? (prices?.length && prices.every((p) => p.cost !== null)
@@ -1654,7 +1681,7 @@ const BoardPanel = {
         field?.focus(); field?.select();
       });
     };
-    const paper = m => !!m && (m.cfg?.size || /ورقة|Feuille|Sheet/i.test(m.uom));
+    const paper = m => !!m && (/^(?:S?RA?\d|[AB]\d|\d+(?:[.,]\d+)?\s*[x×*]\s*\d+)/i.test(m.cfg?.size?.trim() || "") || /ورقة|Feuille|Sheet/i.test(m.uom));
     const overheadInput = ref(""), history = ref(null);
     const historyLoad = async () => {
       try { history.value = await call("overhead_history"); }
@@ -1979,7 +2006,12 @@ const BoardPanel = {
     const flush = async () => { clearTimeout(timers.meta); clearTimeout(timers.lines); if (!ready.value) return; await saveMeta(); await saveLinesNow(); };
     // the job-ticket head: number, meta line and the stage stamps (the board's own columns, from the settings)
     const ticketNo = (n) => { const m = String(n || "").match(/(\d+)$/); return m ? m[1] : n; };
-    const ticketMeta = computed(() => { const e = ed.value || {}; return [e.customer_name, e.created ? "أُنشئ " + date(e.created) : "", e.due ? "التسليم " + date(e.due) : ""].filter(Boolean).join(" · "); });
+    const copyTicket = async () => {
+      try { await navigator.clipboard.writeText(ticketNo(ed.value.name)); toast("نُسخ رقم البون"); }
+      catch { toast("تعذّر نسخ رقم البون", "error"); }
+    };
+    const customerUrl = (id) => BASE + "/customers/" + encodeURIComponent(id);
+    const ticketMeta = computed(() => { const e = ed.value || {}; return [e.created ? "أُنشئ " + date(e.created) : "", e.due ? "التسليم " + date(e.due) : ""].filter(Boolean).join(" · "); });
     const ticketLate = computed(() => { const e = ed.value; if (!e || !e.due || e.per_delivered >= 100) return ""; const n = -daysFromToday(e.due); return n <= 0 ? "" : n === 1 ? "يومًا" : n === 2 ? "يومين" : n <= 10 ? n + " أيام" : n + " يومًا"; });
     const stages = computed(() => boardCols.value.filter((c) => !c.archive));
     const stageAt = computed(() => Math.max(0, stages.value.findIndex((c) => c.id === f.column)));
@@ -2058,10 +2090,10 @@ const BoardPanel = {
     const windowTour = () => editing.value
       ? startGuideTour(productionGuide.value, 1, { currentCard: props.edit })
       : startGuideTour("sale", 1, { opened: "order-cust" });
-    return { reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
-      sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
+      sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
       canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
@@ -2073,8 +2105,9 @@ const BoardPanel = {
       <header class="od-hd"><a v-if="ed && ed.cover" class="od-ic od-cov" :href="ed.cover" target="_blank" rel="noopener" title="عرض صورة الغلاف"><img :src="ed.cover" alt=""></a>
         <span v-else-if="ed && ed.cover_color" class="od-ic od-cov" :style="{background: ed.cover_color}"><b>{{ (f.subject || ed.title || '?').trim().charAt(0).toUpperCase() }}</b></span>
 
-        <div v-if="editing" class="tk-hd"><div class="tk-no"><small>بون عمل رقم</small><b class="num">{{ ed ? ticketNo(ed.name) : '…' }}</b></div>
-          <div class="tk-meta"><h2 id="od-h">{{ ed && ed.title ? ed.title : 'الطلب' }}</h2><span class="m">{{ ed ? ticketMeta : 'جارٍ التحميل…' }}<em v-if="ed && ticketLate"> · متأخر {{ ticketLate }}</em></span></div></div>
+        <div v-if="editing" class="tk-hd"><div class="tk-meta">
+          <h2 id="od-h">{{ ed?.title || 'الطلب' }} <button v-if="ed" type="button" class="ticket-copy" title="نسخ رقم البون" @click="copyTicket">بون <bdi dir="ltr">#{{ ticketNo(ed.name) }}</bdi> <Icon name="copy" :size="14"/></button></h2>
+          <span class="m"><a v-if="ed?.customer" :href="customerUrl(ed.customer)" target="_blank" rel="noopener">{{ ed.customer_name || ed.customer }}</a><template v-else>{{ ed?.customer_name }}</template>{{ ed ? (ticketMeta ? ' · ' + ticketMeta : '') : 'جارٍ التحميل…' }}<em v-if="ed && ticketLate"> · متأخر {{ ticketLate }}</em></span></div></div>
         <template v-if="editing && ed">
           <span class="spacer" data-guide-order-ready></span>
           <button v-if="productionGuide" type="button" class="cl-btn icon od-more" title="جولة هذه النافذة" aria-label="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
@@ -2094,7 +2127,7 @@ const BoardPanel = {
           <div class="od-new-heading">
             <div><h2 id="od-h">{{ isOffer ? (offer ? 'عرض سعر' : 'عرض سعر جديد') : 'طلب جديد' }}</h2><span class="m">{{ isOffer ? (offer?.name || 'يمكن تحويله إلى بون بعد موافقة العميل') : f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات عند الحفظ' }}</span></div>
           </div>
-          <div v-if="!offerName && !offer && !f.from_archive && !queued.length" class="seg quote-switch" role="group" aria-label="نوع المستند">
+          <div v-if="!offerName && !offer && !f.from_archive && !queued.length" class="quote-switch" role="group" aria-label="نوع المستند">
             <button type="button" :aria-pressed="!isOffer" @click="isOffer = false">بون طلب</button>
             <button type="button" :aria-pressed="isOffer" @click="isOffer = true">عرض سعر</button></div>
           <div class="od-new-actions">
@@ -2186,6 +2219,7 @@ const BoardPanel = {
                     </div>
                     <span v-else-if="l.montage?.input" class="muted">يحتاج تحديث المونتاج.</span>
                   </div>
+                  <small v-if="needsPrintStock(l)" class="muted">إذا كانت الطباعة من مخزون المطبعة، اربط الخامة أو اعتمد المونتاج لحساب الصرف.</small>
                   <button v-if="!validMontage(l) && !l.matOpen && !l.material" type="button" class="cl-link lb-matadd" @click="openMat(l)">+ المادة</button>
                   <div v-else-if="!validMontage(l)" class="lb-mat">
                     <label class="lb-c"><span>المادة</span><select class="input lb-in" v-model="l.material" @change="l.per=1" @focus="openMat(l)" aria-label="المادة"><option value="">{{ matState.list ? 'بلا مادة' : 'جارٍ التحميل…' }}</option><option v-for="m in matChoices(l)" :key="m.item_code" :value="m.item_code">{{ m.item_name }}</option></select></label>
@@ -2369,7 +2403,7 @@ const BoardPanel = {
                 <div class="mx-grp"><span class="mx-gh">بعد التسليم</span>
                   <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'return', order: ed.name, title: f.subject || ed.title}"><Icon name="back" :size="15"/><span class="mx-t"><b>إرجاع / فاتورة دائنة</b><small>يُنقص دين العميل بقيمة المُرجَع</small></span></button></div>
                 <div class="mx-foot"><button type="button" class="tm-pop-row mx-row tm3-danger" @click="hdPop = null; state.sheet = {type: 'cancel', order: ed.name, title: f.subject || ed.title}"><Icon name="x" :size="15"/><span class="mx-t"><b>إلغاء الطلب</b><small>تراجع العميل: تُعرض عليك قبل التأكيد كل الآثار</small></span></button></div></template></div></span>
-            <button v-if="ed.materials_pending" type="button" class="cl-btn sm" @click="materials">خصم مواد الطلب من المخزون</button></div></section>
+            <button v-if="ed.materials_pending" type="button" class="cl-btn sm" @click="materials">مراجعة المواد وصرفها</button></div></section>
 
           <section v-else-if="state.boot.can.payment" class="od-card"><div class="od-ch"><span v-if="editing" class="r3-k">4</span><b>التسبيق</b></div><div class="od-pad">
             <div class="unit-wrap"><input data-amount inputmode="text" id="qo-adv" class="input num" v-model="f.advance" placeholder="0" aria-label="التسبيق"><span class="u">دج</span></div>
@@ -8066,7 +8100,7 @@ async function offerMaterials(order, sub = false) {
   try {
     const m = await call("order_materials", { order });
     if (!m.rows.length || ["issued", "exempt"].includes(m.status)) return;
-    const sheet = { type: "materials", sub, order, title: m.title, status: m.status, required: m.required, canReopen: m.can_reopen, rows: m.rows.map((r) => ({ ...r, qty: r.plan_ref ? r.need : r.ask && !r.item_code ? "" : +Math.min(r.need, r.on_hand).toFixed(3) })) };
+    const sheet = { type: "materials", sub, order, title: m.title, status: m.status, required: m.required, canReopen: m.can_reopen, rows: m.rows.map((r) => ({ ...r, qty: r.need })) };
     if (sub) state.subsheet = sheet;
     else showSheet(sheet);
   } catch (e) { if (sub) toast(e.message, "error"); }
@@ -8104,16 +8138,32 @@ const MaterialsSheet = {
     const opener = document.activeElement;
     const close = () => { if (props.opts.sub) state.subsheet = null; else state.sheet = null; nextTick(() => opener?.isConnected && opener.focus()); };
     onMounted(() => dialog.value?.focus());
-    const short = (r) => r.need > r.on_hand;
-    // the quantity follows the line: area + waste for rolls; for paper, pieces ÷ how many fit on a sheet, + waste
-    const needOf = (r) => (r.area ? +(r.area * (1 + (r.waste || 0) / 100)).toFixed(3) : Math.ceil((r.base / Math.max(1, +r.per || 1)) * (1 + (r.waste || 0) / 100)));
-    const choose = (r, code) => { const c = (r.choices || []).find((x) => x.item_code === code);
-      if (!c) { Object.assign(r, { item_code: "", item_name: "", qty: "" }); return; }
-      Object.assign(r, { item_code: c.item_code, item_name: c.item_name, on_hand: c.on_hand, waste: c.waste, uom: c.uom || r.uom }); r.need = needOf(r); r.qty = r.need; };
-    const setPer = (r, v) => { r.per = v; if (r.item_code) { r.need = needOf(r); r.qty = r.need; } };
-    const plans = computed(() => rows.value.filter((r) => r.plan_ref));
-    const planShort = (r) => r.plan_invalid || rows.value.filter((x) => x.item_code === r.item_code).reduce((sum, x) => sum + (+x.qty || 0), 0) - r.on_hand > 1e-8;
-    const ready = computed(() => !plans.value.some(planShort) && rows.value.some((r) => r.item_code && +r.qty > 0));
+    const totals = computed(() => {
+      const byCode = new Map();
+      for (const r of rows.value) {
+        const v = byCode.get(r.item_code) || { need: 0, available: Infinity, open: Infinity };
+        v.need += r.need;
+        v.available = Math.min(v.available, r.on_hand);
+        if (r.open_area != null) v.open = Math.min(v.open, Math.ceil(r.open_area * 1000 - 1e-8) / 1000);
+        byCode.set(r.item_code, v);
+      }
+      return byCode;
+    });
+    const left = (r) => {
+      const v = totals.value.get(r.item_code);
+      return +(v.available - v.need).toFixed(6);
+    };
+    const problem = (r) => {
+      if (r.plan_invalid || !r.item_code || !(r.need > 0)) return "راجع المادة والكمية في البند";
+      const v = totals.value.get(r.item_code);
+      if (v.need > v.available + 1e-8) return "ينقص " + num(-left(r)) + " " + uom(r.uom);
+      if (v.need > v.open + 1e-8) return "اللفّة المفتوحة لا تكفي";
+      return "";
+    };
+    const ready = computed(() => rows.value.length && !rows.value.some(problem));
+    const showCost = rows.value.some(r => "unit_cost" in r);
+    const totalCost = computed(() => rows.value.every(r => r.unit_cost != null && !r.plan_invalid)
+      ? rows.value.reduce((sum,r) => sum + r.need * r.unit_cost, 0) : null);
     const resolution = ref(""), reason = ref("");
     const canResolve = !props.opts.required || state.boot.role === "manager";
     async function resolve() {
@@ -8126,33 +8176,42 @@ const MaterialsSheet = {
         state.rev++; close();
       } catch (e) { err.value = e.message; } finally { busy.value = false; }
     }
-    const left = (r) => +(r.on_hand - (+r.qty || 0)).toFixed(3);
     const submit = async () => {
       if (busy.value || resolution.value || props.opts.status === "review" || !ready.value) return;
       busy.value = true; err.value = null;
       try { await call("issue_order_materials", { order: props.opts.order, rows: JSON.stringify(rows.value) }, true); toast("خُصمت المواد من المخزون"); state.rev++; close(); }
       catch (e) { err.value = e.message; } finally { busy.value = false; }
     };
-    return { rows, busy, err, close, short, planShort, submit, uom, choose, left, num, setPer, ready, resolution, reason, canResolve, resolve, dialog, keepDialogFocus, opts: props.opts };
+    return { rows, busy, err, close, problem, submit, uom, showCost, totalCost, money, left, num, ready, resolution, reason, canResolve, resolve, dialog, keepDialogFocus, opts: props.opts };
   },
   template: `
-  <div ref="dialog" tabindex="-1" class="overlay" @keydown.tab="keepDialogFocus" @keydown.esc.stop="!busy && close()" @click.self="!busy && close()" role="dialog" aria-modal="true" aria-labelledby="materials-title"><form class="sheet form2 aligned-form dialog-surface mt-sheet" @submit.prevent="submit"><div class="sh-head"><span class="pay-icon"><Icon name="box" :size="19"/></span><div><h2 id="materials-title">مواد هذا الطلب</h2><span v-if="opts.title" class="muted">{{ opts.title }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="close"><Icon name="x" :size="18"/></button></div>
+  <div ref="dialog" tabindex="-1" class="overlay" @keydown.tab="keepDialogFocus" @keydown.esc.stop="!busy && close()" @click.self="!busy && close()" role="dialog" aria-modal="true" aria-labelledby="materials-title"><form class="sheet form2 aligned-form dialog-surface mt-sheet" @submit.prevent="submit"><div class="sh-head"><span class="pay-icon"><Icon name="box" :size="19"/></span><div><h2 id="materials-title">صرف مواد الطلب</h2><span v-if="opts.title" class="muted">{{ opts.title }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="close"><Icon name="x" :size="18"/></button></div>
     <div v-if="err" class="alert error">{{ err }}</div>
     <p v-if="opts.status==='review'" class="alert">حركات المخزون تحتاج مراجعة. يمكن إعادة فتح الصرف إذا لم تُسجّل أي حركة للطلب.</p>
-    <div v-for="(r, k) in rows" :key="k" class="mt-line">
-      <div class="mt-what"><b>{{ r.line || r.item_name }}</b><span class="muted">{{ r.stock_role ? (r.stock_role==='finish' ? 'تشطيب' : 'بيع مباشر') : r.plan_ref ? r.draw_length ? 'حسب المونتاج · سحب ' + num(r.draw_length) + ' م' : 'حسب المونتاج' : r.area ? (r.size ? r.size + ' · ' : '') + num(r.area) + ' م²' + (r.waste ? ' + تالف ' + num(r.waste) + '%' : '') : r.ask ? num(r.base) + ' قطعة' + (+r.per > 1 ? ' ÷ ' + r.per + ' في الورقة' : '') : 'من وصفة الخدمة' }}</span>
-        <label v-if="r.ask && r.item_code && (r.per > 1 || r.choices?.find(c=>c.item_code===r.item_code)?.paper)" class="mt-per">في كل ورقة <input class="input" inputmode="numeric" :value="r.per" aria-label="كم قطعة في الورقة" @input="setPer(r, $event.target.value)"></label></div>
-      <select v-if="r.choices && (r.choices.length > 1 || r.ask)" class="input" :class="{'mt-need': r.ask && !r.item_code}" :value="r.item_code" aria-label="المادة" @change="choose(r, $event.target.value)"><option v-if="r.ask" value="">{{ r.item_code ? 'بلا خصم' : 'اختر الورق…' }}</option><option v-for="c in r.choices" :key="c.item_code" :value="c.item_code">{{ c.item_name }} — {{ num(c.on_hand) }}</option></select>
-      <span v-else class="mt-mat">{{ r.item_name }}</span>
-      <label class="mt-q"><input class="input num" inputmode="decimal" v-model="r.qty" :readonly="!!r.plan_ref" :aria-label="'كمية ' + r.item_name"><span>{{ uom(r.uom) }}</span></label>
-      <span v-if="r.item_code" class="muted mt-left" :class="{'bd-late': short(r) || left(r) < 0 || (r.plan_ref && planShort(r))}">{{ r.plan_invalid ? 'راجع خامة المونتاج في البند' : left(r) < 0 || (r.plan_ref && planShort(r)) ? 'المتاح لا يكفي · ' + num(r.on_hand) : 'يبقى ' + num(left(r)) }}</span></div>
-    <label v-if="resolution" class="field"><span>سبب {{ resolution==='reopen' ? 'إعادة فتح الصرف' : 'الإعفاء من الصرف' }}</span><input v-model="reason" maxlength="400" class="input"></label>
+    <div class="issue-body">
+      <table class="issue-items">
+        <thead><tr><th>المادة والبند</th><th>المتاح</th><th>المطلوب</th><th>بعد صرف الطلب</th><th v-if="showCost">التكلفة التقديرية</th></tr></thead>
+        <tbody><tr v-for="r in rows" :key="r.plan_ref || r.issue_ref">
+          <td><bdi>{{ r.item_name }}</bdi><small>{{ r.line || 'وصفة الخدمة' }}<template v-if="r.draw_length"> · سحب {{ num(r.draw_length) }} م</template></small></td>
+          <td>{{ num(r.on_hand) }} {{ uom(r.uom) }}</td>
+          <td><strong>{{ num(r.need) }} {{ uom(r.uom) }}</strong></td>
+          <td><span v-if="problem(r)" class="bd-late">{{ problem(r) }}</span><template v-else>{{ num(left(r)) }} {{ uom(r.uom) }}</template></td>
+          <td v-if="showCost">{{ money(r.unit_cost == null || r.plan_invalid ? null : r.unit_cost * r.need) }}</td>
+        </tr></tbody>
+      </table>
+      <p v-if="showCost" class="issue-total">{{ totalCost == null ? 'التكلفة غير مكتملة' : 'إجمالي تكلفة المواد التقديرية · ' + money(totalCost) }}</p>
+      <p v-if="!ready" role="alert" class="bd-late">تعذّر الصرف. راجع البنود الموضّحة أعلاه.</p>
+      <details v-if="canResolve && (opts.status!=='review' || opts.canReopen)" class="issue-options" @toggle="!$event.target.open && (resolution = '')">
+        <summary>خيارات إضافية</summary>
+        <button v-if="opts.canReopen" type="button" class="cl-link" :disabled="busy" @click="resolution='reopen'">إعادة فتح الصرف</button>
+        <button type="button" class="cl-link" :disabled="busy" @click="resolution='exempt'">إعفاء من الصرف</button>
+        <label v-if="resolution" class="field"><span>سبب {{ resolution==='reopen' ? 'إعادة فتح الصرف' : 'الإعفاء من الصرف' }}</span><input v-model="reason" maxlength="400" class="input"></label>
+      </details>
+    </div>
     <div class="sh-foot btn-row">
-      <button v-if="resolution" type="button" class="cl-btn primary" :disabled="busy || !reason.trim()" @click="resolve">تأكيد</button>
-      <button v-else-if="opts.status!=='review'" type="submit" class="cl-btn primary" :disabled="busy || !ready">خصم المواد</button>
-      <button type="button" class="cl-btn" :disabled="busy" @click="close">لاحقًا</button><span class="spacer"></span>
-      <button v-if="!resolution && opts.canReopen && canResolve" type="button" class="cl-link" :disabled="busy" @click="resolution='reopen'">إعادة فتح الصرف</button>
-      <button v-if="!resolution && canResolve && (opts.status!=='review' || opts.canReopen)" type="button" class="cl-link" :disabled="busy" @click="resolution='exempt'">تسجيل إعفاء من الصرف</button>
+      <button v-if="resolution" type="button" class="cl-btn primary" :disabled="busy || !reason.trim()" @click="resolve">{{ resolution==='reopen' ? 'تأكيد إعادة الفتح' : 'تأكيد الإعفاء' }}</button>
+      <button v-else-if="opts.status!=='review'" type="submit" class="cl-btn primary" :disabled="busy || !ready">تأكيد الصرف من المخزون</button>
+      <button type="button" class="cl-btn" :disabled="busy" @click="close">لاحقًا</button>
     </div>
   </form></div>`,
 };

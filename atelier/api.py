@@ -162,10 +162,12 @@ def boot():
 	items = frappe.get_list(
 		"Item",
 		filters={"disabled": 0, "is_sales_item": 1},
-		fields=["item_code", "item_name", "stock_uom", "is_stock_item", "standard_rate", "atelier_category"],
+		fields=["item_code", "item_name", "stock_uom", "is_stock_item", "standard_rate", "atelier_category", "atelier_recipe"],
 		order_by="item_name asc",
 		limit=500,
 	)
+	for item in items:
+		item["has_recipe"] = (item.pop("atelier_recipe", None) or "").strip() not in ("", "[]")
 	return {
 		"user": frappe.session.user,
 		"full_name": frappe.utils.get_fullname(frappe.session.user),

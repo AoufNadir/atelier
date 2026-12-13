@@ -57,6 +57,59 @@ class TestStudioConsumption(unittest.TestCase):
 		with self.assertRaises(frappe.ValidationError):
 			api.sales_offer_cost([{**line, "unit": "قطعة"}])
 
+	def test_catalog_design_and_mixed_order(self):
+		lines = [{"text": "Couverture Catalogue", "unit": "قطعة", "qty": 1, "rate": 200},
+			{"text": "Intérieure Catalogue", "unit": "قطعة", "qty": 48, "rate": 10}]
+		for mixed in (False, True):
+			if mixed:
+				lines.append({"text": "طباعة", "unit": "قطعة", "qty": 4, "material": self.paper, "rate": 100})
+			offer = api.save_sales_offer({"customer": self.customer, "lines": lines})
+			order = api.convert_sales_offer(offer["name"], offer["modified"])
+			form = materials.order_materials(order)
+			self.assertEqual(simple._materials_pending(frappe.get_doc("Sales Order", order)), mixed)
+			if not mixed:
+				self.assertEqual(form["status"], "none")
+				self.assertEqual(form["rows"], [])
+				with self.assertRaises(frappe.ValidationError):
+					materials.skip_materials(order, "Design")
+				self.assertTrue(api.deliver_order(order))
+				self.assertFalse(simple._materials_pending(frappe.get_doc("Sales Order", order)))
+				self.assertEqual(materials._on_hand(self.paper, self.store), 500)
+				continue
+			row, = form["rows"]
+			self.assertEqual(row["item_code"], self.paper)
+			self.assertNotIn("choices", row)
+			self.assertEqual(row["need"], 4)
+			with self.assertRaises(frappe.ValidationError):
+				materials.issue_order_materials(order, [{**row, "qty": 1}])
+			materials.issue_order_materials(order, [{**row, "qty": 4}])
+			self.assertEqual(materials._on_hand(self.paper, self.store), 496)
+
+	def test_design_by_area_does_not_pick_a_roll(self):
+		roll = materials.add_material("QA unused roll", "م²", family="roll", packs={"width": 1.06, "length": 50})
+		materials.stock_count(roll, 53, 100)
+		unit = next(u["name"] for u in simple.units() if u["calc"] == "area" and u.get("scale") != "cm")
+		line = {"text": "Design", "unit": unit, "width": 0.85, "height": 1.8, "qty": 1, "rate": 1200}
+		order = simple.quick_order({"customer": self.customer, "lines": [line]})["sales_order"]
+		self.assertEqual(materials.order_materials(order)["rows"], [])
+		self.assertEqual(materials._on_hand(roll, self.store), 53)
+		self.assertTrue(all("atelier_recipe" not in row for row in api.boot()["items"]))
+
+	def test_stock_price_preview_separates_sale_and_print(self):
+		from atelier import calculator
+		calculator.save_overhead(30)
+		roll = materials.add_material("QA price roll", "م²", family="roll", packs={"width": 1.06, "length": 50, "waste": 10})
+		materials.stock_count(roll, 53, 100)
+		with patch.object(materials, "_ink_per_m2", return_value=10), patch.object(materials, "target_margin", return_value=40):
+			preview = materials.services_overview()["stock_prices"]
+		sale, print_row = [r for r in preview["rows"] if r["item_code"] == roll]
+		self.assertEqual(sale["cost"], 130)
+		self.assertAlmostEqual(print_row["cost"], 156)
+		self.assertEqual(print_row["suggested"], 260)
+		preview = materials._stock_prices({"target": 40, "ink_per_m2": 0})
+		self.assertIsNone(next(r for r in preview["rows"] if r["item_code"] == roll and r["printing"])["suggested"])
+		self.assertEqual(materials._on_hand(roll, self.store), 53)
+
 	def setUp(self):
 		frappe.db.savepoint("studio_test")
 		self.company = api._company()
