@@ -84,6 +84,17 @@ class TestFinancePaths(unittest.TestCase):
 		inv = frappe.get_doc("Sales Invoice", _deliver(so))
 		self.assertEqual(flt(inv.outstanding_amount), 1500)
 
+	def test_prior_credit_does_not_displace_tagged_advance(self):
+		customer = _customer()
+		credit = api.record_payment(customer, 50000, "Cash")
+		so = _order(None, advance=500)
+		row = frappe.get_doc("Sales Order", so).items[0]
+		api.price_order(so, json.dumps({row.name: 2000}))
+		invoice = frappe.get_doc("Sales Invoice", _deliver(so))
+		self.assertEqual(invoice.outstanding_amount, 1500)
+		self.assertEqual(frappe.db.get_value("Payment Entry", credit, "unallocated_amount"), 50000)
+		self.assertEqual(frappe.db.get_value("Payment Entry", {"atelier_order": so}, "unallocated_amount"), 0)
+
 	def test_cancel_keeps_advance_as_credit(self):
 		cust = _customer()
 		before = _unallocated(cust)

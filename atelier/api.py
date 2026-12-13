@@ -1516,7 +1516,27 @@ def _make_invoice(so, delivery_note, make_sales_invoice):
 	# so an advance paid for one job is never swallowed by another job's invoice.
 	own = set(frappe.get_all("Payment Entry Reference", filters={"reference_doctype": "Sales Order", "reference_name": so.name, "docstatus": 1}, pluck="parent"))
 	own |= set(frappe.get_all("Payment Entry", filters={"atelier_order": so.name, "docstatus": 1}, pluck="name"))
-	si.set("advances", [a for a in si.advances if a.reference_type != "Payment Entry" or a.reference_name in own])
+	# ERPNext has already capped each row against all earlier customer advances.
+	# Recompute the cap after filtering, including rows previously allocated zero.
+	if si.party_account_currency == si.company_currency:
+		remaining = flt(si.base_rounded_total or si.base_grand_total)
+	else:
+		remaining = flt(si.rounded_total or si.grand_total)
+	advances = []
+	for row in si.advances:
+		if remaining <= 0:
+			break
+		if row.reference_type == "Payment Entry":
+			if row.reference_name not in own:
+				continue
+			available = row.advance_amount
+		else:
+			available = row.allocated_amount
+		row.allocated_amount = min(remaining, flt(available))
+		if row.allocated_amount > 0:
+			remaining -= row.allocated_amount
+			advances.append(row)
+	si.set("advances", advances)
 	si.allocate_advances_automatically = 0  # otherwise validate() reallocates every open advance again
 	si.flags.ignore_permissions = True
 	si.insert()

@@ -24,6 +24,37 @@ class TestSupplierMaterials(unittest.TestCase):
 	def stock(self):
 		return frappe.db.sql("select ifnull(sum(actual_qty), 0) from tabBin where item_code=%s", self.code)[0][0]
 
+	def test_precision_blocks_loss_before_posting(self):
+		default = frappe.db.get_default
+		def two_places(key, *args, **kwargs):
+			return "2" if key == "float_precision" else default(key, *args, **kwargs)
+
+		line = {"item_code": self.code, "qty": 2.173, "rate": 100}
+		with patch.object(frappe.db, "get_default", side_effect=two_places):
+			with self.assertRaises(frappe.ValidationError):
+				materials.stock_count(self.code, 2.173, 100)
+			with self.assertRaises(frappe.ValidationError):
+				materials.purchase_bill(self.sup, [line], paid=0)
+			with self.assertRaises(frappe.ValidationError):
+				materials.stock_purchase(self.code, 2.173, 100, self.sup)
+		self.assertFalse(frappe.db.exists("Purchase Invoice", {"supplier": self.sup}))
+		self.assertFalse(frappe.db.exists("Stock Ledger Entry", {"item_code": self.code}))
+
+	def test_manual_issue_cannot_consume_closed_roll(self):
+		materials.stock_count(self.code, 51, 100, closed_packs=1)
+		for args in ({"qty": 2}, {"printer_test": 1, "test_length_m": 2}):
+			with self.assertRaises(frappe.ValidationError):
+				materials.stock_issue(self.code, **args)
+		self.assertEqual(self.stock(), 51)
+		materials.stock_issue(self.code, 1)
+		self.assertEqual(materials._cfg_of(self.code)["closed"], 1)
+		materials.open_pack(self.code)
+		issue = materials.stock_issue(self.code, 1)
+		self.assertEqual(self.stock(), 49)
+		self.assertEqual(materials._cfg_of(self.code)["closed"], 0)
+		frappe.get_doc("Stock Entry", issue).cancel()
+		self.assertEqual(self.stock(), 50)
+
 	def test_stock_purchase_requires_every_line_date_tax_and_payment_before_creating_invoice(self):
 		line = {"item_code": self.code, "qty": 1, "rate": 4500, "uom": "لفّة"}
 		valid = {"supplier": self.sup, "lines": [line], "posting_date": frappe.utils.nowdate(), "tva_rate": 0, "paid": 0}

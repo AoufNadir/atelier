@@ -47,8 +47,36 @@ def _quantity(qty):
 	return qty
 
 
-def _on_hand(item_code, store):
-	return flt(frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": store}, "actual_qty"))
+def _on_hand(item_code, store, *, lock=False):
+	return flt(frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": store}, "actual_qty", for_update=lock))
+
+
+def _check_quantity_precision(row, field, value):
+	# The stock ledger rounds separately from the document's quantity fields.
+	digits = min(cint(frappe.db.get_default("float_precision")) or 2, row.precision(field))
+	rounded = flt(value, digits)
+	if not math.isfinite(value) or (value and not rounded) or abs(rounded - value) > 1e-9:
+		frappe.throw(_("دقة الكميات الحالية ستغيّر القيمة من {0} إلى {1}. راجع دقة الأعداد العشرية قبل التسجيل.").format(value, rounded))
+
+
+def _check_receipt(doc):
+	# Take item locks before balance locks, as for issues and opening rolls.
+	if doc.doctype == "Purchase Invoice":
+		for code in sorted({row.item_code for row in doc.items}):
+			frappe.db.get_value("Item", code, "name", for_update=True)
+	balances = {}
+	for row in doc.items:
+		_check_quantity_precision(row, "qty", row.qty)
+		factor = row.conversion_factor or 1
+		_check_quantity_precision(row, "conversion_factor", factor)
+		amount = row.qty * factor
+		_check_quantity_precision(row, "stock_qty", amount)
+		if doc.doctype == "Purchase Invoice":
+			key = (row.item_code, row.warehouse)
+			if key not in balances:
+				balances[key] = _on_hand(*key, lock=True)
+			balances[key] += amount
+			_check_quantity_precision(row, "stock_qty", balances[key])
 
 
 FAMILIES = ("roll", "bottle", "count", "area", "length", "volume", "weight")
@@ -78,7 +106,7 @@ def open_roll_length(cfg, on_hand):
 	if min(width, nominal, pack) <= 0 or abs(pack - width * nominal) > 0.001:
 		return None
 	left = on_hand - cfg["closed"] * pack
-	if left < -0.001 or left > pack + 0.001:
+	if left < -1e-9 or left > pack + 1e-9:
 		return None
 	return max(0, left / width)
 
@@ -120,7 +148,7 @@ def _set_units(item_code, family=None, packs=None):
 			old = material_cfg(frappe.db.get_value("Item", item_code, "atelier_packs"))
 			c = material_cfg(json.dumps({"print_grade": old["print_grade"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"]}))
 			if family == "roll" and c["width"] > 0 and c["length"] > 0:
-				c["pack"], c["pack_qty"] = c["pack"] or "لفّة", round(c["width"] * c["length"], 4)
+				c["pack"], c["pack_qty"] = c["pack"] or "لفّة", round(c["width"] * c["length"], 9)
 			vals["atelier_packs"] = json.dumps(c, ensure_ascii=False)
 		else:
 			vals["atelier_packs"] = json.dumps(_packs(packs), ensure_ascii=False)
@@ -235,6 +263,7 @@ def stock_purchase(item_code, qty, rate, supplier, bill_no=None, uom=None):
 	invoice = frappe.get_doc({"doctype": "Purchase Invoice", "disable_rounded_total": 1, "supplier": supplier, "company": company, "posting_date": nowdate(),
 		"update_stock": 1, "set_warehouse": store_for(company), "bill_no": (bill_no or "").strip() or None,
 		"items": [{**row, "warehouse": store_for(company)}]})
+	_check_receipt(invoice)
 	invoice.insert()
 	invoice.submit()
 	if row.get("uom") and abs(qty - round(qty)) < 1e-9:
@@ -242,8 +271,8 @@ def stock_purchase(item_code, qty, rate, supplier, bill_no=None, uom=None):
 	return invoice.name
 
 
-def _cfg_of(item_code):
-	return material_cfg(frappe.db.get_value("Item", item_code, "atelier_packs") if _has("atelier_packs") else None)
+def _cfg_of(item_code, *, lock=False):
+	return material_cfg(frappe.db.get_value("Item", item_code, "atelier_packs", for_update=lock) if _has("atelier_packs") else None)
 
 
 def _save_cfg(item_code, c):
@@ -251,7 +280,7 @@ def _save_cfg(item_code, c):
 
 
 def _bump_closed(item_code, n):
-	c = _cfg_of(item_code)
+	c = _cfg_of(item_code, lock=True)
 	c["closed"] = max(0, c["closed"] + n)
 	_save_cfg(item_code, c)
 
@@ -261,8 +290,13 @@ def set_closed_packs(item_code, n):
 	"""How many unopened rolls / reams are in the workshop now (a new material, or a count of the closed ones)."""
 	_need("Item")
 	_material(item_code)
-	c = _cfg_of(item_code)
-	c["closed"] = max(0, cint(n))
+	c = _cfg_of(item_code, lock=True)
+	count = api._amount(n)
+	if count < 0 or not count.is_integer():
+		frappe.throw(_("أدخل عددًا صحيحًا من العبوات المغلقة."))
+	if count and (c["pack_qty"] <= 0 or count * c["pack_qty"] > _on_hand(item_code, store_for(api._company()), lock=True) + 1e-9):
+		frappe.throw(_("عدد العبوات المغلقة يتجاوز الرصيد الموجود."))
+	c["closed"] = int(count)
 	_save_cfg(item_code, c)
 	return c["closed"]
 
@@ -404,14 +438,14 @@ def open_pack(item_code):
 	_pack_manager()
 	_need("Stock Reconciliation")
 	item = _material(item_code)
-	c = _cfg_of(item.name)
+	c = _cfg_of(item.name, lock=True)
 	size = c["pack_qty"]
 	if size <= 0:
 		frappe.throw(_("لم يُحدَّد حجم اللفّة أو الرزمة لهذه المادة. افتح «تعديل» وأكمله."))
 	if c["closed"] < 1:
 		frappe.throw(_("لا توجد {0} مغلقة مسجّلة. سجّل الشراء أولًا، أو صحّح عدد المغلقة من «جرد».").format(c["pack"] or "لفّة"))
 	store = store_for(api._company())
-	before = _on_hand(item.name, store)
+	before = _on_hand(item.name, store, lock=True)
 	# unopened packs as recorded, but never more than the stock can hold: when every pack is still counted as closed,
 	# the one being finished was one of them (a full-pack opening stock, or a count never corrected)
 	closed = min(c["closed"], int(math.floor(before / size + 1e-9)))
@@ -419,9 +453,9 @@ def open_pack(item_code):
 		frappe.throw(_("لا توجد {0} مغلقة في المخزون لفتحها. سجّل الشراء أولًا، أو صحّح الكمية من «جرد».").format(c["pack"] or "لفّة"))
 	# after: the closed packs minus the one just opened, plus that one full = closed × size. Finishing a pack never adds stock.
 	c["closed"] = closed - 1
-	actual = round(closed * size, 4)
-	gap = round(before - actual, 4)  # ≥ 0: the part of the finished pack that no order recorded (waste or unrecorded use)
-	if abs(gap) > 1e-6:
+	actual = closed * size
+	gap = round(before - actual, 9)  # ≥ 0: the part of the finished pack that no order recorded (waste or unrecorded use)
+	if abs(gap) > 1e-9:
 		stock_count(item.name, actual)
 	c["opens"] = (c["opens"] + [{"date": nowdate(), "at": str(frappe.utils.now_datetime()), "gap": gap, "size": size}])[-12:]
 	_save_cfg(item.name, c)
@@ -435,17 +469,17 @@ def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0
 	item = _material(item_code)
 	test = bool(cint(printer_test))
 	test_fields = {}
+	area_units = ("م²", "m²", "m2")
+	cfg = _cfg_of(item.name, lock=True) if item.stock_uom in area_units else None
 	if test:
 		if sales_order:
 			frappe.throw(_("سجّل اختبار الطابعة دون ربطه بطلب."))
 		if not frappe.db.has_column("Stock Entry", "atelier_printer_test"):
 			frappe.throw(_("رحّل قاعدة البيانات قبل تسجيل اختبارات الطابعة."))
 		test_fields["atelier_printer_test"] = 1
-		area_units = ("م²", "m²", "m2")
 		family = _cfg_family(item.name)
 		if family == "roll" or (not family and item.stock_uom in area_units):
-			cfg = _cfg_of(item.name)
-			width = cfg["width"]
+			width = cfg["width"] if cfg else 0
 			if width <= 0 or item.stock_uom not in area_units:
 				frappe.throw(_("اضبط عرض اللفّة ووحدة المتر المربع في بيانات المادة أولًا."))
 			length = _quantity(test_length_m)
@@ -460,27 +494,33 @@ def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0
 		frappe.throw(_("كمية غير صالحة."))
 	company = frappe.db.get_value("Sales Order", sales_order, "company") if sales_order else api._company()
 	store = store_for(company)
-	on_hand = _on_hand(item.name, store)
+	on_hand = _on_hand(item.name, store, lock=True)
 	if qty - on_hand > 1e-9:
 		frappe.throw(_("الكمية المتوفرة {0} فقط").format(on_hand))
-	if "atelier_test_length_m" in test_fields:
+	open_first = False
+	if cfg and cfg["pack_qty"] > 0 and cfg["width"] > 0:
 		active = open_roll_length(cfg, on_hand)
-		if active is not None and length > active + 1e-6:
-			frappe.throw(_("الطول يتجاوز المتبقي في اللفّة المفتوحة. راجع الجرد أو افتح لفّة جديدة."))
+		if active is None:
+			frappe.throw(_("تعذّر تحديد المتبقي في اللفّة المفتوحة. راجع الجرد وعدد اللفّات المغلقة."))
+		# A confirmed job may start a fresh roll, never silently cross a seam.
+		open_first = bool(sales_order and active <= 1e-9 and cfg["closed"] > 0)
+		available = cfg["pack_qty"] if open_first else on_hand - cfg["closed"] * cfg["pack_qty"]
+		if qty > available + 1e-9:
+			frappe.throw(_("المتاح في لفّة واحدة {0} م طولي. قسّم الصرف أو افتح لفّة جديدة من المخزون.").format(round(available / cfg["width"], 6)))
 	project = frappe.db.get_value("Sales Order", sales_order, "project") if sales_order else None
 	entry = frappe.get_doc({"doctype": "Stock Entry", "stock_entry_type": "Material Issue", "company": company, "project": project,
 		"remarks": (note or "").strip()[:140] or sales_order, "from_warehouse": store,
 		"items": [{"item_code": item.name, "qty": qty, "s_warehouse": store, "project": project,
 			"expense_account": frappe.db.get_value("Company", company, "stock_adjustment_account")}], **test_fields})
-	# ERPNext rounds the running balance independently of Stock Entry Detail.
-	if test or item.stock_uom in ("م²", "m²", "m2"):
-		precision = min(cint(frappe.db.get_default("float_precision")) or 2,
-			entry.items[0].precision("qty"), entry.items[0].precision("transfer_qty"))
-		if (not flt(qty, precision) or abs(flt(qty, precision) - qty) > 1e-9
-				or abs(flt(on_hand - qty, precision) - (on_hand - qty)) > 1e-9):
-			frappe.throw(_("دقة الكميات الحالية ستغيّر رصيد المخزون. راجع دقة الأعداد العشرية في إعدادات النظام قبل الصرف."))
+	row = entry.items[0]
+	_check_quantity_precision(row, "qty", qty)
+	_check_quantity_precision(row, "transfer_qty", qty)
+	_check_quantity_precision(row, "transfer_qty", on_hand - qty)
 	entry.insert()
 	entry.submit()
+	if open_first:
+		cfg["closed"] -= 1
+		_save_cfg(item.name, cfg)
 	return entry.name
 
 
@@ -492,12 +532,15 @@ def stock_count(item_code, qty, rate=None, closed_packs=None):
 	qty, store = api._amount(qty), store_for(company)
 	if qty < 0:
 		frappe.throw(_("كمية غير صالحة"))
+	cfg = _cfg_of(item_code, lock=True)
 	if closed_packs is not None:
 		_need("Item")
 		closed_packs = api._amount(closed_packs)
-		size = _cfg_of(item_code)["pack_qty"]
-		if not size or closed_packs < 0 or not closed_packs.is_integer() or flt(closed_packs * size - qty, 4) > 0:
+		size = cfg["pack_qty"]
+		if not size or closed_packs < 0 or not closed_packs.is_integer() or closed_packs * size - qty > 1e-9:
 			frappe.throw(_("أدخل عددًا صحيحًا من العبوات المغلقة ضمن الكمية المعدودة."))
+	elif cfg["closed"] * cfg["pack_qty"] > qty + 1e-9:
+		frappe.throw(_("حدّد عدد العبوات المغلقة بما يتوافق مع الكمية المعدودة."))
 	opening = not frappe.db.exists("Stock Ledger Entry", {"item_code": item.name, "is_cancelled": 0})
 	if opening and qty and flt(rate) <= 0:
 		frappe.throw(_("اكتب سعر الوحدة للرصيد الأول"))
@@ -510,6 +553,7 @@ def stock_count(item_code, qty, rate=None, closed_packs=None):
 		row["valuation_rate"] = flt(rate)
 	doc = frappe.get_doc({"doctype": "Stock Reconciliation", "company": company, "purpose": "Opening Stock" if opening else "Stock Reconciliation",
 		"expense_account": account, "items": [row]})
+	_check_quantity_precision(doc.items[0], "qty", qty)
 	doc.insert()
 	doc.submit()
 	if closed_packs is not None:
@@ -1276,6 +1320,7 @@ def _create_material_po(supplier, lines, schedule_date=None, *, original=None, a
 		r["schedule_date"] = day
 	po = frappe.get_doc({"doctype": "Purchase Order", "supplier": supplier, "company": company, "transaction_date": transaction_date, "amended_from": original.name if original else None,
 		"schedule_date": day, "set_warehouse": store, "items": rows})
+	_check_receipt(po)
 	po.insert(ignore_permissions=bool(approved_request))
 	po.submit()
 	if approved_request:
@@ -1341,6 +1386,7 @@ def _purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, 
 			frappe.throw(_("لا يوجد حساب «TVA قابلة للاسترجاع» (44566) في دليل الحسابات"))
 		inv.append("taxes", {"category": "Total", "add_deduct_tax": "Add", "charge_type": "On Net Total", "account_head": acc,
 			"rate": rate, "description": f"TVA {rate:g}%", "cost_center": frappe.db.get_value("Company", company, "cost_center")})
+	_check_receipt(inv)
 	inv.insert()
 	if pay > flt(inv.grand_total) + 0.005:
 		frappe.throw(_("المبلغ المدفوع أكبر من قيمة الفاتورة"))
