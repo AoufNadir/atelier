@@ -75,7 +75,7 @@ def _copy_lines(rows, cooked):
 		"item_code": line["item_code"], "qty": flt(raw["qty"]), "rate": line["rate"],
 		"unit": line.get("atelier_unit"), "width": line.get("atelier_width"), "height": line.get("atelier_height"),
 		"length": line.get("atelier_length"), "pieces": line.get("atelier_pieces"), "category": line.get("atelier_category"),
-		"material": line.get("atelier_material"), "per": line.get("atelier_per_sheet"),
+		"stock_role": line.get("atelier_stock_role"), "material": line.get("atelier_material"), "per": line.get("atelier_per_sheet"),
 		"montage": montage.actual_plan(line) or montage.saved(line.get("atelier_montage")),
 	} for raw, line in zip(rows, cooked, strict=True)]
 
@@ -97,7 +97,7 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 	for row in rows:
 		if api._amount(row.get("qty")) <= 0 or api._amount(row.get("rate")) < 0:
 			frappe.throw(_("تحقّق من الكمية وسعر البيع في كل بند."))
-		if row.get("montage") is None and row.get("material") and materials._cfg_family(row["material"]) == "roll":
+		if not row.get("stock_role") and row.get("montage") is None and row.get("material") and materials._cfg_family(row["material"]) == "roll":
 			frappe.throw(_("اعتمد مونتاج اللفّة في البند «{0}».").format(row.get("text")))
 	old_plans = [r.get("montage") for r in (previous or {}).get("lines", [])]
 	rows = [{**r, "montage": montage.restore_private_rate(r.get("montage"), old_plans)} for r in rows]
@@ -184,6 +184,7 @@ def delete_sales_offer(name, modified):
 
 def _consumption(rows, rolls, *, availability=False):
 	"""Return confirmed amounts, along with lines that lack an input for costing."""
+	simple._check_finishes(rows)
 	required, missing, production_costs = defaultdict(float), [], []
 	store = materials.store_for(api._company())
 	sheets = materials._sheets(store)
@@ -193,6 +194,10 @@ def _consumption(rows, rolls, *, availability=False):
 		qty = api._amount(row.get("qty"))
 		if qty <= 0:
 			frappe.throw(_("تحقّق من كمية كل بند."))
+		if row.get("stock_role"):
+			simple._stock_line(row, qty)
+			required[row["material"]] += qty
+			continue
 		line = frappe._dict({"name": str(index), "item_code": row.get("item_code") or simple.GENERAL_ITEM, "qty": qty, **simple._measure(row, qty)})
 		if row.get("montage") is not None:
 			options = row["montage"]
@@ -264,12 +269,12 @@ def sales_offer_cost(lines, customer_type=None):
 		purchase = montage._purchase(code, api._company()) if is_studio else None
 		rate = (flt(purchase.rate) if purchase else 0) if is_studio else (
 			flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate")) if item and not item.disabled else 0)
-		costs.append({"name": item.item_name if item else code, "qty": qty, "uom": item.stock_uom if item else "",
+		costs.append({"item_code": code, "unit_cost": rate or None, "name": item.item_name if item else code, "qty": qty, "uom": item.stock_uom if item else "",
 			"amount": round(qty * rate, 2) if rate > 0 else None,
 			"purchase_date": str(purchase.posting_date) if purchase else None,
 			"last_purchase": flt(item.last_purchase_rate) if item and item.last_purchase_rate and flt(item.last_purchase_rate, 2) != flt(rate, 2) else None})
 	pending = any(r.get("ink") and r["amount"] is None for r in production_costs)
-	return {"materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	return {"overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])

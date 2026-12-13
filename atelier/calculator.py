@@ -174,3 +174,44 @@ def calc_order(data, customer=None, rate=None, column=None):
 				"rate": l["rate"], "source": l["source"]} for l in calc["lines"]]},
 			ensure_ascii=False))
 	return so
+
+
+def overhead():
+	value = frappe.db.get_default("atelier_overhead:" + api._company())
+	return flt(value) if value not in (None, "") else None
+
+
+@frappe.whitelist(methods=["POST"])
+def save_overhead(value):
+	_manager()
+	rate = api._amount(value)
+	if not 0 <= rate <= 1000:
+		frappe.throw(_("راجع نسبة التشغيل."))
+	frappe.db.set_default("atelier_overhead:" + api._company(), str(round(rate, 2)))
+	return overhead()
+
+
+@frappe.whitelist()
+def overhead_history():
+	"""Suggest only. Match unallocated workshop expenses to project stock issues."""
+	from frappe.utils import add_months, get_first_day
+
+	_manager()
+	api._require("GL Entry")
+	end = get_first_day(nowdate())
+	start = add_months(end, -3)
+	company = api._company()
+	expenses = flt(frappe.db.sql("""
+		select sum(g.debit-g.credit) from `tabGL Entry` g join tabAccount a on a.name=g.account
+		where g.company=%s and g.posting_date>=%s and g.posting_date<%s and g.is_cancelled=0
+		and ifnull(g.project,'')='' and g.voucher_type not in ('Stock Entry','Period Closing Voucher')
+		and a.root_type='Expense' and a.account_number in ('6148','6073','6152','6263','63111')
+	""", (company, start, end))[0][0])
+	base = flt(frappe.db.sql("""
+		select sum(d.amount) from `tabStock Entry` e join `tabStock Entry Detail` d on d.parent=e.name
+		where e.company=%s and e.posting_date>=%s and e.posting_date<%s and e.docstatus=1
+		and e.stock_entry_type='Material Issue' and ifnull(e.project,'')!=''
+		and exists(select 1 from `tabSales Order` o where o.project=e.project and o.docstatus=1)
+	""", (company, start, end))[0][0])
+	return {"start": start, "end": add_days(end, -1), "expenses": expenses, "base": base,
+		"rate": round(100 * expenses / base, 2) if expenses > 0 and base > 0 else None}

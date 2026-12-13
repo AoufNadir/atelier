@@ -7,6 +7,56 @@ from atelier import api, materials, montage, simple, studio, studio_production
 
 
 class TestStudioConsumption(unittest.TestCase):
+	def test_stock_sales_and_finishing_follow_quote_without_ink_or_sheet_waste(self):
+		from atelier import ink
+		bottle = materials.add_material("QA retail ink", "قارورة", family="bottle")
+		materials.stock_count(bottle, 5, 450)
+		lines = [{"text": "بيع حبر", "material": bottle, "stock_role": "sale", "qty": 2, "rate": 600},
+			{"text": "تركيب", "unit": "خدمة", "qty": 1, "rate": 100},
+			{"text": "تشطيب", "material": self.paper, "stock_role": "finish", "qty": 4, "rate": 15}]
+		cost = api.sales_offer_cost(lines)
+		self.assertEqual(sum(x["amount"] for x in cost["materials"]), 940)
+		models = ink.rates(self.company)
+		offer = api.save_sales_offer({"customer": self.customer, "lines": lines})
+		order = api.convert_sales_offer(offer["name"], offer["modified"])
+		self.assertEqual(materials._on_hand(bottle, self.store), 5)
+		rows = materials.order_materials(order)["rows"]
+		self.assertEqual([r["need"] for r in rows], [2, 4])
+		with self.assertRaises(frappe.ValidationError):
+			materials.issue_order_materials(order, [{**rows[0], "qty": 1}])
+		materials.issue_order_materials(order, [{**r, "qty": r["need"]} for r in rows])
+		self.assertEqual(materials._on_hand(self.paper, self.store), 496)
+		self.assertEqual(materials._on_hand(bottle, self.store), 3)
+		self.assertEqual(ink.rates(self.company), models)
+		report = next(r for r in materials.profit_report()["rows"] if r["order"] == order)
+		self.assertEqual(report["stock_estimate"], 940)
+		self.assertEqual(report["stock_actual"], 940)
+		with self.assertRaises(frappe.ValidationError):
+			materials.issue_order_materials(order, [{**r, "qty": r["need"]} for r in rows])
+
+	def test_operating_settings_and_repeated_finish(self):
+		from atelier import calculator
+		self.assertEqual(calculator.save_overhead(30), 30)
+		self.assertIn("base", calculator.overhead_history())
+		line = {"text": "QA", "unit": "قطعة", "qty": 2, "material": self.paper}
+		self.assertEqual(api.sales_offer_cost([line])["overhead"], 30)
+		with self.assertRaises(frappe.ValidationError):
+			api.sales_offer_cost([line, {**line, "stock_role": "finish"}])
+		with self.assertRaises(frappe.ValidationError):
+			calculator.save_overhead(-1)
+
+	def test_direct_roll_has_no_print_waste(self):
+		roll = materials.add_material("QA direct roll", "م²", family="roll", packs={"width": 1.06, "length": 50, "waste": 10})
+		materials.stock_count(roll, 53, 100)
+		line = {"text": "بيع", "material": roll, "stock_role": "sale", "qty": 1.5, "rate": 200}
+		self.assertEqual(api.sales_offer_cost([line])["materials"][0]["amount"], 150)
+		offer = api.save_sales_offer({"customer": self.customer, "lines": [line]})
+		order = api.convert_sales_offer(offer["name"], offer["modified"])
+		row, = materials.order_materials(order)["rows"]
+		self.assertEqual(row["need"], 1.5)
+		with self.assertRaises(frappe.ValidationError):
+			api.sales_offer_cost([{**line, "unit": "قطعة"}])
+
 	def setUp(self):
 		frappe.db.savepoint("studio_test")
 		self.company = api._company()

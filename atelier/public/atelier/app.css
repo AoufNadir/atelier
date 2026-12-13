@@ -7205,3 +7205,29 @@ body:has(.mobile-sections[open]) {overflow:hidden}
 .cost-breakdown dt { min-width:0; overflow-wrap:anywhere }
 .cost-breakdown .quote-inputs { margin-block:10px }
 .stk-acts .ink-press { width:9rem; max-width:100% }
+
+/* Order lines and inventory selection */
+.od:is(.od-new,.od-edit) .od-lines .lb-list .lb, .od:is(.od-new,.od-edit) .od-lines .lb-list .lb-mat, .od:is(.od-new,.od-edit) .quote-cost {border-radius:0!important;background:white}
+.od:is(.od-new,.od-edit) .od-lines .lb-list .lb {border-width:0 0 1px;padding:14px 0}
+.od:is(.od-new,.od-edit) .od-lines .lb-list .lb-finish {margin-inline-start:18px;border-inline-start:2px solid var(--primary-line);padding-inline-start:12px}
+.od:is(.od-new,.od-edit) .od-lines .lb-list .lb-mat {padding-inline:0;border:0}
+.stock-title {flex:1;min-width:0;overflow-wrap:anywhere}
+.stock-title small,.stock-status,.line-options {font-size:13px;color:var(--ink-2)}
+.stock-title small {margin-inline-end:10px}
+.stock-unit {display:flex;align-items:center;min-height:40px}
+.stock-status,.line-options,.stock-find>div:first-child {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.stock-status,.line-options {margin-top:8px}
+.line-options details {margin-inline-start:auto;text-align:end}
+.line-options summary {cursor:pointer;list-style:none;padding-inline:8px}
+.line-options button {margin-inline:4px}
+.stock-find {border:1px solid var(--primary-line);padding:10px;margin-block:8px;background:white}
+.stock-find input {flex:1;min-width:0}
+.stock-hits {max-height:235px;overflow:auto}
+.stock-hits button {display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;border:0;border-bottom:1px solid var(--line);background:transparent;color:inherit;text-align:start;padding:9px;font:inherit;cursor:pointer}
+.stock-hits button:hover,.stock-hits button:focus-visible {background:#eef6ff}
+.stock-hits bdi,.quote-cost-lines dt {overflow-wrap:anywhere;min-width:0}
+.stock-hits small {white-space:nowrap}
+.production-total {border-top:1px solid var(--primary-line);padding-top:9px;color:var(--primary)}
+.quote-cost .m {font-size:13px;line-height:1.65}
+.quote-cost .cost-breakdown button {display:block;margin-block:8px}
+.approved-feed small {text-align:right}

@@ -73,6 +73,40 @@ def _general_item():
 	return GENERAL_ITEM
 
 
+def _check_finishes(rows):
+	"""Consecutive finishing lines belong to the preceding production line."""
+	from atelier.materials import _recipe
+
+	parent = None
+	for row in rows:
+		if row.get("stock_role") != "finish":
+			parent = row if not row.get("stock_role") and (row.get("text") or "").strip() else None
+			continue
+		if not parent:
+			frappe.throw(_("اختر بند الطباعة قبل إضافة التشطيب."))
+		code = row.get("material")
+		if code == parent.get("material") or (parent.get("item_code") and
+				any(part["item_code"] == code for part in _recipe(parent["item_code"]))):
+			frappe.throw(_("هذه المادة محسوبة في البند أو وصفته. استخدم البيع المباشر للكمية الإضافية."))
+
+
+def _stock_line(row, qty):
+	role = row.get("stock_role")
+	code = row.get("material")
+	if (role not in ("sale", "finish") or not isinstance(code, str) or not code
+			or row.get("item_code") not in (None, "", GENERAL_ITEM) or row.get("montage") is not None):
+		frappe.throw(_("راجع بند المخزون."))
+	unit = frappe.db.get_value("Item", {"name": code, "disabled": 0, "is_stock_item": 1}, "stock_uom")
+	if not unit or (row.get("unit") and row["unit"] != unit):
+		frappe.throw(_("تغيّرت المادة أو وحدتها. اخترها مجددًا من المخزون."))
+	if qty <= 0 or qty != round(qty, 3) or (qty != int(qty) and
+			frappe.db.get_value("UOM", unit, "must_be_whole_number")):
+		frappe.throw(_("راجع الكمية بوحدة {0}").format(unit))
+	if role == "sale" and frappe.db.get_value("Item", code, "atelier_family") == "bottle" and qty != int(qty):
+		frappe.throw(_("أدخل عدد القارورات كاملًا."))
+	return {"atelier_stock_role": role, "atelier_unit": unit, "atelier_material": code}
+
+
 def _order_lines(d, order=None):
 	"""One line per service or free text. The older one-line form still works."""
 	rows = d.get("lines")
@@ -80,6 +114,7 @@ def _order_lines(d, order=None):
 		rows = [{"text": d.get("what"), "qty": 1, "rate": d.get("price")}]
 	from atelier.montage import order_plan
 
+	_check_finishes(rows)
 	previous = {i.name: i.get("atelier_montage") for i in order.items} if order else {}
 	lines = []
 	for row in rows:
@@ -92,8 +127,11 @@ def _order_lines(d, order=None):
 		rate = row.get("rate")
 		line = {"item_code": code or _general_item(), "qty": flt(row.get("qty")) or 1, "description": text,
 			"rate": None if rate in (None, "") else api._amount(rate)}
-		line.update(_measure(row, line["qty"]))
-		if row.get("material"):  # optional: which stock material this line will use, and how many fit on a sheet
+		if row.get("stock_role"):
+			line.update(_stock_line(row, api._amount(row.get("qty"))))
+		else:
+			line.update(_measure(row, line["qty"]))
+		if row.get("material") and not row.get("stock_role"):  # optional: which stock material this line will use, and how many fit on a sheet
 			if not frappe.db.has_column("Sales Order Item", "atelier_material"):
 				line_fields()
 			line["atelier_material"] = row["material"] if frappe.db.exists("Item", {"name": row["material"], "is_stock_item": 1}) else None
@@ -127,6 +165,7 @@ def _allow_fraction(line):
 
 
 LINE_FIELDS = [
+	{"fieldname": "atelier_stock_role", "label": "نوع بند المخزون", "fieldtype": "Data", "hidden": 1},
 	{"fieldname": "atelier_unit", "label": "الوحدة", "fieldtype": "Data", "insert_after": "description"},
 	{"fieldname": "atelier_width", "label": "العرض", "fieldtype": "Float", "insert_after": "atelier_unit"},
 	{"fieldname": "atelier_height", "label": "الارتفاع", "fieldtype": "Float", "insert_after": "atelier_width"},
@@ -148,7 +187,9 @@ def line_fields():
 
 	fields = [{**f, "module": "Atelier"} for f in LINE_FIELDS]
 	create_custom_fields({dt: fields for dt in ("Quotation Item", "Sales Order Item", "Delivery Note Item", "Sales Invoice Item")})
-	create_custom_fields({"Sales Order Item": [MONTAGE_FIELD]})
+	create_custom_fields({"Sales Order Item": [MONTAGE_FIELD], "Sales Order": [{
+		"fieldname": "atelier_expected_stock", "fieldtype": "Data", "label": "تقدير صرف المواد",
+		"module": "Atelier", "hidden": 1, "read_only": 1, "no_copy": 1, "permlevel": 1}]})
 	create_custom_fields({"Item": [{"fieldname": "atelier_category", "label": "التصنيف", "fieldtype": "Data", "insert_after": "item_group", "module": "Atelier"}]})
 
 
@@ -200,6 +241,8 @@ def quick_order(data):
 	}, with_montage=True)
 	so = res["sales_order"]
 	_apply_customer_note(so)
+	from atelier.materials import snapshot_materials
+	snapshot_materials(so)
 	column = d.get("column")
 	if column:
 		cfg = get_config()
@@ -969,7 +1012,7 @@ def _card_lines(so):
 			"unit": i.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(i.uom, i.uom) or "", "width": flt(i.get("atelier_width")), "height": flt(i.get("atelier_height")),
 			"length": flt(i.get("atelier_length")), "pieces": flt(i.get("atelier_pieces")) or 1, "qty": flt(i.qty),
 			"rate": None if cint(i.get("atelier_price_pending")) else flt(i.rate), "amount": flt(i.amount),
-			"size": i.get("atelier_size"), "category": i.get("atelier_category"), "material": i.get("atelier_material") or "",
+			"stock_role": i.get("atelier_stock_role"), "size": i.get("atelier_size"), "category": i.get("atelier_category"), "material": i.get("atelier_material") or "",
 			"per": flt(i.get("atelier_per_sheet")) or 1, "montage": visible_plan(i, so.company, can_price) or saved(i.get("atelier_montage"))})
 	return out
 
@@ -1019,6 +1062,8 @@ def update_lines(name, lines):
 		for i, r in zip(so.items, rows):
 			frappe.db.set_value("Sales Order Item", i.name, {"description": r["description"] or i.item_name, "atelier_price_pending": 1 if r["rate"] is None else 0, **extra(r)},
 				update_modified=False)
+	from atelier.materials import snapshot_materials
+	snapshot_materials(name)
 	_log(name, _("عدّل البنود"))
 	return card(name)
 
@@ -3200,7 +3245,7 @@ def save_card_template(name, title):
 		frappe.throw(_("اكتب اسم القالب"))
 	so = frappe.get_doc("Sales Order", name)
 	so.check_permission("read")
-	lines = [{k: l.get(k) for k in ("text", "item_code", "unit", "width", "height", "length", "pieces", "qty", "rate", "category")} for l in _card_lines(so)]
+	lines = [{k: l.get(k) for k in ("text", "item_code", "unit", "width", "height", "length", "pieces", "qty", "rate", "category", "stock_role", "material")} for l in _card_lines(so)]
 	for l in lines:
 		if l["item_code"] == "SRV-GENERAL":
 			l["item_code"] = None

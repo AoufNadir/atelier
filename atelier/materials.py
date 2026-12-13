@@ -369,8 +369,8 @@ def pack_cycle(item_code):
 		lines = frappe.get_all("Sales Order Item", filters={"parent": so.name},
 			fields=["qty", "item_code", "description", "atelier_unit", "atelier_width", "atelier_height", "atelier_pieces",
 				*(["atelier_per_sheet"] if frappe.db.has_column("Sales Order Item", "atelier_per_sheet") else []),
-				*(["atelier_material"] if has_mat else []), *(["atelier_montage"] if frappe.db.has_column("Sales Order Item", "atelier_montage") else [])])
-		if any(l.get("atelier_montage") for l in lines):
+				*(["atelier_stock_role"] if frappe.db.has_column("Sales Order Item", "atelier_stock_role") else []), *(["atelier_material"] if has_mat else []), *(["atelier_montage"] if frappe.db.has_column("Sales Order Item", "atelier_montage") else [])])
+		if any(l.get("atelier_montage") or l.get("atelier_stock_role") for l in lines):
 			continue  # These orders have their own confirmation with all planned rolls.
 		# counted materials (paper…): only lines that name this material, or whose service recipe uses it.
 		# A design service sold «per piece» is not paper.
@@ -709,6 +709,8 @@ def studio_paper(code):
 def _needed(so, planned=None):
 	totals = {}
 	for line in so.items:
+		if getattr(line, "atelier_stock_role", None):
+			continue
 		plan = (planned or {}).get(line.name)
 		codes = {row["item_code"] for row in plan["stock"]} if plan and "stock" in plan else {plan["item_code"]} if plan else set()
 		grades = {_cfg_of(code)["print_grade"].casefold() for code in codes if _cfg_family(code) == "roll"} - {""}
@@ -731,6 +733,23 @@ def order_materials(order):
 	return _order_materials(so)
 
 
+def snapshot_materials(order):
+	"""Freeze estimated stock outflow at order creation/edit. Never post a ledger entry."""
+	so = frappe.get_doc("Sales Order", order)
+	if so.get("atelier_materials_done") or not frappe.db.has_column("Sales Order", "atelier_expected_stock"):
+		return
+	rows = _order_materials(so)["rows"]
+	store, total = store_for(so.company), 0
+	for row in rows:
+		rate = flt(frappe.db.get_value("Bin", {"warehouse": store, "item_code": row["item_code"]}, "valuation_rate")) if row["item_code"] else 0
+		if rate <= 0 or row.get("plan_invalid"):
+			total = None
+			break
+		total += rate * row["need"]
+	frappe.db.set_value("Sales Order", order, "atelier_expected_stock",
+		str(round(total, 2)) if rows and total is not None else None, update_modified=False)
+
+
 def _order_materials(so):
 	from atelier import montage, studio
 	store, rows = store_for(so.company), []
@@ -738,6 +757,15 @@ def _order_materials(so):
 	rolls = _rolls(store)
 	planned = {}
 	for line in so.items:
+		if line.get("atelier_stock_role"):
+			code = line.atelier_material
+			item = frappe.db.get_value("Item", code, ["item_name", "stock_uom", "disabled", "is_stock_item"], as_dict=True)
+			reserved = flt(frappe.db.get_value("Bin", {"warehouse": store, "item_code": code}, "reserved_qty"))
+			rows.append({"item_code": code, "item_name": item.item_name if item else code, "uom": line.atelier_unit,
+				"line": _plain(line.description or line.item_name)[:80], "plan_ref": "stock:" + line.name,
+				"stock_role": line.atelier_stock_role, "need": flt(line.qty), "on_hand": max(0, _on_hand(code, store) - max(0, reserved)),
+				"plan_invalid": not item or item.disabled or not item.is_stock_item or item.stock_uom != line.atelier_unit})
+			continue
 		if plan := montage.actual_plan(line):
 			planned[line.name] = plan if "stock" in plan else montage.stock_amounts(plan)
 		elif plan := montage.read_plan(line.get("atelier_montage")):
@@ -779,7 +807,7 @@ def _order_materials(so):
 		from atelier.simple import units
 		scale = {u["name"]: (0.0001 if u.get("scale") == "cm" else 1) for u in units() if u["calc"] == "area"}
 		for line in so.items:
-			if line.name in planned or line.get("atelier_unit") not in scale or any(r["item_code"] in rolls for r in _recipe(line.item_code)):
+			if line.get("atelier_stock_role") or line.name in planned or line.get("atelier_unit") not in scale or any(r["item_code"] in rolls for r in _recipe(line.item_code)):
 				continue
 			w, h = flt(line.get("atelier_width")), flt(line.get("atelier_height"))
 			area = flt(line.qty) * scale[line.atelier_unit]
@@ -789,11 +817,11 @@ def _order_materials(so):
 			side = min(w, h) * (0.01 if scale[line.atelier_unit] < 1 else 1) if w and h else 0
 			fit = sorted((r for r in rolls.values() if r["width"] >= side), key=lambda r: r["width"]) or sorted(rolls.values(), key=lambda r: -r["width"])
 			pick = rolls.get(line.get("atelier_material") or "") or fit[0]  # the roll chosen on the order, else the narrowest that fits
-			need = plan["consumed_m2"] if plan else area * (1 + pick["waste"] / 100)
+			need = area * (1 + pick["waste"] / 100)
 			rows.append({"item_code": pick["item_code"], "item_name": pick["item_name"], "uom": "م²", "line": (line.description or line.item_name or "")[:80],
 				"issue_ref": line.name, "size": line.get("atelier_size") or "", "area": round(area, 3), "waste": pick["waste"],
-				"need": round(need, 3), "montage": bool(plan), "on_hand": pick["on_hand"],
-				"choices": [] if plan else [{k: r[k] for k in ("item_code", "item_name", "on_hand", "waste")} for r in sorted(rolls.values(), key=lambda r: r["width"])]})
+				"need": round(need, 3), "montage": False, "on_hand": pick["on_hand"],
+				"choices": [{k: r[k] for k in ("item_code", "item_name", "on_hand", "waste")} for r in sorted(rolls.values(), key=lambda r: r["width"])]})
 	# lines counted by the sheet / piece and printed here: ask which paper (the user picks; nothing is guessed)
 	sheets = {} if _outsourced(so.name) else _sheets(store)
 	if sheets:
@@ -801,14 +829,14 @@ def _order_materials(so):
 		counted = {u["name"] for u in units() if u["calc"] == "count"} - {"خدمة", "ساعة"}
 		for line in so.items:
 			unit = line.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(line.uom, line.uom)
-			if line.name in planned or unit not in counted or flt(line.qty) <= 0 or any(r["item_code"] in sheets for r in _recipe(line.item_code)):
+			if line.get("atelier_stock_role") or line.name in planned or unit not in counted or flt(line.qty) <= 0 or any(r["item_code"] in sheets for r in _recipe(line.item_code)):
 				continue
 			chosen, per = sheets.get(line.get("atelier_material") or ""), max(1, flt(line.get("atelier_per_sheet")) or 1)
 			need = math.ceil(round(flt(line.qty) / per * (1 + (chosen["waste"] if chosen else 0) / 100), 6)) if chosen else flt(line.qty)
 			rows.append({"item_code": chosen["item_code"] if chosen else "", "item_name": chosen["item_name"] if chosen else "", "uom": chosen["uom"] if chosen else "",
 				"issue_ref": line.name, "line": (line.description or line.item_name or "")[:80], "size": line.get("atelier_size") or "", "base": flt(line.qty), "per": per,
 				"waste": chosen["waste"] if chosen else 0, "need": need, "on_hand": chosen["on_hand"] if chosen else 0, "ask": 1,
-				"choices": [{k: r[k] for k in ("item_code", "item_name", "on_hand", "waste", "uom")} for r in sheets.values()]})
+				"choices": [{k: r[k] for k in ("item_code", "item_name", "on_hand", "waste", "uom", "paper")} for r in sheets.values()]})
 	for code, qty in needed.items():
 		item = frappe.db.get_value("Item", code, ["item_name", "stock_uom", "disabled"], as_dict=True)
 		if not item or item.disabled:
@@ -830,7 +858,7 @@ def _sheets(store):
 		if way in ("roll", "bottle") or (not way and r.stock_uom in ("م²", "m²", "Litre", "لتر", "قارورة")):
 			continue
 		c = material_cfg(r.atelier_packs)
-		out[r.name] = {"item_code": r.name, "item_name": r.item_name, "uom": r.stock_uom, "waste": c["waste"], "on_hand": _on_hand(r.name, store)}
+		out[r.name] = {"item_code": r.name, "item_name": r.item_name, "uom": r.stock_uom, "paper": bool(c["size"] or r.stock_uom in ("ورقة", "Feuille", "Sheet")), "waste": c["waste"], "on_hand": _on_hand(r.name, store)}
 	return out
 
 
@@ -926,7 +954,7 @@ def _verified_issue(so, submitted):
 		available[code] = min(available.get(code, on_hand), on_hand)
 		totals[code] = totals.get(code, 0) + qty
 	if missing:
-		frappe.throw(_("أكمل جميع مواد المونتاج المعتمدة."))
+		frappe.throw(_("أكمل جميع مواد الطلب المعتمدة."))
 	for code, qty in totals.items():
 		if qty - available[code] > 1e-8:
 			frappe.throw(_("ينقص من «{0}» {1} لصرف مواد الطلب.").format(code, round(qty - available[code], 3)))
@@ -950,9 +978,9 @@ def issue_order_materials(order, rows):
 	submitted = frappe.parse_json(rows) or []
 	if not isinstance(submitted, list) or any(not isinstance(row, dict) for row in submitted):
 		frappe.throw(_("راجع مواد الطلب."))
-	if any(line.get("atelier_montage") for line in so.items):
+	if any(line.get("atelier_montage") or line.get("atelier_stock_role") for line in so.items):
 		if so.docstatus != 1:
-			frappe.throw(_("اعتمد الطلب قبل صرف مونتاجه."))
+			frappe.throw(_("اعتمد الطلب قبل صرف مواده."))
 		_verified_issue(so, submitted)
 	frappe.db.savepoint("atelier_issue_materials")
 	try:
@@ -1188,8 +1216,9 @@ def profit_report(period="month", start=None, end=None):
 	a, b = _period(period, start, end)[:2]
 	target = target_margin()
 	info = pricing_info()
+	actual_stock = {}
 	sos = frappe.get_all("Sales Order", filters={"docstatus": ["<", 2], "transaction_date": ["between", [a, b]]},
-		fields=["name", "atelier_subject", "customer_name", "net_total", "project", "transaction_date"], order_by="transaction_date desc", limit=500)
+		fields=["name", "atelier_subject", "customer_name", "net_total", "project", "transaction_date", "atelier_expected_stock"], order_by="transaction_date desc", limit=500)
 	pending = set(frappe.get_all("Sales Order Item", filters={"parent": ["in", [s.name for s in sos] or [""]], "atelier_price_pending": 1}, pluck="parent"))
 	sos = [s for s in sos if s.name not in pending and flt(s.net_total) > 0]
 	projects = {s.project: s.name for s in sos if s.project}
@@ -1200,6 +1229,7 @@ def profit_report(period="month", start=None, end=None):
 	mat, rec, m2 = {}, {}, {}
 	for proj, code, qty, amount, uom_, way in issues:
 		so = projects.get(proj)
+		actual_stock[so] = actual_stock.get(so, 0) + flt(amount)
 		real = info["real"].get(code)
 		cost = flt(qty) * real if real else flt(amount)
 		roll = way == "roll" or (not way and uom_ in ("م²", "m²"))
@@ -1255,6 +1285,8 @@ def profit_report(period="month", start=None, end=None):
 		cost = sum(parts.values())
 		sale = flt(s.net_total)
 		rows.append({"order": s.name, "title": s.atelier_subject or s.name, "customer": s.customer_name, "date": str(s.transaction_date), "sale": sale,
+			"stock_estimate": flt(s.atelier_expected_stock) if s.atelier_expected_stock else None,
+			"stock_actual": round(actual_stock[s.name], 2) if s.name in actual_stock else None,
 			"cost": round(cost, 2), "parts": parts, "m2": round(m2.get(s.name, 0), 3), "profit": round(sale - cost, 2) if cost else None,
 			"margin": round((sale - cost) / sale * 100, 1) if cost else None})
 	costed = [r for r in rows if r["margin"] is not None]

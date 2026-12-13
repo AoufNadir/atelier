@@ -830,6 +830,7 @@ def _create_order(data, *, with_montage=False):
 				"rate": 0 if i.get("rate") in (None, "") else flt(i["rate"]),
 				"atelier_price_pending": 1 if i.get("rate") in (None, "") else 0,
 				**{k: i[k] for k in ("atelier_unit", "atelier_width", "atelier_height", "atelier_length", "atelier_pieces", "atelier_size", "atelier_category", "atelier_material", "atelier_per_sheet") if i.get(k) is not None},
+				**({"atelier_stock_role": i["atelier_stock_role"]} if with_montage and i.get("atelier_stock_role") else {}),
 				**({"atelier_montage": i["atelier_montage"]} if with_montage and i.get("atelier_montage") else {}),
 			}
 			for i in items
@@ -1170,10 +1171,14 @@ def stock():
 		where item.is_stock_item=1 and item.disabled=0 order by item.item_group, item.item_name""",
 		as_dict=True,
 	)
+	from atelier.materials import store_for
+	store = store_for(_company())
 	items = {}
 	for r in rows:
 		it = items.setdefault(r.item_code, {"item_code": r.item_code, "item_name": r.item_name, "group": r.item_group,
-			"uom": r.stock_uom, "safety_stock": flt(r.safety_stock), "qty": 0, "reserved": 0, "value": 0, "warehouses": []})
+			"uom": r.stock_uom, "safety_stock": flt(r.safety_stock), "qty": 0, "reserved": 0, "value": 0, "available": 0, "warehouses": []})
+		if r.warehouse == store:
+			it["available"] = max(0, flt(r.actual_qty) - max(0, flt(r.reserved_qty)))
 		if r.warehouse:
 			it["qty"] += flt(r.actual_qty); it["reserved"] += flt(r.reserved_qty); it["value"] += flt(r.stock_value)
 			it["warehouses"].append({"warehouse": r.warehouse, "qty": flt(r.actual_qty)})
@@ -1714,7 +1719,7 @@ from atelier.simple import add_card, add_comment, board, board2, card, delete_fi
 from atelier.simple import money as money_simple  # noqa: E402, F401
 from atelier.folders import pull_files, save_settings as save_folders, sync_all as sync_folders  # noqa: E402, F401
 from atelier.montage import calculate_montage, montage_data, save_montage_machine  # noqa: E402, F401
-from atelier.calculator import calc_data, calc_order, delete_calc, get_calc, save_calc, save_margins  # noqa: E402, F401
+from atelier.calculator import overhead_history, save_overhead, calc_data, calc_order, delete_calc, get_calc, save_calc, save_margins  # noqa: E402, F401
 from atelier.simple import card_templates, save_card_template, delete_card_template  # noqa: E402, F401
 from atelier.simple import set_ui_scale, ui_scale  # noqa: E402, F401
 from atelier.simple import add_to_team, team_accounts  # noqa: E402, F401
