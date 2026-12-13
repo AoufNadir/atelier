@@ -1210,7 +1210,9 @@ def stock():
 			it.pop("value", None)
 		for m in moves:
 			m.pop("stock_value_difference", None)
-	return {"items": list(items.values()), "moves": moves, "can_value": can_value,
+	from atelier.studio_production import presses
+	ink_presses = [{"id": p["id"], "name": p["name"]} for p in presses(_company()) if not p.get("archived")]
+	return {"items": list(items.values()), "moves": moves, "can_value": can_value, "ink_presses": ink_presses,
 		"can_buy": _can("Purchase Invoice", "create"), "can_issue": _can("Stock Entry", "create"),
 		# «انتهت الرزمة / اللفّة» corrects the stock with a count: only for who may count
 		"can_count": _can("Stock Reconciliation", "create"),

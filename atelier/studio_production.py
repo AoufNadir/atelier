@@ -203,14 +203,14 @@ def subcontract_costs(project, plans):
 
 
 def order_costs(so):
-	from atelier import materials, studio
+	from atelier import ink, studio
 
 	plans = print_plans(so.items)
 	print_costs, extras = subcontract_costs(so.project, plans)
 	if not plans:
 		extras = [r for r in extras if r["scope"] == "other"]
 	costs = []
-	ink_rate = materials._ink_per_m2()
+	models = ink.rates(so.company)
 	for line in so.items:
 		plan = montage.actual_plan(line) or {}
 		setup = plan.get("execution")
@@ -224,8 +224,8 @@ def order_costs(so):
 		if setup["mode"] == "outside":
 			if charge := print_costs.get(line.name):
 				costs.append({"label": label, **charge})
-		elif plan["kind"] == "roll" and ink_rate:
-			costs.append({"label": label, "type": _("حبر الطباعة"), "amount": round(plan["consumed_m2"] * ink_rate, 2)})
+		elif (amount := ink.estimate(plan, models)) is not None:
+			costs.append({"label": label, "type": _("حبر الطباعة"), "amount": amount})
 	return costs + [{"label": r["invoice"], **r} for r in extras]
 
 

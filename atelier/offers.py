@@ -9,7 +9,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, flt, getdate, nowdate
 
-from atelier import api, calculator, materials, montage, simple, studio
+from atelier import api, calculator, ink, materials, montage, simple, studio
 
 KIND = "devis"
 
@@ -188,6 +188,7 @@ def _consumption(rows, rolls, *, availability=False):
 	store = materials.store_for(api._company())
 	sheets = materials._sheets(store)
 	normalized, planned = [], {}
+	models = None
 	for index, row in enumerate(rows):
 		qty = api._amount(row.get("qty"))
 		if qty <= 0:
@@ -204,11 +205,12 @@ def _consumption(rows, rolls, *, availability=False):
 				if plan.get("supplier_fee") is not None:
 					production_costs.append({"name": _("طباعة عند مورد") + " · " + (row.get("text") or ""),
 						"qty": 1, "uom": "", "amount": plan["supplier_fee"]})
-				elif plan.get("execution") and plan["kind"] == "roll" and not availability:
-					ink = materials._ink_per_m2()
-					if ink:
-						production_costs.append({"name": _("حبر الطباعة") + " · " + (row.get("text") or ""),
-							"qty": 1, "uom": "", "amount": round(ink * plan["consumed_m2"], 2)})
+				elif plan.get("execution") and not availability:
+					if models is None:
+						models = ink.rates(api._company())
+					amount = ink.estimate(plan, models)
+					production_costs.append({"name": _("الحبر التقديري") + " · " + (row.get("text") or ""),
+						"qty": ink.printed_area(plan), "uom": "م²", "amount": amount, "ink": True})
 				for material in plan["stock"]:
 					required[material["item_code"]] += material["need"] if availability else material.get("draw", material["need"])
 				normalized.append(line)
@@ -266,7 +268,8 @@ def sales_offer_cost(lines, customer_type=None):
 			"amount": round(qty * rate, 2) if rate > 0 else None,
 			"purchase_date": str(purchase.posting_date) if purchase else None,
 			"last_purchase": flt(item.last_purchase_rate) if item and item.last_purchase_rate and flt(item.last_purchase_rate, 2) != flt(rate, 2) else None})
-	return {"materials": [*costs, *production_costs], "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	pending = any(r.get("ink") and r["amount"] is None for r in production_costs)
+	return {"materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])

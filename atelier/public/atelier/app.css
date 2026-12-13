@@ -7197,3 +7197,11 @@ body:has(.mobile-sections[open]) {overflow:hidden}
   .operations-bill .bill-shortcuts button {min-height:44px}
   .report-explain summary {padding-block:var(--s2)}
 }
+
+.montage-line-tools .approved-feed { flex:1 1 210px; min-width:0; overflow-wrap:anywhere }
+.approved-feed small { display:block; color:var(--muted); unicode-bidi:plaintext }
+.cost-breakdown { border-top:1px solid var(--line); margin-top:8px; padding-top:8px }
+.cost-breakdown summary { cursor:pointer; color:var(--primary) }
+.cost-breakdown dt { min-width:0; overflow-wrap:anywhere }
+.cost-breakdown .quote-inputs { margin-block:10px }
+.stk-acts .ink-press { width:9rem; max-width:100% }

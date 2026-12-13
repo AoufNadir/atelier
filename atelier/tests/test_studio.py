@@ -31,6 +31,42 @@ class TestStudioConsumption(unittest.TestCase):
 		return {"text": "ملصقات", "qty": qty, "pieces": qty, "unit": "قطعة", "rate": 40,
 			"material": layout["item_code"], "montage": layout}
 
+	def test_installed_bottles_learn_between_issues_and_reverse(self):
+		from atelier import ink, offers
+
+		press = studio_production.save_studio_press("QA ink digital", "digital", 320, 450)[-1]["id"]
+		layout = {**self.flat(), "execution": {"mode": "inside", "tech": "digital", "press": press}}
+		line = self.line(layout, 50)
+		bottle = materials.add_material("Studio ink QA", "قارورة", family="bottle")
+		materials.stock_count(bottle, 3, 450)
+		materials.stock_issue(bottle, 1, ink_press=press)
+		self.assertTrue(offers.sales_offer_cost([line])["ink_pending"])
+		order = simple.quick_order({"customer": self.customer, "lines": [line]})["sales_order"]
+		row, = materials.order_materials(order)["rows"]
+		materials.issue_order_materials(order, [{**row, "qty": row["need"]}])
+		materials.stock_issue(self.paper, 2, printer_test=1)
+		last = materials.stock_issue(bottle, 1, ink_press=press)
+		cost = offers.sales_offer_cost([line])
+		self.assertFalse(cost["ink_pending"])
+		charge, = [r for r in cost["materials"] if r.get("ink")]
+		self.assertEqual((charge["qty"], charge["amount"]), (0.45, 450))
+		self.assertEqual(materials._on_hand(bottle, self.store), 1)
+		self.assertIsNone(ink.estimate({"execution": {"mode": "outside"}}, ink.rates(self.company)))
+		frappe.get_doc("Stock Entry", last).cancel()
+		self.assertTrue(offers.sales_offer_cost([line])["ink_pending"])
+		self.assertEqual(materials._on_hand(bottle, self.store), 2)
+
+	def test_ink_cycles_do_not_mix_presses_or_colors(self):
+		from atelier import ink
+
+		events = [("A", 0, "cyan", 100), ("A", 0, "black", 60), ("B", 0, "cyan", 700),
+			("A", 10, "paper", 0), ("B", 100, "paper", 0), ("A", 0, "cyan", 300),
+			("A", 20, "paper", 0), ("A", 0, "cyan", 450), ("A", 0, "black", 200)]
+		models = ink.sample_rates(events)
+		self.assertAlmostEqual(models["A"]["rate"], 400 / 30 + 60 / 30)
+		self.assertEqual(models["A"]["cycles"], 3)
+		self.assertEqual(models["B"]["pending"], 1)
+
 	def test_roll_feed_allowances_are_verified_and_issued(self):
 		roll = materials.add_material("Studio 106 cm", "م²", family="roll",
 			packs={"width": 1.06, "length": 50, "pack": "لفّة", "pack_qty": 53})

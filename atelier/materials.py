@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, nowdate
 
-from atelier import api
+from atelier import api, ink
 
 GROUP = "مواد"
 INVENTORY_ACCOUNT_NUMBER = "311"  # Matières premières; the template default is a services account
@@ -463,12 +463,26 @@ def open_pack(item_code):
 
 
 @frappe.whitelist(methods=["POST"])
-def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None):
+def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, ink_press=None):
+	if ink_press:
+		from atelier.studio_production import presses
+		if (sales_order or cint(printer_test) or api._amount(qty) != 1 or _cfg_family(item_code) != "bottle"
+				or not any(p["id"] == ink_press and not p.get("archived") for p in presses(api._company()))):
+			frappe.throw(_("راجع الماكينة وقارورة الحبر."))
+		note = _("تركيب قارورة")
+	return _stock_issue(item_code, qty, sales_order, note, printer_test, test_length_m, ink_press)
+
+
+def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, press=None, area=0):
 	"""Material used up. With an order, its cost lands on that order's project."""
 	_need("Stock Entry")
 	item = _material(item_code)
 	test = bool(cint(printer_test))
 	test_fields = {}
+	if press:
+		if not frappe.db.has_column("Stock Entry", "atelier_ink_press"):
+			frappe.throw(_("رحّل قاعدة البيانات قبل تسجيل استهلاك الحبر."))
+		test_fields.update(atelier_ink_press=press, atelier_printed_area=area)
 	area_units = ("م²", "m²", "m2")
 	cfg = _cfg_of(item.name, lock=True) if item.stock_uom in area_units else None
 	if test:
@@ -572,6 +586,10 @@ def custom_fields():
 			{"fieldname": "atelier_family", "label": "عائلة الوحدة", "fieldtype": "Data", "hidden": 1, "insert_after": "atelier_recipe", "module": "Atelier"},
 			{"fieldname": "atelier_packs", "label": "وحدات الشراء", "fieldtype": "Long Text", "hidden": 1, "insert_after": "atelier_family", "module": "Atelier"}],
 		"Stock Entry": [
+			{"fieldname": "atelier_ink_press", "label": "ماكينة الحبر", "fieldtype": "Data", "hidden": 1, "no_copy": 1,
+				"insert_after": "remarks", "module": "Atelier"},
+			{"fieldname": "atelier_printed_area", "label": "المساحة المطبوعة", "fieldtype": "Float", "precision": "9",
+				"hidden": 1, "no_copy": 1, "insert_after": "atelier_ink_press", "module": "Atelier"},
 			{"fieldname": "atelier_printer_test", "label": "اختبار طابعة", "fieldtype": "Check", "hidden": 1, "no_copy": 1,
 				"insert_after": "remarks", "module": "Atelier"},
 			{"fieldname": "atelier_test_length_m", "label": "طول الاختبار (م)", "fieldtype": "Float", "precision": "6",
@@ -938,8 +956,20 @@ def issue_order_materials(order, rows):
 		_verified_issue(so, submitted)
 	frappe.db.savepoint("atelier_issue_materials")
 	try:
-		issued = [stock_issue(r["item_code"], r["qty"], order, _("مواد طلب {0}").format(order))
-			for r in submitted if r.get("item_code") and flt(r.get("qty")) > 0]
+		from atelier import montage
+
+		prints = {}
+		for line in so.items:
+			plan = montage.actual_plan(line) or {}
+			setup = plan.get("execution") or {}
+			if setup.get("mode") == "inside" and (area := ink.printed_area(plan)) > 0:
+				prints[line.name + ":0"] = (setup["press"], area)
+		issued = []
+		for r in submitted:
+			if r.get("item_code") and flt(r.get("qty")) > 0:
+				press, area = prints.get(r.get("plan_ref"), (None, 0))
+				issued.append(_stock_issue(r["item_code"], r["qty"], order, _("مواد طلب {0}").format(order),
+					press=press, area=area))
 		if not issued:
 			frappe.throw(_("اختر مادة وكمية للصرف."))
 		so.db_set("atelier_materials_done", 1)
@@ -1036,12 +1066,10 @@ def materials_report(period="month", start=None, end=None):
 	buy = {r[0]: flt(r[1]) for r in frappe.db.sql("""select pii.item_code, sum(pii.base_net_amount) / nullif(sum(pii.stock_qty), 0) from `tabPurchase Invoice Item` pii
 		join `tabPurchase Invoice` pi on pi.name=pii.parent where pi.docstatus=1 group by pii.item_code""")}
 	bins = {r.item_code: r for r in frappe.get_all("Bin", filters={"warehouse": store}, fields=["item_code", "actual_qty", "stock_value", "valuation_rate"])}
-	rows, printed_m2 = [], 0
+	rows = []
 	for it in items:
 		way = it.get("atelier_family") or ("roll" if it.stock_uom in ("م²", "m²") else "")
 		q, v = used.get(it.name, (0, 0))
-		if way == "roll":
-			printed_m2 += q
 		real, good_all = _real_cost(it.name)
 		c = cyc.get(it.name) or {}
 		unit = buy.get(it.name) or flt((bins.get(it.name) or {}).get("valuation_rate"))
@@ -1050,10 +1078,10 @@ def materials_report(period="month", start=None, end=None):
 			"waste_value": round(c.get("gap_value", 0), 2), "weak": round(c.get("weak", 0), 3), "weak_value": round(c.get("weak_value", 0), 2), "unit_buy": round(unit, 4), "unit_real": round(real, 4) if real else None, "good_all": good_all,
 			"diff_pct": round((real - unit) / unit * 100, 1) if real and unit else None,
 			"stock_value": flt((bins.get(it.name) or {}).get("stock_value")), "low": bool(it.safety_stock) and flt((bins.get(it.name) or {}).get("actual_qty")) < flt(it.safety_stock)})
-	ink = sum(r["used_value"] for r in rows if r["way"] == "bottle")
-	for r in rows:
-		if r["way"] == "bottle":
-			r["per_m2"] = round(r["used_value"] / printed_m2, 2) if printed_m2 > 0 else None
+	from atelier.studio_production import presses
+
+	names = {p["id"]: p["name"] for p in presses(company)}
+	models = [{"id": key, "name": names.get(key, key), **model} for key, model in ink.rates(company).items()]
 	rows.sort(key=lambda r: (-r["waste_value"], -r["used_value"]))
 	tests = _printer_test_totals(company, a, b)
 	return {"from": str(a), "to": str(b), "rows": rows,
@@ -1062,7 +1090,7 @@ def materials_report(period="month", start=None, end=None):
 			"value": round(sum(flt(r["value"]) for r in tests), 2)},
 		"used_value": round(sum(r["used_value"] for r in rows), 2), "waste_value": round(sum(r["waste_value"] for r in rows), 2), "weak_value": round(sum(r["weak_value"] for r in rows), 2),
 		"cycles": sum(r["cycles"] for r in rows), "good": sum(r["good"] for r in rows), "stock_value": round(sum(r["stock_value"] for r in rows), 2),
-		"low": sum(1 for r in rows if r["low"]), "ink_per_m2": round(ink / printed_m2, 2) if printed_m2 > 0 else None}
+		"low": sum(1 for r in rows if r["low"]), "ink_models": models}
 
 
 def _printer_test_totals(company, start, end):
@@ -1125,16 +1153,16 @@ def set_target_margin(value):
 	return v
 
 
-def _ink_per_m2(days=90):
-	"""Ink is not traced to orders: its cost over a period ÷ the m² of rolls used in it (an estimate, said so)."""
-	since = frappe.utils.add_days(nowdate(), -days)
-	fam = _has("atelier_family")
-	rows = frappe.db.sql(f"""select it.stock_uom, {"it.atelier_family" if fam else "''"}, -sum(sle.actual_qty), -sum(sle.stock_value_difference)
-		from `tabStock Ledger Entry` sle join `tabItem` it on it.name=sle.item_code
-		where sle.is_cancelled=0 and sle.voucher_type='Stock Entry' and sle.actual_qty<0 and sle.posting_date>=%s group by it.name""", since)
-	m2 = sum(flt(r[2]) for r in rows if r[1] == "roll" or (not r[1] and r[0] in ("م²", "m²")))
-	ink = sum(flt(r[3]) for r in rows if r[1] == "bottle" or (not r[1] and r[0] in ("لتر", "Litre", "قارورة")))
-	return round(ink / m2, 4) if m2 > 0 else 0
+def _ink_per_m2():
+	"""Unassigned roll price hints can only use a single unambiguous roll press."""
+	from atelier.studio_production import presses
+
+	company = api._company()
+	rolls = [p["id"] for p in presses(company) if p["kind"] == "roll" and not p.get("archived")]
+	if len(rolls) != 1:
+		return 0
+	model = ink.rates(company).get(rolls[0], {})
+	return 0 if model.get("pending") else model.get("rate", 0)
 
 
 @frappe.whitelist()
@@ -1191,14 +1219,24 @@ def profit_report(period="month", start=None, end=None):
 				other[so_name] = other.get(so_name, 0) + flt(l.amount)
 	from atelier.studio_production import print_plans, subcontract_costs, unallocated_bills
 
-	ink_area = m2.copy()
+	models = ink.rates(api._company())
+	ink_cost = {}
+	if models:
+		for project, press, area in frappe.db.sql("""select project, atelier_ink_press, sum(atelier_printed_area)
+			from `tabStock Entry` where docstatus=1 and stock_entry_type='Material Issue'
+			and project in %s and atelier_printed_area>0 group by project, atelier_ink_press""", [list(projects) or [""]]):
+			model = models.get(press)
+			if model and not model["pending"]:
+				key = projects.get(project)
+				ink_cost[key] = ink_cost.get(key, 0) + flt(area) * model["rate"]
 	by_order = {}
 	if frappe.db.has_column("Sales Order Item", "atelier_montage"):
 		for line in frappe.get_all("Sales Order Item", filters={"parent": ["in", [x.name for x in sos] or [""]],
 			"atelier_montage": ["is", "set"]}, fields=["name", "parent", "atelier_montage"]):
 			by_order.setdefault(line.parent, []).append(line)
 	for order in sos:
-		plans = print_plans(by_order.get(order.name, []))
+		lines = by_order.get(order.name, [])
+		plans = print_plans(lines)
 		if not plans:
 			legacy_bills = unallocated_bills(order.project)
 			legacy = sum(flt(r.amount) for r in legacy_bills if r.scope != "other")
@@ -1210,13 +1248,10 @@ def profit_report(period="month", start=None, end=None):
 		charges, extras = subcontract_costs(order.project, plans)
 		sup[order.name] = sum(r["amount"] for r in charges.values()) + sum(r["amount"] for r in extras if r["scope"] != "other")
 		other[order.name] = other.get(order.name, 0) + sum(r["amount"] for r in extras if r["scope"] == "other")
-		for plan in plans.values():
-			if plan["kind"] == "roll" and plan["execution"]["source"] == "stock":
-				ink_area[order.name] = max(0, ink_area.get(order.name, 0) - plan["stock"][0]["need"])
 	rows = []
 	for s in sos:
 		parts = {"materials": round(mat.get(s.name, 0), 2), "supplier": round(sup.get(s.name, 0), 2), "recipes": round(rec.get(s.name, 0), 2),
-			"ink": round(ink_area.get(s.name, 0) * info["ink_per_m2"], 2), "other": round(other.get(s.name, 0), 2)}
+			"ink": round(ink_cost.get(s.name, 0), 2), "other": round(other.get(s.name, 0), 2)}
 		cost = sum(parts.values())
 		sale = flt(s.net_total)
 		rows.append({"order": s.name, "title": s.atelier_subject or s.name, "customer": s.customer_name, "date": str(s.transaction_date), "sale": sale,
