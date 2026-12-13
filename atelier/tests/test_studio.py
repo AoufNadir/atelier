@@ -34,7 +34,11 @@ class TestStudioConsumption(unittest.TestCase):
 	def test_roll_feed_allowances_are_verified_and_issued(self):
 		roll = materials.add_material("Studio 106 cm", "م²", family="roll",
 			packs={"width": 1.06, "length": 50, "pack": "لفّة", "pack_qty": 53})
-		materials.stock_count(roll, 53, 100)
+		from atelier import offers
+
+		supplier = simple.save_supplier({"supplier_name": "Studio feed cost QA"})
+		materials.purchase_bill(supplier, [{"item_code": roll, "qty": 1, "rate": 10500, "uom": "لفّة"}], paid=0)
+		materials.open_pack(roll)
 		raw = {"studio": 1, "kind": "roll", "item_code": roll, "sheet_width": 1060, "sheet_height": 2050,
 			"runs": 1, "designs": [[850, 1800, 1]], "pieces": [[0, 50, 50, 850, 1800, 0, 0, False]],
 			"roll_feed_version": 1, "block_count": 0, "execution": {"mode": "inside", "tech": "roll", "press": "roll"},
@@ -47,6 +51,9 @@ class TestStudioConsumption(unittest.TestCase):
 			studio.plan({**raw, "pieces": [[0, 50, 0, 850, 1800, 0, 0, False]]}, self.company)
 		material_unit = next(u["name"] for u in simple.units() if u["calc"] == "area" and u.get("scale") != "cm")
 		line = {**self.line(raw, 1), "width": 0.85, "height": 1.8, "unit": material_unit}
+		cost = offers.sales_offer_cost([line])["materials"][0]
+		self.assertEqual((cost["qty"], cost["amount"]), (2.173, 430.50))
+		self.assertEqual(montage.calculate_montage(raw)["plan"]["prices"][0]["cost"], cost["amount"])
 		offer = api.save_sales_offer({"customer": self.customer, "lines": [line]})
 		order = api.convert_sales_offer(offer["name"], offer["modified"])
 		row, = materials.order_materials(order)["rows"]

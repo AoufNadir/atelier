@@ -279,6 +279,15 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
             if (!props.boot.can.finance && mode.value === "outside") throw new Error("تعديل تكلفة المورد متاح لحساب المالية.");
             const input = { ...job, execution, cover_code: job.kind === "booklet" ? cover.value || null : null };
             verified = await call("calculate_montage", { data: JSON.stringify(input) }, true);
+            if (job.kind === "roll") {
+              const plan = verified.plan;
+              const area = job.sheet_width * job.sheet_height / 1e6;
+              if (job.roll_feed_version !== 1 || !(Math.abs(plan.length_mm - job.sheet_height) <= 0.006) ||
+                  !(Math.abs(plan.consumed_m2 - area) <= 0.00002) ||
+                  (execution.source !== "supplier" && plan.stock?.[0]?.need !== Math.ceil(+(plan.consumed_m2 * 1000).toFixed(8)) / 1000)) {
+                throw new Error("استهلاك اللفّة لا يطابق المعاينة. لم يُعتمد التعديل. حدّث الصفحة وأعد المونتاج.");
+              }
+            }
           }
           if (props.context?.accept) {
             props.context.accept(verified);
@@ -357,7 +366,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         </div>
         <div class="pf-units" role="group" aria-label="وحدة القياس" dir="ltr"><button v-for="unit in ['mm','cm','m']" type="button" :aria-pressed="u===unit" @click="setUnit(unit)">{{ unit }}</button></div>
         <div :key="running && medium ? 'actions-for-' + selected : 'actions-idle'" class="pf-actions" data-studio-actions></div>
-        <button v-if="context" type="button" class="cl-btn" @click="$emit('close')">{{ context.back }}</button>
+        <button v-if="context" type="button" class="cl-btn" :disabled="busy" @click="$emit('close')">{{ context.accept ? "العودة دون اعتماد" : context.back }}</button>
       </header>
       <p v-if="!data && !error" role="status" class="ws-loading">جارٍ تحميل الماكينات والخامات…</p>
       <div v-show="data" class="pf-desk">

@@ -1329,13 +1329,17 @@ const montageMatches = (plan, l, scale) => {
   return shape.qty === +l.qty && (plan.input.studio && plan.kind !== "roll"
     ? !scale : !!scale && shape.width_mm === montageMm(l.width, scale) && shape.height_mm === montageMm(l.height, scale));
 };
-const montageSummary = (p) => p.execution?.mode === "outside"
-  ? ["طباعة عند مورد", p.execution.source === "supplier" ? "بخامة المورد" : "بخامة المطبعة",
+const montageSummary = (p) => {
+  const feed = p.kind === "roll" && p.length_mm > 0
+    ? [`سحب ${num(p.input.sheet_width / 10)} × ${num(p.length_mm / 10)} سم`] : [];
+  return p.execution?.mode === "outside"
+  ? ["طباعة عند مورد", ...feed, p.execution.source === "supplier" ? "بخامة المورد" : "بخامة المطبعة",
     p.supplier_fee == null ? "" : money(p.supplier_fee), ...p.stock.map((r) => `${r.item_name} · ${num(r.need)} ${uom(r.uom)}`)]
     .filter(Boolean).join(" · ")
   : p.stock
-  ? p.stock.map((r) => `${r.item_name} · ${num(r.need)} ${uom(r.uom)}`).join(" + ")
+  ? [...feed, ...p.stock.map((r) => `${r.item_name} · ${num(r.need)} ${uom(r.uom)}`)].join(" · ")
   : `${p.item_name} · ${num(p.length_mm / 1000)} م سحب · ${num(p.consumed_m2)} م²`;
+};
 function draftFromMontage(plan, offerMode) {
   if (!state.boot.can.order) return;
   if (state.sheet) { toast("أغلق النافذة الحالية قبل فتح مستند من المونتاج.", "error"); return; }
@@ -1657,24 +1661,35 @@ const BoardPanel = {
     };
     const costKey = computed(() => JSON.stringify({ customer_type: customerType.value || null,
       lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); return spec; }) }));
-    watch(costKey, () => { quoteCost.value = null; costError.value = ""; });
+    let costTimer, costRequest = 0;
+    watch(costKey, () => {
+      clearTimeout(costTimer);
+      costRequest++;
+      quoteCost.value = null; costError.value = ""; costBusy.value = false;
+      if (!props.edit && canQuoteCost.value && canChangeOffer.value && !montageProblem() &&
+          filled.value.some((l) => validMontage(l) || l.material || l.item_code)) {
+        costTimer = setTimeout(calculateCost, 350);
+      }
+    });
+    onBeforeUnmount(() => { clearTimeout(costTimer); costRequest++; });
     const calculateCost = async () => {
       if (!filled.value.length || costBusy.value) return;
-      const key = costKey.value; costBusy.value = true; costError.value = "";
+      clearTimeout(costTimer);
+      const request = ++costRequest, key = costKey.value; costBusy.value = true; costError.value = "";
       try {
         const data = await call("sales_offer_cost", JSON.parse(key), true);
-        if (costKey.value === key) {
+        if (request === costRequest && costKey.value === key) {
           const wasClean = !offerDirty.value;
           quoteCost.value = data;
           if (margin.value === "") margin.value = data.margin;
           if (wasClean) savedSignature.value = offerSignature();
         }
-      } catch (e) { if (costKey.value === key) costError.value = e.message; }
-      finally { costBusy.value = false; }
+      } catch (e) { if (request === costRequest && costKey.value === key) costError.value = e.message; }
+      finally { if (request === costRequest) costBusy.value = false; }
     };
     const unknownCosts = computed(() => quoteCost.value ? [...quoteCost.value.missing, ...quoteCost.value.materials.filter((r) => r.amount === null).map((r) => r.name)] : []);
     const estimate = computed(() => {
-      const additional = readAmount(extra.value);
+      const additional = extra.value === "" ? 0 : readAmount(extra.value);
       return quoteCost.value && !unknownCosts.value.length && additional !== null && additional >= 0
         ? cents(quoteCost.value.materials.reduce((sum, r) => sum + (r.amount || 0), additional)) : null;
     });
@@ -2075,7 +2090,7 @@ const BoardPanel = {
                 <template v-if="!worker && !ro && l.text.trim() && matKind(l)">
                   <div v-if="state.boot.can.montage" class="montage-line-tools">
                     <button type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="15"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج الذكي' }}</button>
-                    <span v-if="validMontage(l)">{{ montageSummary(l.montage) }}<template v-if="state.boot.can.finance && l.montage.purchase"> · {{ money(l.montage.purchase.cost) }} للخامة</template><template v-else-if="state.boot.can.finance && l.montage.prices?.length"> · {{ matInfo(l)?.cost == null ? 'سعر الشراء غير متوفر' : money(matInfo(l).cost) + ' للخامات' }}</template></span>
+                    <span v-if="validMontage(l)">{{ montageSummary(l.montage) }}<template v-if="state.boot.can.finance && l.montage.purchase"> · {{ money(l.montage.purchase.cost) }} للخامة</template><template v-else-if="state.boot.can.finance && l.montage.prices?.length"> · {{ matInfo(l)?.cost == null ? 'سعر الشراء غير متوفر' : 'تكلفة الخامة ' + money(matInfo(l).cost) }}</template></span>
                     <span v-else-if="l.montage?.input" class="muted">يحتاج تحديث المونتاج.</span>
                     <button v-if="l.montage?.input?.studio" class="cl-link" type="button" @click="l.montage = null">إزالة المخطط</button>
                   </div>
@@ -2090,7 +2105,7 @@ const BoardPanel = {
                   <div v-if="validMontage(l) && matInfo(l) && !matInfo(l).ok" class="lb-price low">المخزون المتوفر أقل من الكمية المطلوبة.</div>
                   <div v-if="matInfo(l) && matInfo(l).low" class="lb-price low">تكلفتك ≈ <b>{{ money(matInfo(l).perUnit) }}</b> لكل {{ l.unit }}{{ matInfo(l).real ? ' (حقيقية)' : '' }} · بهامش {{ matInfo(l).target }}% لا تبع بأقل من <b>{{ money(matInfo(l).min) }}</b>
                     <button type="button" @click="l.rate = matInfo(l).min; lineInput && lineInput(l)">استعمل {{ num(matInfo(l).min) }}</button></div>
-                  <div v-else-if="matInfo(l) && matInfo(l).margin !== null" class="lb-price ok">هامش هذا البند ≈ {{ matInfo(l).margin }}% ✓</div>
+                  <div v-else-if="matInfo(l) && matInfo(l).margin !== null" class="lb-price ok">هامش تقديري ≈ {{ matInfo(l).margin }}% ✓</div>
                 </template>
                 <RollMontage v-if="!validMontage(l) && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
               </div></fieldset>
@@ -2164,7 +2179,9 @@ const BoardPanel = {
               <div v-if="unpriced" class="r3-sl warn">{{ unpriced }} من البنود تحتاج سعرًا أو مقاسًا</div></div></section>
           <section v-if="!editing && canQuoteCost && canChangeOffer" class="od-card quote-cost"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة والتسعير</b></div>
             <div class="od-pad">
-              <button type="button" class="cl-btn sm" :disabled="costBusy || !filled.length" @click="calculateCost">{{ costBusy ? 'جارٍ الحساب…' : 'احسب تكلفة الخامات' }}</button>
+                <div v-if="estimate !== null" class="r3-sl"><span>التكلفة المقدّرة</span><b>{{ money(estimate) }}</b></div>
+              <small v-if="estimate !== null && extra === ''" class="m">تشمل البنود المحسوبة أدناه فقط</small>
+              <button type="button" class="cl-btn sm" :disabled="costBusy || !filled.length" @click="calculateCost">{{ costBusy ? 'جارٍ الحساب…' : quoteCost ? 'تحديث التكلفة' : 'احسب تكلفة الخامات' }}</button>
               <div v-if="costError" class="alert error" role="alert">{{ costError }}</div>
               <template v-if="quoteCost">
                 <dl class="quote-cost-lines"><div v-for="(r, i) in quoteCost.materials" :key="i"><dt>{{ r.name }} <span class="m">{{ num(r.qty) }} {{ r.uom }}</span><small v-if="r.purchase_date" class="m">سعر آخر فاتورة شراء · {{ date(r.purchase_date) }}</small><small v-else-if="r.last_purchase !== null" class="m">آخر شراء {{ money(r.last_purchase) }} / {{ r.uom }}</small></dt><dd>{{ r.amount === null ? 'السعر غير مسجّل' : money(r.amount) }}</dd></div></dl>
@@ -2173,9 +2190,9 @@ const BoardPanel = {
                   <label for="quote-extra">الحبر والتشغيل والتشطيب (دج)</label><input id="quote-extra" class="input" v-model="extra" data-amount inputmode="decimal" placeholder="0 إن كانت مشمولة">
                   <label for="quote-margin">هامش الربح (%)</label><input id="quote-margin" class="input" v-model="margin" type="number" min="0" max="99.9" step="any">
                 </div>
-                <div v-if="estimate !== null" class="r3-sl"><span>التكلفة المقدّرة</span><b>{{ money(estimate) }}</b></div>
+
                 <div v-if="recommended !== null" class="r3-sl"><span>سعر البيع الموصى به</span><b>{{ money(recommended) }}</b></div>
-                <div v-if="profit !== null" class="r3-tot"><span>الربح المتوقع</span><b :class="{bad: profit < 0}">{{ money(profit) }} · {{ num(100 * profit / total) }}%</b></div>
+                <div v-if="profit !== null && !unpriced && extra !== ''" class="r3-tot"><span>الفرق قبل المصاريف غير المدرجة</span><b :class="{bad: profit < 0}">{{ money(profit) }} · {{ num(100 * profit / total) }}%</b></div>
               </template></div></section>
           <template v-if="!isOffer">
           <section v-if="!editing && !worker" class="od-card r3-sum"><div class="od-ch"><b>ملخص الطلب</b></div><div class="od-pad">
