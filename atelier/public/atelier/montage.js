@@ -536,7 +536,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
               <details v-if="!running && mode==='inside'" class="pf-media-picker">
                 <summary>هوامش المقارنة</summary>
                 <div class="pf-media-grid">
-                  <label v-for="[key,label] in (tech==='offset' ? [['pince_mm','مسكة الورق'],['gap_mm','بين القطع']] : [['side_mm','كل جانب'],['lead_mm','البداية'],['trail_mm','النهاية'],['gap_mm','بين القطع']])" :key="key">
+                  <label v-for="[key,label] in [['side_mm','كل جانب'],['lead_mm','البداية'],['trail_mm','النهاية'],...(tech==='offset' ? [['pince_mm','مسكة الورق']] : []),['gap_mm','بين القطع']]" :key="key">
                     <span>{{ label }} ({{ u }})</span><input type="number" min="0" step="any" :value="display(compareOptions[key] || 0) || 0" @input="compareOptions[key]=+$event.target.value*scale">
                   </label>
                 </div>

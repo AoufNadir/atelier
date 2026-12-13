@@ -18,9 +18,9 @@ function comparisonSpec(state: MontageUIState) {
     (width >= height) === (design.orientation === 'horizontal') ? 'fixed' : 'rotated';
   return {
     width_mm: round(width), height_mm: round(height), qty: design.quantity,
-    side_mm: state.kind === 'offset' ? 0 : (state.margins.left + state.margins.right) / 2,
-    lead_mm: state.kind === 'offset' ? 0 : state.margins.top,
-    trail_mm: state.kind === 'offset' ? 0 : state.margins.bottom,
+    side_mm: state.method === 'bascule' ? Math.max(state.margins.left, state.margins.right) : (state.margins.left + state.margins.right) / 2,
+    lead_mm: state.margins.top,
+    trail_mm: state.margins.bottom,
     gap_mm: Math.max(design.intraGapMm ?? 0, state.defaultGapMm ?? 0, state.doubleCut ? state.gutterMm : 0),
     pince_mm: state.pinceMm, rotation,
     method: state.method, gutter_mm: state.gutterMm, grip_mm: state.gripMm,

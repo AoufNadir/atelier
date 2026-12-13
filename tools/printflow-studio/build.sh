@@ -179,14 +179,33 @@ s = s[:start] + '''  const contentEndMm = montage.placed.reduce((end, p) => Math
     mediaWidthMm, consumedLengthMm, consumedM2, runs: 1, maxRunLengthM };''' + s[end:]
 s = s.replace('  const runs = Math.max(1, Math.ceil(consumedLengthMm / (maxRunLengthM * 1000)));', '  const runs = rollFeeds.length;')
 p.write_text(s)
+# Reserve the machine margins first, then the gripper on the long edge.
+p = Path('src/lib/montage-engine.ts')
+s = p.read_text()
+start = s.index('  // نموذج الأوفست:', s.index('export function printableArea('))
+end = s.index('  const left = m.left;', start)
+s = s[:start] + """  const m = machine.margins;
+  const pince = machine.kind === 'offset' ? machine.priseDePince ?? 0 : 0;
+  const top = m.top;
+  const bottom = m.bottom + (sheetW >= sheetH ? pince : 0);
+""" + s[end:]
+s = s.replace('  const right = m.right;', '  const right = m.right + (sheetW < sheetH ? pince : 0);', 1)
+p.write_text(s)
 p = Path('src/components/montage/montage-data.ts')
 s = p.read_text().replace('رول ${trimNumber((Number(machine.mediaWidthMm) || 0) / 10)}سم — جريمة حتى ${trimNumber(Number(machine.maxRunLengthM) || 0)}م', 'أقصى عرض ${trimNumber((Number(machine.mediaWidthMm) || 0) / 10)} سم')
+s = s.replace("state.kind === 'offset' ? offsetBase.margins : { ...state.margins }", "{ ...state.margins }")
 p.write_text(s)
 p = Path('src/components/montage/StageCard.tsx')
 s = p.read_text().replace('className="font-latin grid h-6', 'className="studio-stage-letter font-latin grid h-6', 1)
 p.write_text(s)
 p = Path('src/components/montage/ControlsPanel.tsx')
 s = "import { useUnit } from '@/components/layout-context';\n" + p.read_text()
+start = s.index("            {state.kind === 'digital' || state.kind === 'roll' ? (")
+end = s.index('              <div>', start)
+s = s[:start] + """            <MarginInputs value={state.margins} onChange={(margins) => patch({ margins })} />
+            {state.kind === 'offset' && (
+""" + s[end:]
+s = s.replace('تُطبَّق دائمًا على الحافة الأكبر للورقة.', 'تُضاف مسكة الورق إلى الهامش على الحافة الأطول.')
 s = s.replace('formatMeasure, formatPercent, trimNumber', 'formatMeasure, formatPercent, parseDecimal, toMm, trimNumber')
 s = s.replace('  const [linked, setLinked] = useState(true);', "  const { unit } = useUnit();\n  const [linked, setLinked] = useState(false);", 1)
 s = s.replace("          title={linked ? 'فك الارتباط' : 'ربط الجهات'}", "          aria-pressed={linked}\n          title={linked ? 'فك الارتباط' : 'ربط الجهات'}", 1)

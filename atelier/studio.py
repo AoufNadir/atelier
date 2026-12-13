@@ -103,30 +103,30 @@ def _geometry(raw, width, height, bands=()):
 	if not isinstance(state, dict) or not isinstance(state.get("margins", {}), dict):
 		_invalid()
 	left_margin, top_margin, right_margin, bottom_margin = (0, 0, 0, 0)
+	if raw.get("execution") or raw.get("roll_feed_version") == 1 or "margins" in state:
+		left_margin, top_margin, right_margin, bottom_margin = (_amount(state.get("margins", {}).get(k, 0), 0, 10000)
+			for k in ("left", "top", "right", "bottom"))
+		if raw["kind"] == "roll":
+			bottom_margin = 0  # The engine returns a trimmed height; the feed allowance is below.
 	axis = None
 	gutter = 0
 	if raw.get("kind") == "offset" and (raw.get("execution") or "pinceMm" in state):
 		pince = _amount(state.get("pinceMm", 12), 0, 1000)
 		if width >= height:
-			bottom_margin = pince
+			bottom_margin += pince
 		else:
-			right_margin = pince
+			right_margin += pince
 		method = state.get("method", "recto")
 		if method == "double-pince":
 			grip = _amount(state.get("gripMm", 10), 0, 1000)
 			axis = "width" if width <= height else "height"
 			if axis == "width":
-				left_margin = right_margin = max(grip, right_margin)
+				left_margin, right_margin = max(grip, left_margin), max(grip, right_margin)
 			else:
-				top_margin = bottom_margin = max(grip, bottom_margin)
+				top_margin, bottom_margin = max(grip, top_margin), max(grip, bottom_margin)
 		elif method == "bascule":
 			axis = "width" if width >= height else "height"
 			gutter = _amount(state.get("gutterMm", 10), 0, 1000)
-	elif raw.get("execution") or raw.get("roll_feed_version") == 1:
-		left_margin, top_margin, right_margin, bottom_margin = (_amount(state.get("margins", {}).get(k, 0), 0, 10000)
-			for k in ("left", "top", "right", "bottom"))
-		if raw["kind"] == "roll":
-			bottom_margin = 0  # The engine returns a trimmed height; the feed allowance is below.
 	band_starts = [first for first, _last in bands]
 	used_bands = set()
 

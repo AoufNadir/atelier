@@ -110,6 +110,21 @@ class TestStudioConsumption(unittest.TestCase):
 		self.assertEqual(sheets(offset, 200, 155, pince_mm=0), 3)
 		self.assertEqual(sheets(offset, 200, 155, pince_mm=12), 5)
 
+		self.assertEqual(sheets(offset, 200, 150, pince_mm=12), 3)
+		self.assertEqual(sheets(offset, 200, 150, pince_mm=12, lead_mm=5, trail_mm=5), 5)
+
+	def test_trim_margins_and_grip_are_reserved_before_approval(self):
+		for kind in ("offset", "digital"):
+			layout = self.flat(kind)
+			layout.update(sheet_width=450, sheet_height=320, state={
+				"margins": {"left": 2, "right": 7, "top": 2, "bottom": 8}, "pinceMm": 12})
+			last_y = 320 - 8 - (12 if kind == "offset" else 0) - 50 - 3
+			layout["pieces"][0][2] = last_y
+			self.assertEqual(studio.plan(layout, self.company)["stock"][0]["need"], 25)
+			layout["pieces"][0][2] += 1
+			with self.assertRaises(frappe.ValidationError):
+				studio.plan(layout, self.company)
+
 	def test_flat_sheet_plan_replaces_estimate_and_rejects_stale_inputs(self):
 		layout = self.flat("offset")
 		self.assertEqual(studio.plan(layout, self.company)["stock"][0]["need"], 25)
