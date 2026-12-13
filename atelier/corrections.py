@@ -334,6 +334,12 @@ def _plan(kind, name, options, *, lock=False):
 		frappe.throw(_("لا يوجد صرف مواد تابع لهذا الطلب يمكن عكسه."))
 	# Restore the counted stock before ERPNext reverses the receipt.
 	reversals = [*payments, *([zero_count] if zero_count else []), *docs, *(issues if options.get("stock") else [])]
+	for doc in reversals:
+		if doc.doctype == "Stock Entry" and doc.get("atelier_roll_id"):
+			for row in doc.items:
+				cfg = materials._cfg_of(row.item_code, lock=lock)
+				if cfg["roll_id"] != doc.atelier_roll_id:
+					frappe.throw(_("هذا الصرف يخص لفّة أُغلقت. راجع جرد المادة قبل عكس الصرف حتى لا يُضاف المتبقي إلى لفّة أخرى."))
 	if purchase_order:
 		reversals.append(purchase_order)
 	if kind == "sale":

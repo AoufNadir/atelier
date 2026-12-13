@@ -31,6 +31,9 @@ class TestStudioConsumption(unittest.TestCase):
 		report = next(r for r in materials.profit_report()["rows"] if r["order"] == order)
 		self.assertEqual(report["stock_estimate"], 940)
 		self.assertEqual(report["stock_actual"], 940)
+		self.assertEqual(report["stock_variance"], 0)
+		reasons = {r.item_code: r.reason for r in materials.materials_report()["issue_breakdown"]}
+		self.assertEqual((reasons[bottle], reasons[self.paper]), ("sale", "finish"))
 		with self.assertRaises(frappe.ValidationError):
 			materials.issue_order_materials(order, [{**r, "qty": r["need"]} for r in rows])
 
@@ -217,6 +220,46 @@ class TestStudioConsumption(unittest.TestCase):
 		self.assertEqual((plan["length_mm"], plan["feed_count"], plan["consumed_m2"]), (2500, 2, 2.65))
 		with self.assertRaises(frappe.ValidationError):
 			studio.plan({**blocks, "pieces": [blocks["pieces"][0], [0, 50, 1100, 850, 900, 0, 0, False]]}, self.company)
+
+	def test_close_pack_rejects_partial_order(self):
+		code = materials.add_material("QA sheet batch", "ورقة", family="count", packs={"pack_qty": 100, "size": "A4"})
+		materials.stock_count(code, 110, 10, closed_packs=1)
+		line = {"text": "QA Print", "unit": "قطعة", "material": code, "qty": 12, "rate": 40}
+		order = simple.quick_order({"customer": self.customer, "lines": [line]})["sales_order"]
+		self.assertTrue(any(r["order"] == order for r in materials.pack_cycle(code)["candidates"]))
+		for qty in (10,12):
+			with self.assertRaises(frappe.ValidationError):
+				materials.close_pack(code, [{"order": order, "qty": qty}])
+		self.assertEqual(materials.order_materials(order)["status"], "pending")
+		self.assertEqual(materials._on_hand(code, self.store), 110)
+
+	def test_roll_consumption_reasons_and_stale_closure(self):
+		roll = materials.add_material("QA tracked roll", "م²", family="roll", packs={"width": 1.06, "length": 50})
+		materials.stock_count(roll, 63.6, 100, closed_packs=1)
+		before = materials.pack_cycle(roll)
+		cleaning = materials.stock_issue(roll, reason="cleaning", test_length_m=1)
+		damage = materials.stock_issue(roll, reason="damage", test_length_m=2)
+		with self.assertRaises(frappe.ValidationError):
+			materials.stock_issue(roll, reason="damage", test_length_m=1, printer_test=1)
+		with self.assertRaises(frappe.ValidationError):
+			materials.close_pack(roll, expected_balance=before["balance"], expected_closed=1)
+		def report():
+			return [r for r in materials.materials_report()["issue_breakdown"] if r.item_code == roll]
+		rows = report()
+		self.assertEqual({r.reason: round(float(r.amount), 2) for r in rows}, {"cleaning": 106, "damage": 212})
+		self.assertTrue(rows[0].roll_id)
+		self.assertEqual(rows[0].roll_id, rows[1].roll_id)
+		frappe.get_doc("Stock Entry", damage).cancel()
+		self.assertEqual(len(report()), 1)
+		snapshot = materials.pack_cycle(roll)
+		result = materials.close_pack(roll, expected_balance=snapshot["balance"], expected_closed=1, expected_roll=snapshot["roll_id"])
+		with self.assertRaises(frappe.ValidationError):
+			api.correction_preview("stock_issue", cleaning)
+		self.assertAlmostEqual(result["waste"], 9.54)
+		self.assertEqual(result["coverage"], 0)
+		self.assertEqual(materials._on_hand(roll, self.store), 53)
+		materials.stock_issue(roll, test_length_m=0.5, printer_test=1)
+		self.assertNotEqual(next(r.roll_id for r in report() if r.reason == "test"), rows[0].roll_id)
 
 	def test_printer_test_totals_follow_posted_stock_and_exclude_cancellation(self):
 		roll = materials.add_material("Printer test roll", "م²", family="roll",

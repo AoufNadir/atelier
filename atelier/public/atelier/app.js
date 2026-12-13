@@ -7298,6 +7298,7 @@ const SettingsPage = {
 
 // ------------------------------------------------------------------ reports, classic
 // reports → materials: what was used, what was wasted, purchase vs real cost, and how much to trust each number
+const issueLabels = {production:"صرف لطلب", sale:"بيع مباشر", finish:"تشطيب", test:"اختبار طابعة", cleaning:"تنظيف", damage:"تلف", manual:"صرف يدوي", ink:"تركيب حبر", unknown:"غير مصنّف"};
 const MaterialsReport = {
   props: ["period", "from", "to"],
   setup(props) {
@@ -7312,7 +7313,7 @@ const MaterialsReport = {
     const suppliers = computed(() => { const by = {}; for (const b of det.value?.buys || []) { const x = (by[b.supplier_name] ||= { name: b.supplier_name, n: 0, sum: 0, last: 0 }); x.n++; x.sum += b.per_pack; x.last = b.per_pack; }
       return Object.values(by).map((x) => ({ ...x, avg: x.sum / x.n })).sort((a, b) => a.avg - b.avg); });
     const maxBuy = computed(() => Math.max(1, ...(det.value?.buys || []).map((b) => b.per_pack)));
-    return { d, err, load, sel, det, open, u, qty, trust, suppliers, maxBuy, money, num, date };
+    return { issueLabels, d, err, load, sel, det, open, u, qty, trust, suppliers, maxBuy, money, num, date };
   },
   template: `
   <div class="mr">
@@ -7320,7 +7321,7 @@ const MaterialsReport = {
     <div v-else-if="!d" class="ws-loading">جارٍ التحميل…</div>
     <template v-else>
       <div class="mr-kpis">
-        <div><span>استُهلك من المواد</span><b class="money">{{ money(d.used_value) }}</b><small>بسعر الشراء</small></div>
+        <div><span>إجمالي صرف المواد</span><b class="money">{{ money(d.used_value) }}</b><small>بقيمة الصرف المسجّلة</small></div>
         <div><span>التالف</span><b class="money" :class="{warn: d.waste_value > 0}">{{ money(d.waste_value) }}</b><small>{{ d.used_value ? Math.round(d.waste_value / d.used_value * 100) + '% من الاستهلاك' : '—' }}<template v-if="d.weak_value > 0"> · وفرق غير مفسّر {{ money(d.weak_value) }} في دورات ضعيفة التغطية</template></small></div>
         <div><span>لفّات ورزم منتهية</span><b>{{ d.cycles }}</b><small>{{ d.good }} موثوقة<template v-if="d.cycles - d.good"> · {{ d.cycles - d.good }} تغطيتها ضعيفة</template></small></div>
         <div><span>المخزون الآن</span><b class="money">{{ money(d.stock_value) }}</b><small>{{ d.low ? d.low + ' مادة تنقص قريبًا' : 'لا شيء ينقص' }}</small></div></div>
@@ -7331,6 +7332,12 @@ const MaterialsReport = {
           <b>{{ press.pending ? 'بانتظار استبدال القارورة' : money(press.rate) + ' / م² مطبوع' }}</b>
         </div>
         <small>متوسط آخر خمس دورات مكتملة لكل صنف حبر. لا تدخل هوامش القص في المساحة.</small>
+      </details>
+      <details v-if="d.issue_breakdown?.length" class="mn-card mr-tests">
+        <summary class="mn-card-h"><b>الصرف حسب السبب واللفّة</b><small>الحركات المعتمدة خلال الفترة</small></summary>
+        <div class="mr-tests-table"><table class="cl-table"><thead><tr><th>المادة</th><th>اللفّة</th><th>السبب</th><th>الحركات</th><th>الكمية</th><th>القيمة</th></tr></thead>
+        <tbody><tr v-for="(r,index) in d.issue_breakdown" :key="index"><td><bdi>{{ r.item_name }}</bdi></td><td><bdi>{{ r.roll_id || '—' }}</bdi></td>
+          <td>{{ issueLabels[r.reason] || issueLabels.unknown }}</td><td>{{ num(r.moves) }}</td><td>{{ num(r.qty) }} {{ u(r.uom) }}</td><td>{{ money(r.amount) }}</td></tr></tbody></table></div>
       </details>
       <details v-if="d.printer_tests" class="mn-card mr-tests" :open="d.printer_tests.count > 0">
         <summary class="mn-card-h"><b>استهلاك اختبارات الطابعة</b>
@@ -7394,9 +7401,9 @@ const ProfitReport = {
     <div v-else-if="!d" class="ws-loading">جارٍ التحميل…</div>
     <template v-else>
       <div class="mr-kpis">
-        <div><span>مبيعات بتكلفة معروفة</span><b class="money">{{ money(d.sales_costed ?? d.sales) }}</b><small>{{ d.costed }} من {{ d.orders }} بونًا<template v-if="d.sales - (d.sales_costed ?? d.sales) > 0.005"> · خارج الحساب {{ num(Math.round(d.sales - d.sales_costed)) }} دج بلا تكلفة</template></small></div>
+        <div><span>مبيعات بتكلفة مسجّلة</span><b class="money">{{ money(d.sales_costed ?? d.sales) }}</b><small>{{ d.costed }} من {{ d.orders }} بونًا<template v-if="d.sales - (d.sales_costed ?? d.sales) > 0.005"> · خارج الحساب {{ num(Math.round(d.sales - d.sales_costed)) }} دج بلا تكلفة</template></small></div>
         <div><span>التكلفة</span><b class="money">{{ money(d.cost) }}</b><small>مواد {{ num(Math.round(d.parts.materials)) }} · مورد {{ num(Math.round(d.parts.supplier)) }} · حبر ≈ {{ num(Math.round(d.parts.ink)) }}</small></div>
-        <div><span>الربح (للبونات ذات التكلفة)</span><b class="money" :class="d.profit < 0 ? 'bad' : 'ok'">{{ money(d.profit) }}</b><small>هامش {{ d.margin !== null ? d.margin + '%' : '—' }} · الهدف {{ d.target }}%</small></div>
+        <div><span>الربح التقديري للبونات</span><b class="money" :class="d.profit < 0 ? 'bad' : 'ok'">{{ money(d.profit) }}</b><small>هامش {{ d.margin !== null ? d.margin + '%' : '—' }} · الهدف {{ d.target }}%</small></div>
         <div><span>تحت الهدف</span><b :class="{bad: d.under}">{{ d.under }} بونات</b><small>{{ d.under ? 'نقص الهامش ≈ ' + num(Math.round(d.lost)) + ' دج' : 'كل البونات فوق الهدف' }}</small></div></div>
       <div class="mr-grid mr-pf">
         <section class="mn-card mr-scroll"><div class="mn-card-h"><b>البونات</b><span class="muted">الأقل هامشًا أولًا</span><span class="spacer"></span>
@@ -7404,7 +7411,7 @@ const ProfitReport = {
           <table class="cl-table mr-t"><thead><tr><th>البون</th><th>العميل</th><th class="n">البيع</th><th class="n">التكلفة</th><th>التوزيع</th><th class="n">الربح</th><th class="n">الهامش</th></tr></thead>
             <tbody><tr v-for="r in rows" :key="r.order" :class="{sel: sel && sel.order === r.order}" tabindex="0" @click="sel = r" @keydown.enter="sel = r">
               <td><b>{{ r.title }}</b><span class="muted mr-sub">{{ date(r.date) }}</span></td><td>{{ r.customer }}</td><td class="n">{{ money(r.sale) }}</td>
-              <td class="n">{{ r.cost ? money(r.cost) : "—" }}<small v-if="r.stock_estimate != null" class="mr-sub">خامات متوقعة {{ money(r.stock_estimate) }}<template v-if="r.stock_actual != null"> · صُرف {{ money(r.stock_actual) }}</template></small></td>
+              <td class="n">{{ r.cost ? money(r.cost) : "—" }}<small v-if="r.stock_estimate != null" class="mr-sub">خامات متوقعة {{ money(r.stock_estimate) }}<template v-if="r.stock_actual != null"> · صُرف {{ money(r.stock_actual) }}</template></small><small v-if="r.stock_variance != null" class="mr-sub" :class="{bad:r.stock_variance>0}">{{ r.stock_variance > 0 ? 'فوق التقدير' : r.stock_variance < 0 ? 'دون التقدير' : 'مطابق للتقدير' }} {{ r.stock_variance ? money(Math.abs(r.stock_variance)) : '' }}</small></td>
               <td><span v-if="r.cost" class="mr-stack"><i v-for="p in PARTS" :key="p[0]" v-show="r.parts[p[0]] > 0" :style="{width: Math.min(100, r.parts[p[0]] / Math.max(r.sale, r.cost) * 100) + '%', background: p[2]}"></i></span><span v-else class="muted">لا تكلفة مسجّلة</span></td>
               <td class="n" :class="tone(r)">{{ r.profit !== null ? money(r.profit) : '—' }}</td>
               <td class="n"><span v-if="r.margin !== null" class="mr-mg" :class="tone(r)">{{ r.margin }}%</span><span v-else class="muted">—</span></td></tr>
@@ -7412,6 +7419,9 @@ const ProfitReport = {
           <div class="mr-legend"><span v-for="p in PARTS" :key="p[0]"><i :style="{background: p[2]}"></i>{{ p[1] }}</span></div></section>
         <section v-if="sel" class="mn-card"><div class="mn-card-h"><b>{{ sel.title }}</b><span class="muted">{{ sel.profit !== null && sel.profit < 0 ? 'لماذا خسارة؟' : 'التفصيل' }}</span></div>
           <div class="mr-br"><div class="r"><span>البيع</span><b>{{ money(sel.sale) }}</b></div>
+            <div v-if="sel.stock_estimate != null" class="r"><span>بعد الخامات المتوقعة</span><b>{{ money(sel.sale - sel.stock_estimate) }}</b></div>
+            <div v-if="sel.stock_actual != null" class="r"><span>بعد الخامات المصروفة</span><b>{{ money(sel.sale - sel.stock_actual) }}</b></div>
+            <small v-if="sel.stock_actual != null || sel.stock_estimate != null" class="muted">قبل الحبر والتشغيل وأي تكاليف أخرى غير مسجّلة في صرف المواد.</small>
             <div v-for="p in PARTS" v-show="sel.parts[p[0]] > 0" :key="p[0]" class="r"><span><i :style="{background: p[2]}"></i>{{ p[1] }}</span><span>{{ money(sel.parts[p[0]]) }}</span></div>
             <div class="r t"><span>الربح</span><span :class="tone(sel)">{{ sel.profit !== null ? money(sel.profit) + ' (' + sel.margin + '%)' : 'لا تكلفة مسجّلة' }}</span></div>
             <p v-if="sel.cost && sel.margin < d.target" class="muted" style="margin:10px 0 0">لبلوغ هامش {{ d.target }}% كان السعر الأدنى <b>{{ money(minPrice(sel)) }}</b>{{ sel.m2 ? ' (≈ ' + money(minPrice(sel) / sel.m2) + ' / م²)' : '' }}.</p>
@@ -8641,8 +8651,8 @@ const StockPage = {
       if (staleClosed(i)) return `≈ ${num(+(i.qty / c.pack_qty).toFixed(1))} ${word} · صحّح عدد المغلقة من «جرد»`;
       if (closed) parts.push(`${num(closed)} ${word} مغلقة`);
       if (hasOpenStock(i)) {
-        const length = w === "roll" && c.width ? ` (${num(Math.floor(left / c.width))} م طولًا)` : "";
-        parts.push(`المفتوحة ≈ ${qn(i, left)} ${stockUnitLabel(i.uom)}${length}`);
+        const length = w === "roll" && c.width ? ` (${num(left / c.width)} م طولًا)` : "";
+        parts.push(`المفتوحة ${c.roll_id || ""} ≈ ${qn(i, left)} ${stockUnitLabel(i.uom)}${length}`);
       }
       return parts.join(" · ");
     };
@@ -8739,10 +8749,15 @@ const StockPage = {
     };
     const cycleCalc = computed(() => { const c = closing.value; if (!c?.d) return null; const d = c.d;
       const extra = d.candidates.filter((x) => x.on).reduce((a, x) => a + (+x.qty || 0), 0), rec = d.used + extra, size = d.size || 0;
-      return { rec, waste: size - rec, pct: size ? ((size - rec) / size) * 100 : 0, cov: size ? Math.min(100, (rec / size) * 100) : 0 }; });
-    const confirmClose = async () => { const c = closing.value; if (!c?.d || c.busy) return; c.busy = true; c.err = null;
-      try { const r = await call("close_pack", { item_code: c.item.item_code, orders: JSON.stringify(c.d.candidates.filter((x) => x.on).map((x) => ({ order: x.order, qty: x.qty }))) }, true);
-        toast(`انتهت ${c.d.pack} — التالف ${qn(c.item, r.waste)} ${stockUnitLabel(c.item.uom)} · التغطية ${Math.round(r.coverage)}%`); closing.value = null; await load(); pick(c.item); }
+      const closed = Math.min(d.closed, Math.floor(d.balance / size + 1e-9));
+      const waste = +(d.balance - closed * size - extra).toFixed(6);
+      const complete = Math.abs(waste + rec - size) < 1e-6;
+      return { rec, waste, pct: size ? waste / size * 100 : 0, cov: size && complete ? Math.min(100, rec / size * 100) : 0 }; });
+    const confirmClose = async () => { const c = closing.value; if (!c?.d || c.busy || cycleCalc.value.waste < 0) return;
+      if (cycleCalc.value.waste > 0 && !(await ask("تأكيد تسوية الرصيد؟\nسيُخصم الفرق " + qn(c.item,cycleCalc.value.waste) + " " + stockUnitLabel(c.item.uom) + " من المخزون. إذا بقيت مادة صالحة، ألغِ الإغلاق."))) return;
+      c.busy = true; c.err = null;
+      try { const r = await call("close_pack", { item_code: c.item.item_code, expected_balance:c.d.balance, expected_closed:c.d.closed, expected_size:c.d.size, expected_roll:c.d.roll_id, orders: JSON.stringify(c.d.candidates.filter((x) => x.on).map((x) => ({ order: x.order, qty: x.qty }))) }, true);
+        toast(`انتهت ${c.d.pack} — فرق الجرد ${qn(c.item, r.waste)} ${stockUnitLabel(c.item.uom)} · التغطية ${Math.round(r.coverage)}%`); closing.value = null; await load(); pick(c.item); }
       catch (e) { c.err = e.message; } finally { if (closing.value) closing.value.busy = false; } };
     const _oldOpenPack = async (i) => { rowMenu.value = null;
       if (!(await ask(`فتحت ${packWord(i)} جديدة من «${i.item_name}»؟\nيعني أن السابقة انتهت. يبقى بعدها ${Math.max(0, (i.cfg.closed || 0) - 1)} ${packWord(i)} مغلقة.`))) return;
@@ -8755,7 +8770,7 @@ const StockPage = {
     const openLeft = (i) => Math.max(0, i.qty - closedOf(i) * (i.cfg?.pack_qty || 0));
     const hasOpenStock = (i) => openLeft(i) > 1e-6;
     const sealedStock = (i) => closedOf(i) > 0 && !hasOpenStock(i);
-    const staleClosed = (i) => i.cfg?.pack_qty > 0 && openLeft(i) > i.cfg.pack_qty + 1e-6;
+    const staleClosed = (i) => i.cfg?.pack_qty > 0 && (openLeft(i) > i.cfg.pack_qty + 1e-6 || (i.cfg.closed || 0) * i.cfg.pack_qty > i.qty + 1e-6);
     const openPct = (i) => Math.max(0, Math.min(100, i.cfg?.pack_qty ? (openLeft(i) / i.cfg.pack_qty) * 100 : 0));
     const bottlePress = reactive({}), fitting = ref(false);
     const fitBottle = async (i) => {
@@ -8796,7 +8811,7 @@ const StockPage = {
         len: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", len0: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", packs: item && c.pack_qty > 0 ? Math.floor(item.qty / c.pack_qty) : "", loose: item && c.pack_qty > 0 ? +(item.qty % c.pack_qty).toFixed(3) : "" };
       if (kind === "buy") loadSuppliers();
     };
-    const issueReasons = { order: "صرف لطلب", manual: "صرف يدوي", printer_test: "اختبار طابعة" };
+    const issueReasons = { order: issueLabels.production, printer_test: issueLabels.test, cleaning: issueLabels.cleaning, damage: issueLabels.damage, manual: issueLabels.manual };
     const issueReasonChanged = async (reason) => {
       const f = sheet.value;
       if (f.issueReason === reason) return;
@@ -8808,7 +8823,7 @@ const StockPage = {
         catch (e) { if (sheet.value === f && f.issueReason === reason) err.value = e.message; }
       }
     };
-    const issueLength = computed(() => sheet.value?.issueReason === "printer_test" && sheet.value.way === "roll");
+    const issueLength = computed(() => ["printer_test","cleaning","damage"].includes(sheet.value?.issueReason) && sheet.value.way === "roll");
     const issueQty = computed(() => {
       const amount = readAmount(sheet.value?.qty);
       return amount > 0 ? amount * (issueLength.value ? (sheet.value.item.cfg?.width || 0) : 1) : 0;
@@ -8821,6 +8836,11 @@ const StockPage = {
       const available = f.issueReason === "order" && Math.abs(left) < 1e-9 && c.closed ? c.pack_qty : left;
       if (issueQty.value <= available + 1e-9) return "";
       return `المتاح في لفّة واحدة ${num(available / c.width)} م طولي. قسّم الصرف أو افتح لفّة جديدة من المخزون.`;
+    });
+    const remainingRoll = computed(() => {
+      const f = sheet.value, c = f?.item?.cfg;
+      if (!issueLength.value || !c?.width || !c.pack_qty || rollWarning.value) return null;
+      return Math.max(0, (f.item.qty - (c.closed || 0) * c.pack_qty - issueQty.value) / c.width);
     });
     const canIssue = computed(() => {
       const f = sheet.value;
@@ -8911,6 +8931,7 @@ const StockPage = {
             : { item_code: code, qty: c.stockQty, rate: moneyValue(f.price), supplier: f.supplier, bill_no: f.bill }, true); }
         if (f.kind === "issue") await call("stock_issue", {
           item_code: code, note: f.note, sales_order: f.issueReason === "order" ? f.order : null,
+          reason: ["cleaning","damage"].includes(f.issueReason) ? f.issueReason : null,
           printer_test: f.issueReason === "printer_test" ? 1 : 0,
           ...(issueLength.value ? { test_length_m: readAmount(f.qty) } : { qty: issueQty.value }),
         }, true);
@@ -8940,7 +8961,7 @@ const StockPage = {
     const useInMontage = (item, anchor) => openMontage({
       label: item.item_name, back: "العودة إلى المخزون", input: { item_code: item.item_code },
     }, anchor);
-    return { ...details, dialog, keepDialogFocus, selectMaterial, useInMontage, moneyValue, setBillDebt, payBillTotal, billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueReasons, issueReasonChanged, issueLength, issueQty, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { ...details, dialog, keepDialogFocus, selectMaterial, useInMontage, moneyValue, setBillDebt, payBillTotal, billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -9034,8 +9055,9 @@ const StockPage = {
         <div v-if="!ledger" class="m stk-small">جارٍ التحميل…</div><div v-else-if="ledger.error" class="alert error operations-error" role="alert">{{ ledger.error }} <button type="button" class="cl-btn sm" @click="pick(selItem)">إعادة المحاولة</button></div>
         <table v-else class="cl-table stk-led"><thead><tr><th>التاريخ</th><th>الحركة</th><th class="n">الكمية</th><th class="n">الرصيد</th><th v-if="state.boot.role === 'manager'"><span class="sr-only">إجراء</span></th></tr></thead>
           <tbody><tr v-for="(m, k) in ledger.rows" :key="k"><td class="m">{{ date(m.posting_date) }}</td>
-            <td><span class="stk-tag" :class="MOVE_TAG[m.voucher_type]">{{ m.printer_test ? 'اختبار طابعة' : MOVE[m.voucher_type] || m.voucher_type }}</span>
-              <small v-if="m.test_length_m" class="m"> {{ num(m.test_length_m) }} م طولي</small>
+            <td><span class="stk-tag" :class="MOVE_TAG[m.voucher_type]">{{ m.printer_test ? 'اختبار طابعة' : issueLabels[m.issue_reason] || MOVE[m.voucher_type] || m.voucher_type }}</span>
+              <small v-if="m.roll_id" class="m"><bdi>{{ m.roll_id }}</bdi></small>
+              <small v-if="m.draw_length" class="m"> {{ num(m.draw_length) }} م طولي</small>
               <a v-if="m.order" class="cl-link" href="#" @click.prevent="go('/?card=' + encodeURIComponent(m.order))">{{ m.order_title }}</a><span v-else-if="m.note" class="m">{{ m.note }}</span></td>
             <td class="n" dir="ltr" :class="m.voucher_type === 'Stock Reconciliation' ? '' : m.actual_qty < 0 ? 'stk-minus' : 'stk-plus'">{{ (m.actual_qty < 0 ? '−' : '+') + qn(selItem, Math.abs(m.actual_qty)) }}</td><td class="n">{{ qn(selItem, m.qty_after_transaction) }}</td>
             <td v-if="state.boot.role === 'manager'"><button v-if="stockCorrectionKind(m.voucher_type)" type="button" class="cl-link" :aria-label="'تصحيح ' + m.voucher_no" @click="correctStock(m)">تصحيح</button></td></tr>
@@ -9082,14 +9104,14 @@ const StockPage = {
       <div v-if="closing.err" class="alert error">{{ closing.err }}</div>
       <div v-if="!closing.d && !closing.err" class="muted">جارٍ الحساب…</div>
       <template v-if="closing.d && cycleCalc">
-        <div class="stk-res"><div><span>استُهلك فعلًا</span><b>{{ qn(closing.item, closing.d.size) }} {{ stockUnitLabel(closing.item.uom) }}</b></div><div><span>خُصم على الطلبات</span><b>{{ qn(closing.item, cycleCalc.rec) }}</b></div>
-          <div v-if="cycleCalc.waste >= 0"><span>الفرق (تالف؟)</span><b :class="cycleCalc.pct > 10 ? 'bad' : 'ok'">{{ qn(closing.item, cycleCalc.waste) }} · {{ Math.round(cycleCalc.pct) }}%</b></div>
+        <div class="stk-res"><div><span>سعة العبوة</span><b>{{ qn(closing.item, closing.d.size) }} {{ stockUnitLabel(closing.item.uom) }}</b></div><div><span>صرف مسجّل ومحدّد</span><b>{{ qn(closing.item, cycleCalc.rec) }}</b></div>
+          <div v-if="cycleCalc.waste >= 0"><span>فرق سيُخصم عند الفتح</span><b :class="cycleCalc.pct > 10 ? 'bad' : 'ok'">{{ qn(closing.item, cycleCalc.waste) }} · {{ Math.round(cycleCalc.pct) }}%</b></div>
           <div v-else><span>خُصم أكثر من العبوة</span><b class="warn">{{ qn(closing.item, -cycleCalc.waste) }}</b><small class="m">راجع الكميات المخصومة: ربما خُصم طلب مرتين أو بكمية أكبر</small></div></div>
         <template v-if="closing.d.candidates.length"><b class="stk-q">طلبات طُبعت ولم تُخصم بعد؟ علّمها لتُحسب على هذه ال{{ closing.d.pack }}:</b>
-          <label v-for="x in closing.d.candidates" :key="x.order" class="stk-ord"><input type="checkbox" v-model="x.on"><span>{{ x.title }}</span><span class="spacer"></span><input class="input" inputmode="decimal" v-model="x.qty" :aria-label="'كمية ' + x.title"><em>{{ stockUnitLabel(closing.item.uom) }}</em></label></template>
+          <label v-for="x in closing.d.candidates" :key="x.order" class="stk-ord"><input type="checkbox" v-model="x.on"><span>{{ x.title }}</span><span class="spacer"></span><input class="input" inputmode="decimal" :value="x.qty" readonly :aria-label="'كمية ' + x.title"><em>{{ stockUnitLabel(closing.item.uom) }}</em></label></template>
         <p class="stk-cov">التغطية <b :class="cycleCalc.cov >= 70 ? 'ok' : 'bad'">{{ Math.round(cycleCalc.cov) }}% · {{ cycleCalc.cov >= 70 ? 'موثوقة' : 'غير موثوقة — لن تدخل في التكلفة الحقيقية' }}</b></p>
         <p v-if="!(closing.d.closed > 0)" class="alert warn">لا {{ closing.d.pack }} مغلقة مسجّلة. صحّح العدد من «جرد» أو سجّل شراءً أولًا.</p></template>
-      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="!closing.d || closing.busy || !(closing.d.closed > 0)">تأكيد — فتحت الجديدة</button><button type="button" class="cl-btn" @click="closing = null" :disabled="closing.busy">إلغاء</button></div>
+      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="!closing.d || closing.busy || cycleCalc.waste < 0 || !(closing.d.closed > 0)">تأكيد — فتحت الجديدة</button><button type="button" class="cl-btn" @click="closing = null" :disabled="closing.busy">إلغاء</button></div>
     </form></div>
     <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="stock-editor-title">
       <form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="submit">
@@ -9150,7 +9172,7 @@ const StockPage = {
           <div v-if="issueQty > 0" class="stk-calc" role="status">
             <template v-if="issueQty > sheet.item.qty + 1e-9">الكمية تتجاوز الرصيد المتوفر.</template>
             <template v-else-if="rollWarning">{{ rollWarning }}</template>
-            <template v-else>يُخصم <b>{{ num(issueQty) }} {{ unitWord }}</b> · يبقى في المخزون {{ num(Math.max(0, sheet.item.qty - issueQty)) }} {{ unitWord }}</template>
+            <template v-else>يُخصم <b>{{ num(issueQty) }} {{ unitWord }}</b> · يبقى في المخزون {{ num(Math.max(0, sheet.item.qty - issueQty)) }} {{ unitWord }}<template v-if="remainingRoll != null"> · المتبقي في اللفّة المفتوحة <b>{{ num(remainingRoll) }} م</b></template></template>
           </div>
           <div class="field"><label for="st-note">ملاحظة (اختيارية)</label><input id="st-note" class="input" v-model="sheet.note" maxlength="140" :disabled="busy" :placeholder="sheet.issueReason === 'printer_test' ? 'مثلًا: اسم الطابعة أو سبب الاختبار' : ''"></div>
         </template>

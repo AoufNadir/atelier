@@ -98,7 +98,7 @@ def material_cfg(raw):
 		"color": color if isinstance(color, str) and color.startswith("#") and len(color) in (4, 7) else "",
 		"kind": (v.get("kind") or "")[:40], "gsm": flt(v.get("gsm")), "size": (v.get("size") or "")[:30], "section": (v.get("section") or "")[:60],
 		"print_grade": " ".join(str(v.get("print_grade") or "").split())[:80],
-		"closed": cint(v.get("closed")), "opens": (v.get("opens") or [])[-12:] if isinstance(v.get("opens"), list) else []}
+		"roll_id": v.get("roll_id"), "closed": cint(v.get("closed")), "opens": (v.get("opens") or [])[-12:] if isinstance(v.get("opens"), list) else []}
 
 
 def open_roll_length(cfg, on_hand):
@@ -146,7 +146,7 @@ def _set_units(item_code, family=None, packs=None):
 		p = frappe.parse_json(packs)
 		if isinstance(p, dict):
 			old = material_cfg(frappe.db.get_value("Item", item_code, "atelier_packs"))
-			c = material_cfg(json.dumps({"print_grade": old["print_grade"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"]}))
+			c = material_cfg(json.dumps({"print_grade": old["print_grade"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"], "roll_id": old["roll_id"]}))
 			if family == "roll" and c["width"] > 0 and c["length"] > 0:
 				c["pack"], c["pack_qty"] = c["pack"] or "لفّة", round(c["width"] * c["length"], 9)
 			vals["atelier_packs"] = json.dumps(c, ensure_ascii=False)
@@ -309,9 +309,9 @@ def _cycle_start(item_code):
 	"""When the pack now finishing was opened, to the second: the end of the previous cycle, else the first move of the
 	material. A time, not a day: two reams finished the same day must not share their usage."""
 	last = frappe.db.get_value("Material Cycle", {"item": item_code}, "creation", order_by="creation desc") if _cycles_ok() else None
-	if not last:
-		opens = _cfg_of(item_code)["opens"]
-		last = (opens[-1].get("at") or opens[-1]["date"]) if opens else None
+	opens = _cfg_of(item_code)["opens"]
+	if opens:
+		last = max(str(last or ""), opens[-1].get("at") or opens[-1]["date"])
 	return str(last or frappe.db.get_value("Stock Ledger Entry", {"item_code": item_code, "is_cancelled": 0}, "creation", order_by="creation asc") or nowdate())
 
 
@@ -330,26 +330,6 @@ def _used_since(item_code, since):
 	return out, sum(entries.values())
 
 
-def _line_need(line, item_code, roll, waste):
-	"""What one order line would take from this material (area + waste for a roll; pieces ÷ per sheet + waste for paper)."""
-	from atelier.montage import actual_plan
-	from atelier.simple import units
-
-	plan = actual_plan(line) if roll else None
-	if plan and plan["input"]["item_code"] == item_code:
-		return plan.get("consumed_m2") or 0
-	u = next((x for x in units() if x["name"] == (line.get("atelier_unit") or "")), None)
-	calc = u["calc"] if u else "count"
-	if roll:
-		if calc != "area":
-			return 0
-		return flt(line.qty) * (0.0001 if u.get("scale") == "cm" else 1) * (1 + waste / 100)
-	if calc != "count" or (u and u["name"] in ("خدمة", "ساعة")):
-		return 0
-	per = max(1, flt(line.get("atelier_per_sheet")) or 1)
-	return math.ceil(round(flt(line.qty) / per * (1 + waste / 100), 6))
-
-
 @frappe.whitelist()
 def pack_cycle(item_code):
 	"""Before «انتهت اللفّة»: the cycle so far, and orders printed but not yet deducted that may belong to it."""
@@ -359,9 +339,10 @@ def pack_cycle(item_code):
 	since = _cycle_start(item.name)
 	by_order, used = _used_since(item.name, since)
 	roll = (_cfg_family(item.name) == "roll")
+	balance = _on_hand(item.name, store_for(api._company()))
 	cands = []
 	has_mat = frappe.db.has_column("Sales Order Item", "atelier_material")
-	for so in frappe.get_all("Sales Order", filters={"docstatus": ["<", 2], "creation": [">=", since], "status": ["not in", ["Closed", "Cancelled"]]},
+	for so in frappe.get_all("Sales Order", filters={"docstatus": 1, "creation": [">=", since], "status": ["not in", ["Closed", "Cancelled"]]},
 			fields=["name", "atelier_subject", "atelier_materials_done", "atelier_materials_resolution", *(["atelier_outsourced"] if frappe.db.has_column("Sales Order", "atelier_outsourced") else [])],
 			order_by="creation desc", limit=60):
 		if so.get("atelier_materials_resolution") or cint(so.get("atelier_materials_done")) or cint(so.get("atelier_outsourced")) or so.name in by_order:
@@ -375,12 +356,14 @@ def pack_cycle(item_code):
 		# A quantity or description alone does not authorize stock consumption.
 		lines = [l for l in lines if l.get("atelier_material") == item.name
 			or any(x.get("item_code") == item.name for x in _recipe(l.item_code))]
-		need = sum(_line_need(l, item.name, roll, c["waste"]) for l in lines)
-		if need > 0:
-			mine = any((l.get("atelier_material") or "") == item.name for l in lines)
-			cands.append({"order": so.name, "title": so.atelier_subject or so.name, "qty": round(need, 3), "checked": 1 if mine else 0})
+		if not lines:
+			continue
+		rows = _order_materials(frappe.get_doc("Sales Order", so.name))["rows"]
+		if rows and all(r["item_code"] == item.name and not r.get("plan_invalid") for r in rows):
+			cands.append({"order": so.name, "title": so.atelier_subject or so.name,
+				"qty": round(sum(r["need"] for r in rows), 6), "checked": 0})
 	titles = {o.name: o.atelier_subject or o.name for o in frappe.get_all("Sales Order", filters={"name": ["in", [k for k in by_order if k] or [""]]}, fields=["name", "atelier_subject"])}
-	return {"pack": c["pack"] or ("لفّة" if roll else "رزمة"), "size": c["pack_qty"], "uom": item.stock_uom, "since": str(since)[:10], "used": round(used, 3),
+	return {"balance": balance, "roll_id": c["roll_id"], "pack": c["pack"] or ("لفّة" if roll else "رزمة"), "size": c["pack_qty"], "uom": item.stock_uom, "since": str(since)[:10], "used": round(used, 3),
 		"done": [{"order": k, "title": titles.get(k, "صرف يدوي" if not k else k), "qty": round(v, 3)} for k, v in by_order.items()], "candidates": cands[:30], "closed": c["closed"]}
 
 
@@ -404,27 +387,47 @@ def _pack_manager():
 
 
 @frappe.whitelist(methods=["POST"])
-def close_pack(item_code, orders=None):
-	"""«انتهت اللفّة / الرزمة»: deduct the orders the user ticked, then close the cycle (open_pack) and keep it for the reports."""
+def close_pack(item_code, orders=None, expected_balance=None, expected_closed=None, expected_roll=None, expected_size=None):
+	"""Confirm only complete, single-material orders against the reviewed pack."""
 	_pack_manager()
 	_need("Stock Entry")
 	item = _material(item_code)
+	selected = frappe.parse_json(orders) or []
+	if not isinstance(selected, list) or any(not isinstance(r, dict) or not r.get("order") for r in selected):
+		frappe.throw(_("راجع الطلبات المحددة."))
+	names = sorted({r["order"] for r in selected})
+	if len(names) != len(selected):
+		frappe.throw(_("طلب مكرر."))
+	for name in names:
+		api.lock_order(name)
+	cfg = _cfg_of(item.name, lock=True)
+	balance = _on_hand(item.name, store_for(api._company()), lock=True)
+	if expected_balance is not None and (abs(api._amount(expected_balance) - balance) > 1e-8
+		or (expected_size is not None and api._amount(expected_size) != cfg["pack_qty"])
+		or cint(expected_closed) != cfg["closed"] or (expected_roll or "") != (cfg["roll_id"] or "")):
+		frappe.throw(_("تغيّر الرصيد أو العبوة. أعد فتح النافذة وراجع الفرق."))
 	since = _cycle_start(item.name)
-	for o in frappe.parse_json(orders) or []:
-		q = flt(o.get("qty"))
-		if o.get("order") and q > 0:
-			stock_issue(item.name, min(q, _on_hand(item.name, store_for(api._company()))), o["order"], _("مواد طلب {0}").format(o["order"]))
-			frappe.db.set_value("Sales Order", o["order"], "atelier_materials_done", 1)
+	if selected:
+		candidates = {r["order"]: r["qty"] for r in pack_cycle(item.name)["candidates"]}
+		for o in selected:
+			if o["order"] not in candidates or api._amount(o.get("qty")) != candidates[o["order"]]:
+				frappe.throw(_("راجع كمية الطلب وصرف جميع مواده من البون."))
+		if sum(candidates[n] for n in names) > balance - cfg["closed"] * cfg["pack_qty"] + 1e-8:
+			frappe.throw(_("لا تكفي العبوة المفتوحة لجميع الطلبات."))
+		for name in names:
+			rows = order_materials(name)["rows"]
+			issue_order_materials(name, [{**r, "qty": r["need"]} for r in rows])
 	by_order, used = _used_since(item.name, since)
 	rate = flt(frappe.db.get_value("Bin", {"item_code": item.name, "warehouse": store_for(api._company())}, "valuation_rate"))
 	res = open_pack(item.name)
 	size = flt(res.get("size")) or _cfg_of(item.name)["pack_qty"]
-	if _cycles_ok():
+	coverage = min(100, round(used / size * 100, 1)) if size and abs(size - used - res["gap"]) < 1e-6 else 0
+	if _cycles_ok() and (used or res["gap"]):
 		frappe.get_doc({"doctype": "Material Cycle", "item": item.name, "item_name": frappe.db.get_value("Item", item.name, "item_name"),
 			"opened_on": str(since)[:10], "closed_on": nowdate(), "size": size, "uom": item.stock_uom, "cost": round(size * rate, 2),
-			"recorded": round(used, 4), "gap": round(size - used, 4), "coverage": min(100, round(used / size * 100, 1)) if size else 0,
+			"recorded": round(used, 4), "gap": res["gap"], "coverage": coverage,
 			"orders": json.dumps([{"order": k, "qty": round(v, 3)} for k, v in by_order.items()], ensure_ascii=False)}).insert(ignore_permissions=True)
-	return {**res, "used": round(used, 3), "waste": round(size - used, 3), "coverage": min(100, round(used / size * 100, 1)) if size else 0}
+	return {**res, "used": round(used, 3), "waste": res["gap"], "coverage": coverage}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -442,6 +445,8 @@ def open_pack(item_code):
 		frappe.throw(_("لا توجد {0} مغلقة مسجّلة. سجّل الشراء أولًا، أو صحّح عدد المغلقة من «جرد».").format(c["pack"] or "لفّة"))
 	store = store_for(api._company())
 	before = _on_hand(item.name, store, lock=True)
+	if _cfg_family(item.name) == "roll" and open_roll_length(c, before) is None:
+		frappe.throw(_("تعذّر تحديد اللفّة المفتوحة. راجع الجرد وعدد اللفّات المغلقة."))
 	# unopened packs as recorded, but never more than the stock can hold: when every pack is still counted as closed,
 	# the one being finished was one of them (a full-pack opening stock, or a count never corrected)
 	closed = min(c["closed"], int(math.floor(before / size + 1e-9)))
@@ -452,41 +457,46 @@ def open_pack(item_code):
 	actual = closed * size
 	gap = round(before - actual, 9)  # ≥ 0: the part of the finished pack that no order recorded (waste or unrecorded use)
 	if abs(gap) > 1e-9:
-		stock_count(item.name, actual)
+		stock_count(item.name, actual, closed_packs=c["closed"])
+	if _cfg_family(item.name) == "roll":
+		c["roll_id"] = frappe.generate_hash(length=12).upper()
 	c["opens"] = (c["opens"] + [{"date": nowdate(), "at": str(frappe.utils.now_datetime()), "gap": gap, "size": size}])[-12:]
 	_save_cfg(item.name, c)
 	return {"gap": gap, "closed": c["closed"], "stock": actual, "pack": c["pack"] or "لفّة", "size": size}
 
 
 @frappe.whitelist(methods=["POST"])
-def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, ink_press=None):
+def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, ink_press=None, reason=None):
+	if reason not in (None, "", "cleaning", "damage") or (reason and (sales_order or ink_press or cint(printer_test))):
+		frappe.throw(_("اختر سبب صرف واحدًا فقط."))
 	if ink_press:
 		from atelier.studio_production import presses
 		if (sales_order or cint(printer_test) or api._amount(qty) != 1 or _cfg_family(item_code) != "bottle"
 				or not any(p["id"] == ink_press and not p.get("archived") for p in presses(api._company()))):
 			frappe.throw(_("راجع الماكينة وقارورة الحبر."))
 		note = _("تركيب قارورة")
-	return _stock_issue(item_code, qty, sales_order, note, printer_test, test_length_m, ink_press)
+	return _stock_issue(item_code, qty, sales_order, note, printer_test, test_length_m, ink_press, reason=reason)
 
 
-def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, press=None, area=0):
+def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, press=None, area=0, reason=None):
 	"""Material used up. With an order, its cost lands on that order's project."""
 	_need("Stock Entry")
 	item = _material(item_code)
 	test = bool(cint(printer_test))
 	test_fields = {}
+	if not frappe.db.has_column("Stock Entry", "atelier_issue_reason"):
+		frappe.throw(_("رحّل قاعدة البيانات قبل صرف المواد."))
+	test_fields["atelier_issue_reason"] = reason or ("test" if test else "production" if sales_order else "ink" if press else "manual")
 	if press:
 		if not frappe.db.has_column("Stock Entry", "atelier_ink_press"):
 			frappe.throw(_("رحّل قاعدة البيانات قبل تسجيل استهلاك الحبر."))
 		test_fields.update(atelier_ink_press=press, atelier_printed_area=area)
 	area_units = ("م²", "m²", "m2")
 	cfg = _cfg_of(item.name, lock=True) if item.stock_uom in area_units else None
-	if test:
+	if test or reason in ("cleaning", "damage"):
 		if sales_order:
 			frappe.throw(_("سجّل اختبار الطابعة دون ربطه بطلب."))
-		if not frappe.db.has_column("Stock Entry", "atelier_printer_test"):
-			frappe.throw(_("رحّل قاعدة البيانات قبل تسجيل اختبارات الطابعة."))
-		test_fields["atelier_printer_test"] = 1
+		test_fields["atelier_printer_test"] = int(test)
 		family = _cfg_family(item.name)
 		if family == "roll" or (not family and item.stock_uom in area_units):
 			width = cfg["width"] if cfg else 0
@@ -494,11 +504,11 @@ def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=
 				frappe.throw(_("اضبط عرض اللفّة ووحدة المتر المربع في بيانات المادة أولًا."))
 			length = _quantity(test_length_m)
 			if not math.isfinite(length):
-				frappe.throw(_("طول الاختبار غير صالح."))
+				frappe.throw(_("طول السحب غير صالح."))
 			test_fields["atelier_test_length_m"] = length
 			qty = width * length
 		elif test_length_m is not None:
-			frappe.throw(_("أدخل كمية الاختبار بوحدة هذه المادة."))
+			frappe.throw(_("أدخل الكمية بوحدة هذه المادة."))
 	qty = _quantity(qty)
 	if not math.isfinite(qty):
 		frappe.throw(_("كمية غير صالحة."))
@@ -507,7 +517,7 @@ def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=
 	on_hand = _on_hand(item.name, store, lock=True)
 	if qty - on_hand > 1e-9:
 		frappe.throw(_("الكمية المتوفرة {0} فقط").format(on_hand))
-	open_first = False
+	open_first = new_id = False
 	if cfg and cfg["pack_qty"] > 0 and cfg["width"] > 0:
 		active = open_roll_length(cfg, on_hand)
 		if active is None:
@@ -517,6 +527,10 @@ def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=
 		available = cfg["pack_qty"] if open_first else on_hand - cfg["closed"] * cfg["pack_qty"]
 		if qty > available + 1e-9:
 			frappe.throw(_("المتاح في لفّة واحدة {0} م طولي. قسّم الصرف أو افتح لفّة جديدة من المخزون.").format(round(available / cfg["width"], 6)))
+		new_id = not cfg["roll_id"]
+		if open_first or new_id:
+			cfg["roll_id"] = frappe.generate_hash(length=12).upper()
+		test_fields["atelier_roll_id"] = cfg["roll_id"]
 	project = frappe.db.get_value("Sales Order", sales_order, "project") if sales_order else None
 	entry = frappe.get_doc({"doctype": "Stock Entry", "stock_entry_type": "Material Issue", "company": company, "project": project,
 		"remarks": (note or "").strip()[:140] or sales_order, "from_warehouse": store,
@@ -528,8 +542,10 @@ def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=
 	_check_quantity_precision(row, "transfer_qty", on_hand - qty)
 	entry.insert()
 	entry.submit()
-	if open_first:
-		cfg["closed"] -= 1
+	if test_fields.get("atelier_roll_id") and (open_first or new_id):
+		if open_first:
+			cfg["closed"] -= 1
+			cfg["opens"] = (cfg["opens"] + [{"at": str(entry.creation), "date": str(entry.posting_date), "size": cfg["pack_qty"], "gap": 0}])[-12:]
 		_save_cfg(item.name, cfg)
 	return entry.name
 
@@ -582,6 +598,10 @@ def custom_fields():
 			{"fieldname": "atelier_family", "label": "عائلة الوحدة", "fieldtype": "Data", "hidden": 1, "insert_after": "atelier_recipe", "module": "Atelier"},
 			{"fieldname": "atelier_packs", "label": "وحدات الشراء", "fieldtype": "Long Text", "hidden": 1, "insert_after": "atelier_family", "module": "Atelier"}],
 		"Stock Entry": [
+			{"fieldname": "atelier_issue_reason", "label": "سبب الصرف", "fieldtype": "Data", "hidden": 1, "no_copy": 1,
+				"insert_after": "remarks", "module": "Atelier"},
+			{"fieldname": "atelier_roll_id", "label": "معرّف اللفّة", "fieldtype": "Data", "hidden": 1, "no_copy": 1,
+				"insert_after": "atelier_issue_reason", "module": "Atelier"},
 			{"fieldname": "atelier_ink_press", "label": "ماكينة الحبر", "fieldtype": "Data", "hidden": 1, "no_copy": 1,
 				"insert_after": "remarks", "module": "Atelier"},
 			{"fieldname": "atelier_printed_area", "label": "المساحة المطبوعة", "fieldtype": "Float", "precision": "9",
@@ -652,6 +672,8 @@ def material_ledger(item_code, limit=60):
 		order_by="posting_date desc, posting_time desc, creation desc", limit=cint(limit) or 60)
 	entries = [r.voucher_no for r in rows if r.voucher_type == "Stock Entry"] or [""]
 	entry_fields = ["atelier_printer_test", "atelier_test_length_m"] if frappe.db.has_column("Stock Entry", "atelier_printer_test") else []
+	if frappe.db.has_column("Stock Entry", "atelier_issue_reason"):
+		entry_fields += ["atelier_issue_reason", "atelier_roll_id"]
 	info = {e.name: e for e in frappe.get_all("Stock Entry", filters={"name": ["in", entries]}, fields=["name", "project", "remarks", *entry_fields])}
 	orders = {o.project: o for o in frappe.get_all("Sales Order", filters={"project": ["in", [e.project for e in info.values() if e.project] or [""]]}, fields=["name", "project", "atelier_subject"])}
 	bills = [r.voucher_no for r in rows if r.voucher_type == "Purchase Invoice"] or [""]
@@ -666,6 +688,9 @@ def material_ledger(item_code, limit=60):
 		so = orders.get(e.project) if e and e.project else None
 		r.order, r.order_title = (so.name, so.atelier_subject or so.name) if so else (None, None)
 		r.note = (e.remarks if e and not so else None) or sup.get(r.voucher_no)
+		if e:
+			r.issue_reason, r.roll_id = e.get("atelier_issue_reason"), e.get("atelier_roll_id")
+			r.draw_length = flt(e.get("atelier_test_length_m")) or None
 		if e and e.get("atelier_printer_test"):
 			r.printer_test = True
 			r.test_length_m = flt(e.atelier_test_length_m) or None
@@ -986,6 +1011,7 @@ def issue_order_materials(order, rows):
 		from atelier import montage
 
 		prints = {}
+		roles = {"stock:" + line.name: line.atelier_stock_role for line in so.items if line.get("atelier_stock_role")}
 		for line in so.items:
 			plan = montage.actual_plan(line) or {}
 			setup = plan.get("execution") or {}
@@ -996,7 +1022,7 @@ def issue_order_materials(order, rows):
 			if r.get("item_code") and flt(r.get("qty")) > 0:
 				press, area = prints.get(r.get("plan_ref"), (None, 0))
 				issued.append(_stock_issue(r["item_code"], r["qty"], order, _("مواد طلب {0}").format(order),
-					press=press, area=area))
+					press=press, area=area, reason=roles.get(r.get("plan_ref"))))
 		if not issued:
 			frappe.throw(_("اختر مادة وكمية للصرف."))
 		so.db_set("atelier_materials_done", 1)
@@ -1073,9 +1099,14 @@ def materials_report(period="month", start=None, end=None):
 	company = api._company()
 	store = store_for(company)
 	fam = ["atelier_family"] if _has("atelier_family") else []
-	items = frappe.get_all("Item", filters={"disabled": 0, "is_stock_item": 1}, fields=["name", "item_name", "stock_uom", "safety_stock", "atelier_packs", *fam])
-	used = {r[0]: (-flt(r[1]), -flt(r[2])) for r in frappe.db.sql("""select item_code, sum(actual_qty), sum(stock_value_difference) from `tabStock Ledger Entry`
-		where is_cancelled=0 and voucher_type='Stock Entry' and actual_qty<0 and posting_date between %s and %s group by item_code""", (a, b))}
+	breakdown = _issue_breakdown(company, a, b)
+	used = {}
+	for r in breakdown:
+		qty, value = used.get(r.item_code, (0, 0))
+		used[r.item_code] = (qty + flt(r.qty), value + flt(r.amount))
+	items = frappe.get_all("Item", filters={"is_stock_item": 1},
+		or_filters=[["disabled", "=", 0], ["name", "in", list(used) or [""]]],
+		fields=["name", "item_name", "stock_uom", "safety_stock", "atelier_packs", *fam])
 	cyc = {}
 	if _cycles_ok():
 		for c in frappe.get_all("Material Cycle", filters={"closed_on": ["between", [a, b]]}, fields=["item", "size", "cost", "recorded", "gap", "coverage"]):
@@ -1112,12 +1143,31 @@ def materials_report(period="month", start=None, end=None):
 	rows.sort(key=lambda r: (-r["waste_value"], -r["used_value"]))
 	tests = _printer_test_totals(company, a, b)
 	return {"from": str(a), "to": str(b), "rows": rows,
+		"issue_breakdown": breakdown,
 		"printer_tests": {"rows": tests, "count": sum(r["test_count"] for r in tests),
 			"length_m": round(sum(flt(r["length_m"]) for r in tests), 6),
 			"value": round(sum(flt(r["value"]) for r in tests), 2)},
-		"used_value": round(sum(r["used_value"] for r in rows), 2), "waste_value": round(sum(r["waste_value"] for r in rows), 2), "weak_value": round(sum(r["weak_value"] for r in rows), 2),
+		"used_value": round(sum(flt(r.amount) for r in breakdown), 2), "waste_value": round(sum(r["waste_value"] for r in rows), 2), "weak_value": round(sum(r["weak_value"] for r in rows), 2),
 		"cycles": sum(r["cycles"] for r in rows), "good": sum(r["good"] for r in rows), "stock_value": round(sum(r["stock_value"] for r in rows), 2),
 		"low": sum(1 for r in rows if r["low"]), "ink_models": models}
+
+
+def _issue_breakdown(company, start, end):
+	if not frappe.db.has_column("Stock Entry", "atelier_issue_reason"):
+		frappe.throw(_("رحّل قاعدة البيانات قبل عرض تقرير الصرف."))
+	return frappe.db.sql("""select coalesce(nullif(se.atelier_issue_reason,''), case
+			when se.atelier_printer_test=1 then 'test' when coalesce(se.project,'')<>'' then 'production'
+			when coalesce(se.atelier_ink_press,'')<>'' then 'ink' else 'unknown' end) as reason,
+			i.name as item_code, i.item_name, i.stock_uom as uom, se.atelier_roll_id as roll_id,
+			sum(-sle.actual_qty) as qty, sum(-sle.stock_value_difference) as amount,
+			count(distinct se.name) as moves
+		from `tabStock Ledger Entry` sle join `tabStock Entry` se on se.name=sle.voucher_no
+		join `tabItem` i on i.name=sle.item_code
+		where sle.voucher_type='Stock Entry' and sle.is_cancelled=0 and sle.actual_qty<0
+			and se.docstatus=1 and se.stock_entry_type='Material Issue' and se.company=%s
+			and sle.posting_date between %s and %s
+		group by reason, i.name, i.item_name, i.stock_uom, se.atelier_roll_id
+		order by i.item_name, roll_id, reason""", (company, start, end), as_dict=True)
 
 
 def _printer_test_totals(company, start, end):
@@ -1285,6 +1335,8 @@ def profit_report(period="month", start=None, end=None):
 		sale = flt(s.net_total)
 		rows.append({"order": s.name, "title": s.atelier_subject or s.name, "customer": s.customer_name, "date": str(s.transaction_date), "sale": sale,
 			"stock_estimate": flt(s.atelier_expected_stock) if s.atelier_expected_stock else None,
+			"stock_variance": round(actual_stock[s.name] - flt(s.atelier_expected_stock), 2)
+				if s.atelier_expected_stock and s.name in actual_stock else None,
 			"stock_actual": round(actual_stock[s.name], 2) if s.name in actual_stock else None,
 			"cost": round(cost, 2), "parts": parts, "m2": round(m2.get(s.name, 0), 3), "profit": round(sale - cost, 2) if cost else None,
 			"margin": round((sale - cost) / sale * 100, 1) if cost else None})

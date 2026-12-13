@@ -92,6 +92,21 @@ const fixture = {
       assert.match(await sheet.locator(".issue-total").innerText(),/28[.,]8/);
       await sheet.getByRole("button",{name:"لاحقًا"}).click();
     }
+    fixture.stock.items = [{item_code:"ROLL",item_name:"Vinyl",family:"roll",qty:63.6,uom:"م²",
+      cfg:{width:1.06,length:50,pack_qty:53,closed:1,roll_id:"QA123"}}];
+    await page.reload();
+    await page.locator('tr:has([data-item="ROLL"]) .stk-act').first().click();
+    const dialog = page.locator(".operations-dialog");
+    for (const name of ["تنظيف","تلف","اختبار طابعة"]) {
+      await dialog.getByRole("button",{name,exact:true}).click();
+      await dialog.locator("#st-qty").fill("2.05");
+      assert.match(await dialog.locator(".stk-calc").innerText(),/2[.,]173/);
+      assert.match(await dialog.locator(".stk-calc").innerText(),/7[.,]95/);
+      assert.ok(await dialog.locator("button[type=submit]").isEnabled());
+      await dialog.locator("#st-qty").fill("11");
+      assert.ok(await dialog.locator("button[type=submit]").isDisabled());
+    }
+    await dialog.getByRole("button",{name:"إلغاء"}).click();
     fixture.services_overview = {items:[],target:40,stock_prices:{overhead:30,rows:[{
       printing:true,item_code:"Roll",item_name:"Autocollant",uom:"م²",available:53,
       waste:10,stock:110,ink:10,cost:156,suggested:260,missing:[]
