@@ -3379,7 +3379,7 @@ body { font-size: var(--fs-body); }
 .od aside .od-k-statuses .od-o2,.od aside .od-k-labels .od-o2{min-height:30px;border-radius:4px}
 .od aside .od-k-statuses .od-o2b,.od aside .od-k-labels .od-o2b{height:30px}
 .od aside .od-tagbar{padding:0;margin-top:8px}
-.od aside .od-card+.od-card{margin-top:16px;padding-top:14px}
+.od aside .od-card+.od-card{margin-top:0}
 .od aside .od-person .bd-av{width:24px!important;height:24px!important;min-width:24px;font-size:12px!important}
 .od aside .od-card:has(.od-person) .od-pad{gap:0!important}
 .od aside .od-o2 .lp-ed{display:none}
@@ -7182,7 +7182,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .stock-title small,.stock-status,.line-options {font-size:13px;color:var(--ink-2)}
 .stock-title small {margin-inline-end:10px}
 .stock-unit {display:flex;align-items:center;min-height:40px}
-.stock-status,.line-options,.stock-find>div:first-child {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.stock-status,.line-options,.stock-find header,.stock-find .picker-search {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .stock-status,.line-options {margin-top:8px}
 .line-options details {margin-inline-start:auto;text-align:end}
 .line-options summary {cursor:pointer;list-style:none;padding-inline:8px}
@@ -7204,4 +7204,60 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   .shell .sidebar.sb2 { width: 196px; overflow-y: auto; }
   .shell .sidebar.sb2 kbd { display: none; }
   .shell .main { min-width: 560px; }
+}
+
+/* Desktop document editor: a consistent reading column for amounts and grouped controls. */
+.od:is(.od-new,.od-edit) .od-card,
+.shell :is(.workspace-page .mn-card,.workspace-page .catalog-detail,.dialog-surface,.od-new,.od-edit) {border-radius:0!important}
+.od.od-new {width:min(1260px,100%);border-radius:0}
+.od.od-new .od-hd {padding-block:10px}
+.od.od-new .od-side > .od-card {margin:0}
+.od .line-heading .od-addb {margin-inline-start:auto;display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--primary)}
+.od .line-heading .od-addb:hover {text-decoration:underline}
+.od:is(.od-new,.od-edit) .od-lines .lb-list .lb {padding-block:10px}
+.od .od-lines .lb-list .lb:focus-within .lb-no {color:white;background:var(--primary)}
+.od .lb .lb-del {width:32px;height:32px}
+.od .lb .lb-del:hover {color:var(--danger);background:var(--danger-weak)}
+.od .lb .lb-f input.num {direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
+.od .od-side .r3-sl,.od .od-side .r3-tot,.quote-cost-lines dd {font-variant-numeric:tabular-nums}
+.od .od-side .r3-sl b {white-space:nowrap}
+.od .quote-cost .profit-line {border-top:1px solid var(--line);padding-block-start:8px}
+.od .quote-cost .profit-line.ok b {color:var(--success)}
+.od .quote-cost .profit-line.bad b {color:var(--danger)}
+.od .quote-cost .cost-breakdown {margin-top:0;border-top:1px solid var(--line);padding-block:0}
+.od .quote-cost .cost-breakdown summary {padding:7px 0;color:var(--primary);cursor:pointer;font-weight:600}
+.od .quote-cost .cost-breakdown[open] {padding-bottom:6px}
+.od .quote-cost .cost-breakdown[open] summary {color:var(--ink)}
+.od .quote-cost .use-suggested {justify-content:center;background:var(--primary-weak);color:var(--primary)}
+.od .quote-cost .quote-inputs input {min-width:0;text-align:center}
+.od .stock-find {margin:0;border-inline-start:3px solid var(--primary);background:var(--workspace-tint)}
+.stock-find header {justify-content:space-between;margin-bottom:8px;overflow-wrap:anywhere}
+.stock-find header b {flex:1;min-width:0}
+.stock-find .picker-search label {display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.stock-find .stock-hits {background:var(--surface);margin-top:8px;max-height:min(28vh,260px)}
+.stock-find .stock-hits button:focus-visible {outline-offset:-2px;background:var(--primary-weak)}
+.stock-find .stock-hits button span {min-width:0;overflow-wrap:anywhere}
+.stock-find .stock-hits button span small {color:var(--ink-2);margin-inline-start:6px;white-space:normal}
+.stock-find footer {padding-block-start:6px;font-size:var(--fs-cap)}
+.stock-montage-actions,.stock-results {flex-wrap:wrap}
+.stock-workspace .stock-results button {font-size:var(--fs-cap)}
+@media screen and (min-width:1100px) and (max-height:850px) {
+  .od-new-ov {padding:12px}
+  .od.od-new {max-height:calc(100dvh / var(--zoom,1) - 24px)}
+  .od.od-new .od-bd {padding-block:10px}
+  .od.od-new .od-side,.od.od-new .od-main {gap:10px}
+  .od.od-new .od-card {padding:10px 12px!important}
+  .od.od-new .od-side .od-pad {gap:5px}
+}
+/* Keep form actions and numeric columns readable at laptop heights. */
+.shell .dialog-surface .sh-foot.btn-row {flex-wrap:wrap;row-gap:8px}
+.shell .dialog-surface :is(.sh-head,.sh-foot) {padding-block:12px}
+.shell .dialog-surface .sh-head {border-bottom:1px solid var(--workspace-line)}
+.shell .dialog-surface .sh-foot {border-top:1px solid var(--workspace-line)}
+.shell .workspace-page .cl-table :is(.n,.money) {font-variant-numeric:tabular-nums}
+.shell .workspace-page .cl-table tbody tr:focus-within {background:var(--primary-weak)}
+.shell .workspace-page .cl-table .catalog-item:focus-visible {outline-offset:-2px}
+@media screen and (min-width:1024px) and (max-height:850px) {
+  .shell .dialog-surface {--pay-gap:16px;--pay-control:40px;--pay-inset:18px}
+  .shell .dialog-surface :is(.sh-head,.sh-foot) {padding-block:9px}
 }

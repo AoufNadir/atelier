@@ -1,0 +1,77 @@
+// Run with Playwright installed. No site, login or ledger changes are needed.
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const assets = "/assets/atelier/atelier/";
+const root = path.resolve(__dirname, "../../atelier/public/atelier");
+const fixture = {
+  boot: {role:"manager", can:{order:true, finance:true, montage:true, stock:true},
+    lists:{}, team:[], units:[{name:"م²", calc:"area"}], modes:[]},
+  stock: {items:[{item_code:"ABC99", item_name:"Œillet 12 mm", cfg:{}, qty:500, uom:"قطعة"}],
+    can_issue:true, can_value:true, can_buy:true},
+  sales_offer_cost: {ink_pending:false, overhead:30, margin:40, missing:[],
+    materials:[{name:"Œillet", item_code:"ABC99", unit_cost:3.6, qty:1, uom:"قطعة", amount:3.6}]},
+  material_ledger: {rows:[], cycles:[], month_used:0, daily:0}
+};
+
+(async () => {
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  try {
+    const page = await browser.newPage({serviceWorkers:"block"});
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    page.setDefaultTimeout(6000);
+    await page.route("**/*", route => {
+      const {pathname} = new URL(route.request().url());
+      if (pathname.startsWith(assets)) {
+        return route.fulfill({path:path.join(root, pathname.slice(assets.length))});
+      }
+      if (pathname.startsWith("/api/method/atelier.api.")) {
+        return route.fulfill({json:{message:fixture[pathname.split(".").at(-1)] ?? []}});
+      }
+      if (pathname !== "/atelier/stock") return route.abort();
+      return route.fulfill({contentType:"text/html; charset=utf-8", body:
+        `<!doctype html><html dir="rtl" lang="ar"><link href="${assets}app.css" rel="stylesheet">
+          <div id="app"></div><script>window.csrf_token="test"</script>
+          <script type="module" src="${assets}app.js"></script></html>`});
+    });
+    const base = "https://nasaq.test";
+    for (const [width,height] of [[1280,720],[1366,768],[1440,900],[1920,1080],[960,760]]) {
+      await page.setViewportSize({width,height});
+      await page.goto(base+'/atelier/stock');
+      await page.locator('.sidebar .sb3-new').waitFor();
+      assert.equal(await page.locator('.bottom-nav,.mobile-sections').count(),0);
+      await page.locator('.sidebar .sb2-search').click();
+      await page.locator('.pal-box').waitFor();
+      await page.locator('.pal-box [aria-label="إغلاق البحث"]').click();
+      const stock=page.locator('.stock-search-row input');
+      await stock.fill("abc99");
+      await page.locator('[data-item="ABC99"]').first().click();
+      await page.getByRole("button",{name:"بيع مباشر"}).click();
+      await page.locator(".use-suggested").click();
+      assert.equal(await page.locator('.lb input[data-amount]').inputValue(),"7.8");
+      await page.locator('.quote-switch button').last().click();
+      await page.locator('.line-heading button').click();
+      const q=page.locator("#stock-find");
+      await q.fill("12 oeil");
+      await q.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await page.locator('.lb').nth(1).waitFor();
+      assert.ok(await page.locator(".lb").nth(1).locator("[data-qty]").evaluate(e=>e===document.activeElement));
+      await page.locator(".pricing-controls summary").click();
+      await page.locator("#quote-margin").fill("25");
+      assert.equal(await page.locator(".lb input[data-amount]").first().inputValue(),"7.8");
+      await page.locator(".line-heading button").click();
+      await q.press("Escape");
+      assert.equal(await q.count(),0);
+      await page.locator('.od-new').waitFor();
+      const metrics = await page.evaluate(()=>[document.body.scrollWidth,innerWidth,document.querySelector('.sidebar').offsetWidth,document.querySelector('.od-new').offsetWidth]);
+      assert.equal(metrics[0],width); assert.ok(metrics[2] > 0 && metrics[3] <= width);
+    }
+    assert.deepEqual(errors, []);
+    console.log("Desktop stock, order and quotation checks passed");
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
