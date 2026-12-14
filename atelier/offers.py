@@ -287,7 +287,14 @@ def sales_offer_cost(lines, customer_type=None):
 			"purchase_date": str(purchase.posting_date) if purchase and not valuation else None,
 			"last_purchase": flt(item.last_purchase_rate) if item and item.last_purchase_rate and flt(item.last_purchase_rate, 2) != flt(rate, 2) else None})
 	pending = any(r.get("ink") and r["amount"] is None for r in production_costs)
-	return {"overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	setups = []
+	for row in rows:
+		plan = row.get("montage")
+		if isinstance(plan, dict) and plan.get("kind") == "offset" and (plan.get("execution") or {}).get("mode") == "inside":
+			profile = materials.offset_profile(api._company(), plan["execution"]["press"])
+			setups.append((profile or {}).get("total"))
+	suggestion = flt(sum(setups), 2) if setups and None not in setups else None
+	return {"setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])

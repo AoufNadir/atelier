@@ -56,6 +56,8 @@ def catalog(company, codes=None):
 				"available": max(0, flt(row.actual_qty) - max(0, flt(row.reserved_qty)))}
 			if kind == "roll":
 				active = materials.open_roll_length(cfg, flt(row.actual_qty))
+				item["closed_rolls"] = cfg["closed"]
+				item["roll_id"] = cfg["roll_id"]
 				item["open_length_mm"] = round(active * 1000, 3) if active is not None else None
 			items[row.name] = item
 	return items

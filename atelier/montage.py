@@ -337,8 +337,8 @@ def _candidate(row, job, can_cost=False):
 	if not plan or plan["length"] > length:
 		return None
 	available = max(0, flt(row.actual_qty) - max(0, flt(row.reserved_qty)))
-	# The stock ledger stores m². Treat open stock as an estimate, capped by the size of a single roll.
-	continuous = min(length, available / width)
+	active = materials.open_roll_length(cfg, flt(row.actual_qty))
+	continuous = min(length if active is None or (not active and cfg["closed"]) else active, available / width)
 	can_fit = plan["length"] <= continuous + 1e-8 and plan["need"] <= available + 1e-8
 	cost = round(plan["draw"] * flt(row.valuation_rate), 2) if can_cost and flt(row.valuation_rate) > 0 else None
 	w, h, n, options = job

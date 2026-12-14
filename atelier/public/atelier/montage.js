@@ -530,7 +530,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                 <details v-if="comparison?.short?.length || comparison?.length_limited?.length" class="pf-media-picker">
                   <summary>المقاسات التي لا تكفي</summary>
                   <small v-for="r in comparison.short" :key="r.code">{{ r.name }} · ينقص {{ num(r.short) }} {{ r.uom }}</small>
-                  <small v-for="r in comparison.length_limited" :key="r.code">{{ r.name }} · يحتاج {{ display(r.need_mm) }} {{ u }}، طول اللفّة {{ display(r.max_mm) }} {{ u }}</small>
+                  <small v-for="r in comparison.length_limited" :key="r.code">{{ r.name }} · يحتاج {{ display(r.need_mm) }} {{ u }}، {{ r.active ? 'المتبقي في المستخدمة' : 'طول اللفّة' }} {{ display(r.max_mm) }} {{ u }}<template v-if="r.active"> · بدّل اللفّة من المخزون</template></small>
                 </details>
               </template>
               <details v-if="!running && mode==='inside'" class="pf-media-picker">

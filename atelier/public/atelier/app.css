@@ -7304,3 +7304,27 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .workshop-health details button:hover { background:#eef7fc; }
 .workshop-health details button span:last-child { color:#05689f; }
 .workshop-health small { display:block; margin-top:16px; color:var(--ink-3); }
+
+/* Desktop stock and press settings */
+.roll-rack, .offset-profile {border-block:1px solid #d7e3ed; padding:12px 16px; display:grid; gap:10px; font-variant-numeric:tabular-nums}
+.roll-rack > div, .profile-total, .profile-form {display:flex; align-items:center; gap:12px; flex-wrap:wrap}
+.roll-rack > div {justify-content:space-between}
+.roll-rack > div + div {border-top:1px solid #e3ebf1; padding-top:8px}
+.roll-rack .rack-current, .profile-total b {color:#045c91}
+.roll-rack bdi {font:13px ui-monospace,monospace}
+.sheet-pricing .offset-profile {background:#f4f9fc; margin:16px 0; border-inline-start:3px solid #0873b2}
+.profile-total button {margin-inline-start:auto}
+.profile-form {align-items:end}
+.profile-form label {display:grid; gap:4px; flex:1 1 120px; min-width:0}
+.profile-form label:has(select) {flex:2 1 190px}
+.profile-form .input {min-width:0; width:100%; height:40px}
+.profile-form button {min-height:40px}
+.offset-profile small {color:#466079; font-size:13px}
+.shell .od-hd .quote-switch button[aria-pressed=true] {background:#e7f4fd; color:#045c91}
+.shell .od-hd .quote-switch button:focus-visible, .lp-pop button:focus-visible {outline:2px solid #0873b2; outline-offset:-2px}
+.shell .od-hd .od-new-heading {padding-inline-end:18px; border-inline-end:1px solid #d7e3ed}
+.shell .lp-pop, .shell .roll-rack .cl-btn, .shell .offset-profile :is(.cl-btn,.input) {border-radius:0}
+.shell .lp-pop .lp-row {min-height:38px}
+.shell .lp-pop .lp-row .lp-ed {display:inline-flex; opacity:1; color:#55718b; width:30px; height:30px}
+.shell .lp-pop .lp-row .lp-ed.lp-rm:hover {color:var(--danger)}
+.shell .lp-pop .lp-row:focus-within {background:#edf7fd}

@@ -50,15 +50,21 @@ def inspect_site():
 		try:
 			cfg = materials.material_cfg(item.packs)
 			width, length, size, closed = (cfg[k] for k in ("width", "length", "pack_qty", "closed"))
+			raw = json.loads(item.packs or "{}")
+			parked = (raw.get("parked") or {}) if isinstance(raw, dict) else {}
+			if not isinstance(parked, dict) or any(not 0 < area <= size for area in parked.values()):
+				raise ValueError
+			if parked and (not raw.get("roll_id") or raw["roll_id"] in parked):
+				raise ValueError
 			qty = flt(item.qty)
 			if not all(math.isfinite(v) for v in (width, length, size, qty)):
 				raise ValueError
 		except (ValueError, TypeError, KeyError, AttributeError):
 			issues.append({"item": item.code, "reason": "invalid_config"})
 			continue
-		if not qty and not closed:
+		if not qty and not closed and not parked:
 			continue
-		left = qty - closed * size
+		left = qty - closed * size - sum(parked.values())
 		if min(width, length, size) <= 0 or abs(width * length - size) > 0.001 or closed < 0:
 			reason = "check_dimensions"
 		elif left < -1e-9:

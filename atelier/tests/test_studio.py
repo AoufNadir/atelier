@@ -131,7 +131,11 @@ class TestStudioConsumption(unittest.TestCase):
 					"pieces": [[0,x,0,200,155,0,0,False] for x in (0,200)],
 					"state": {"pinceMm": 12}, "execution": {"mode": "inside", "tech": "offset", "press": offset}}
 				line = self.line(layout, 10)
+				profile = api.save_offset_profile(offset, {"base": 60, "plates": 4, "item": self.paper})
+				self.assertEqual(profile["total"], 100)
+				self.assertEqual(preview()["total"], r["total"])
 				cost = api.sales_offer_cost([line])
+				self.assertEqual(cost["setup_suggestion"], 100)
 				self.assertAlmostEqual(sum(x["amount"] for x in cost["materials"]), 86)
 				offer = api.save_sales_offer({"customer": self.customer, "lines": [line], "extra": 100})
 				order = api.convert_sales_offer(offer["name"], offer["modified"])
@@ -158,6 +162,31 @@ class TestStudioConsumption(unittest.TestCase):
 		preview = materials._stock_prices({"target": 40, "ink_per_m2": 0})
 		self.assertIsNone(next(r for r in preview["rows"] if r["item_code"] == roll and r["printing"])["suggested"])
 		self.assertEqual(materials._on_hand(roll, self.store), 53)
+
+	def test_switch_roll_preserves_stock_and_cycles(self):
+		roll = materials.add_material("QA multi", "م²", family="roll", packs={"width": 1.06, "length": 50})
+		materials.stock_count(roll, 63.6, 100, closed_packs=1)
+		materials.stock_issue(roll, printer_test=1, test_length_m=2)
+		first = materials._cfg_of(roll)["roll_id"]
+		r = api.switch_roll(roll, "new", first, 61.48)
+		self.assertAlmostEqual(r["length"], 50)
+		self.assertAlmostEqual(r["parked"][first], 8.48)
+		self.assertAlmostEqual(materials._on_hand(roll, self.store), 61.48)
+		with self.assertRaises(frappe.ValidationError):
+			materials.stock_issue(roll, printer_test=1, test_length_m=1, expected_roll=first)
+		materials.stock_issue(roll, printer_test=1, test_length_m=5)
+		resumed = api.switch_roll(roll, first, r["roll_id"], 56.18)
+		self.assertAlmostEqual(resumed["length"], 8)
+		with self.assertRaises(frappe.ValidationError):
+			materials.stock_count(roll, 55, expected_roll=r["roll_id"], expected_balance=56.18)
+		press = studio_production.save_studio_press("Roll QA", "roll", 1600, 0)[-1]["id"]
+		result = studio_production.recommend_studio_media(roll, press, 850, 9000, 1)
+		self.assertEqual(result["length_limited"][0]["max_mm"], 8000)
+		self.assertFalse(result["choices"])
+		self.assertAlmostEqual(materials.pack_cycle(roll)["used"], 2.12)
+		self.assertAlmostEqual(materials._on_hand(roll, self.store), 56.18)
+		with self.assertRaises(frappe.ValidationError):
+			materials.stock_issue(roll, printer_test=1, test_length_m=9)
 
 	def setUp(self):
 		frappe.db.savepoint("studio_test")

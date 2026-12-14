@@ -118,6 +118,12 @@ def recommend_studio_media(
 			if H and layout["length_mm"] > H:
 				length_limited.append({"code": code, "name": item["item_name"], "need_mm": layout["length_mm"], "max_mm": H})
 				continue
+			active = item["open_length_mm"]
+			if (active is not None and (active or not item["closed_rolls"]) and item["available"] >= need
+					and need > active * W / 1e6 + 1e-8):
+				length_limited.append({"code": code, "name": item["item_name"], "need_mm": layout["length_mm"],
+					"max_mm": active, "active": True})
+				continue
 			area = layout["consumed_m2"]
 		else:
 			usable_h = H - form["lead_mm"] - form["trail_mm"]

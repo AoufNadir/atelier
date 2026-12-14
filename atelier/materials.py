@@ -98,14 +98,18 @@ def material_cfg(raw):
 		"color": color if isinstance(color, str) and color.startswith("#") and len(color) in (4, 7) else "",
 		"kind": (v.get("kind") or "")[:40], "gsm": flt(v.get("gsm")), "size": (v.get("size") or "")[:30], "section": (v.get("section") or "")[:60],
 		"print_grade": " ".join(str(v.get("print_grade") or "").split())[:80],
-		"roll_id": v.get("roll_id"), "closed": cint(v.get("closed")), "opens": (v.get("opens") or [])[-12:] if isinstance(v.get("opens"), list) else []}
+		"parked": v.get("parked") or {}, "roll_id": v.get("roll_id"), "closed": cint(v.get("closed")), "opens": (v.get("opens") or [])[-12:] if isinstance(v.get("opens"), list) else []}
+
+
+def _parked(cfg):
+	return sum(cfg.get("parked", {}).values())
 
 
 def open_roll_length(cfg, on_hand):
 	width, nominal, pack = (cfg[key] for key in ("width", "length", "pack_qty"))
 	if min(width, nominal, pack) <= 0 or abs(pack - width * nominal) > 0.001:
 		return None
-	left = on_hand - cfg["closed"] * pack
+	left = on_hand - _parked(cfg) - cfg["closed"] * pack
 	if left < -1e-9 or left > pack + 1e-9:
 		return None
 	return max(0, left / width)
@@ -139,18 +143,24 @@ def _has(field):
 
 
 def _set_units(item_code, family=None, packs=None):
+	old = _cfg_of(item_code, lock=True)
+	if old["parked"] and family not in (None, "roll"):
+		frappe.throw(_("توجد لفّات محفوظة لهذا الصنف."))
 	vals = {}
 	if family is not None and _has("atelier_family"):
 		vals["atelier_family"] = family if family in FAMILIES else ""
 	if packs is not None and _has("atelier_packs"):
 		p = frappe.parse_json(packs)
 		if isinstance(p, dict):
-			old = material_cfg(frappe.db.get_value("Item", item_code, "atelier_packs"))
-			c = material_cfg(json.dumps({"print_grade": old["print_grade"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"], "roll_id": old["roll_id"]}))
+			c = material_cfg(json.dumps({"print_grade": old["print_grade"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"], "roll_id": old["roll_id"], "parked": old["parked"]}))
 			if family == "roll" and c["width"] > 0 and c["length"] > 0:
 				c["pack"], c["pack_qty"] = c["pack"] or "لفّة", round(c["width"] * c["length"], 9)
+			if old["parked"] and any(old[k] != c[k] for k in ("width", "length", "pack_qty", "closed")):
+				frappe.throw(_("لا يمكن تغيير مقاسات اللفّات المحفوظة. استخدم الجرد لتصحيح العدد."))
 			vals["atelier_packs"] = json.dumps(c, ensure_ascii=False)
 		else:
+			if old["parked"]:
+				frappe.throw(_("توجد لفّات محفوظة لهذا الصنف."))
 			vals["atelier_packs"] = json.dumps(_packs(packs), ensure_ascii=False)
 	if vals:
 		frappe.db.set_value("Item", item_code, vals)
@@ -297,8 +307,41 @@ def set_closed_packs(item_code, n):
 	if count and (c["pack_qty"] <= 0 or count * c["pack_qty"] > _on_hand(item_code, store_for(api._company()), lock=True) + 1e-9):
 		frappe.throw(_("عدد العبوات المغلقة يتجاوز الرصيد الموجود."))
 	c["closed"] = int(count)
+	if c["parked"] and open_roll_length(c, _on_hand(item_code, store_for(api._company()), lock=True)) is None:
+		frappe.throw(_("راجع عدد اللفّات ورصيد اللفّات المحفوظة."))
 	_save_cfg(item_code, c)
 	return c["closed"]
+
+
+@frappe.whitelist(methods=["POST"])
+def switch_roll(item_code, target, expected_roll, expected_balance):
+	"""Reassign the active roll without writing off its remainder or posting a stock move."""
+	_pack_manager()
+	_need("Stock Entry")
+	_material(item_code)
+	c = _cfg_of(item_code, lock=True)
+	balance = _on_hand(item_code, store_for(api._company()), lock=True)
+	length = open_roll_length(c, balance)
+	if (_cfg_family(item_code) != "roll" or length is None or abs(balance - api._amount(expected_balance)) > 1e-8
+			or (expected_roll or "") != (c["roll_id"] or "")):
+		frappe.throw(_("تغيّر رصيد اللفّة أو تعذّر تحديده. حدّث المخزون."))
+	if target == "new" and c["closed"] > 0:
+		c["closed"] -= 1
+		selected = frappe.generate_hash(length=12).upper()
+	elif isinstance(target, str) and target in c["parked"]:
+		selected = target
+		del c["parked"][target]
+	else:
+		frappe.throw(_("اللفّة المطلوبة غير متاحة."))
+	if length > 1e-9:
+		current = c["roll_id"] or frappe.generate_hash(length=12).upper()
+		c["parked"][current] = round(length * c["width"], 9)
+	c["roll_id"] = selected
+	active = open_roll_length(c, balance)
+	if active is None:
+		frappe.throw(_("راجع الجرد قبل تبديل اللفّة."))
+	_save_cfg(item_code, c)
+	return {"roll_id": selected, "length": active, "parked": c["parked"]}
 
 
 def _cycles_ok():
@@ -309,7 +352,12 @@ def _cycle_start(item_code):
 	"""When the pack now finishing was opened, to the second: the end of the previous cycle, else the first move of the
 	material. A time, not a day: two reams finished the same day must not share their usage."""
 	last = frappe.db.get_value("Material Cycle", {"item": item_code}, "creation", order_by="creation desc") if _cycles_ok() else None
-	opens = _cfg_of(item_code)["opens"]
+	cfg = _cfg_of(item_code)
+	if cfg["roll_id"]:
+		first = frappe.db.get_value("Stock Entry", {"atelier_roll_id": cfg["roll_id"], "docstatus": 1}, "creation", order_by="creation asc")
+		if first:
+			return str(first)
+	opens = cfg["opens"]
 	if opens:
 		last = max(str(last or ""), opens[-1].get("at") or opens[-1]["date"])
 	return str(last or frappe.db.get_value("Stock Ledger Entry", {"item_code": item_code, "is_cancelled": 0}, "creation", order_by="creation asc") or nowdate())
@@ -317,9 +365,12 @@ def _cycle_start(item_code):
 
 def _used_since(item_code, since):
 	"""Issued on orders (and by hand) since a date: [(order, qty)], total."""
-	rows = frappe.db.sql("""select sle.voucher_no, -sum(sle.actual_qty) from `tabStock Ledger Entry` sle
-		where sle.item_code=%s and sle.is_cancelled=0 and sle.voucher_type='Stock Entry' and sle.actual_qty<0 and sle.creation>=%s
-		group by sle.voucher_no""", (item_code, since))
+	roll = _cfg_of(item_code)["roll_id"]
+	condition = "se.atelier_roll_id=%s" if roll else "sle.creation>=%s"
+	rows = frappe.db.sql(f"""select sle.voucher_no, -sum(sle.actual_qty) from `tabStock Ledger Entry` sle
+		join `tabStock Entry` se on se.name=sle.voucher_no
+		where sle.item_code=%s and sle.is_cancelled=0 and sle.voucher_type='Stock Entry' and sle.actual_qty<0 and {condition}
+		group by sle.voucher_no""", (item_code, roll or since))
 	entries = {r[0]: flt(r[1]) for r in rows}
 	proj = dict(frappe.db.sql("select name, project from `tabStock Entry` where name in %s", [list(entries) or [""]]))
 	orders = {o.project: o.name for o in frappe.get_all("Sales Order", filters={"project": ["in", [p for p in proj.values() if p] or [""]]}, fields=["name", "project"])}
@@ -363,7 +414,7 @@ def pack_cycle(item_code):
 			cands.append({"order": so.name, "title": so.atelier_subject or so.name,
 				"qty": round(sum(r["need"] for r in rows), 6), "checked": 0})
 	titles = {o.name: o.atelier_subject or o.name for o in frappe.get_all("Sales Order", filters={"name": ["in", [k for k in by_order if k] or [""]]}, fields=["name", "atelier_subject"])}
-	return {"balance": balance, "roll_id": c["roll_id"], "pack": c["pack"] or ("لفّة" if roll else "رزمة"), "size": c["pack_qty"], "uom": item.stock_uom, "since": str(since)[:10], "used": round(used, 3),
+	return {"balance": balance, "parked_area": _parked(c), "roll_id": c["roll_id"], "pack": c["pack"] or ("لفّة" if roll else "رزمة"), "size": c["pack_qty"], "uom": item.stock_uom, "since": str(since)[:10], "used": round(used, 3),
 		"done": [{"order": k, "title": titles.get(k, "صرف يدوي" if not k else k), "qty": round(v, 3)} for k, v in by_order.items()], "candidates": cands[:30], "closed": c["closed"]}
 
 
@@ -412,7 +463,7 @@ def close_pack(item_code, orders=None, expected_balance=None, expected_closed=No
 		for o in selected:
 			if o["order"] not in candidates or api._amount(o.get("qty")) != candidates[o["order"]]:
 				frappe.throw(_("راجع كمية الطلب وصرف جميع مواده من البون."))
-		if sum(candidates[n] for n in names) > balance - cfg["closed"] * cfg["pack_qty"] + 1e-8:
+		if sum(candidates[n] for n in names) > balance - _parked(cfg) - cfg["closed"] * cfg["pack_qty"] + 1e-8:
 			frappe.throw(_("لا تكفي العبوة المفتوحة لجميع الطلبات."))
 		for name in names:
 			rows = order_materials(name)["rows"]
@@ -449,12 +500,12 @@ def open_pack(item_code):
 		frappe.throw(_("تعذّر تحديد اللفّة المفتوحة. راجع الجرد وعدد اللفّات المغلقة."))
 	# unopened packs as recorded, but never more than the stock can hold: when every pack is still counted as closed,
 	# the one being finished was one of them (a full-pack opening stock, or a count never corrected)
-	closed = min(c["closed"], int(math.floor(before / size + 1e-9)))
+	closed = min(c["closed"], int(math.floor((before - _parked(c)) / size + 1e-9)))
 	if closed < 1:
 		frappe.throw(_("لا توجد {0} مغلقة في المخزون لفتحها. سجّل الشراء أولًا، أو صحّح الكمية من «جرد».").format(c["pack"] or "لفّة"))
 	# after: the closed packs minus the one just opened, plus that one full = closed × size. Finishing a pack never adds stock.
 	c["closed"] = closed - 1
-	actual = closed * size
+	actual = closed * size + _parked(c)
 	gap = round(before - actual, 9)  # ≥ 0: the part of the finished pack that no order recorded (waste or unrecorded use)
 	if abs(gap) > 1e-9:
 		stock_count(item.name, actual, closed_packs=c["closed"])
@@ -466,7 +517,7 @@ def open_pack(item_code):
 
 
 @frappe.whitelist(methods=["POST"])
-def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, ink_press=None, reason=None):
+def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, ink_press=None, reason=None, expected_roll=None):
 	if reason not in (None, "", "cleaning", "damage") or (reason and (sales_order or ink_press or cint(printer_test))):
 		frappe.throw(_("اختر سبب صرف واحدًا فقط."))
 	if ink_press:
@@ -475,10 +526,10 @@ def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0
 				or not any(p["id"] == ink_press and not p.get("archived") for p in presses(api._company()))):
 			frappe.throw(_("راجع الماكينة وقارورة الحبر."))
 		note = _("تركيب قارورة")
-	return _stock_issue(item_code, qty, sales_order, note, printer_test, test_length_m, ink_press, reason=reason)
+	return _stock_issue(item_code, qty, sales_order, note, printer_test, test_length_m, ink_press, reason=reason, expected_roll=expected_roll)
 
 
-def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, press=None, area=0, reason=None):
+def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, press=None, area=0, reason=None, expected_roll=None):
 	"""Material used up. With an order, its cost lands on that order's project."""
 	_need("Stock Entry")
 	item = _material(item_code)
@@ -519,12 +570,14 @@ def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=
 		frappe.throw(_("الكمية المتوفرة {0} فقط").format(on_hand))
 	open_first = new_id = False
 	if cfg and cfg["pack_qty"] > 0 and cfg["width"] > 0:
+		if expected_roll is not None and expected_roll != (cfg["roll_id"] or ""):
+			frappe.throw(_("تغيّرت اللفّة المستخدمة. حدّث نافذة الصرف."))
 		active = open_roll_length(cfg, on_hand)
 		if active is None:
 			frappe.throw(_("تعذّر تحديد المتبقي في اللفّة المفتوحة. راجع الجرد وعدد اللفّات المغلقة."))
 		# A confirmed job may start a fresh roll, never silently cross a seam.
 		open_first = bool(sales_order and active <= 1e-9 and cfg["closed"] > 0)
-		available = cfg["pack_qty"] if open_first else on_hand - cfg["closed"] * cfg["pack_qty"]
+		available = cfg["pack_qty"] if open_first else active * cfg["width"]
 		if qty > available + 1e-9:
 			frappe.throw(_("المتاح في لفّة واحدة {0} م طولي. قسّم الصرف أو افتح لفّة جديدة من المخزون.").format(round(available / cfg["width"], 6)))
 		new_id = not cfg["roll_id"]
@@ -551,7 +604,7 @@ def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=
 
 
 @frappe.whitelist(methods=["POST"])
-def stock_count(item_code, qty, rate=None, closed_packs=None):
+def stock_count(item_code, qty, rate=None, closed_packs=None, expected_roll=None, expected_balance=None):
 	"""Set the counted quantity. The first count of a material is its opening stock."""
 	_need("Stock Reconciliation")
 	item, company = _material(item_code), api._company()
@@ -559,6 +612,11 @@ def stock_count(item_code, qty, rate=None, closed_packs=None):
 	if qty < 0:
 		frappe.throw(_("كمية غير صالحة"))
 	cfg = _cfg_of(item_code, lock=True)
+	if ((expected_roll is not None and expected_roll != (cfg["roll_id"] or "")) or
+			(expected_balance is not None and abs(api._amount(expected_balance) - _on_hand(item_code, store, lock=True)) > 1e-8)):
+		frappe.throw(_("تغيّر الرصيد أو اللفّة أثناء الجرد. حدّث المخزون وأعد القياس."))
+	if cfg["parked"] and open_roll_length({**cfg, "closed": cfg["closed"] if closed_packs is None else cint(closed_packs)}, qty) is None:
+		frappe.throw(_("يشمل الجرد اللفّات المحفوظة أيضًا. راجع الرصيد."))
 	if closed_packs is not None:
 		_need("Item")
 		closed_packs = api._amount(closed_packs)
@@ -864,6 +922,8 @@ def _order_materials(so):
 			fields=["item_code", "actual_qty", "reserved_qty", "valuation_rate"])}
 		for row in rows:
 			b = bins.get(row["item_code"])
+			if _cfg_family(row["item_code"]) == "roll":
+				row["roll_id"] = _cfg_of(row["item_code"])["roll_id"] or ""
 			row["on_hand"] = min(row["on_hand"], max(0, flt(b.actual_qty) - max(0, flt(b.reserved_qty))) if b else 0)
 			if show_cost:
 				row["unit_cost"] = b.valuation_rate if b and flt(b.valuation_rate) > 0 else None
@@ -964,6 +1024,10 @@ def _verified_issue(so, submitted):
 			frappe.throw(_("يوجد سطر صرف مكرر أو غير معتمد لهذا الطلب. افتح نافذة الصرف مجددًا."))
 		seen.add(ref)
 		code, qty = row.get("item_code"), flt(row.get("qty"))
+		if "roll_id" in spec and code == spec["item_code"]:
+			current = _cfg_of(code, lock=True)["roll_id"] or ""
+			if row.get("roll_id", spec["roll_id"]) != current:
+				frappe.throw(_("تغيّرت اللفّة المستخدمة. افتح نافذة الصرف مجددًا."))
 		if spec.get("plan_ref"):
 			if spec["plan_invalid"] or code != spec["item_code"] or qty != spec["need"]:
 				frappe.throw(_("تغيّر مونتاج الطلب أو قياس الخامة. راجع البند قبل الصرف."))
@@ -1535,6 +1599,51 @@ def _selling_price(cost, margin, qty=1):
 	return math.ceil(round(cost * 100 / (1 - margin / 100) / qty, 8)) / 100
 
 
+def _offset_key(company, press_id):
+	import hashlib
+
+	return "atelier_offset:" + hashlib.sha256(json.dumps([company, press_id]).encode()).hexdigest()[:32]
+
+
+def offset_profile(company, press_id):
+	"""One make-ready per internal offset line. Plate valuation is live, never posted by pricing."""
+	profile = json.loads(frappe.db.get_default(_offset_key(company, press_id)) or "null")
+	if not profile:
+		return None
+	code = profile["item"]
+	if code:
+		rate = flt(frappe.db.get_value("Bin", {"warehouse": store_for(company), "item_code": code}, "valuation_rate"))
+		if frappe.db.get_value("Item", code, "disabled") != 0 or _cfg_family(code) != "count":
+			rate = 0
+		profile["rate"] = rate if rate > 0 else None
+	profile["total"] = flt(profile["base"] + profile["plates"] * profile["rate"], 2) if profile["rate"] is not None else None
+	return profile
+
+
+@frappe.whitelist(methods=["POST"])
+def save_offset_profile(press_id, data):
+	from atelier import montage, simple, studio_production
+
+	if simple.app_role() != "manager":
+		frappe.throw(_("التسعير للمدير فقط."), frappe.PermissionError)
+	api._require("GL Entry")
+	api._require("Bin")
+	company = api._company()
+	if not any(p["id"] == press_id and p["kind"] == "offset" and not p.get("archived") for p in studio_production.presses(company)):
+		frappe.throw(_("اختر ماكينة أوفست متاحة."))
+	spec = frappe.parse_json(data)
+	if not isinstance(spec, dict):
+		frappe.throw(_("راجع إعدادات الأوفست."))
+	count = montage._number(spec.get("plates"), "عدد الألواح", 0, 100, integer=True)
+	item = (spec.get("item") or "") if count else ""
+	if item and (not isinstance(item, str) or _cfg_family(item) != "count" or frappe.db.get_value("Item", item, "disabled") != 0):
+		frappe.throw(_("اختر صنف ألواح بالوحدة."))
+	profile = {"base": montage._number(spec.get("base"), "التجهيز", 0, 1e9), "plates": count, "item": item,
+		"rate": montage._number(spec.get("rate"), "سعر اللوح", 0, 1e9) if count and not item else 0}
+	frappe.db.set_default(_offset_key(company, press_id), json.dumps(profile))
+	return offset_profile(company, press_id)
+
+
 @frappe.whitelist()
 def sheet_prices(data):
 	"""One-sided estimates only. No inventory movement or price-list write."""
@@ -1557,7 +1666,8 @@ def sheet_prices(data):
 	pince = 0
 	if press["kind"] == "offset":
 		pince = montage._number(spec.get("pince_mm", 12), "مسكة الورق", 0, 1000)
-		setup = None if spec.get("setup") in (None, "") else montage._number(spec["setup"], "تجهيز الأوفست", 0, 1e9)
+		profile = offset_profile(company, press["id"]) or {}
+		setup = profile.get("total") if spec.get("setup") in (None, "") else montage._number(spec["setup"], "تجهيز الأوفست", 0, 1e9)
 	comparison = studio_production.recommend_studio_media(None, press["id"], form["width_mm"], form["height_mm"],
 		form["qty"], form["side_mm"], form["lead_mm"], form["trail_mm"], form["gap_mm"], pince, form["rotation"])
 	history = _cycle_allowances()
@@ -1629,10 +1739,10 @@ def _stock_prices(info):
 				missing.append(_("نسبة التشغيل"))
 			cost = None if missing else (stock + ink_rate) * (1 + overhead / 100)
 			rows.append({"item_code": item.item_code, "item_name": item.item_name, "uom": item.uom,
-				"available": available, "printing": printing, "grade": cfg["print_grade"] if printing else "",
+				"family": item.atelier_family, "available": available, "printing": printing, "grade": cfg["print_grade"] if printing else "",
 				"waste": waste, "history": h, "stock": stock, "ink": ink_rate, "missing": missing, "cost": cost,
 				"suggested": _selling_price(cost, target)})
-	return {"overhead": overhead, "rows": rows, "presses": [p for p in studio_production.presses(api._company())
+	return {"overhead": overhead, "rows": rows, "presses": [{**p, "profile": offset_profile(api._company(), p["id"])} if p["kind"] == "offset" else p for p in studio_production.presses(api._company())
 		if p["kind"] in ("digital", "offset") and not p.get("archived")]}
 
 

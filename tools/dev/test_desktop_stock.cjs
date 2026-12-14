@@ -108,6 +108,17 @@ const fixture = {
       assert.ok(await dialog.locator("button[type=submit]").isDisabled());
     }
     await dialog.getByRole("button",{name:"إلغاء"}).click();
+    fixture.stock.items[0].cfg.parked = {QA456:3.18};
+    fixture.stock.can_close = true;
+    await page.reload();
+    await page.locator('[data-item="ROLL"]').first().click();
+    assert.match(await page.locator(".rack-current").innerText(),/7\u2069? م/);
+    assert.match(await page.locator(".roll-rack").innerText(),/QA456/);
+    await page.getByRole("button",{name:"صرف من اللفّة المستخدمة"}).click();
+    await dialog.getByRole("button",{name:"اختبار طابعة",exact:true}).click();
+    await dialog.locator("#st-qty").fill("8");
+    assert.ok(await dialog.locator("button[type=submit]").isDisabled());
+    await dialog.getByRole("button",{name:"إلغاء"}).click();
     fixture.services_overview = {items:[],target:40,stock_prices:{overhead:30,presses:[
       {id:"d1",kind:"digital",name:"Press A",width_mm:320,height_mm:450},
       {id:"d2",kind:"digital",name:"Press B",width_mm:320,height_mm:450},
@@ -134,6 +145,13 @@ const fixture = {
     assert.equal(await prices.locator("tbody").count(),0);
     await prices.getByRole("button",{name:"أوفست",exact:true}).click();
     assert.equal(await prices.locator(".price-presses button").count(),1);
+    fixture.save_offset_profile = {base:60,plates:4,item:"",rate:10,total:100};
+    await prices.getByRole("button",{name:"إعداد التكلفة"}).click();
+    await prices.locator(".profile-form input").first().fill("60");
+    await prices.locator(".profile-form input").last().fill("10");
+    await prices.getByRole("button",{name:"حفظ الإعداد"}).click();
+    await prices.getByRole("button",{name:"تعديل الإعداد"}).waitFor();
+    assert.match(await prices.locator(".profile-total").innerText(),/100/);
     await prices.locator("summary").click();
     assert.equal(await prices.locator("details input").last().inputValue(),"12");
     await prices.getByRole("button",{name:"طباعة الرولو"}).click();
