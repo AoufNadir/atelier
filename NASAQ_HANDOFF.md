@@ -48,3 +48,29 @@ done
 
 ### نتائج 14 ديسمبر 2026
 نُفذت المجموعة على موقع اختبار ERPNext 16 معزول. من 99 حالة نجحت 98 وتخطّت واحدة اختبار رفض الكسور لأن وحدتها تسمح بها. نجحت المنفردة بعد تفعيل شرط الأعداد الصحيحة مؤقتًا في قاعدة الاختبار. اختبار إضافي مستقل أكد بقاء 52.5 م² وعدد قيود المخزون بعد تصحيح حالة اللفّة. أعطت مقارنات الدفاتر الثلاث صفر فروقات. نجحت تجربة 2.173 م² وسحبتين وتحويل العرض والصرف وإلغاء الاختبار وتوصيات الأوراق. التدقيق بعد الاختبار شمل 17 صنف رول ولم يرصد فرقًا. نجح Playwright ببيانات تجريبية، بما فيها تذكّر طول الاختبار، معاينة 20 سم ونقطة التعادل وإظهار تصحيح الجرد. دقة بيئة الاختبار 6 منازل، والفحص قبل النشر يتحقق من دعم 2.173. لم يُنفذ سكربت Windows هنا ولم تُعدّل قاعدة الإنتاج.
+
+## الإصدار المثبت 7719daf
+
+[سكربت النشر](tools/dev/Deploy-Atelier-7719daf.ps1) متاح في التزام التسليم بعد نسخة الكود. في Windows PowerShell 5.1 من الحساب المتصل بالمستودع:
+
+```powershell
+Set-Location C:\Projects\atelier
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\dev\Start-Nasaq.ps1
+if ($LASTEXITCODE) { throw "Start failed" }
+git fetch origin feature/nasaq-workshop-audit
+if ($LASTEXITCODE) { throw "Fetch failed" }
+$script = 'C:\Projects\atelier-updates\Deploy-Atelier-7719daf.ps1'
+New-Item -ItemType Directory -Force -Path (Split-Path $script) | Out-Null
+$content = git show FETCH_HEAD:tools/dev/Deploy-Atelier-7719daf.ps1
+if ($LASTEXITCODE) { throw "Download failed" }
+$content | Set-Content -LiteralPath $script -Encoding UTF8
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -CheckOnly
+```
+
+بعد مراجعة التحذيرات وقرار صاحب المطبعة بالنشر، في النافذة نفسها:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script
+```
+
+يتحقق السكربت من نظافة الشجرة والمسار والأصل ويأخذ نسخة احتياطية قبل الترحيل. إذا ظهرت اختلافات محلية لا تستعمل reset --hard. افحص السجل واحفظ العمل أولًا. بعد النشر حدّث الواجهة Ctrl+F5 وشغّل فحص المطابقة الموضح أعلاه.
