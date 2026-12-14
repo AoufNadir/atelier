@@ -25,10 +25,17 @@ class TestStatementUnbilled(unittest.TestCase):
 		pdf.get_pdf = lambda html, opts=None: captured.setdefault("html", html) and b"%PDF"
 		try:
 			frappe.form_dict.update({"lang": "fr"})
+			api.statement_pdf(self.cust, mode="ledger")
+			self.assertNotIn("Carousel", captured.pop("html"))
+			api.statement_pdf(self.cust, mode="summary")
+			summary = captured.pop("html")
+			self.assertNotIn("Carousel", summary)
+			self.assertIn("Solde global", summary)
 			api.statement_pdf(self.cust)
+			self.assertIn("Carousel", captured["html"])
 		finally:
 			pdf.get_pdf = orig
 		html = captured["html"]
 		self.assertIn("Commandes non encore factur", html)
-		self.assertIn("Total dû", html)
+		self.assertIn("Solde global", html)
 		self.assertIn("6", html)

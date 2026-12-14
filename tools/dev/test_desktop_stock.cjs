@@ -110,6 +110,7 @@ const fixture = {
     await dialog.getByRole("button",{name:"إلغاء"}).click();
     fixture.stock.items[0].cfg.parked = {QA456:3.18};
     fixture.stock.can_close = true;
+    fixture.stock.ink_presses = [{id:"P",kind:"roll",width_mm:1600,name:"QA printer"}];
     await page.reload();
     await page.locator('[data-item="ROLL"]').first().click();
     assert.match(await page.locator(".rack-current").innerText(),/7\u2069? م/);
@@ -118,6 +119,11 @@ const fixture = {
     await dialog.getByRole("button",{name:"اختبار طابعة",exact:true}).click();
     await dialog.locator("#st-qty").fill("8");
     assert.ok(await dialog.locator("button[type=submit]").isDisabled());
+    await dialog.getByRole("button",{name:"إلغاء"}).click();
+    await page.getByRole("button",{name:/TEST/}).click();
+    await dialog.getByRole("button",{name:"20 سم"}).click();
+    assert.match(await dialog.locator(".stk-calc").innerText(),/0[.,]212/);
+    assert.equal(await dialog.locator("select").first().inputValue(),"P");
     await dialog.getByRole("button",{name:"إلغاء"}).click();
     fixture.services_overview = {items:[],target:40,stock_prices:{overhead:30,presses:[
       {id:"d1",kind:"digital",name:"Press A",width_mm:320,height_mm:450},

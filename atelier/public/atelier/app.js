@@ -3691,14 +3691,14 @@ const SimpleCustomers = {
     const maxMonth = computed(() => Math.max(1, ...months6.value.map((m) => m.total)));
     const stTo = ref(todayISO()), stFrom = ref(isoOf(new Date(parseDate(todayISO()).getFullYear(), parseDate(todayISO()).getMonth() - 3, 1)));
     // the statement's language: the customer's document language unless chosen here
-    const stLang = ref("");
+    const stLang = ref(""), stMode = ref("commercial");
     const ST_PERIODS = [{ id: "m", label: "هذا الشهر" }, { id: "q", label: "3 أشهر" }, { id: "y", label: "هذه السنة" }];
     const stStart = (id) => { const n = parseDate(todayISO()); return isoOf(id === "m" ? new Date(n.getFullYear(), n.getMonth(), 1) : id === "q" ? new Date(n.getFullYear(), n.getMonth() - 3, 1) : new Date(n.getFullYear(), 0, 1)); };
     const setPeriod = (id) => { stFrom.value = stStart(id); stTo.value = todayISO(); };
     const stPeriod = () => (stTo.value === todayISO() ? (ST_PERIODS.find((p) => stStart(p.id) === stFrom.value) || {}).id : null);
-    const statementUrl = computed(() => (d.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(d.value.name)}&from_date=${stFrom.value}&to_date=${stTo.value}&lang=${stLang.value || "fr"}` : "#"));
+    const statementUrl = computed(() => (d.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(d.value.name)}&from_date=${stFrom.value}&to_date=${stTo.value}&mode=${stMode.value}&lang=${stLang.value || "fr"}` : "#"));
     const sendStatement = () => { window.open(statementUrl.value, "_blank", "noopener");
-      const text = `السلام عليكم ${d.value.customer_name}،\nنرسل لكم كشف حسابكم من ${date(stFrom.value)} إلى ${date(stTo.value)}.\nالرصيد الحالي: ${fig(Math.max(0, d.value.balance))} دج.\n${state.boot.company_label || ""}`;
+      const text = `السلام عليكم ${d.value.customer_name}،\nنرسل لكم كشف حسابكم من ${date(stFrom.value)} إلى ${date(stTo.value)}.\n${state.boot.company_label || ""}`;
       window.open(waLink(d.value.mobile_no) + "?text=" + encodeURIComponent(text), "_blank", "noopener"); };
     const STATE_DOT = (o) => (o.archived ? "#98A2B3" : o.per_delivered >= 100 ? "#12B76A" : o.docstatus === 0 ? "#F79009" : "#2E90FA");
     const owesNow = computed(() => d.value && d.value.balance > 0.005);
@@ -3834,9 +3834,8 @@ const SimpleCustomers = {
     // what the customer owes, in one sum: unpaid invoices + confirmed orders not invoiced yet
     const account = computed(() => {
       const o = (d.value?.orders || []).filter((x) => !x.price_pending && !["Closed"].includes(x.status));
-      const unbilled = o.filter((x) => (x.per_billed || 0) < 100 && x.docstatus < 2).reduce((a, x) => a + Math.max(0, x.grand_total - (x.paid || 0)), 0);
-      const invoices = Math.max(0, d.value?.outstanding || 0);
-      return { invoices, unbilled, total: invoices + unbilled, all: o.reduce((a, x) => a + (x.grand_total || 0), 0),
+      const summary = d.value?.commercial;
+      return { invoices: summary?.ledger ?? 0, unbilled: summary?.unbilled ?? 0, total: summary?.total ?? 0, all: o.reduce((a, x) => a + (x.grand_total || 0), 0),
         delivered: (d.value?.orders || []).filter((x) => x.per_delivered >= 100).length };
     });
     const remaining = (o) => (o.price_pending ? null : Math.max(0, o.grand_total - (o.paid || 0)));
@@ -3868,8 +3867,12 @@ const SimpleCustomers = {
     const balParts = computed(() => {
       const x = d.value, A = account.value, out = [];
       if (!x) return out;
-      if (A.unbilled > 0.005) out.push({ t: A.invoices > 0.005 ? fig(A.unbilled) + " دج على أعمال غير مفوترة" : "كلّه على أعمال غير مفوترة", k: "unbilled" });
-      if (A.invoices > 0.005) out.push({ t: A.unbilled > 0.005 ? fig(A.invoices) + " دج فواتير غير مدفوعة" : "كلّه على فواتير غير مدفوعة", k: "unpaid" });
+      if (A.unbilled > 0) {
+        out.push({ t: "الرصيد المحاسبي " + money(A.invoices) });
+        const delivered = x.commercial.delivered;
+        if (delivered) out.push({ t: "مسلّم دون فاتورة " + money(delivered), k:"unbilled" });
+        if (A.unbilled > delivered) out.push({ t: "غير مكتمل التسليم دون فاتورة " + money(A.unbilled-delivered), k:"unbilled" });
+      }
       if (x.overdue_days) out.push({ t: "أقدم فاتورة متأخرة " + x.overdue_days + " يومًا", cls: "bad" });
       if (x.received !== undefined && A.all > 0.005) out.push({ t: (x.received || 0) > 0.005 ? (x.last_payment ? "آخر دفعة " + lastWord(x.last_payment) : "دفع " + fig(x.received) + " دج") : "لم يدفع شيئًا بعد" });
       if ((x.received || 0) > 0.005 && x.avg_pay_days > 0) out.push({ t: "يدفع عادةً بعد " + x.avg_pay_days + " يومًا", b: true });
@@ -3889,7 +3892,7 @@ const SimpleCustomers = {
     return { customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
       s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
-      doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, ST_PERIODS, setPeriod, stPeriod, statementUrl, sendStatement, STATE_DOT,
+      doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, stMode, ST_PERIODS, setPeriod, stPeriod, statementUrl, sendStatement, STATE_DOT,
       owesNow, TABS, labelStyle, isImg, waLink, money, fig, date, ago, state, go, t,
       pv, pvd, peek, biggest, ageing, topCustomers, num, all,
       account, remaining, showNote, chips, gGroup, gSort, groupOf, gGroups, gallery2, specOf, unitOf, coverOf, picking, picked, togglePick, startShare, makeShare, endShare, shareBox, fk, fq, fsel, verOpen, FILE_KINDS, kindOf, verOf, kindCount, fileGroups, shownGroups, setKind, fmenu, KIND_LABEL, delCustFile, fileSize, viewFile, allFiles, extOf, jf, jobChips, stOpen, logAll, filesAll, closeCustomer, jq, hview, openYears, viewer, jobs, imagesOf, thumbOf, years, yearOpen, stOf, payWord, gallery, showImages, openCard, initial, finalName, openCount, folderLink, inkOn };
@@ -3975,8 +3978,8 @@ const SimpleCustomers = {
               </div>
             </div>
             <div v-if="d.balance != null || account.total > 0.005" class="c4-bal">
-              <div v-if="account.total > 0.005" class="c4-big c4-owed"><small>الباقي على العميل</small>{{ money(account.total) }}</div>
-              <div v-else-if="d.balance < -0.005" class="c4-big c4-credit"><small>له عندنا</small>{{ money(-d.balance) }}</div>
+              <div v-if="account.total > 0.005" class="c4-big c4-owed"><small>{{ account.unbilled ? "الرصيد التجاري" : "الباقي على العميل" }}</small>{{ money(account.total) }}</div>
+              <div v-else-if="account.total < -0.005" class="c4-big c4-credit"><small>له عندنا</small>{{ money(-account.total) }}</div>
               <div v-else class="c4-big c4-settled">الحساب خالص</div>
               <div v-if="balParts.length" class="c4-why"><template v-for="x in balParts" :key="x.t"><button v-if="x.k" type="button" class="c4-pick" @click="showFrom(x.k)">{{ x.t }}</button><b v-else-if="x.b">{{ x.t }}</b><span v-else :class="{'c4-owed': x.cls === 'bad'}">{{ x.t }}</span></template></div>
             </div>
@@ -3990,6 +3993,7 @@ const SimpleCustomers = {
                 <div class="st-h"><b>كشف الحساب</b><span class="muted">{{ d.customer_name }}</span></div>
                 <div class="st-sec"><span class="st-l">الفترة</span>
                   <div class="st-seg"><button v-for="p in ST_PERIODS" :key="p.id" type="button" :aria-pressed="stPeriod() === p.id" @click="setPeriod(p.id)">{{ p.label }}</button></div>
+                  <label class="cl-fgroup">نوع الكشف<select class="input" v-model="stMode"><option value="commercial">تجاري شامل</option><option value="ledger">محاسبي دون الطلبات</option><option value="summary">ملخص الأرصدة</option></select></label>
                   <div class="cp-stdates"><label class="cl-fgroup"><span>من</span><input type="date" class="input" v-model="stFrom"></label><label class="cl-fgroup"><span>إلى</span><input type="date" class="input" v-model="stTo"></label></div></div>
                 <div class="st-sec"><span class="st-l">لغة الكشف</span>
                   <div class="st-seg two"><button type="button" :aria-pressed="(stLang || 'fr') === 'fr'" @click="stLang = 'fr'">Français</button><button type="button" :aria-pressed="(stLang || 'fr') === 'ar'" @click="stLang = 'ar'">العربية</button></div></div>
@@ -7496,7 +7500,7 @@ const MaterialsReport = {
         </summary>
         <div v-if="d.printer_tests.count" class="mr-tests-table">
           <table class="cl-table mr-t"><thead><tr><th>المادة</th><th class="n">عمليات الصرف</th><th class="n">الكمية المصروفة</th><th class="n">الطول</th><th class="n">تكلفة المخزون</th></tr></thead>
-            <tbody><tr v-for="r in d.printer_tests.rows" :key="r.item_code"><td>{{ r.item_name }}</td><td class="n">{{ num(r.test_count) }}</td>
+            <tbody><tr v-for="r in d.printer_tests.rows" :key="r.item_code + r.press"><td>{{ r.item_name }}<small> · {{ r.press_name || "دون ماكينة" }} · {{ r.tested }}</small></td><td class="n">{{ num(r.test_count) }}</td>
               <td class="n">{{ num(r.qty) }} {{ u(r.uom) }}</td><td class="n">{{ r.length_m > 0 ? num(r.length_m) + ' م' : '—' }}</td><td class="n">{{ money(r.value) }}</td></tr></tbody>
           </table>
         </div>
@@ -9011,11 +9015,18 @@ const StockPage = {
         len: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", len0: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", packs: item && c.pack_qty > 0 ? Math.floor(item.qty / c.pack_qty) : "", loose: item && c.pack_qty > 0 ? +(item.qty % c.pack_qty).toFixed(3) : "" };
       if (kind === "buy") loadSuppliers();
     };
+    const testPresses = computed(() => (s.data?.ink_presses || []).filter(p =>
+      p.kind === "roll" && p.width_mm >= Math.round((sheet.value?.item?.cfg?.width || 0)*1000)));
+    const quickTest = async item => {
+      await open("issue",item);
+      await issueReasonChanged("printer_test");
+      sheet.value.cm = true;
+    };
     const issueReasons = { order: issueLabels.production, printer_test: issueLabels.test, cleaning: issueLabels.cleaning, damage: issueLabels.damage, manual: issueLabels.manual };
     const issueReasonChanged = async (reason) => {
       const f = sheet.value;
       if (f.issueReason === reason) return;
-      Object.assign(f, { issueReason: reason, order: "", qty: "" });
+      Object.assign(f, { issueReason: reason, order: "", qty: "", cm:false, testPress:testPresses.value.length === 1 ? testPresses.value[0].id : "" });
       err.value = null;
       if (reason === "order") {
         orders.value = [];
@@ -9024,8 +9035,9 @@ const StockPage = {
       }
     };
     const issueLength = computed(() => ["printer_test","cleaning","damage"].includes(sheet.value?.issueReason) && sheet.value.way === "roll");
+    const draw = computed(() => readAmount(sheet.value?.qty) / (sheet.value?.cm ? 100 : 1));
     const issueQty = computed(() => {
-      const amount = readAmount(sheet.value?.qty);
+      const amount = draw.value;
       return amount > 0 ? amount * (issueLength.value ? (sheet.value.item.cfg?.width || 0) : 1) : 0;
     });
     const rollWarning = computed(() => {
@@ -9044,7 +9056,7 @@ const StockPage = {
     });
     const canIssue = computed(() => {
       const f = sheet.value;
-      return !rollWarning.value && f?.issueReason && (f.issueReason !== "order" || !!f.order) && issueQty.value > 0 && issueQty.value <= f.item.qty + 1e-9;
+      return !rollWarning.value && f?.issueReason && (!(f.issueReason === "printer_test" && issueLength.value && testPresses.value.length) || !!f.testPress) && (f.issueReason !== "order" || !!f.order) && issueQty.value > 0 && issueQty.value <= f.item.qty + 1e-9;
     });
     const TITLES = { add: "مادة جديدة", edit: "تعديل المادة", buy: "شراء من مورد", issue: "صرف مادة", count: "جرد" };
     watch(() => sheet.value?.way, (w) => {
@@ -9133,7 +9145,7 @@ const StockPage = {
           item_code: code, expected_roll:f.item.cfg?.roll_id || "", note: f.note, sales_order: f.issueReason === "order" ? f.order : null,
           reason: ["cleaning","damage"].includes(f.issueReason) ? f.issueReason : null,
           printer_test: f.issueReason === "printer_test" ? 1 : 0,
-          ...(issueLength.value ? { test_length_m: readAmount(f.qty) } : { qty: issueQty.value }),
+          ...(issueLength.value ? { test_length_m: draw.value, ...(f.issueReason === "printer_test" ? {test_press:f.testPress || null, expected_balance:f.item.qty} : {}) } : { qty: issueQty.value }),
         }, true);
         if (f.kind === "count") {
           if (counted.value === null) throw new Error(pack.value ? "أدخل عدد المغلق واختر كمية المفتوح." : "أدخل الكمية المعدودة.");
@@ -9161,7 +9173,7 @@ const StockPage = {
     const useInMontage = (item, anchor) => openMontage({
       label: item.item_name, back: "العودة إلى المخزون", input: { item_code: item.item_code },
     }, anchor);
-    return { ...details, dialog, keepDialogFocus, openLeft, parkedArea, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, setBillDebt, payBillTotal, billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { ...details, dialog, keepDialogFocus, testPresses, quickTest, openLeft, parkedArea, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, setBillDebt, payBillTotal, billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -9246,6 +9258,7 @@ const StockPage = {
             <bdi>{{ id }}</bdi><span>{{ num(area/selItem.cfg.width) }} م</span>
             <button v-if="s.data.can_close && s.data.can_issue" type="button" class="cl-btn sm" :disabled="switching" @click="changeRoll(selItem,id)">استخدام</button>
           </div>
+          <button v-if="s.data.can_issue && hasOpenStock(selItem)" type="button" class="cl-btn sm" @click="quickTest(selItem)">اختبار الطابعة · TEST</button>
           <button v-if="s.data.can_issue && hasOpenStock(selItem)" type="button" class="cl-btn sm primary" :disabled="switching" @click="open('issue',selItem)">صرف من اللفّة المستخدمة</button>
           <button v-if="s.data.can_close && s.data.can_issue && selItem.cfg.closed" type="button" class="cl-btn sm" :disabled="switching" @click="changeRoll(selItem,'new')">{{ hasOpenStock(selItem) ? 'حفظ المتبقي وفتح لفّة جديدة' : 'فتح لفّة جديدة' }}</button>
         </section>
@@ -9373,7 +9386,15 @@ const StockPage = {
         </div></div>
         <template v-if="sheet.issueReason">
           <div v-if="sheet.issueReason === 'order'" class="field"><label for="st-order">الطلب</label><select id="st-order" class="input" v-model="sheet.order" :disabled="busy"><option value="" disabled>اختر الطلب</option><option v-for="o in orders" :key="o.name" :value="o.name">{{ o.title || o.name }}</option></select></div>
-          <div class="field"><label for="st-qty">{{ issueLength ? 'الطول المسحوب (م)' : 'الكمية (' + unitWord + ')' }}</label><div>
+          <div v-if="sheet.issueReason==='printer_test' && issueLength" class="field">
+            <label v-if="testPresses.length">الماكينة<select class="input" v-model="sheet.testPress" required>
+              <option disabled value="">اختر الماكينة</option><option v-for="p in testPresses" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select></label>
+            <small v-else>سيُسجّل الاختبار دون ماكينة لعدم وجود ماكينة متوافقة.</small>
+            <div class="btn-row"><button v-for="cm in [10,15,20,30]" type="button" class="cl-btn sm" @click="sheet.qty=sheet.cm ? cm : cm/100">{{ cm }} سم</button></div>
+            <small>أدخل كامل السحب بما فيه الفراغات.</small>
+          </div>
+          <div class="field"><label for="st-qty">{{ sheet.cm ? 'الطول المسحوب (سم)' : issueLength ? 'الطول المسحوب (م)' : 'الكمية (' + unitWord + ')' }}</label><div>
             <input id="st-qty" class="input" data-amount inputmode="text" v-model="sheet.qty" :disabled="busy || (issueLength && !sheet.item.cfg?.width)" aria-describedby="st-issue-balance">
             <small id="st-issue-balance" class="muted"><template v-if="sheet.way==='roll' && sheet.item.cfg?.width && canOpen(sheet.item) && !staleClosed(sheet.item)">المستخدمة <bdi>{{ sheet.item.cfg.roll_id }}</bdi> · {{ num(openLeft(sheet.item)/sheet.item.cfg.width) }} م · </template>المتوفر {{ num(sheet.item.qty) }} {{ unitWord }}<template v-if="issueLength && sheet.item.cfg?.width"> · عرض اللفّة {{ num(sheet.item.cfg.width) }} م</template></small>
           </div></div>
@@ -9381,7 +9402,7 @@ const StockPage = {
           <div v-if="issueQty > 0" class="stk-calc" role="status">
             <template v-if="issueQty > sheet.item.qty + 1e-9">الكمية تتجاوز الرصيد المتوفر.</template>
             <template v-else-if="rollWarning">{{ rollWarning }}</template>
-            <template v-else>يُخصم <b>{{ num(issueQty) }} {{ unitWord }}</b> · يبقى في المخزون {{ num(Math.max(0, sheet.item.qty - issueQty)) }} {{ unitWord }}<template v-if="remainingRoll != null"> · المتبقي في اللفّة المفتوحة <b>{{ num(remainingRoll) }} م</b></template></template>
+            <template v-else><template v-if="sheet.issueReason==='printer_test' && sheet.item.value > 0">تكلفة الخامة ≈ {{ money(issueQty * sheet.item.value / sheet.item.qty) }} · </template>يُخصم <b>{{ num(issueQty) }} {{ unitWord }}</b> · يبقى في المخزون {{ num(Math.max(0, sheet.item.qty - issueQty)) }} {{ unitWord }}<template v-if="remainingRoll != null"> · المتبقي في اللفّة المفتوحة <b>{{ num(remainingRoll) }} م</b></template></template>
           </div>
           <div class="field"><label for="st-note">ملاحظة (اختيارية)</label><input id="st-note" class="input" v-model="sheet.note" maxlength="140" :disabled="busy" :placeholder="sheet.issueReason === 'printer_test' ? 'مثلًا: اسم الطابعة أو سبب الاختبار' : ''"></div>
         </template>

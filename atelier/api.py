@@ -644,9 +644,11 @@ def customer(name):
 		"orders": _order_rows({"customer": name, "docstatus": ["<", 2]}, limit=50) if _can("Sales Order") else [],
 	}
 	if _can("GL Entry"):
-		from erpnext.accounts.utils import get_balance_on
-
-		res["balance"] = flt(get_balance_on(party_type="Customer", party=name, company=company))
+		cutoff = getdate(nowdate())
+		res["balance"] = flt(frappe.db.sql("""select sum(debit-credit) from `tabGL Entry`
+			where party_type='Customer' and party=%s and company=%s and is_cancelled=0 and posting_date<=%s""",
+			(name, company, cutoff))[0][0])
+		res["commercial"], _rows = _commercial_balance(name, company, cutoff, res["balance"])
 		res["outstanding"] = flt(frappe.db.sql(
 			"select sum(outstanding_amount) from `tabSales Invoice` where customer=%s and docstatus=1", name)[0][0])
 		res["invoiced"] = flt(frappe.db.sql(
@@ -1218,7 +1220,7 @@ def stock():
 		for m in moves:
 			m.pop("stock_value_difference", None)
 	from atelier.studio_production import presses
-	ink_presses = [{"id": p["id"], "name": p["name"]} for p in presses(_company()) if not p.get("archived")]
+	ink_presses = [{"id": p["id"], "name": p["name"], "kind": p["kind"], "width_mm": p["width_mm"]} for p in presses(_company()) if not p.get("archived")]
 	return {"items": list(items.values()), "moves": moves, "can_value": can_value, "ink_presses": ink_presses,
 		"can_buy": _can("Purchase Invoice", "create"), "can_issue": _can("Stock Entry", "create"),
 		# «انتهت الرزمة / اللفّة» corrects the stock with a count: only for who may count
@@ -1663,8 +1665,36 @@ def _statement_detail(vtype, vno, lang="ar"):
 	return {"piece": vno, "label": "", "lines": []}
 
 
+def _commercial_balance(customer, company, cutoff, ledger):
+	"""Include only the part not invoiced by cutoff. Advances already appear in GL."""
+	orders = frappe.get_list("Sales Order", filters={"customer": customer, "company": company,
+		"docstatus": 1, "status": ["!=", "Closed"], "transaction_date": ["<=", cutoff]},
+		fields=["name", "transaction_date", "atelier_subject", "grand_total", "total", "per_billed", "per_delivered"],
+		order_by="transaction_date asc, name asc", limit=0)
+	rows = []
+	if orders:
+		names = [o.name for o in orders]
+		pending = set(frappe.get_all("Sales Order Item", {"parent": ["in", names], "atelier_price_pending": 1}, pluck="parent"))
+		billed = dict(frappe.db.sql("""select i.sales_order, sum(i.amount) from `tabSales Invoice Item` i
+			join `tabSales Invoice` v on v.name=i.parent
+			where v.docstatus=1 and v.company=%s and v.customer=%s and v.posting_date<=%s
+			and i.sales_order in %s and (v.is_return=0 or v.update_billed_amount_in_sales_order=1)
+			group by i.sales_order""", (company, customer, cutoff, names)))
+		for o in orders:
+			if o.name in pending or o.total <= 0:
+				continue
+			fraction = min(1, max(0, flt(billed.get(o.name)) / flt(o.total)))
+			amount = flt(flt(o.grand_total) * (1 - fraction), 2)
+			if amount > 0:
+				rows.append({"name": o.name, "date": o.transaction_date, "label": o.atelier_subject or o.name,
+					"amount": amount, "delivered": flt(o.per_delivered) >= 100})
+	unbilled = flt(sum(r["amount"] for r in rows), 2)
+	return {"ledger": flt(ledger, 2), "unbilled": unbilled, "total": flt(ledger + unbilled, 2),
+		"delivered": flt(sum(r["amount"] for r in rows if r["delivered"]), 2)}, rows
+
+
 @frappe.whitelist()
-def statement_pdf(name, from_date=None, to_date=None):
+def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
 	"""Customer statement (opening balance, every movement, closing balance) as an Arabic PDF."""
 	from frappe.utils import add_months, formatdate
 	from frappe.utils.pdf import get_pdf
@@ -1676,6 +1706,8 @@ def statement_pdf(name, from_date=None, to_date=None):
 	company = _company()
 	to_date = getdate(to_date or nowdate())
 	from_date = getdate(from_date or add_months(to_date, -12))
+	if from_date > to_date or mode not in ("commercial", "ledger", "summary"):
+		frappe.throw(_("راجع فترة الكشف ونوعه."))
 	# the statement is in French unless Arabic is asked for (?lang=ar)
 	lang = "ar" if (frappe.form_dict.get("lang") or "") == "ar" else "fr"
 	opening = flt(frappe.db.sql("""select sum(debit - credit) from `tabGL Entry` where party_type='Customer' and party=%s
@@ -1686,12 +1718,13 @@ def statement_pdf(name, from_date=None, to_date=None):
 			order_by="posting_date asc, creation asc"):
 		running += flt(e.debit) - flt(e.credit)
 		rows.append({**e, "balance": running, **_statement_detail(e.voucher_type, e.voucher_no, lang)})
-	# orders done or under way but not yet invoiced: owed all the same, shown apart from the ledger
-	# (their advances are already credited above, so the full amount is added)
-	unbilled = [{"date": formatdate(o.transaction_date, "dd/MM/yyyy"), "piece": ("Commande " if lang == "fr" else "طلب ") + (str(int(o.name.rsplit("-", 1)[-1])) if o.name.rsplit("-", 1)[-1].isdigit() else o.name), "label": o.atelier_subject or o.name,
-		"amount": round(flt(o.grand_total) * (1 - flt(o.per_billed) / 100), 2)}
-		for o in sorted(_order_rows({"customer": name, "docstatus": 1, "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0),
-			key=lambda o: (o.transaction_date, o.name)) if not o.price_pending and flt(o.grand_total) * (1 - flt(o.per_billed) / 100) > 0.005]
+	account, unbilled = _commercial_balance(name, company, to_date, running)
+	if mode == "ledger":
+		unbilled = []
+	for row in unbilled:
+		number = row["name"].rsplit("-", 1)[-1]
+		row["piece"] = ("Commande " if lang == "fr" else "طلب ") + (str(int(number)) if number.isdigit() else row["name"])
+		row["date"] = formatdate(row["date"], "dd/MM/yyyy")
 	from atelier.printing import TITLES, print_context
 
 	frappe.form_dict["lang"] = lang  # the heading and words follow the same language
@@ -1700,7 +1733,7 @@ def statement_pdf(name, from_date=None, to_date=None):
 		"c": ctx, "rows": rows, "opening": opening, "closing": running, "titles": TITLES,
 		"from_date": formatdate(from_date, "dd/MM/yyyy"), "to_date": formatdate(to_date, "dd/MM/yyyy"),
 		"debit": sum(flt(r["debit"]) for r in rows), "credit": sum(flt(r["credit"]) for r in rows),
-		"unbilled": unbilled, "unbilled_total": sum(u["amount"] for u in unbilled),
+		"unbilled": unbilled, "unbilled_total": account["unbilled"] if unbilled else 0, "summary_only": mode == "summary",
 	})
 	frappe.local.response.filename = (f"Releve de compte {doc.customer_name}.pdf" if lang == "fr" else f"كشف حساب {doc.customer_name}.pdf")
 	frappe.local.response.filecontent = get_pdf(html, {"orientation": "Landscape"})  # nine columns: the page lies flat

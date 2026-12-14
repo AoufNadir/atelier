@@ -340,10 +340,14 @@ class TestStudioConsumption(unittest.TestCase):
 		roll = materials.add_material("Printer test roll", "م²", family="roll",
 			packs={"width": 1.06, "length": 50, "pack": "لفّة", "pack_qty": 53})
 		materials.stock_count(roll, 53, 100)
-		test = materials.stock_issue(roll, test_length_m=1.5, printer_test=1, note="Nozzle test")
+		press = studio_production.save_studio_press("Test press", "roll", 1600, 0)[-1]["id"]
+		test = materials.stock_issue(roll, test_length_m=1.5, printer_test=1, test_press=press, expected_balance=53)
+		with self.assertRaises(frappe.ValidationError):
+			materials.stock_issue(roll, test_length_m=1.5, printer_test=1, test_press=press, expected_balance=53)
 		ordinary = materials.stock_issue(roll, 1)
 		self.assertAlmostEqual(materials._on_hand(roll, self.store), 50.41)
 		row = next(r for r in materials.materials_report()["printer_tests"]["rows"] if r.item_code == roll)
+		self.assertEqual(row.press, press)
 		self.assertEqual((float(row.qty), float(row.length_m), float(row.value), row.test_count), (1.59, 1.5, 159, 1))
 		ledger = materials.material_ledger(roll)["rows"]
 		self.assertTrue(next(r for r in ledger if r.voucher_no == test).printer_test)

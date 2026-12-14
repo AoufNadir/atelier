@@ -517,16 +517,25 @@ def open_pack(item_code):
 
 
 @frappe.whitelist(methods=["POST"])
-def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, ink_press=None, reason=None, expected_roll=None):
+def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, ink_press=None, reason=None, expected_roll=None, test_press=None, expected_balance=None):
 	if reason not in (None, "", "cleaning", "damage") or (reason and (sales_order or ink_press or cint(printer_test))):
 		frappe.throw(_("اختر سبب صرف واحدًا فقط."))
+	if test_press:
+		from atelier.studio_production import presses
+		cfg = _cfg_of(item_code, lock=True)
+		if not cint(printer_test) or ink_press or _cfg_family(item_code) != "roll" or not any(
+				p["id"] == test_press and not p.get("archived") and p["kind"] == "roll"
+				and p["width_mm"] >= round(cfg["width"] * 1000, 3) for p in presses(api._company())):
+			frappe.throw(_("راجع ماكينة اختبار اللفّة."))
+		if expected_balance is not None and abs(_on_hand(item_code, store_for(api._company()), lock=True) - api._amount(expected_balance)) > 1e-8:
+			frappe.throw(_("تغيّر الرصيد. حدّث المخزون قبل تسجيل الاختبار."))
 	if ink_press:
 		from atelier.studio_production import presses
 		if (sales_order or cint(printer_test) or api._amount(qty) != 1 or _cfg_family(item_code) != "bottle"
 				or not any(p["id"] == ink_press and not p.get("archived") for p in presses(api._company()))):
 			frappe.throw(_("راجع الماكينة وقارورة الحبر."))
 		note = _("تركيب قارورة")
-	return _stock_issue(item_code, qty, sales_order, note, printer_test, test_length_m, ink_press, reason=reason, expected_roll=expected_roll)
+	return _stock_issue(item_code, qty, sales_order, note, printer_test, test_length_m, ink_press or test_press, reason=reason, expected_roll=expected_roll)
 
 
 def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, press=None, area=0, reason=None, expected_roll=None):
@@ -1237,9 +1246,9 @@ def _issue_breakdown(company, start, end):
 def _printer_test_totals(company, start, end):
 	if not frappe.db.has_column("Stock Entry", "atelier_printer_test"):
 		return []
-	return frappe.db.sql("""with test_issues as (
+	rows = frappe.db.sql("""with test_issues as (
 			select sle.voucher_no, sle.item_code, sum(-sle.actual_qty) as qty,
-				sum(-sle.stock_value_difference) as value, max(se.atelier_test_length_m) as length_m
+				sum(-sle.stock_value_difference) as value, max(se.atelier_test_length_m) as length_m, max(se.atelier_ink_press) as press, max(se.posting_date) as tested
 			from `tabStock Ledger Entry` sle
 			join `tabStock Entry` se on se.name=sle.voucher_no
 			where sle.voucher_type='Stock Entry' and sle.is_cancelled=0 and sle.actual_qty<0
@@ -1247,11 +1256,16 @@ def _printer_test_totals(company, start, end):
 				and se.company=%s and sle.posting_date between %s and %s
 			group by sle.voucher_no, sle.item_code
 		)
-		select t.item_code, i.item_name, i.stock_uom as uom, count(*) as test_count,
+		select t.item_code, t.press, max(t.tested) as tested, i.item_name, i.stock_uom as uom, count(*) as test_count,
 			sum(t.qty) as qty, sum(t.value) as value, sum(t.length_m) as length_m
 		from test_issues t join `tabItem` i on i.name=t.item_code
-		group by t.item_code, i.item_name, i.stock_uom
+		group by t.item_code, t.press, i.item_name, i.stock_uom
 		order by value desc, i.item_name, t.item_code""", (company, start, end), as_dict=True)
+	from atelier.studio_production import presses
+	names = {p["id"]: p["name"] for p in presses(company)}
+	for row in rows:
+		row.press_name = names.get(row.press, row.press)
+	return rows
 
 
 @frappe.whitelist()

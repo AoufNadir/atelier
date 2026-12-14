@@ -152,6 +152,22 @@ class TestFinancePaths(unittest.TestCase):
 			"lines": [{"text": "لافتة", "qty": 1, "rate": 400}, {"text": "بطاقات", "qty": 1, "rate": 600}]}, ensure_ascii=False))
 		return res["sales_order"]
 
+	def test_statement_advance_and_partial(self):
+		so = self._two_lines(advance=500)
+		doc = frappe.get_doc("Sales Order", so)
+		def balance():
+			return api.customer(doc.customer)["commercial"]
+		self.assertEqual(balance()["total"], 500)
+		simple.partial_deliver(so, json.dumps({doc.items[0].name: 1}))
+		self.assertEqual(balance(), {"ledger": -100, "unbilled": 600, "total": 500, "delivered": 0})
+		simple.move(so, "done")
+		self.assertEqual(balance()["total"], 500)
+		self.assertEqual(balance()["unbilled"], 0)
+		yesterday = frappe.utils.add_days(doc.transaction_date, -1)
+		self.assertFalse(api._commercial_balance(doc.customer, doc.company, yesterday, 0)[1])
+		frappe.db.set_value("Sales Order", so, "transaction_date", yesterday)
+		self.assertEqual(api._commercial_balance(doc.customer, doc.company, yesterday, 0)[0]["unbilled"], 1000)
+
 	def test_partial_delivery_bills_only_delivered_and_advance_carries(self):
 		so = self._two_lines(advance=500)
 		first = frappe.get_doc("Sales Order", so).items[0].name
