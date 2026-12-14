@@ -1497,14 +1497,15 @@ def supplier_materials(supplier):
 	if not (frappe.has_permission("Purchase Order", "create") or frappe.has_permission("Purchase Invoice", "create")):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	fam = ", item.atelier_family" if _has("atelier_family") else ""
+	company = api._company()
 	cfg = ", item.atelier_packs" if _has("atelier_packs") else ""
 	items = frappe.db.sql(f"""select item.name item_code, item.item_name, item.stock_uom uom{fam}{cfg},
-		(select sum(actual_qty) from tabBin b where b.item_code=item.name) qty
-		from tabItem item where item.is_stock_item=1 and item.disabled=0 order by item.item_name""", as_dict=True)
+		(select sum(actual_qty) from tabBin b where b.item_code=item.name and b.warehouse=%s) qty
+		from tabItem item where item.is_stock_item=1 and item.disabled=0 order by item.item_name""", (store_for(company),), as_dict=True)
 	last = {}
 	for r in frappe.db.sql("""select i.item_code, i.rate, i.uom, d.posting_date day from `tabPurchase Invoice Item` i
-		join `tabPurchase Invoice` d on d.name=i.parent where d.supplier=%s and d.docstatus=1 and d.is_return=0
-		order by d.posting_date desc, d.creation desc limit 500""", supplier, as_dict=True):
+		join `tabPurchase Invoice` d on d.name=i.parent where d.supplier=%s and d.company=%s and d.docstatus=1 and d.is_return=0
+		order by d.posting_date desc, d.creation desc limit 500""", (supplier, company), as_dict=True):
 		last.setdefault(r.item_code, r)
 	out = []
 	for i in items:

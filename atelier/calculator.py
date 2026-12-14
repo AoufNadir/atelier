@@ -15,7 +15,7 @@ from frappe import _
 from frappe.utils import add_days, cint, flt, now_datetime, nowdate
 
 from atelier import api
-from atelier.atelier.doctype.cost_estimate.cost_estimate import get_valuation_rate
+from atelier.stock_cost import stock_rates
 
 MARGINS_KEY = "atelier_calc_margins"
 SAVED_KEY = "atelier_calcs"
@@ -58,8 +58,9 @@ def calc_data():
 	api._with_prices(services)
 	materials = frappe.get_all("Item", filters={"disabled": 0, "is_stock_item": 1}, fields=["item_code", "item_name", "stock_uom"],
 		order_by="item_name asc", limit=500)
+	rates = stock_rates(api._company(), [m.item_code for m in materials])
 	for m in materials:
-		m.rate = flt(get_valuation_rate(m.item_code)) or None
+		m.rate = rates.get(m.item_code)
 	types = custom_list("cost_types")
 	mat = material_cost_types()
 	return {

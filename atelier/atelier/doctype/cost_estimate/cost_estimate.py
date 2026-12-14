@@ -18,7 +18,7 @@ class CostEstimate(Document):
 		materials = material_cost_types()
 		for line in self.lines:
 			if line.cost_type in materials and line.item and not flt(line.rate) and not line.zero_confirmed:
-				rate = get_valuation_rate(line.item)
+				rate = get_valuation_rate(line.item, self.company)
 				if rate:
 					line.rate = rate
 					line.rate_source = "Valorisation stock"
@@ -59,10 +59,8 @@ class CostEstimate(Document):
 			)
 
 
-def get_valuation_rate(item_code):
-	rate = frappe.db.sql(
-		"""select sum(stock_value) / nullif(sum(actual_qty), 0) from `tabBin`
-		where item_code = %s and actual_qty > 0""",
-		item_code,
-	)[0][0]
-	return flt(rate) or flt(frappe.db.get_value("Item", item_code, "valuation_rate"))
+def get_valuation_rate(item_code, company=None):
+	from atelier import api
+	from atelier.stock_cost import stock_rates
+
+	return stock_rates(company or api._company(), [item_code]).get(item_code)

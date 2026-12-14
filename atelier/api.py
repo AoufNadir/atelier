@@ -105,7 +105,7 @@ def _price_list(customer_type):
 
 def _item_prices(item_codes=None):
 	"""{item_code: {"Individual": rate, "Company": rate}} from Item Price; a missing price stays absent."""
-	lists = {_price_list(k): k for k in PRICE_LISTS}
+	lists = {name: kind for kind, name in PRICE_LISTS.items()}
 	filters = {"price_list": ["in", list(lists)], "selling": 1}
 	if item_codes is not None:
 		filters["item_code"] = ["in", item_codes or [""]]
@@ -1361,7 +1361,7 @@ def prices():
 	_require("Item Price")
 	items = frappe.get_list("Item", filters={"disabled": 0, "is_sales_item": 1},
 		fields=["item_code", "item_name", "item_group", "stock_uom", "atelier_category", "is_stock_item"], order_by="item_name asc", limit=1000)
-	return {"items": _with_prices([i for i in items if i.item_code != "SRV-GENERAL"]), "lists": {k: _price_list(k) for k in PRICE_LISTS},
+	return {"items": _with_prices([i for i in items if i.item_code != "SRV-GENERAL"]), "lists": PRICE_LISTS.copy(),
 		"can_edit": _can("Item Price", "write")}
 
 
