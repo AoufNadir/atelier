@@ -1848,6 +1848,45 @@ def _services_overview(*, include_stock):
 	return {"stock_prices": _stock_prices(info) if include_stock else None, "items": out, "target": target, "months": keys, "can_edit": api._can("Item Price", "write"), "lists": {k: api._price_list(k) for k in PRICE_LISTS}}
 
 
+def _manager_month(company):
+	"""Month-to-date posted amounts. Stock attribution is a separate analysis, not extra GL costs."""
+	from frappe.utils import get_first_day
+	from atelier.studio_production import presses
+
+	end = nowdate()
+	start = get_first_day(end)
+	accounts = frappe.db.sql("""select a.root_type, a.name, sum(g.debit-g.credit) as amount
+		from `tabGL Entry` g join tabAccount a on a.name=g.account
+		where g.company=%s and g.is_cancelled=0 and g.posting_date between %s and %s
+		and g.voucher_type!='Period Closing Voucher' and a.root_type in ('Income','Expense')
+		group by a.root_type,a.name order by amount desc""", (company, start, end), as_dict=True)
+	income = -sum(flt(r.amount) for r in accounts if r.root_type == "Income")
+	expenses = [r for r in accounts if r.root_type == "Expense"]
+	cost = sum(flt(r.amount) for r in expenses)
+	projects = frappe.db.sql("""select g.project as name,
+		sum(if(a.root_type='Income',g.credit-g.debit,0)) as income,
+		sum(if(a.root_type='Expense',g.debit-g.credit,0)) as expense,
+		sum(g.credit-g.debit) as net
+		from `tabGL Entry` g join tabAccount a on a.name=g.account
+		where g.company=%s and g.is_cancelled=0 and g.posting_date between %s and %s
+		and g.project!='' and g.voucher_type!='Period Closing Voucher' and a.root_type in ('Income','Expense')
+		group by g.project order by net""", (company, start, end), as_dict=True)
+	machines = frappe.db.sql("""select coalesce(nullif(e.atelier_ink_press,''),'') as press,
+		sum(-l.stock_value_difference) as cost,
+		sum(if(e.atelier_printer_test=1,-l.stock_value_difference,0)) as tests,
+		sum(if(e.atelier_issue_reason in ('cleaning','damage'),-l.stock_value_difference,0)) as loss,
+		sum(if(e.atelier_issue_reason='ink',-l.stock_value_difference,0)) as bottles
+		from `tabStock Ledger Entry` l join `tabStock Entry` e on e.name=l.voucher_no
+		where l.company=%s and l.posting_date between %s and %s and l.is_cancelled=0 and l.actual_qty<0
+		and l.voucher_type='Stock Entry' and e.docstatus=1 and e.stock_entry_type='Material Issue'
+		group by coalesce(nullif(e.atelier_ink_press,''),'') order by cost desc""", (company, start, end), as_dict=True)
+	names = {p["id"]: p["name"] for p in presses(company)}
+	for row in machines:
+		row.name = names.get(row.press, row.press or _("غير منسوب لماكينة"))
+	return {"start": start, "end": end, "income": flt(income, 2), "cost": flt(cost, 2),
+		"net": flt(income-cost, 2), "expenses": expenses, "machines": machines, "projects": projects}
+
+
 @frappe.whitelist()
 def workshop_health():
 	"""Current exceptions only. The nightly bookkeeping audit runs separately."""
@@ -1888,5 +1927,5 @@ def workshop_health():
 		for key, label in (("price_company", _("مؤسسات")), ("price_individual", _("أفراد"))):
 			if item["cost"] and item.get(key) is not None and flt(item[key]) < item["cost"]:
 				under.append({"name": item["item_name"], "tier": label, "price": item[key], "cost": item["cost"]})
-	return {"invoices": invoices, "pending": pending, "rolls": rolls, "unvalued": unvalued, "presses": presses,
+	return {"month": _manager_month(company), "invoices": invoices, "pending": pending, "rolls": rolls, "unvalued": unvalued, "presses": presses,
 		"under": under, "checked": len(services), "books": frappe.parse_json(frappe.db.get_default("atelier_books_check") or "{}")}

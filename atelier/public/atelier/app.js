@@ -7640,13 +7640,43 @@ const WorkshopHealth = {
         ["ماكينات ينقصها سجل الحبر",d.presses.map(name=>({name})), "/stock"]
       ];
     });
-    return {s,load,groups,go,num};
+    const month = computed(()=>s.data?.month);
+    const fixed = ref([]);
+    const target = computed(()=>{
+      const m=month.value;
+      if (!m || m.income<=0) return null;
+      const base=m.expenses.reduce((sum,r)=>sum+(fixed.value.includes(r.name)?Number(r.amount):0),0);
+      const variable=m.cost-base;
+      return base>0 && variable>=0 && variable<m.income ? base*m.income/(m.income-variable) : null;
+    });
+    return {s,load,groups,go,num,money,month,fixed,target};
   },
   template:`<section class="workshop-health">
     <div class="btn-row"><h2>مراجعة اليوم</h2><button class="cl-btn sm" @click="load" :disabled="s.loading">تحديث</button></div>
     <p v-if="s.error" class="alert error">{{ s.error }}</p>
     <p v-else-if="s.loading">جارٍ مراجعة السجلات…</p>
     <template v-else-if="s.data">
+      <section v-if="month" class="manager-month">
+        <b>نتائج الشهر من الدفتر · {{ month.start }} — {{ month.end }}</b>
+        <dl><div><dt>الإيرادات</dt><dd>{{ money(month.income) }}</dd></div>
+        <div><dt>المصاريف</dt><dd>{{ money(month.cost) }}</dd></div>
+        <div><dt>صافي النتيجة</dt><dd :class="{bad:month.net<0}">{{ money(month.net) }}</dd></div></dl>
+        <details><summary>النتيجة المسجّلة حسب المشروع</summary>
+          <small>تشمل القيود المرتبطة بالمشروع خلال الفترة فقط، قبل توزيع المصاريف المشتركة.</small>
+          <table class="issue-items"><thead><tr><th>المشروع</th><th>الإيراد</th><th>المصاريف</th><th>الصافي</th></tr></thead>
+          <tbody><tr v-for="r in month.projects" :key="r.name"><td>{{ r.name }}</td><td>{{ money(r.income) }}</td><td>{{ money(r.expense) }}</td><td>{{ money(r.net) }}</td></tr></tbody></table>
+        </details>
+        <details><summary>صرف المخزون حسب الماكينة</summary>
+          <small>الأعمدة التفصيلية جزء من الإجمالي. لا تُضاف مرة ثانية إلى المصاريف.</small>
+          <table class="issue-items"><thead><tr><th>الماكينة</th><th>القارورات</th><th>TEST</th><th>تنظيف وتلف</th><th>إجمالي الصرف</th></tr></thead>
+          <tbody><tr v-for="r in month.machines" :key="r.press"><td>{{ r.name }}</td><td>{{ money(r.bottles) }}</td><td>{{ money(r.tests) }}</td><td>{{ money(r.loss) }}</td><td>{{ money(r.cost) }}</td></tr></tbody></table>
+        </details>
+        <details><summary>المصاريف ونقطة التعادل التقديرية</summary>
+          <p>حدّد الحسابات الثابتة كالإيجار. تُعامل بقية المصاريف كمتغيّرة. يعتمد التقدير على إيرادات الشهر ومصاريفه المسجّلة حتى اليوم.</p>
+          <label v-for="r in month.expenses" :key="r.name"><input type="checkbox" v-model="fixed" :value="r.name">{{ r.name }} <b>{{ money(r.amount) }}</b></label>
+          <p aria-live="polite">{{ target==null ? "يلزم تحديد مصاريف ثابتة وإيرادات تغطي التكلفة المتغيرة." : "إيرادات التعادل التقديرية · "+money(target) }}</p>
+        </details>
+      </section>
       <p :class="{bad:s.data.books?.differences}">{{ s.data.books?.at ? 'آخر تدقيق للدفاتر · '+s.data.books.at+' · الفروقات '+num(s.data.books.differences) : 'لا توجد نتيجة مسجّلة للتدقيق الليلي بعد.' }}</p>
       <details v-for="[title,items,path] in groups" :key="title" :open="items.length>0 && items.length<=4">
         <summary>{{ title }} <b>{{ num(items.length) }}</b></summary>

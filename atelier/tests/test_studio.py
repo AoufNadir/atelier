@@ -350,6 +350,7 @@ class TestStudioConsumption(unittest.TestCase):
 		self.assertAlmostEqual(materials._on_hand(roll, self.store), 50.41)
 		row = next(r for r in materials.materials_report()["printer_tests"]["rows"] if r.item_code == roll)
 		self.assertEqual(row.press, press)
+		self.assertAlmostEqual(float(next(x for x in api.workshop_health()["month"]["machines"] if x.press == press).tests), 159)
 		self.assertTrue(any(p["id"] == press and p["last_test"]["item_code"] == roll for p in api.stock()["ink_presses"]))
 		self.assertEqual((float(row.qty), float(row.length_m), float(row.value), row.test_count), (1.59, 1.5, 159, 1))
 		ledger = materials.material_ledger(roll)["rows"]

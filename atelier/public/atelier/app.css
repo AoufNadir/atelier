@@ -7344,3 +7344,10 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .test-reminders span {color:#884608; border-inline-start:2px solid #d99027; padding-inline-start:10px}
 .test-reminders select {background:white; color:#145d88; border:1px solid #c8d9e7; padding-inline:6px}
 .shell .mr-tests td small {display:block; color:#475b70; font-weight:400}
+.manager-month {padding-block:12px; overflow:auto}
+.manager-month dl {display:grid; grid-template-columns:repeat(3,1fr); background:#f1f7fc; border-block:1px solid #d4e2ed}
+.manager-month dl div {padding:12px 18px; border-inline-end:1px solid #d4e2ed}
+.manager-month dd {margin:0; color:#095e92; font-weight:700; font-size:20px}
+.manager-month details {overflow:auto}
+.manager-month label {display:flex; align-items:center; gap:12px; padding:8px; cursor:pointer}
+.manager-month label b {margin-inline-start:auto}
