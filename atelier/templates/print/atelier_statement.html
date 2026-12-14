@@ -13,7 +13,7 @@
   .muted { color: #5B6680; font-size: 10.5px; }
   .title { font-size: 20px; font-weight: 700; text-align: {{ 'right' if fr else 'left' }}; }
   .period { text-align: {{ 'right' if fr else 'left' }}; }
-  .box { border: 1px solid #DCD9D2; border-radius: 6px; padding: 8px 12px; margin: 12px 0; }
+  .box { border: 1px solid #DCD9D2; border-radius: 0; padding: 8px 12px; margin: 12px 0; }
   .kpis td { width: 25%; border: 1px solid #DCD9D2; padding: 7px 10px; vertical-align: top; }
   .kpis .k { display: block; color: #5B6680; font-size: 10px; }
   .kpis b { font-size: 13px; }
@@ -33,11 +33,17 @@
   .closing { font-size: 14px; font-weight: 700; margin-top: 12px; }
   .lines tr { page-break-inside: avoid; }
   .lines.main tbody tr:last-child td { border-bottom: 2px solid #0E1730; }
-  .keep { page-break-inside: avoid; }
+  .sub, .sub-note { page-break-after: avoid; }
   .sub { font-size: 13px; font-weight: 700; margin: 18px 0 2px; }
   .sub-note { color: #5B6680; font-size: 10.5px; margin-bottom: 4px; }
   .due td { border: 1px solid #DCD9D2; padding: 8px 10px; }
   .due .grand td { border-top: 2px solid #0E1730; font-weight: 700; font-size: 13px; background: #FAF9F7; }
+  .lines thead { display: table-header-group; }
+  .lines tr, .totals, .due, .closing { page-break-inside: avoid; }
+  .lines td, .totals td { font-variant-numeric: tabular-nums; }
+  .lines th { background: #edf3f8; color: #183c58; }
+  .lines tr.doc { page-break-after: avoid; }
+  .lines .what { overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -51,7 +57,7 @@
   "debit": "Débit" if fr else "عليه", "credit": "Crédit" if fr else "له", "bal": "Solde" if fr else "الرصيد",
   "total": "Total de la période" if fr else "مجموع الفترة",
   "unb": "Commandes non encore facturées" if fr else "طلبات لم تُفوتر بعد",
-  "unb_note": "Travaux enregistrés, facture à émettre. Les acomptes versés sont déjà déduits du solde ci-dessus." if fr else "أعمال مسجلة لم تصدر فاتورتها بعد. التسبيقات المدفوعة مخصومة من الرصيد أعلاه.",
+  "unb_note": "Commandes ouvertes, y compris les travaux en cours. Les acomptes versés sont déjà déduits du solde ci-dessus." if fr else "طلبات مفتوحة تشمل الأعمال قيد التنفيذ. التسبيقات المدفوعة مخصومة من الرصيد أعلاه.",
   "order": "Commande" if fr else "الطلب", "unb_total": "Total non facturé" if fr else "مجموع غير المفوتر",
   "due_title": "Solde global" if fr else "الرصيد التجاري", "due_ledger": "Solde comptable" if fr else "الرصيد المحاسبي",
   "owes": "à régler par le client" if fr else "على العميل", "credit_word": "en faveur du client" if fr else "للعميل عندنا", "clear": "compte soldé" if fr else "الحساب خالص",
@@ -98,7 +104,7 @@
 {% endif %}
 {%- set due = closing + unbilled_total %}
 {% if unbilled %}
-<div class="keep">
+<div>
 {% if not summary_only %}<div class="sub">{{ L.unb }}</div><div class="sub-note">{{ L.unb_note }}</div>
 <table class="lines">
   <thead><tr><th>{{ L.date }}</th><th>{{ L.piece }}</th><th>{{ L.desc }}</th><th class="n">{{ L.amount }}</th></tr></thead>

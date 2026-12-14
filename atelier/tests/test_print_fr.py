@@ -30,7 +30,7 @@ class TestPrintFr(unittest.TestCase):
 		self.assertIn("Facture", c["title"])
 		self.assertIn("Facture", frappe.get_print("Sales Invoice", inv.name, doc=inv))
 		# a real service row shows its French name
-		code = frappe.db.get_value("Item", {"is_sales_item": 1, "is_stock_item": 0, "name": ["!=", "SRV-GENERAL"]}, "name")
+		code = inv.items[0].item_code
 		frappe.db.set_value("Item", code, "atelier_name_fr", "Carte de visite")
 		self.assertEqual(printing.item_name(frappe._dict(item_code=code, item_name="x"), "fr"), "Carte de visite")
 		self.assertEqual(printing.item_name(frappe._dict(item_code=code, item_name="x"), "ar"), "x")

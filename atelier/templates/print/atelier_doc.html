@@ -11,7 +11,7 @@
   .atl .brand { font-size: 18px; font-weight: 700; color: #0E1730; }
   .atl .muted { color: #5F6872; font-size: 12px; }
   .atl .title { font-size: 20px; font-weight: 600; text-align: left; }
-  .atl .box { border: 1px solid #D5D9DE; border-radius: 6px; padding: 8px 10px; }
+  .atl .box { border: 1px solid #D5D9DE; border-radius: 0; padding: 8px 10px; }
   .atl .lines th { background: #F5F6F8; font-weight: 600; font-size: 12px; color: #48525C; padding: 6px 8px; border-bottom: 1px solid #D5D9DE; text-align: right; }
   .atl .lines td { padding: 7px 8px; border-bottom: 1px solid #E6E9EC; vertical-align: top; }
   .atl .lines .n { text-align: left; white-space: nowrap; }
@@ -34,6 +34,12 @@
   .atl.fr .lines th.n { text-align: right; }
   .atl .demo { background: #FFF2D9; color: #8A5100; text-align: center; padding: 4px; margin-bottom: 10px; font-size: 12px; }
   .atl .sign td { height: 70px; vertical-align: top; border: 1px dashed #C4C9CF; padding: 6px 8px; width: 50%; }
+  .lines thead { display: table-header-group; }
+  .lines tr, .totals, .due, .closing { page-break-inside: avoid; }
+  .lines td, .totals td { font-variant-numeric: tabular-nums; }
+  .lines th { background: #edf3f8; color: #183c58; }
+  .lines tr.doc { page-break-after: avoid; }
+  .lines .what { overflow-wrap: anywhere; }
 </style>
 <div class="atl{{ ' fr' if c.lang == 'fr' else '' }}" {{ 'dir="ltr"' if c.lang == 'fr' else '' }}>
   <div class="cmyk"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#1A1A1A"></i></div>

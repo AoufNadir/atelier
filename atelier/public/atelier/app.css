@@ -7328,3 +7328,19 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .shell .lp-pop .lp-row .lp-ed {display:inline-flex; opacity:1; color:#55718b; width:30px; height:30px}
 .shell .lp-pop .lp-row .lp-ed.lp-rm:hover {color:var(--danger)}
 .shell .lp-pop .lp-row:focus-within {background:#edf7fd}
+
+/* Desktop workspace and document controls */
+.shell :is(.mn-card,.catalog-detail,.dialog-surface,.od,.od-ch,.lb,.stk-side,.stock-benchmarks,.workshop-health,.cp-card,.quote-switch,.lp-pop,.tm-pop,.od-side > section) {
+  border-radius:0 !important;
+}
+.shell :is(.dialog-surface,.od,.workspace-page) :is(select,input.input,textarea.input,.cl-btn,.lp-pill) {border-radius:3px}
+.shell :is(.dialog-surface,.workspace-page,.od) :is(select,button,input,textarea):focus-visible {outline:2px solid #05699e; outline-offset:2px}
+.shell :is(.dialog-surface,.workspace-page,.od) select {min-height:34px; max-width:100%; font:inherit}
+.shell .dialog-surface .sh-foot {background:#f8fafc; gap:10px}
+.shell .dialog-surface .sh-head {border-bottom:1px solid #d9e4ef}
+.shell .lp-pop .lp-row:hover {background:#edf6fc}
+.shell .lp-pop .lp-row.on {box-shadow:inset -3px 0 #0873b2}
+.test-reminders {display:flex; align-items:center; flex-wrap:wrap; gap:8px 18px; padding:8px 14px; border-bottom:1px solid #d9e4ef; font-size:14px}
+.test-reminders span {color:#884608; border-inline-start:2px solid #d99027; padding-inline-start:10px}
+.test-reminders select {background:white; color:#145d88; border:1px solid #c8d9e7; padding-inline:6px}
+.shell .mr-tests td small {display:block; color:#475b70; font-weight:400}
