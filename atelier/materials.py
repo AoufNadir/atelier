@@ -801,6 +801,8 @@ def _needed(so, planned=None):
 			continue
 		plan = (planned or {}).get(line.name)
 		codes = {row["item_code"] for row in plan["stock"]} if plan and "stock" in plan else {plan["item_code"]} if plan else set()
+		if plan and plan.get("plate_stock"):
+			codes.add(plan["plate_stock"]["code"])
 		grades = {_cfg_of(code)["print_grade"].casefold() for code in codes if _cfg_family(code) == "roll"} - {""}
 		for row in _recipe(line.item_code):
 			code = row["item_code"]
@@ -869,6 +871,13 @@ def _order_materials(so):
 		if not plan or (outsourced and not plan.get("execution")):
 			continue
 		if "stock" in plan:
+			if plate := plan.get("plate_stock"):
+				code = plate["code"]
+				item = frappe.db.get_value("Item", code, ["item_name", "stock_uom", "disabled"], as_dict=True)
+				rows.append({"item_code": code, "item_name": item.item_name if item else code,
+					"uom": item.stock_uom if item else "", "line": _("ألواح الأوفست"), "plan_ref": line.name + ":plates",
+					"need": plate["qty"], "on_hand": _on_hand(code, store),
+					"plan_invalid": not item or item.disabled or _cfg_family(code) != "count"})
 			for index, material in enumerate(plan["stock"]):
 				code = material["item_code"]
 				medium = studio_media.get(code)
@@ -1212,9 +1221,13 @@ def materials_report(period="month", start=None, end=None):
 	from atelier.studio_production import presses
 
 	names = {p["id"]: p["name"] for p in presses(company)}
-	models = [{"id": key, "name": names.get(key, key), **model} for key, model in ink.rates(company).items()]
+	rates = ink.rates(company)
+	models = [{"id": key, "name": names.get(key, key), **model} for key, model in rates.items()]
 	rows.sort(key=lambda r: (-r["waste_value"], -r["used_value"]))
 	tests = _printer_test_totals(company, a, b)
+	for row in tests:
+		model = rates.get(row.press, {})
+		row.ink_reference = flt(row.qty * model["rate"], 2) if row.length_m and model.get("rate") and not model.get("pending") else None
 	return {"from": str(a), "to": str(b), "rows": rows,
 		"issue_breakdown": breakdown,
 		"printer_tests": {"rows": tests, "count": sum(r["test_count"] for r in tests),

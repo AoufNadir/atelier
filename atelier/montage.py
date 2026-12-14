@@ -230,6 +230,12 @@ def order_plan(raw, line, previous=None, company=None):
 		if old and old["input"] == raw and studio.fits_line(old, line):
 			return previous
 		plan = studio.plan(raw, company or _company())
+		execution = plan.get("execution") or {}
+		if plan["kind"] == "offset" and execution.get("mode") == "inside":
+			from atelier.materials import offset_profile
+			profile = offset_profile(company or _company(), execution["press"])
+			if profile and profile["item"] and profile["plates"]:
+				plan["plate_stock"] = {"code": profile["item"], "qty": profile["plates"]}
 		if not studio.fits_line(plan, line):
 			frappe.throw(_("تغيّرت بيانات البند. أعد اعتماد المونتاج."))
 		return json.dumps(plan, ensure_ascii=False)

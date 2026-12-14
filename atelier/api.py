@@ -1221,6 +1221,19 @@ def stock():
 			m.pop("stock_value_difference", None)
 	from atelier.studio_production import presses
 	ink_presses = [{"id": p["id"], "name": p["name"], "kind": p["kind"], "width_mm": p["width_mm"]} for p in presses(_company()) if not p.get("archived")]
+	if frappe.db.has_column("Stock Entry", "atelier_test_length_m"):
+		last = {r.press: r for r in frappe.db.sql("""select * from (
+			select e.atelier_ink_press as press, d.item_code, e.atelier_test_length_m as length_m,
+			e.atelier_printer_test as is_test, datediff(curdate(),e.posting_date) as days,
+			row_number() over(partition by e.atelier_ink_press,e.atelier_printer_test order by e.posting_date desc,e.creation desc) as n
+			from `tabStock Entry` e join `tabStock Entry Detail` d on d.parent=e.name
+			where e.company=%s and e.docstatus=1 and e.atelier_ink_press!=''
+			and (e.atelier_printer_test=1 or e.atelier_printed_area>0)) x where n=1 and is_test=1""", _company(), as_dict=True)}
+		activity = dict(frappe.db.sql("""select atelier_ink_press,datediff(curdate(),max(posting_date))
+			from `tabStock Entry` where company=%s and docstatus=1 and atelier_ink_press!=''
+			and (atelier_printer_test=1 or atelier_printed_area>0) group by atelier_ink_press""", _company()))
+		for press in ink_presses:
+			press.update(last_test=last.get(press["id"]), idle=activity.get(press["id"]))
 	return {"items": list(items.values()), "moves": moves, "can_value": can_value, "ink_presses": ink_presses,
 		"can_buy": _can("Purchase Invoice", "create"), "can_issue": _can("Stock Entry", "create"),
 		# «انتهت الرزمة / اللفّة» corrects the stock with a count: only for who may count

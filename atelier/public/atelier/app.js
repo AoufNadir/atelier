@@ -7500,7 +7500,7 @@ const MaterialsReport = {
         </summary>
         <div v-if="d.printer_tests.count" class="mr-tests-table">
           <table class="cl-table mr-t"><thead><tr><th>المادة</th><th class="n">عمليات الصرف</th><th class="n">الكمية المصروفة</th><th class="n">الطول</th><th class="n">تكلفة المخزون</th></tr></thead>
-            <tbody><tr v-for="r in d.printer_tests.rows" :key="r.item_code + r.press"><td>{{ r.item_name }}<small> · {{ r.press_name || "دون ماكينة" }} · {{ r.tested }}</small></td><td class="n">{{ num(r.test_count) }}</td>
+            <tbody><tr v-for="r in d.printer_tests.rows" :key="r.item_code + r.press"><td>{{ r.item_name }}<small> · {{ r.press_name || "دون ماكينة" }} · {{ r.tested }}</small><small v-if="r.ink_reference != null"> · حبر تقديري لمساحة السحب الكاملة {{ money(r.ink_reference) }} (غير مرحّل)</small></td><td class="n">{{ num(r.test_count) }}</td>
               <td class="n">{{ num(r.qty) }} {{ u(r.uom) }}</td><td class="n">{{ r.length_m > 0 ? num(r.length_m) + ' م' : '—' }}</td><td class="n">{{ money(r.value) }}</td></tr></tbody>
           </table>
         </div>
@@ -9017,10 +9017,15 @@ const StockPage = {
     };
     const testPresses = computed(() => (s.data?.ink_presses || []).filter(p =>
       p.kind === "roll" && p.width_mm >= Math.round((sheet.value?.item?.cfg?.width || 0)*1000)));
+    const reminderDays = ref(store.get("nasaq.test.days") ?? 3);
+    watch(reminderDays, days => store.set("nasaq.test.days",days));
+    const reminders = computed(() => (s.data?.ink_presses || []).filter(p => p.kind==="roll" && reminderDays.value && p.idle >= reminderDays.value));
     const quickTest = async item => {
       await open("issue",item);
       await issueReasonChanged("printer_test");
       sheet.value.cm = true;
+      const recent = testPresses.value.filter(p=>p.last_test?.item_code===item.item_code).sort((a,b)=>a.last_test.days-b.last_test.days)[0];
+      if (recent) sheet.value.testPress = recent.id;
     };
     const issueReasons = { order: issueLabels.production, printer_test: issueLabels.test, cleaning: issueLabels.cleaning, damage: issueLabels.damage, manual: issueLabels.manual };
     const issueReasonChanged = async (reason) => {
@@ -9173,7 +9178,7 @@ const StockPage = {
     const useInMontage = (item, anchor) => openMontage({
       label: item.item_name, back: "العودة إلى المخزون", input: { item_code: item.item_code },
     }, anchor);
-    return { ...details, dialog, keepDialogFocus, testPresses, quickTest, openLeft, parkedArea, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, setBillDebt, payBillTotal, billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { ...details, dialog, keepDialogFocus, reminders, reminderDays, testPresses, quickTest, openLeft, parkedArea, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, setBillDebt, payBillTotal, billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -9200,6 +9205,12 @@ const StockPage = {
             <span v-if="s.data.can_value && sectionValue !== null">قيمة القسم <b>{{ money(sectionValue) }}</b></span>
           </div></div>
           <div class="catalog-tools stock-tools">
+            <div v-if="s.data.can_issue && s.data.ink_presses?.some(p=>p.kind==='roll')" class="test-reminders">
+              <label>تذكير الاختبار بعد <select v-model.number="reminderDays"><option :value="3">3 أيام</option><option :value="2">يومين</option><option :value="0">إيقاف</option></select></label>
+              <span v-for="p in reminders" :key="p.id">{{ p.name }} · {{ p.idle }} أيام دون طباعة مسجلة
+                <button v-if="p.last_test && s.data.items.some(i=>i.item_code===p.last_test.item_code)" class="cl-link" type="button" @click="selectMaterial(s.data.items.find(i=>i.item_code===p.last_test.item_code))">آخر خامة</button>
+              </span>
+            </div>
             <div class="stock-search-row">
               <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المواد</span><input type="search" v-model="q" placeholder="الاسم أو الرمز أو المجموعة"></label>
               <button type="button" class="cl-btn stock-low-filter" :aria-pressed="onlyLow" :disabled="!onlyLow && !lowMatching.length" @click="onlyLow = !onlyLow">
@@ -9392,6 +9403,9 @@ const StockPage = {
             </select></label>
             <small v-else>سيُسجّل الاختبار دون ماكينة لعدم وجود ماكينة متوافقة.</small>
             <div class="btn-row"><button v-for="cm in [10,15,20,30]" type="button" class="cl-btn sm" @click="sheet.qty=sheet.cm ? cm : cm/100">{{ cm }} سم</button></div>
+            <template v-for="p in testPresses" :key="p.id">
+              <button v-if="p.id===sheet.testPress && p.last_test?.length_m" type="button" class="cl-link" @click="sheet.qty=+(p.last_test.length_m*(sheet.cm ? 100 : 1)).toFixed(6)">آخر اختبار قبل {{ p.last_test.days }} يوم · استخدام {{ num(p.last_test.length_m*100) }} سم</button>
+            </template>
             <small>أدخل كامل السحب بما فيه الفراغات.</small>
           </div>
           <div class="field"><label for="st-qty">{{ sheet.cm ? 'الطول المسحوب (سم)' : issueLength ? 'الطول المسحوب (م)' : 'الكمية (' + unitWord + ')' }}</label><div>

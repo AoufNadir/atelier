@@ -139,9 +139,11 @@ class TestStudioConsumption(unittest.TestCase):
 				self.assertAlmostEqual(sum(x["amount"] for x in cost["materials"]), 86)
 				offer = api.save_sales_offer({"customer": self.customer, "lines": [line], "extra": 100})
 				order = api.convert_sales_offer(offer["name"], offer["modified"])
-				row, = api.order_materials(order)["rows"]
-				self.assertEqual(row["need"], 5)
-		self.assertEqual(materials._on_hand(self.paper, self.store), 500)
+				rows = api.order_materials(order)["rows"]
+				self.assertEqual(sorted(r["need"] for r in rows), [4, 5])
+				self.assertEqual(materials._on_hand(self.paper, self.store), 500)
+				api.issue_order_materials(order, [{**r, "qty": r["need"]} for r in rows])
+		self.assertEqual(materials._on_hand(self.paper, self.store), 491)
 		with patch.object(simple, "app_role", return_value="sales"):
 			with self.assertRaises(frappe.PermissionError):
 				api.sheet_prices(job)
@@ -348,6 +350,7 @@ class TestStudioConsumption(unittest.TestCase):
 		self.assertAlmostEqual(materials._on_hand(roll, self.store), 50.41)
 		row = next(r for r in materials.materials_report()["printer_tests"]["rows"] if r.item_code == roll)
 		self.assertEqual(row.press, press)
+		self.assertTrue(any(p["id"] == press and p["last_test"]["item_code"] == roll for p in api.stock()["ink_presses"]))
 		self.assertEqual((float(row.qty), float(row.length_m), float(row.value), row.test_count), (1.59, 1.5, 159, 1))
 		ledger = materials.material_ledger(roll)["rows"]
 		self.assertTrue(next(r for r in ledger if r.voucher_no == test).printer_test)
