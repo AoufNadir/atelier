@@ -110,7 +110,7 @@ const fixture = {
     await dialog.getByRole("button",{name:"إلغاء"}).click();
     fixture.stock.items[0].cfg.parked = {QA456:3.18};
     fixture.stock.can_close = true;
-    fixture.stock.ink_presses = [{id:"P",kind:"roll",width_mm:1600,name:"QA printer"}];
+    fixture.stock.ink_presses = [{id:"P",kind:"roll",width_mm:1600,name:"QA printer",idle:3,last_test:{days:3,length_m:0.15,item_code:"ROLL"}}];
     await page.reload();
     await page.locator('[data-item="ROLL"]').first().click();
     assert.match(await page.locator(".rack-current").innerText(),/7\u2069? م/);
@@ -121,10 +121,18 @@ const fixture = {
     assert.ok(await dialog.locator("button[type=submit]").isDisabled());
     await dialog.getByRole("button",{name:"إلغاء"}).click();
     await page.getByRole("button",{name:/TEST/}).click();
+    await dialog.getByRole("button",{name:/آخر اختبار/}).click();
+    assert.equal(await dialog.locator("#st-qty").inputValue(),"15");
     await dialog.getByRole("button",{name:"20 سم"}).click();
     assert.match(await dialog.locator(".stk-calc").innerText(),/0[.,]212/);
     assert.equal(await dialog.locator("select").first().inputValue(),"P");
     await dialog.getByRole("button",{name:"إلغاء"}).click();
+    fixture.stock.items[0].qty = 52.5;
+    fixture.stock.items[0].cfg.parked = {};
+    await page.reload();
+    await page.locator('[data-item="ROLL"]').first().click();
+    await page.getByRole("button",{name:"تأكيد لفّة واحدة مفتوحة دون خصم"}).waitFor();
+    assert.equal(await page.locator(".rack-current").count(),0);
     fixture.services_overview = {items:[],target:40,stock_prices:{overhead:30,presses:[
       {id:"d1",kind:"digital",name:"Press A",width_mm:320,height_mm:450},
       {id:"d2",kind:"digital",name:"Press B",width_mm:320,height_mm:450},
@@ -165,12 +173,17 @@ const fixture = {
     await page.locator(".od-new").waitFor();
     assert.equal(await page.locator(".lb input[data-amount]").first().inputValue(),"260");
     assert.equal(await page.locator(".quote-switch button").last().getAttribute("aria-pressed"),"true");
-    fixture.workshop_health={books:{},invoices:[],pending:[{name:"SO-001",title:"Print QA"}],
+    fixture.workshop_health={month:{start:"2026-12-01",end:"2026-12-14",income:10000,cost:6000,net:4000,
+      expenses:[{name:"إيجار",amount:2000},{name:"مواد",amount:4000}],
+      machines:[{name:"QA printer",press:"P",tests:159,cost:159,bottles:0,loss:0}],projects:[]},books:{},invoices:[],pending:[{name:"SO-001",title:"Print QA"}],
       presses:[],rolls:[],unvalued:[],under:[],checked:1};
     await page.goto(base+"/atelier/reports");
     await page.getByRole("tab",{name:"صحة المطبعة"}).click();
     await page.getByText("Print QA").waitFor();
-    assert.equal(await page.locator(".workshop-health details").count(),6);
+    assert.equal(await page.locator(".workshop-health details").count(),9);
+    await page.locator(".manager-month summary").last().click();
+    await page.getByLabel("إيجار",{exact:false}).check();
+    assert.match(await page.locator(".manager-month [aria-live]").innerText(),/3.333/);
     assert.deepEqual(errors, []);
     console.log("Desktop stock, order and quotation checks passed");
   } finally {

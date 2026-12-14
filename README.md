@@ -1,5 +1,7 @@
 # Atelier · نَسَق
 
+[متابعة الإصدار واختبارات التسليم للحساب التالي](NASAQ_HANDOFF.md) · [سجل المشروع](PROJECT_STATUS.md)
+
 An Arabic RTL print-workshop management app for Frappe 16 and ERPNext 16.
 Its Vue 3 single-page interface is served at `/atelier`, with a branded sign-in
 page at `/atelier-login`. The browser-ready JavaScript and Vue runtime ship with

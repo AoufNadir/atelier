@@ -296,12 +296,20 @@ def _bump_closed(item_code, n):
 
 
 @frappe.whitelist(methods=["POST"])
-def set_closed_packs(item_code, n):
+def set_closed_packs(item_code, n, confirm_single_balance=None):
 	"""How many unopened rolls / reams are in the workshop now (a new material, or a count of the closed ones)."""
 	_need("Item")
 	_material(item_code)
 	c = _cfg_of(item_code, lock=True)
 	count = api._amount(n)
+	if confirm_single_balance is not None:
+		_pack_manager()
+		balance = _on_hand(item_code, store_for(api._company()), lock=True)
+		if (count or _cfg_family(item_code) != "roll" or c["closed"] != 1 or c["parked"]
+				or not 0 < balance < c["pack_qty"] or abs(api._amount(confirm_single_balance) - balance) > 1e-8
+				or open_roll_length({**c, "closed": 0}, balance) is None):
+			frappe.throw(_("راجع حالة اللفّة والرصيد قبل تصحيح العدد."))
+		c["roll_id"] = c["roll_id"] or frappe.generate_hash(length=12).upper()
 	if count < 0 or not count.is_integer():
 		frappe.throw(_("أدخل عددًا صحيحًا من العبوات المغلقة."))
 	if count and (c["pack_qty"] <= 0 or count * c["pack_qty"] > _on_hand(item_code, store_for(api._company()), lock=True) + 1e-9):

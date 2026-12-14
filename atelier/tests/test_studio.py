@@ -165,6 +165,18 @@ class TestStudioConsumption(unittest.TestCase):
 		self.assertIsNone(next(r for r in preview["rows"] if r["item_code"] == roll and r["printing"])["suggested"])
 		self.assertEqual(materials._on_hand(roll, self.store), 53)
 
+	def test_single_roll_count_only(self):
+		roll = materials.add_material("QA open", "م²", family="roll", packs={"width": 1.06, "length": 50})
+		materials.stock_count(roll, 52.5, 100)
+		materials._bump_closed(roll, 1)
+		with self.assertRaises(frappe.ValidationError):
+			materials.set_closed_packs(roll, 0, confirm_single_balance=52)
+		before = frappe.db.count("Stock Ledger Entry", {"item_code": roll})
+		materials.set_closed_packs(roll, 0, confirm_single_balance=52.5)
+		self.assertEqual(materials._cfg_of(roll)["closed"], 0)
+		self.assertEqual(materials._on_hand(roll, self.store), 52.5)
+		self.assertEqual(frappe.db.count("Stock Ledger Entry", {"item_code": roll}), before)
+
 	def test_switch_roll_preserves_stock_and_cycles(self):
 		roll = materials.add_material("QA multi", "م²", family="roll", packs={"width": 1.06, "length": 50})
 		materials.stock_count(roll, 63.6, 100, closed_packs=1)

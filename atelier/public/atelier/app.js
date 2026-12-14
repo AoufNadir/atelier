@@ -8988,6 +8988,17 @@ const StockPage = {
     // closed packs as recorded, but never more than the stock can hold (a stale count must not show an empty open pack)
     const parkedArea = i => Object.values(i.cfg?.parked || {}).reduce((sum,v) => sum + v, 0);
     const switching = ref(false);
+    async function confirmSingleRoll(i) {
+      if (switching.value) return;
+      switching.value = true;
+      try {
+        if (!await ask("هل تأكدت من وجود لفّة واحدة مفتوحة فقط من «"+i.item_name+"»؟ سيصبح عدد المغلقة صفرًا ويبقى الرصيد "+num(i.qty)+" م² دون أي حركة صرف.")) return;
+        await call("set_closed_packs",{item_code:i.item_code,n:0,confirm_single_balance:i.qty},true);
+        await load();
+        toast("تغيّرت حالة اللفّة دون تغيير الرصيد");
+      } catch(e) { toast(e.message,"error"); }
+      finally { switching.value=false; }
+    }
     async function changeRoll(i,target) {
       if (switching.value) return;
       switching.value = true;
@@ -9208,7 +9219,7 @@ const StockPage = {
     const useInMontage = (item, anchor) => openMontage({
       label: item.item_name, back: "العودة إلى المخزون", input: { item_code: item.item_code },
     }, anchor);
-    return { ...details, dialog, keepDialogFocus, reminders, reminderDays, testPresses, quickTest, openLeft, parkedArea, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, setBillDebt, payBillTotal, billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { ...details, dialog, keepDialogFocus, reminders, reminderDays, testPresses, quickTest, openLeft, parkedArea, confirmSingleRoll, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, setBillDebt, payBillTotal, billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -9293,6 +9304,10 @@ const StockPage = {
         <span v-if="ledger && ledger.last_buy" class="m stk-small">آخر شراء {{ date(ledger.last_buy.posting_date) }}<template v-if="ledger.last_buy.rate != null"> · {{ money(ledger.last_buy.rate) }} لكل {{ ledger.last_buy.conversion_factor > 1 ? stockUnitLabel(ledger.last_buy.uom) : stockUnitLabel(selItem.uom) }}<template v-if="ledger.last_buy.conversion_factor > 1 && ledger.last_buy.stock_rate"> ({{ money(ledger.last_buy.stock_rate) }} لكل {{ stockUnitLabel(selItem.uom) }})</template></template> · {{ ledger.last_buy.supplier_name }}</span>
         <div v-if="canOpen(selItem)" class="stk-big"><span class="stk-gauge" :class="{sealed: sealedStock(selItem)}" aria-hidden="true"><u :style="{height: (sealedStock(selItem) ? 100 : openPct(selItem)) + '%'}"></u></span>
           <div><b>{{ qn(selItem, selItem.qty) }} {{ stockUnitLabel(selItem.uom) }}</b><span v-if="qtySub(selItem)">{{ qtySub(selItem) }}</span></div></div>
+        <div class="roll-rack" v-if="s.data.can_close && wayOf(selItem)==='roll' && selItem.cfg?.closed===1 && !parkedArea(selItem) && selItem.qty>0 && selItem.qty<selItem.cfg.pack_qty">
+          <strong>الرصيد أقل من لفّة مغلقة</strong>
+          <button class="cl-btn sm" type="button" :disabled="switching" @click="confirmSingleRoll(selItem)">تأكيد لفّة واحدة مفتوحة دون خصم</button>
+        </div>
         <section v-if="wayOf(selItem)==='roll' && canOpen(selItem) && selItem.cfg.width && !staleClosed(selItem)" class="roll-rack" aria-label="اللفّات المفتوحة">
           <div class="rack-current"><strong>{{ hasOpenStock(selItem) ? 'قيد الاستخدام' : 'لا توجد لفّة نشطة' }}</strong><bdi v-if="hasOpenStock(selItem)">{{ selItem.cfg.roll_id || '—' }}</bdi><b>{{ num(openLeft(selItem)/selItem.cfg.width) }} م</b></div>
           <div v-for="(area,id) in selItem.cfg.parked" :key="id">
