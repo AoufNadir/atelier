@@ -29,7 +29,8 @@ def operations(data, area, groups, cut=True):
 
 	speed = number(data, "speed", optional=True)
 	print_hours = area / speed if speed else None
-	cut_hours = product(rate("cut_minutes"), D(groups) / 60) if cut else D(0)
+	minutes = rate("cut_minutes") if cut else D(0)
+	cut_hours = minutes * groups / 60 if minutes is not None else None
 	setup = rate("setup")
 	labour = rate("labour")
 	indirect = rate("overhead")
