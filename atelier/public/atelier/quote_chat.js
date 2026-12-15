@@ -2,7 +2,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
   return {
     props:{workshop:Boolean,embedded:Boolean},
     emits:["open","apply","close"],
-    data:()=>({turns:[],applied:null,input:"",busy:false,configured:false,online:false,model:"",error:"",canOrder}),
+    data:()=>({machine:{mode:"auto",limit:0,printer:""},turns:[],applied:null,input:"",busy:false,configured:false,online:false,model:"",error:"",canOrder}),
     computed:{
       latestQuote(){return this.turns.filter(t=>!t.reply?.sections && !t.reply?.retry).at(-1)?.reply;},
       tokens(){return this.turns.reduce((sum,t)=>sum+(t.reply?.usage?.total_tokens||0),0);},
@@ -25,6 +25,17 @@ export function makeQuoteChat(api, draft, back, canOrder) {
         const prefix=bundle?"البند "+(index+1)+" ":"";
         this.send(prefix+"اختيار الخامة "+option.token,prefix+"اعتمد "+option.name);
       },
+      duration(h){const m=Math.round(h*60);return Math.floor(m/60)+" س "+m%60+" د";},
+      async recalc(){
+        if(this.busy||!this.latestQuote)return;
+        this.busy=true;this.error="";
+        try{
+          const messages=this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text);
+          const reply=await api("quote_chat",{messages,online:0,machine:this.machine},true);
+          this.turns.push({text:"مراجعة إعدادات المونتاج",review:true,reply});
+        }catch(e){this.error=e.message;}
+        finally{this.busy=false;this.scroll();}
+      },
       num(n){return Number(n).toLocaleString("en-US",{maximumFractionDigits:5});},
       async send(command,label){
 
@@ -33,7 +44,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
         this.busy=true;this.error="";this.input="";
         this.turns.push({text,command:label?command:null});this.scroll();
         try{
-          const r=await api("quote_chat",{context:this.turns.at(-2)?.reply?.context||"",messages:this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections).map(t=>t.reply?.normalized||t.command||t.text),online:Number(this.online)},true);
+          const r=await api("quote_chat",{context:this.turns.at(-2)?.reply?.context||"",machine:this.machine,messages:this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text),online:Number(this.online)},true);
           this.turns.at(-1).reply=r;
           if(r.fallback)this.error="تعذّر تأكيد فهم النموذج. راجع البنود قبل المتابعة.";
         }catch(e){this.turns.pop();this.input=text;this.error=e.message;}
@@ -94,24 +105,30 @@ export function makeQuoteChat(api, draft, back, canOrder) {
                   <bdi>{{o.name}}</bdi> <small>{{o.grade||'تصنيف الطباعة غير مسجّل'}} · {{o.code}}</small>
                   <div>العرض {{num(o.width)}} مم · المتاح {{num(o.available)}} م² · {{o.rate?num(o.rate)+' دج/م²':'دون تقييم'}}</div>
                   <div v-if="o.area">السحب {{num(o.length)}} م · {{num(o.area)}} م²</div>
-                  <div v-if="o.open_length!=null">طول اللفّة المفتوحة حاليًا {{num(o.open_length)}} م <b v-if="o.length>o.open_length">· تحتاج لفّة أخرى</b></div>
+                  <div v-if="o.open_length!=null">طول اللفّة المفتوحة حاليًا {{num(o.open_length)}} م <b v-if="o.length>o.open_length">· تحتاج لفّة أخرى</b><b v-else-if="o.length && o.open_length-o.length<1"> · المتبقي أقل من متر، تحقّق من مساحة التغذية والتجربة.</b></div>
                   <b v-if="o.reason">{{o.reason}}</b>
                   <template v-else>
+                    <div v-if="o.limit" class="qc-machine-result">
+                      <b>Skycut V48 · {{o.selected}} · {{o.plan.groups}} بلوك</b>
+                      <div>حد البلوك شامل الهوامش {{o.limit}} مم · {{o.printer?'تغذية الطابعة حتى '+o.printer+' مم':'عرض تغذية LOCOR غير مؤكّد'}}</div>
+                      <small>جرّب بلوكًا واحدًا بعلامات مستقلة. افحص أول وآخر صف على الجانبين قبل التكرار. عند الانحراف قلّل الطول وراجع المعايرة والعلامات الوسيطة في SignMaster.</small>
+                    </div>
                     <div>التكلفة {{money(o.cost)}} · البيع المقترح {{money(o.sale)}}</div>
                     <button type="button" class="cl-btn" v-if="r===latestQuote && o.token!==row.chosen" :disabled="busy" @click="choose(j,o,!!r.items)">اختيار وإعادة الحساب</button>
                     <details :open="!row.chosen && row.options.length===1">
                       <summary>المونتاج والمساحة وتفاصيل السعر</summary>
                       <template v-for="p in [o.plan]">
                         <div class="qc-compare">
-                          <table><caption>مقارنة التوزيعات قبل التفاوض · الاختيار حسب أقل سحب</caption>
-                            <thead><tr><th>التوزيع</th><th>مجموعات</th><th>سحب م²</th><th>خارج القطع م²</th><th>التكلفة دج</th><th>البيع دج</th></tr></thead>
-                            <tbody><tr v-for="v in o.comparisons" :class="{best:v.mode==='أقل سحب'}">
-                              <th>{{v.mode}} {{v.fits?'':'· الرصيد لا يكفي'}}</th><td>{{v.groups}}</td>
+                          <table><caption>مقارنة قبل التفاوض · المظلّل هو المختار</caption>
+                            <thead><tr><th>التوزيع</th><th>أطول بلوك مم</th><th>البلوكات</th><th>تبديلات</th><th>الوقت</th><th>سحب م²</th><th>خارج القطع م²</th><th>التكلفة دج</th><th>البيع دج</th></tr></thead>
+                            <tbody><tr v-for="v in o.comparisons" :class="{best:v.mode===o.selected}">
+                              <th>{{v.mode}} {{v.fits?'':'· الرصيد لا يكفي'}}</th><td>{{v.max_pitch}}</td><td>{{v.groups}}</td><td>{{v.changes}}</td><td>{{duration(v.hours)}}</td>
                               <td>{{num(v.area)}}</td><td>{{num(v.unused)}}</td><td>{{num(v.cost)}}</td><td>{{num(v.sale)}}</td>
                             </tr></tbody>
                           </table>
                         </div>
-                        <p>الفاصل 3 مم · هامش جانبي 40 مم على الأقل · 40 مم قبل كل مجموعة وبعدها · حد الطباعة 580 مم.</p>
+                        <p>الفاصل 3 مم · هامش جانبي 40 مم على الأقل · 40 مم قبل كل مجموعة وبعدها · حد الطباعة {{(o.limit||660)-80}} مم.</p>
+                        <small v-if="o.limit">المرجع الطويل للمقارنة فقط عند تجاوز الحد. حدّ التغذية المفترض للقاطعة 1350 مم وعرض القص بالكاميرا 1200 مم. الوقت يشمل نصف ساعة تجهيز والطباعة والقص بالتتابع. تُضاف 5 دقائق لكل تبديل أو تعديل للأخيرة. الرسوم لا تتضمن علامات التسجيل.</small>
                         <section v-for="(g,k) in p.patterns" :key="k">
                           <b>{{g.mode}} · {{g.count}} × {{g.size}} موضع · طول المجموعة {{g.pitch}} مم</b>
                           <svg class="qc-plan" :viewBox="'0 0 '+p.roll+' '+g.pitch" role="img" aria-label="توزيع القطع في المجموعة">
@@ -127,7 +144,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
                             <div v-for="(b,z) in g.blocks">{{z+1}}. {{b.cols}} عمود × {{b.rows}} صف · <bdi>{{b.w}} × {{b.h}}</bdi> مم · من اليسار {{num(b.x)}} ومن الأعلى {{num(b.y)}} مم</div>
                           </details>
                         </section>
-                        <div>المجموع {{p.slots}} موضع · اترك {{p.slots-row.qty}} فارغًا في آخر مجموعة.</div>
+                        <div>المجموع {{p.slots}} موضع · {{p.slots===row.qty?'كل المواضع مستخدمة':'اترك '+(p.slots-row.qty)+' فارغًا في آخر مجموعة'}}</div>
                         <div>المسحوب <bdi>{{num(p.length)}} × {{num(p.roll/1000)}} = {{num(p.area)}}</bdi> م²</div>
                         <div>صافي القطع {{num(p.net)}} م² · خارج القطع {{num(p.unused)}} م² · استغلال {{num(p.utilization)}}٪</div>
                         <div>المتبقي النظري {{num(o.available-p.area)}} م² · تحقّق من طول اللفّة المتصل قبل الطباعة.</div>
@@ -177,6 +194,16 @@ export function makeQuoteChat(api, draft, back, canOrder) {
         <p v-if="busy">أراجع الطلب والأسعار…</p>
       </div>
       <footer>
+        <details class="qc-machine" v-if="!workshop || latestQuote">
+          <summary>إعدادات الطابعة والديكوب · {{machine.limit||'تلقائي'}} {{machine.limit?'مم':''}}</summary>
+          <div>
+            <label>حد تغذية الطابعة بالملليمتر<input class="input" type="number" min="100" max="10000" placeholder="غير محدد" v-model.number="machine.printer"></label>
+            <label>طول البلوك مع الهوامش<select class="input" v-model.number="machine.limit"><option :value="0">تلقائي · 480 للصغير</option><option v-for="n in [360,420,480,540,660]" :value="n">{{n}} مم</option></select></label>
+            <label>طريقة التنفيذ<select class="input" v-model="machine.mode"><option value="auto">تلقائي · سهولة التكرار</option><option value="fixed">قالب واحد</option><option value="mixed">مختلط · أقل سحب</option></select></label>
+            <button v-if="latestQuote" :disabled="busy || turns.length>=40" type="button" class="cl-btn" @click="recalc">إعادة الحساب</button>
+          </div>
+          <small>حد تجريبي للقطع التي لا يتجاوز ضلعها الأقصر 50 مم. يفضّل التلقائي قالبًا واحدًا إذا لم تتجاوز زيادة السحب 1٪. يسري التغيير عند إعادة الحساب أو إرسال الطلب.</small>
+        </details>
         <div role="alert" v-if="error">{{error}}</div>
         <form @submit.prevent="send" v-if="turns.length<40">
           <textarea class="input" rows="2" ref="box" aria-label="رسالة" placeholder="اسأل عن الورشة أو اكتب طلب العميل…" maxlength="600" v-model="input" @keydown.enter.exact.prevent="send"></textarea>

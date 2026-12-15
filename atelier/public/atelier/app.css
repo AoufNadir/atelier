@@ -7455,3 +7455,10 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .qc-compare td{direction:ltr}
 .qc-compare .best{background:#d4f2e6;color:#02543c;font-weight:bold}
 .qc-compare caption{padding:6px;font-weight:bold}
+.qc-machine summary{cursor:pointer;color:#075e94;padding:4px 0}
+.qc-machine>div{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
+.qc-machine label{flex:1;min-width:125px}
+.qc-machine .input{width:100%;min-width:0;appearance:auto}
+.qc-machine-result{padding:10px;background:#e7f3fa;margin:8px 0}
+.qc-compare table{min-width:680px}
+.qc footer:has(.qc-machine[open]){max-height:52%;overflow:auto}

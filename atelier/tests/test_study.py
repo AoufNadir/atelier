@@ -458,3 +458,21 @@ class TestStudy(unittest.TestCase):
 		best=alternatives(18000,39,48,1060)[-1][1]
 		self.assertEqual((best["slots"],best["area"]),(18000,D("47.594")))
 		self.assertEqual(alternatives(1,800,800,1060),[])
+
+	def test_camera_repeatability(self):
+		from atelier.quote_chat import material_options
+		m=dict(item_name="Autocollant",item_code="test",stock_uom="م²",available=52.5,rate=198.113142857,cfg=dict(width=1.06))
+		def option(mode="auto",limit=0,printer=0):
+			return material_options([m],18000,39,48,True,14,D("26.4"),None,D(40),None,dict(mode=mode,limit=limit,printer=printer))[0]
+		r=option()
+		self.assertEqual((r["selected"],r["length"]),("قالب واحد",47.6))
+		g,=r["plan"]["patterns"]
+		self.assertEqual((g["size"],g["count"],g["pitch"]),(180,100,476))
+		rows={v["mode"]:v for v in r["comparisons"]}
+		self.assertLess(rows["مختلط"]["area"],r["area"])
+		self.assertGreater(rows["مختلط"]["hours"],rows["قالب واحد"]["hours"])
+		self.assertEqual(option("mixed")["cost"],rows["مختلط"]["cost"])
+		self.assertIn("reason",option(printer=1000))
+		self.assertTrue(all(p["pitch"]<=420 for p in option(limit=420)["plan"]["patterns"]))
+		m["cfg"]["width"]=1.4
+		self.assertIn("Skycut",option()["reason"])

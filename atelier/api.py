@@ -1834,7 +1834,7 @@ from atelier.studio_production import manage_studio_option, save_studio_press, r
 from atelier.workshop_audit import workshop_audit  # noqa: E402, F401
 
 @frappe.whitelist(methods=["POST"])
-def quote_chat(messages, online=0, context=""):
+def quote_chat(messages, online=0, context="", machine=None):
 	from atelier.calculator import calc_data
 	from atelier.materials import store_for
 	from atelier.quote_economy import chat
@@ -1865,6 +1865,13 @@ def quote_chat(messages, online=0, context=""):
 	from atelier.calculator import overhead
 	data = calc_data()
 	data["overhead"] = overhead()
+	if machine:
+		if not isinstance(machine,dict) or machine.get("mode") not in ("auto","fixed","mixed") or machine.get("limit") not in (0,360,420,480,540,660):
+			frappe.throw("راجع إعدادات البلوك.")
+		printer=machine.get("printer")
+		if printer and (type(printer) not in (float,int) or not 100<=printer<=10000):
+			frappe.throw("راجع عرض تغذية الطابعة بالملليمتر.")
+		data["machine"]=machine
 	warehouse = store_for(_company())
 	if warehouse:
 		stock = {code:(available,actual) for code,available,actual in frappe.db.sql("""

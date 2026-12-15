@@ -193,3 +193,52 @@ def alternatives(qty,width,height,roll):
 	parts=combine(opts,qty)
 	results.append(("أقل سحب",describe(parts,qty,width,height,roll)))
 	return results
+
+
+@lru_cache(maxsize=64)
+def registered(qty,width,height,roll,limit):
+	"""The limit includes both 40 mm registration margins. Never lengthen it to fit."""
+	pools=layouts(width,height,roll)
+	limited={name:{k:v for k,v in pool.items() if k<=limit*U} for name,pool in pools.items()}
+	opts=frontier(limited.values())
+	if not opts:
+		return ()
+	result=[]
+	for label,names in (("شبكة مستقيمة أو مدوّرة",("مستقيم","مدوّر")),("قالب واحد",tuple(limited))):
+		# Prefer a repeat without an edited last tile when within 1% of the shortest.
+		candidates=[]
+		for key in names:
+			for pitch,(cap,blocks,mode) in limited.get(key,{}).items():
+				count=(qty+cap-1)//cap
+				candidates.append((pitch*count,cap*count-qty,count,(pitch,cap,blocks,mode)))
+		if not candidates:
+			continue
+		minimum=min(v[0] for v in candidates)
+		_,_,count,opt=min((v for v in candidates if v[0]*100<=minimum*101),
+			key=lambda v:(v[1]!=0,len(v[3][2]),v[0],v[1]))
+		result.append((label,describe([(opt,count)],qty,width,height,roll)))
+	result.append(("مختلط",describe(combine(opts,qty),qty,width,height,roll)))
+	return tuple(result)
+
+
+def camera_options(qty,width,height,roll,limit):
+	"""Compare shorter runs with the previous long-run plan, retaining all limits."""
+	usable=min(float(roll),1280)
+	def adjust(p):
+		p=p.copy()
+		p["area"]=p["length"]*D(str(roll))/1000
+		p["roll"]=roll
+		if usable!=roll:
+			offset=(roll-usable)/2
+			p["patterns"]=[dict(g,side=g["side"]+offset,blocks=[dict(b,x=b["x"]+offset) for b in g["blocks"]]) for g in p["patterns"]]
+		return p
+	result=[(name,adjust(p)) for name,p in registered(qty,width,height,usable,limit)]
+	if not result:
+		return []
+	if limit>420:
+		result.extend(("قصير · 420",adjust(p)) for name,p in registered(qty,width,height,usable,420) if name=="قالب واحد")
+	if limit<660:
+		legacy=alternatives(qty,width,height,usable)
+		if legacy:
+			result.append(("مرجع طويل",adjust(legacy[-1][1])))
+	return result
