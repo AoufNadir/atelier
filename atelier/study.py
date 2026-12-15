@@ -94,10 +94,24 @@ def layout(data):
 	groups = (n + size - 1) // size
 	last = n - (groups - 1) * size
 	last_rows = (last + cols - 1) // cols if data.get("short") is True else rows
-	length = (groups * (along + extra) - (rows - last_rows) * (h + gap)) / 1000
+	turned_cols = int((across + gap) // (h + gap))
+	turned_rows = 0
+	last_length = (h + gap) * last_rows - gap
+	if data.get("mixed") is True and data.get("short") is True and turned_cols and last < size:
+		# Search row counts only, never expand the individual stickers.
+		end = min(last_rows, (last + turned_cols - 1) // turned_cols)
+		if end > 10000:
+			raise ValueError("عدد صفوف المجموعة المختلطة كبير جدًا")
+		best = (last_length, 0, last_rows)
+		for count in range(1, end + 1):
+			straight = max(0, (last - turned_cols * count + cols - 1) // cols)
+			best = min(best, (straight * (h + gap) + count * (w + gap) - gap, count, straight))
+		last_length, turned_rows, last_rows = best
+	length = ((groups - 1) * (along + extra) + last_length + extra) / 1000
 	return {
 		"groups": groups, "size": size, "last": last, "last_rows": last_rows,
-		"slots": (groups - 1) * size + last_rows * cols, "across": across, "along": along,
+		"turned_cols": turned_cols, "turned_rows": turned_rows, "last_pitch": last_length + extra,
+		"slots": (groups - 1) * size + last_rows * cols + turned_rows * turned_cols, "across": across, "along": along,
 		"pitch": along + extra, "side_mm": (roll - across) / 2,
 		"length": length, "area": roll * length / 1000, "cut_m": 2 * (w + h) * n / 1000,
 	}

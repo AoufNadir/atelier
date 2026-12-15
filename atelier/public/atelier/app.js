@@ -8481,14 +8481,14 @@ const CalcPage = {
     const showStudy = ref(false);
     const draftStudy = ({d,r}) => {
       if (!state.boot.can.order || state.sheet || !r.sales || r.missing.length) return;
-      const unit = state.boot.units.find(u => u.calc === "count" && !["ساعة","خدمة"].includes(u.name));
+      const unit = state.boot.units.find(u => u.calc === "count" && u.name === (d.basis === "area" ? "خدمة" : "قطعة")) || state.boot.units.find(u => u.calc === "count" && !["ساعة","خدمة"].includes(u.name));
       if (!unit) return toast("أضف وحدة بيع بالقطعة من الإعدادات", "error");
       const lump = d.basis === "area";
       const text = (lump ? "دفعة واحدة · " + d.qty + " قطعة · " : "") + ({banner:"لافتة",poster:"ملصق جداري",stickers:"ملصقات"}[d.product] || "طباعة") + " · " + r.item_name +
         (d.laminate ? " · تغليف" : "") + (r.eyelet_count ? " · " + r.eyelet_count + " حلقة إجمالًا" : "") +
         " · " + d.width + " × " + d.height + " مم" + (d.cut ? " · طباعة وقص" : " · طباعة");
       state.sheet = {type:"order",offerMode:true,fill:{
-        montage:{...newLine(),text,unit:unit.name,qty:lump ? 1 : Number(d.qty),rate:lump ? r.sales : Number(d.price)},
+        montage:{...newLine(),text,unit:unit.name,qty:lump ? 1 : Number(d.qty),rate:lump ? r.sales : Number(String(d.price).replace(",", "."))},
         pricing:{extra:r.total,margin:d.target ?? ""}
       }};
     };

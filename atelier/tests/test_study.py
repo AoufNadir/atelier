@@ -35,6 +35,8 @@ class TestStudy(unittest.TestCase):
 		self.assertEqual((r["across"], r["along"], r["pitch"]), (966, 585, 660))
 		self.assertEqual((r["area"], r["length"]), (D("47.5728"), D("44.88")))
 		self.assertEqual(layout(dict(job, short=True))["length"], D("44.712"))
+		mixed = layout(dict(job, short=True, mixed=True))
+		self.assertEqual((mixed["length"], mixed["last_rows"], mixed["turned_rows"]), (D("44.688"), 7, 2))
 		with self.assertRaises(ValueError):
 			layout(dict(job, cols=20))
 		self.assertEqual(layout(dict(job, cols=20, side="21.5", short=True))["length"], D("42.48"))

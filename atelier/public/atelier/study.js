@@ -15,6 +15,7 @@ export function makeStudy(call) {
     },
     watch:{d:{deep:true,handler(){this.r=null;this.error="";}}},
     methods:{
+      reset(){this.d=init();this.key=null;this.revision=null;this.title="";this.historyMode=false;this.text="";this.parsed=null;this.file=null;this.dpi="";this.$refs.design.value="";},
       fmt,
       async versions(){
         try{this.saved=await call("roll_versions");}catch(e){this.error=e.message;}
@@ -64,7 +65,7 @@ export function makeStudy(call) {
     },
     template:`
     <section class="study-panel mn-card" dir="rtl">
-      <header><h2>دراسة الرولو · Étude &amp; Chiffrage</h2><button class="cl-btn" type="button" :disabled="busy" @click="example">تحميل مثال 18,000 ملصق</button></header>
+      <header><h2>دراسة الرولو · Étude &amp; Chiffrage</h2><button class="cl-btn" type="button" :disabled="busy" @click="reset">دراسة جديدة</button><button class="cl-btn" type="button" :disabled="busy" @click="example">تحميل مثال 18,000 ملصق</button></header>
       <details @toggle="$event.target.open && versions()"><summary>الدراسات المحفوظة · آخر 50 دراسة و10 إصدارات لكل دراسة</summary>
         <p>فتح إصدار أقدم يتيح حفظه كدراسة مستقلة. أعد الحساب لتحديث الأسعار والرصيد.</p>
         <p v-if="!saved.length">لا توجد دراسات محفوظة.</p>
@@ -116,7 +117,7 @@ export function makeStudy(call) {
           </div>
           <h3>توزيع المجموعة</h3>
           <div class="study-fields"><label v-for="(label,key) in geometry" :key="key">{{label}}<input class="input" v-model="d[key]" required type="number" step="any" min="0"></label></div>
-          <div class="study-flags"><label><input type="checkbox" v-model="d.rotate"> تدوير 90°</label><label><input type="checkbox" v-model="d.short"> اختصار آخر مجموعة</label><label><input type="checkbox" v-model="d.cut"> قص محيطي</label></div>
+          <div class="study-flags"><label><input type="checkbox" v-model="d.rotate"> تدوير 90°</label><label><input type="checkbox" v-model="d.short"> اختصار آخر مجموعة</label><label v-if="d.short"><input type="checkbox" v-model="d.mixed"> السماح بصفوف مدوّرة في الأخيرة</label><label><input type="checkbox" v-model="d.cut"> قص محيطي</label></div>
           <details><summary>قيود الماكينات وتكاليف التشغيل</summary>
           <p>اترك المجهول فارغًا. أدخل صفرًا فقط للمصاريف التي لا تنطبق. يشمل زمن القص قراءة العلامات.</p>
           <div class="study-fields"><label>الطابعة<input class="input" v-model="d.printer" maxlength="80" placeholder="LOCOR"></label><label v-if="d.cut">القاطعة<input class="input" v-model="d.cutter" maxlength="80" placeholder="SKYCUT V48"></label></div>
@@ -142,8 +143,9 @@ export function makeStudy(call) {
               <rect v-for="n in cells" :key="n" :x="r.side_mm+((n-1)%d.cols)*(Number(d.rotate?d.height:d.width)+Number(d.gap))" :y="Number(d.extra)/2+Math.floor((n-1)/d.cols)*(Number(d.rotate?d.width:d.height)+Number(d.gap))" :width="d.rotate?d.height:d.width" :height="d.rotate?d.width:d.height" fill="#267aa3"/>
             </svg>
             <p v-else>المجموعة كبيرة للعرض التفصيلي.</p>
-            <b>{{r.cols || d.cols}} × {{d.rows}} · {{r.size}} موضعًا · {{r.groups}} مجموعة</b>
+            <b>{{d.cols}} × {{d.rows}} · {{r.size}} موضعًا · {{r.groups}} مجموعة</b>
             <p>{{fmt(r.across)}} × {{fmt(r.along)}} مم · هامش جانبي {{fmt(r.side_mm)}} مم · {{r.last}} قطعة مطلوبة في الأخيرة</p>
+            <p v-if="r.last_pitch">طول المجموعة {{fmt(r.pitch)}} مم · الأخيرة {{fmt(r.last_pitch)}} مم · {{r.last_rows}} صفوف بالاتجاه الأصلي <span v-if="r.turned_rows">و{{r.turned_rows}} مدوّرة بسعة {{r.turned_cols}} لكل صف</span></p>
             <dl><div v-for="(label,key) in {slots:'إجمالي المواضع',length:'طول السحب (م)',area:'المساحة (م²)',cut_m:'محيط المطلوب (م)',available:'الرصيد المتاح (م²)',active:'اللفّة المفتوحة (م)',rate:'تكلفة المتر المربع (دج)',print_hours:'ساعات الطباعة',cut_hours:'ساعات القص'}" :key="key"><dt>{{label}}</dt><dd>{{fmt(r[key])}}</dd></div></dl>
             <p v-if="r.area>r.available" class="bad">الرصيد لا يكفي لهذه الكمية.</p>
             <p v-else-if="r.active==null || r.length>r.active" class="bad">تحقّق من توفر طول متصل في اللفّة.</p>

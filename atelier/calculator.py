@@ -450,7 +450,7 @@ def save_roll_version(data, title, key=None, revision=None):
 	d = frappe.parse_json(data)
 	if not isinstance(d, dict) or len(json.dumps(d)) > 5000:
 		frappe.throw(_("راجع بيانات الدراسة"))
-	fields = set(("item source manual product qty width height cols rows gap extra side rotate short cut "
+	fields = set(("item source manual product qty width height cols rows gap extra side rotate short mixed cut "
 		"printer_width cutter_width max_feed speed printer_hour cutter_hour cut_minutes ink setup hours labour "
 		"overhead allocate monthly monthly_hours price basis target order laminate film eyelets eyelet_rate printer cutter").split())
 	d = {k: v for k, v in d.items() if k in fields and isinstance(v, (str, int, float, bool))}
