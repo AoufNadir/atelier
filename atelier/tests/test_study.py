@@ -150,10 +150,38 @@ class TestStudy(unittest.TestCase):
 		self.assertNotIn("total", estimate(["500 بطاقة", "تكلفة 6000", "خليها 1000"], d))
 		self.assertNotIn("total", estimate(lines + ["سم", "خليها 100000"], d))
 
+	def test_conversation(self):
+		from atelier.conversation import conversation
+		d = dict(margins={"Individual":40}, services=[], materials=[])
+		lines = ["الزبون حاب 500 بطاقة زيارة خارج الورشة", "6000 دج"]
+		self.assertEqual(conversation(lines,d)["total"],10000)
+		self.assertEqual(conversation(lines+["خصم 5%"],d)["total"],9500)
+		self.assertNotIn("total",conversation(lines+["خليهم 700"],d))
+		self.assertEqual(conversation(lines+["خليهم 700","7200"],d)["total"],12000)
+		self.assertEqual(conversation(["20 أكواب","المناول طلب 120 للحبة"],d)["total"],4000)
+
+		self.assertIn("40",conversation(lines+["كيفاش حسبتها؟"],d)["answer"])
+		self.assertIn("20.00",conversation(lines+["شحال للحبة؟"],d)["answer"])
+		self.assertEqual(conversation(["20 أكواب","المناول طلب 120 للحبة","زيد 5 حبة"],d)["total"],5000)
+
 	def test_chat_private(self):
 		from unittest.mock import patch
-		from atelier.quote_chat import classify
+		import json
+		from atelier.conversation import conversation
+		d = dict(margins={"Individual":40}, services=[], materials=[])
+		p = dict(job="external", quantity="N0", width="", height="", price="N1", extra="", service="",
+			unit="unknown", basis="cost_each", quality="normal", company=False, finishing=False)
 		with patch("requests.post") as post:
-			post.return_value.json.return_value = {"output":[{"content":[{"type":"output_text","text":"STICKER N0"}]}]}
-			self.assertEqual(classify(["عميل 300 ملصق 0555555555"], {"key":"fake","model":"mock"}), ("STICKER", 300))
-			self.assertEqual(post.call_args.kwargs["json"]["input"], "N0 ملصق N1")
+			lines = ["عميل 300 أكواب 0555555555", "المناول طلب 12 للحبة"]
+			config = {"key":"fake","model":"mock"}
+			def run():
+				post.return_value.json.return_value = {"output":[{"content":[{"type":"output_text","text":json.dumps(p)}]}]}
+				return conversation(lines,d,config)
+			r = run()
+			self.assertEqual((r["total"],r["model"]), (6000,"mock"))
+			self.assertEqual(post.call_args.kwargs["json"]["input"], "N0 أكواب\nتكلفة N1 للقطعة")
+			p["price"]="N9"
+			self.assertIsNone(run()["model"])
+			p["price"]="N1"
+			p["basis"]="cost"
+			self.assertNotIn("total",run())

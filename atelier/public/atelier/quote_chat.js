@@ -31,7 +31,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
       <div class="qc-log" role="log" ref="log">
         <div v-if="!turns.length" class="qc-start">
           <h2>وش طلب الزبون؟</h2>
-          <p>اكتب الخدمة والعدد كما قالهما لك. إذا نقصني شيء نسقسيك هنا.</p>
+          <p>اكتب الطلب بكلامك. نعطيك سعر البيع، وإذا نقصت معلومة نسقسيك عليها.</p>
           <button v-for="s in ['1000 ملصق 4 × 5 سم','500 بطاقة زيارة خارج الورشة','خدمة تصميم واحدة، الكمية 1 تكلفة 3000 دج']" @click="input=s;$refs.box.focus()">{{s}}</button>
         </div>
         <article v-for="({text,reply:r},i) in turns" :key="i">
@@ -47,6 +47,12 @@ export function makeQuoteChat(api, draft, back, canOrder) {
             <small>{{r.model ? "فهم الطلب عبر "+r.model : "تحليل محلي"}}</small>
           </div>
         </article>
+        <div v-if="!busy && turns.at(-1)?.reply?.total && turns.length<20" class="qc-suggestions">
+          <button class="cl-btn" @click="input='خليها ';$refs.box.focus()">تغيير العدد</button>
+          <button class="cl-btn" @click="input='كيفاش حسبتها؟';send()">كيف حسبتها؟</button>
+          <button class="cl-btn" @click="input='خصم 5%';$refs.box.focus()">تجربة خصم</button>
+          <button class="cl-btn" @click="input='بيع ';$refs.box.focus()">تحديد سعر البيع</button>
+        </div>
         <p v-if="busy">أراجع الطلب والأسعار…</p>
       </div>
       <footer>
@@ -56,7 +62,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
           <button class="cl-btn primary" :disabled="busy||!input.trim()">إرسال</button>
         </form>
         <p v-else>وصلت لنهاية المحادثة. ابدأ طلبًا جديدًا.</p>
-        <label v-if="configured"><input type="checkbox" v-model="online" :disabled="busy"> الاستعانة بـ {{model}} لفهم الطلب · تُرسل كلمات محددة فقط وقد تطبّق رسوم</label>
+        <label v-if="configured"><input type="checkbox" v-model="online" :disabled="busy"> فهم المحادثة عبر {{model}} · تُرسل كلمات محددة ورموز بدل الأرقام وقد تطبّق رسوم</label>
         <small v-else>الوضع المحلي · لتفعيل OpenAI افتح الإعدادات ← النظام والبيانات</small>
         <small>المحادثة مؤقتة. راجع الوصف والسعر قبل حفظ العرض.</small>
       </footer>
