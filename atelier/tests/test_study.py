@@ -297,3 +297,12 @@ class TestStudy(unittest.TestCase):
 		self.assertIn("النقص 8",r["lines"][0])
 		rows = [dict(delivery_date=k,name=k,customer_name="X") for k in ("2026-01-02","2026-01-01")]
 		self.assertEqual(production(rows,"2026-01-02")["flag"],"late")
+
+	def test_assistant_finance(self):
+		from atelier.assistant import receivables, financials
+		rows=[dict(customer=c,currency="DZD",due_date=day,outstanding_amount=v) for c,day,v in
+			[("A","2026-01-10",500),("B","2026-01-01",40),("B","2026-01-05",60)]]
+		r=receivables(rows,"2026-01-03","DZD")
+		self.assertIn("600",r["summary"])
+		self.assertTrue(r["lines"][0].startswith("B"))
+		self.assertEqual(financials({"Income":120,"Expense":-155},"a","b","DZD")["flag"],"loss")

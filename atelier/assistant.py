@@ -47,3 +47,48 @@ def load_orders(company,today):
 	rows = frappe.get_list("Sales Order",filters={"company":company,"docstatus":1,"status":["not in",["Closed","Completed","Cancelled"]],
 		"per_delivered":["<",100]},fields=["name","customer_name","delivery_date","atelier_due_time","atelier_subject","atelier_archived"],limit_page_length=0)
 	return production([r for r in rows if not r.atelier_archived],today)
+
+
+def receivables(rows,today,currency):
+	accounts = {}
+	for r in rows:
+		if r["currency"]!=currency:
+			raise ValueError("currency")
+		balance,overdue = accounts.setdefault(r["customer"],[D(0),D(0)])
+		due = r.get("due_date")
+		value = D(str(r["outstanding_amount"]))
+		accounts[r["customer"]] = [balance+value,overdue+(value if due and str(due)<today else 0)]
+	ranked = sorted(accounts.items(),key=lambda x:(-x[1][1],-x[1][0],x[0]))
+	return dict(title="فواتير العملاء المفتوحة",summary=f'{len(accounts)} عملاء · المتبقي {fmt(sum(x[0] for x in accounts.values()))} {currency}',
+		lines=[f'{name} · {fmt(value)} {currency}'+(f" منها {fmt(late)} متأخرة" if late else "") for name,(value,late) in ranked[:8]],
+		path="/customers",flag="overdue" if ranked and ranked[0][1][1] else "")
+
+
+def load_clients(company,today,currency):
+	import frappe
+	from atelier import api
+	api._require("Customer")
+	api._require("Sales Invoice")
+	rows = frappe.get_list("Sales Invoice",filters={"company":company,"docstatus":1,"outstanding_amount":[">",0]},
+		fields=["customer","currency","due_date","outstanding_amount"],limit_page_length=0)
+	return receivables(rows,today,currency)
+
+
+def financials(values,start,end,currency):
+	income = D(str(values.get("Income",0)))
+	expense = -D(str(values.get("Expense",0)))
+	net = income-expense
+	return dict(title="النتيجة المحاسبية",summary=f'{start} — {end} · {"خسارة" if net<0 else "صافي النتيجة"} {fmt(abs(net))} {currency}',
+		lines=[f"الإيرادات {fmt(income)} · المصاريف {fmt(expense)} {currency}","حسب القيود المسجّلة فقط، دون الطلبات غير المفوترة."],
+		path="/reports",flag="loss" if net<0 else "")
+
+
+def load_finance(company,start,end,currency):
+	import frappe
+	from atelier import api
+	api._require("GL Entry")
+	values = frappe.db.sql("""select a.root_type,sum(g.credit-g.debit)
+		from `tabGL Entry` g join tabAccount a on a.name=g.account
+		where g.company=%s and g.is_cancelled=0 and g.posting_date between %s and %s
+		and a.root_type in ('Income','Expense') group by a.root_type""",(company,start,end))
+	return financials(dict(values),start,end,currency)
