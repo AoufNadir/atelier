@@ -22,3 +22,18 @@ class TestMaterialUnits(unittest.TestCase):
 				package_units(1, value)
 		with self.assertRaises(ValueError):
 			package_units(1.2, 500)
+
+	def test_roll_conversion(self):
+		from atelier.material_units import convert
+		self.assertEqual(convert(10, "سم", "م²", width_m="1.06"), Decimal("0.106"))
+		self.assertEqual(convert("47.5728", "m2", "م طولي", width_m="1.06"), Decimal("44.88"))
+		self.assertEqual(convert(1060, "مم", "cm"), 106)
+		self.assertEqual(convert(10000, "cm2", "م²"), 1)
+
+	def test_capacity_and_mass(self):
+		from atelier.material_units import convert
+		self.assertEqual(convert("0.25", "لتر", "ml"), 250)
+		self.assertEqual(convert(750, "غ", "kg"), Decimal("0.75"))
+		for units in [("قارورة", "ml"), ("g", "ml"), ("m", "م²"), ("م²", "m")]:
+			with self.assertRaises(ValueError):
+				convert(1, *units)
