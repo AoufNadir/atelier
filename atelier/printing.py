@@ -82,9 +82,11 @@ def dz_money(value, lang="ar"):
 	return f'<span class="num">{flt(value):,.2f}</span> دج'
 
 
-def dz_qty(value):
+def dz_qty(value, lang="ar"):
 	v = flt(value)
 	text = f"{v:,.0f}" if v == int(v) else f"{v:,.3f}".rstrip("0").rstrip(".")
+	if lang == "fr":
+		text = text.replace(",", "\u202f").replace(".", ",")
 	return f'<span class="num">{text}</span>'
 
 

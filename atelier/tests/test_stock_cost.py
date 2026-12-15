@@ -213,3 +213,10 @@ class TestStockCost(unittest.TestCase):
 			self.assertEqual(calc.roll_versions()[0]["revision"], 2)
 			self.assertEqual(calc.roll_versions(first["id"], 1)["data"]["report"]["sales"], 30)
 			self.assertEqual(calc.roll_versions(first["id"], 2)["data"]["report"]["sales"], 60)
+
+	def test_pdf_quantity(self):
+		from atelier.printing import dz_qty
+
+		self.assertIn("18\u202f000", dz_qty(18000, "fr"))
+		self.assertIn("52,5", dz_qty(52.5, "fr"))
+		self.assertIn("18,000", dz_qty(18000))
