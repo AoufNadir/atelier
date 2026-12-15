@@ -53,6 +53,22 @@ def _versioned(row, previous):
 	return {**row, "revision": last["revision"] + 1, "history": [last, *previous.get("history", [])[:8]]}
 
 
+def _locked_calcs():
+	# The default row is replaced on each write and may not exist on first save.
+	# Lock a stable site-local row before reading the latest committed collection.
+	frappe.db.sql("select name from tabDocType where name='Cost Estimate' for update")
+	rows = frappe.db.sql("""select defvalue from tabDefaultValue
+		where parent='__default' and defkey=%s for update""", (SAVED_KEY,))
+	return json.loads(rows[0][0]) if rows else []
+
+
+def _check_revision(saved, key, revision):
+	previous = next((c for c in saved if c["id"] == key), None)
+	if not previous or str(previous.get("revision", 1)) != str(revision):
+		frappe.throw(_("تغيّر التقدير أو حُذف. افتح أحدث إصدار قبل المتابعة."))
+	return previous
+
+
 def _saved():
 	try:
 		return json.loads(frappe.db.get_default(SAVED_KEY) or "[]")
@@ -146,7 +162,7 @@ def _match_stock(lines):
 
 
 @frappe.whitelist(methods=["POST"])
-def save_calc(data, id=None):
+def save_calc(data, id=None, revision=None):
 	"""Keep a calculation to reopen later (the latest 50)."""
 	_manager()
 	calc = _clean(data)
@@ -161,10 +177,8 @@ def save_calc(data, id=None):
 		price = _purchase_cost({"input": line["montage"]["input"], "consumed_m2": line["qty"]}, api._company())
 		if price and price["date"] == line["purchase_date"] and price["rate"] == line["rate"]:
 			line["matched_purchase"] = price["source"]
-	saved = _saved()
-	previous = next((c for c in saved if c["id"] == id), None)
-	if id and not previous:
-		frappe.throw(_("الحساب غير موجود"))
+	saved = _locked_calcs()
+	previous = _check_revision(saved, id, revision) if id else None
 	rows = [c for c in saved if c["id"] != id]
 	row = {"id": id or uuid.uuid4().hex[:10], "title": calc["title"], "at": str(now_datetime())[:16],
 		"by": frappe.utils.get_fullname(frappe.session.user), "data": calc}
@@ -186,9 +200,11 @@ def get_calc(id, revision=None):
 
 
 @frappe.whitelist(methods=["POST"])
-def delete_calc(id):
+def delete_calc(id, revision=None):
 	_manager()
-	frappe.db.set_default(SAVED_KEY, json.dumps([c for c in _saved() if c["id"] != id], ensure_ascii=False))
+	saved = _locked_calcs()
+	_check_revision(saved, id, revision)
+	frappe.db.set_default(SAVED_KEY, json.dumps([c for c in saved if c["id"] != id], ensure_ascii=False))
 	return True
 
 

@@ -8562,11 +8562,11 @@ const CalcPage = {
     const list = ref(false);
     const save = () => run("save", async () => {
       if (!c.value.title) c.value.title = svc.value?.item_name || "";
-      const r = await call("save_calc", { data: payload(), id: c.value.id }, true);
-      c.value.id = r.id; s.data.saved = [r, ...s.data.saved.filter((x) => x.id !== r.id)].slice(0, 50);
+      const r = await call("save_calc", { data: payload(), id: c.value.id, revision: c.value.revision }, true);
+      c.value.id = r.id; c.value.revision = r.revision; s.data.saved = [r, ...s.data.saved.filter((x) => x.id !== r.id)].slice(0, 50);
     }, "حُفظ الحساب");
-    const open = (x, revision) => run("open", async () => { const r = await call("get_calc", { id: x.id, revision }); c.value = { ...blank(), ...r.data, id: revision ? null : r.id, margins: { ...r.data.margins } }; list.value = false; });
-    const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟\nيُحذف الحساب وجميع إصداراته المحفوظة، ولا يمس أي طلب.`))) run("drop", async () => { await call("delete_calc", { id: x.id }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); }); };
+    const open = (x, revision) => run("open", async () => { const r = await call("get_calc", { id: x.id, revision }); c.value = { ...blank(), ...r.data, id: revision ? null : r.id, revision: revision ? null : r.revision, margins: { ...r.data.margins } }; list.value = false; });
+    const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟\nيُحذف الحساب وجميع إصداراته المحفوظة، ولا يمس أي طلب.`))) run("drop", async () => { await call("delete_calc", { id: x.id, revision: x.revision }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); }); };
     const fresh = () => { c.value = blank(); err.value = null; };
     // order / devis
     const sheet = ref(null), customers = ref([]);

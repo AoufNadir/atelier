@@ -70,7 +70,7 @@ class TestStockCost(unittest.TestCase):
 			with (
 				patch.object(calculator, "_manager"),
 				patch.object(calculator, "_clean", return_value=calc),
-				patch.object(calculator, "_saved", return_value=[]),
+				patch.object(calculator, "_locked_calcs", return_value=[]),
 				patch.object(calculator, "now_datetime", return_value="2026-01-01"),
 				patch.object(api, "_company", return_value="A"),
 				patch.object(frappe, "session", Mock()),
@@ -142,3 +142,15 @@ class TestStockCost(unittest.TestCase):
 			with self.assertRaises(ValueError):
 				calc.calc_order({})
 			order.assert_not_called()
+
+	def test_prevent_stale_writes(self):
+		from atelier import calculator as calc
+
+		rows = [{"id": "test", "revision": 3}]
+		self.assertIs(calc._check_revision(rows, "test", "3"), rows[0])
+		with patch.object(frappe, "throw", side_effect=ValueError), patch.object(calc, "_", str):
+			for old in [None, 1, 2, 4]:
+				with self.assertRaises(ValueError):
+					calc._check_revision(rows, "test", old)
+			with self.assertRaises(ValueError):
+				calc._check_revision([], "test", 3)

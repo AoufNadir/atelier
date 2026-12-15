@@ -1803,27 +1803,29 @@ def _services_overview(*, include_stock):
 		fr = dict(frappe.db.sql("select name, atelier_name_fr from `tabItem` where ifnull(atelier_name_fr, '') != ''"))
 		for i in items:
 			i["name_fr"] = fr.get(i.item_code) or ""
-	mats = {}
-	for r in frappe.db.sql("""select it.name, it.item_name, it.stock_uom, it.valuation_rate, sum(b.stock_value), sum(b.actual_qty)
-		from `tabItem` it left join `tabBin` b on b.item_code=it.name where it.is_stock_item=1 group by it.name""", as_list=True):
-		buy = flt(r[4]) / flt(r[5]) if flt(r[5]) > 0 else flt(r[3])
-		mats[r[0]] = {"name": r[1], "uom": r[2], "buy": buy, "real": info["real"].get(r[0])}
+	from atelier.stock_cost import stock_rates
+
+	company = api._company()
+	raw = frappe.get_all("Item", filters={"is_stock_item": 1}, fields=["name", "item_name", "stock_uom"])
+	rates = stock_rates(company, [r.name for r in raw])
+	mats = {r.name: {"name": r.item_name, "uom": r.stock_uom, "buy": rates.get(r.name, 0),
+		"real": info["real"].get(r.name)} for r in raw}
 	since3 = add_months(nowdate(), -3)
 	since6 = get_first_day(add_months(nowdate(), -5))
 	sales = {}
 	for code, n, qty, amount in frappe.db.sql("""select soi.item_code, count(distinct so.name), sum(soi.qty), sum(soi.net_amount)
 		from `tabSales Order Item` soi join `tabSales Order` so on so.name=soi.parent
-		where so.docstatus=1 and so.transaction_date>=%s group by soi.item_code""", since3):
+		where so.company=%s and so.docstatus=1 and so.transaction_date>=%s group by soi.item_code""", (company, since3)):
 		sales[code] = {"orders": cint(n), "qty": flt(qty), "amount": flt(amount), "avg": flt(amount) / flt(qty) if flt(qty) else 0}
 	months = {}
 	for code, ym, amount in frappe.db.sql("""select soi.item_code, date_format(so.transaction_date, '%%Y-%%m'), sum(soi.net_amount)
 		from `tabSales Order Item` soi join `tabSales Order` so on so.name=soi.parent
-		where so.docstatus=1 and so.transaction_date>=%s group by soi.item_code, 2""", since6):
+		where so.company=%s and so.docstatus=1 and so.transaction_date>=%s group by soi.item_code, 2""", (company, since6)):
 		months.setdefault(code, {})[ym] = flt(amount)
 	top = {}
 	for code, cust, n in frappe.db.sql("""select soi.item_code, so.customer_name, count(distinct so.name) c
 		from `tabSales Order Item` soi join `tabSales Order` so on so.name=soi.parent
-		where so.docstatus=1 and so.transaction_date>=%s group by soi.item_code, so.customer_name order by c desc""", since6):
+		where so.company=%s and so.docstatus=1 and so.transaction_date>=%s group by soi.item_code, so.customer_name order by c desc""", (company, since6)):
 		top.setdefault(code, {"customer": cust, "orders": cint(n)})
 	keys = [str(add_months(since6, k))[:7] for k in range(6)]
 	from atelier.simple import units
