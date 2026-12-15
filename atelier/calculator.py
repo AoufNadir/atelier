@@ -74,8 +74,10 @@ def calc_data():
 	materials = frappe.get_all("Item", filters={"disabled": 0, "is_stock_item": 1}, fields=["item_code", "item_name", "stock_uom"],
 		order_by="item_name asc", limit=500)
 	rates = stock_rates(api._company(), [m.item_code for m in materials])
+	read_date = nowdate()
 	for m in materials:
 		m.rate = rates.get(m.item_code)
+		m.stock_date = read_date if m.rate else None
 	types = custom_list("cost_types")
 	mat = material_cost_types()
 	return {
@@ -107,6 +109,12 @@ def _clean(data):
 		rate = l.get("rate")
 		line = {"cost_type": l.get("cost_type") or "Autre", "description": text, "item": l.get("item") or None,
 			"qty": flt(l.get("qty")), "rate": None if rate in (None, "") else flt(rate), "source": (l.get("source") or "")[:40]}
+		if line["source"] in ("stock", "recipe"):
+			line["uom"] = str(l.get("uom") or "")[:40]
+			if l.get("edited") or l.get("manual_rate"):
+				line["manual_rate"] = True
+			if line["source"] == "recipe" and l.get("per") is not None:
+				line["per"] = flt(l["per"])
 		if line["source"] == "montage":
 			plan = _options((l.get("montage") or {}).get("input"))
 			if (plan["width_mm"] != round(flt(d.get("width")) * 1000, 3)
@@ -123,6 +131,20 @@ def _clean(data):
 	}
 
 
+def _match_stock(lines):
+	"""Record a match at save time, never trust a client-provided valuation."""
+	rows = [l for l in lines if l["source"] in ("stock", "recipe") and l.get("item")]
+	if not rows:
+		return
+	rates = stock_rates(api._company(), [l["item"] for l in rows])
+	for line in rows:
+		rate = rates.get(line["item"])
+		if rate and rate == line["rate"]:
+			line.pop("manual_rate", None)
+			line["stock_rate"] = rate
+			line["stock_date"] = nowdate()
+
+
 @frappe.whitelist(methods=["POST"])
 def save_calc(data, id=None):
 	"""Keep a calculation to reopen later (the latest 50)."""
@@ -132,6 +154,7 @@ def save_calc(data, id=None):
 		frappe.throw(_("اكتب اسمًا للحساب"))
 	from atelier.montage import _purchase_cost
 
+	_match_stock(calc["lines"])
 	for line in calc["lines"]:
 		if line["source"] != "montage" or line["qty"] <= 0:
 			continue
@@ -178,6 +201,8 @@ def calc_order(data, customer=None, rate=None, column=None):
 	calc = _clean(data)
 	if not calc["item_code"] and not calc["title"]:
 		frappe.throw(_("اختر الخدمة"))
+	if not calc["lines"] or any(not (line["rate"] and line["rate"] > 0 and line["qty"] > 0) for line in calc["lines"]):
+		frappe.throw(_("أكمل كميات وأسعار بنود التكلفة قبل إنشاء الطلب."))
 	service_uom = frappe.db.get_value("Item", calc["item_code"], "stock_uom") if calc["item_code"] else None
 	area = bool(AREA.search(service_uom or ""))
 	units = calc["qty"] * calc["width"] * calc["height"] if area and calc["width"] and calc["height"] else calc["qty"]

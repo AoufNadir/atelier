@@ -106,3 +106,39 @@ class TestStockCost(unittest.TestCase):
 		new = calc._versioned(dict(old, data={"qty": 2}), old)
 		self.assertEqual(new["history"], [dict(old, revision=1)])
 		self.assertNotIn("revision", old)
+
+	def test_recipe_and_rate_sources(self):
+		from atelier import calculator as calc
+
+		base = dict(description="Paper", source="recipe", item="paper", per=0.25, qty=2, uom="kg", stock_rate=55)
+		data = {"lines": [dict(base, rate=42), dict(base, rate=55, edited=True), dict(base, rate=None)]}
+		with patch.object(calc, "margins", return_value={}), patch.object(frappe, "parse_json", side_effect=lambda x: x):
+			lines = calc._clean(data)["lines"]
+		with (
+			patch.object(calc, "stock_rates", return_value={"paper": 42}),
+			patch.object(api, "_company", return_value="A"),
+			patch.object(calc, "nowdate", return_value="2026-12-15"),
+		):
+			calc._match_stock(lines)
+		self.assertEqual(lines[0]["per"], 0.25)
+		self.assertEqual(lines[0]["uom"], "kg")
+		self.assertEqual(lines[0]["stock_rate"], 42)
+		self.assertEqual(lines[0]["stock_date"], "2026-12-15")
+		self.assertTrue(lines[1]["manual_rate"])
+		self.assertNotIn("stock_rate", lines[1])
+		self.assertNotIn("stock_date", lines[2])
+
+	def test_missing_cost_cannot_create_order(self):
+		from atelier import calculator as calc
+		from atelier import simple
+
+		with (
+			patch.object(calc, "_manager"),
+			patch.object(calc, "_clean", return_value=dict(title="Draft", item_code=None, lines=[dict(rate=None, qty=2)])),
+			patch.object(calc, "_", str),
+			patch.object(frappe, "throw", side_effect=ValueError),
+			patch.object(simple, "quick_order") as order,
+		):
+			with self.assertRaises(ValueError):
+				calc.calc_order({})
+			order.assert_not_called()
