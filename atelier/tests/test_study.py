@@ -50,3 +50,12 @@ class TestStudy(unittest.TestCase):
 		self.assertEqual(r["sales"], 81000)
 		self.assertIsNone(r["profit"])
 		self.assertEqual(simulate(dict(d, price=2300, basis="area"))["sales"], 109417.44)
+
+	def test_text(self):
+		from atelier.study_text import extract, terms
+
+		for text in ["طبعلي ١٨٠٠٠ ملصق ٣٩ على ٤٨ مم وقص", "18 000 autocollants 3,9 x 4,8 cm avec découpe"]:
+			self.assertEqual(extract(text)["values"], {"qty":18000, "width":39, "height":48, "cut":True})
+		self.assertNotIn("width", extract("10x20")["values"])
+		self.assertFalse(extract("بدون قص")["values"]["cut"])
+		self.assertEqual(terms("Customer 12345 طباعة وقص"), "طباعة وقص")

@@ -339,3 +339,20 @@ def study_roll(data):
 	return {**result, "item_name": item.item_name, "roll": d["roll"], "available": available,
 		"active": active, "source": source, "reference": ref, "read_date": nowdate(),
 		"rate": float(net) / float(quantity) if net else None}
+
+
+@frappe.whitelist(methods=["POST"])
+def study_text(text, online=0):
+	_manager()
+	from atelier.study_text import classify_cut, extract
+
+	if not isinstance(text, str) or len(text) > 1500:
+		frappe.throw(_("النص طويل جدًا"))
+	result = extract(text)
+	result["configured"] = bool(frappe.conf.get("atelier_openai_key") and frappe.conf.get("atelier_openai_model"))
+	if cint(online) and result["configured"]:
+		try:
+			result["suggestion"] = classify_cut(text, frappe.conf.atelier_openai_key, frappe.conf.atelier_openai_model)
+		except Exception:
+			result["suggestion"] = None
+	return result

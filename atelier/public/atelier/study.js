@@ -8,7 +8,7 @@ const fmt = v => v == null ? "—" : Number(v).toLocaleString("en-US",{maximumFr
 export function makeStudy(call) {
   return {
     props:["materials","canOffer"], emits:["transfer"],
-    data:()=>({d:init(), r:null, busy:false, error:"", geometry,limits,operation,names}),
+    data:()=>({text:"",parsed:null,d:init(), r:null, busy:false, error:"", geometry,limits,operation,names}),
     computed:{
       rolls(){return this.materials.filter(m=>["م²","m²","m2","sq m"].includes(m.stock_uom));},
       cells(){return this.r && this.r.size<=1200 ? this.r.size : 0;}
@@ -17,6 +17,12 @@ export function makeStudy(call) {
     methods:{
       fmt,
       example(){this.d={...init(),item:this.d.item,qty:18000,width:39,height:48,rotate:true,gap:3,cols:19,rows:14,side:47,extra:75,price:4.50};},
+      async parse(online=0){
+        const text=this.text;
+        this.busy=true;this.error="";
+        try{const value=await call("study_text",{text,online},true);if(text===this.text)this.parsed=value;}
+        catch(e){this.error=e.message;}finally{this.busy=false;}
+      },
       async run(){
         if(this.busy)return;
         const data=JSON.stringify(this.d);
@@ -30,6 +36,21 @@ export function makeStudy(call) {
       <header><h2>دراسة الرولو · Étude &amp; Chiffrage</h2><button class="cl-btn" type="button" @click="example">تحميل مثال 18,000 ملصق</button></header>
       <div class="study-layout">
         <form @submit.prevent="run">
+          <details><summary>استخراج المقاس والكمية من نص الطلب</summary>
+            <textarea class="input" maxlength="1500" v-model="text" @input="parsed=null" placeholder="طبعلي 18000 ملصق 39 على 48 مم وقص" aria-label="طلب الطباعة"></textarea>
+            <button class="cl-btn" type="button" :disabled="busy || !text.trim()" @click="parse()">تحليل محلي</button>
+            <template v-if="parsed">
+              <p v-for="(v,k) in parsed.values" :key="k">{{geometry[k] || 'قص'}} · {{k==='cut'?(v?'نعم':'لا'):v}}</p>
+              <p v-for="q in parsed.questions" :key="q">{{q}}</p>
+              <p>تُحدَّث الحقول المستخرجة فقط. راجع باقي القيم قبل الحساب.</p>
+              <button class="cl-btn" type="button" @click="Object.assign(d,parsed.values)">تطبيق القيم</button>
+              <template v-if="parsed.configured && parsed.terms">
+                <p>كلمات التصنيف التي ستُرسل فقط · {{parsed.terms}}</p>
+                <button type="button" :disabled="busy" class="cl-btn" @click="parse(1)">استشارة OpenAI حول القص</button>
+                <p v-if="parsed.suggestion!==undefined">{{parsed.suggestion===null?'تعذّر تحديد القص':parsed.suggestion?'المقترح طباعة وقص':'المقترح طباعة دون قص'}}</p>
+              </template>
+            </template>
+          </details>
           <h3>الخامة ومصدر السعر</h3>
           <div class="study-fields">
             <label>خامة الورشة<select class="input" required v-model="d.item"><option value="">اختر اللفّة</option><option v-for="m in rolls" :key="m.item_code" :value="m.item_code">{{m.item_name}}</option></select></label>
