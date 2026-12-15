@@ -1,5 +1,5 @@
 const {BlockExport,marks}=await import(`./skycut.js${new URL(import.meta.url).search}`);
-export function makeQuoteChat(api, draft, back, canOrder) {
+export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
   return {
     components:{BlockExport},
     props:{workshop:Boolean,embedded:Boolean},
@@ -23,20 +23,18 @@ export function makeQuoteChat(api, draft, back, canOrder) {
       },
       reset(){this.turns=[];this.input="";this.error="";this.$refs.box.focus();},
       scroll(){this.$nextTick(()=>{const log=this.$refs.log;if(log)log.scrollTop=log.scrollHeight;});},
-      choose(index,option,bundle){
-        const prefix=bundle?"البند "+(index+1)+" ":"";
-        this.send(prefix+"اختيار الخامة "+option.token,prefix+"اعتمد "+option.name);
-      },
-      duration(h){const m=Math.round(h*60);return Math.floor(m/60)+" س "+m%60+" د";},
-      async recalc(){
-        if(this.busy||!this.latestQuote)return;
-        this.busy=true;this.error="";
-        try{
-          const messages=this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text);
-          const reply=await api("quote_chat",{messages,online:0,machine:this.machine},true);
-          this.turns.push({text:"مراجعة إعدادات المونتاج",review:true,reply});
-        }catch(e){this.error=e.message;}
-        finally{this.busy=false;this.scroll();}
+      openLayout(reply,index,anchor){
+        const messages=this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text);
+        openMontage({target:"quote-layout",reply,index,machine:{...this.machine},
+          calculate:(machine,command)=>api("quote_chat",{messages:command?[...messages,command]:messages,online:0,machine},true),
+          accept:(updated,machine,command)=>{
+            this.machine={...machine};
+            if(updated!==reply){
+              this.turns.push({text:"اعتماد المونتاج",command,review:!command,reply:updated});
+              this.scroll();
+            }
+          }
+        },anchor);
       },
       num(n){return Number(n).toLocaleString("en-US",{maximumFractionDigits:5});},
       async send(command,label){
@@ -100,80 +98,19 @@ export function makeQuoteChat(api, draft, back, canOrder) {
                 <div>الربح المتوقع {{money(row.total-row.costBasis)}} · الهامش {{((1-row.costBasis/row.total)*100).toFixed(2)}}٪</div>
                 <small v-if="row.estimated && row.title.startsWith('تصميم')">تقدير لكل تصميم · {{row.title.includes('بسيط')?2:6}} سا × 312.50 دج مع التشغيل واحتياطي 15٪</small>
               </details>
-              <section v-if="row.options?.length" class="qc-audit">
-                <h3>{{r.items?'البند '+(j+1)+' · ':''}}{{row.chosen?(row.explicit?'الخامة المختارة':'الخامة الوحيدة المتاحة'):'قارن الخامات واختر واحدة'}}</h3>
-                <p v-if="row.options.length>1">مرتبة حسب تكلفة الطلب قبل التفاوض. راجع النوع والتشطيب قبل الاختيار.</p>
-                <div v-for="o in row.options" :key="o.code" class="qc-option" :class="{picked:o.token===row.chosen}">
-                  <bdi>{{o.name}}</bdi> <small>{{o.grade||'تصنيف الطباعة غير مسجّل'}} · {{o.code}}</small>
-                  <div>العرض {{num(o.width)}} مم · المتاح {{num(o.available)}} م² · {{o.rate?num(o.rate)+' دج/م²':'دون تقييم'}}</div>
-                  <div v-if="o.area">السحب {{num(o.length)}} م · {{num(o.area)}} م²</div>
-                  <div v-if="o.open_length!=null">طول اللفّة المفتوحة حاليًا {{num(o.open_length)}} م <b v-if="o.length>o.open_length">· تحتاج لفّة أخرى</b><b v-else-if="o.length && o.open_length-o.length<1"> · المتبقي أقل من متر، تحقّق من مساحة التغذية والتجربة.</b></div>
-                  <b v-if="o.reason">{{o.reason}}</b>
-                  <template v-else>
-                    <div v-if="o.limit" class="qc-machine-result">
-                      <b>Skycut V48 · {{o.selected}} · {{o.plan.groups}} بلوك</b>
-                      <div>حد البلوك شامل الهوامش {{o.limit}} مم · {{o.printer?'تغذية الطابعة حتى '+o.printer+' مم':'عرض تغذية LOCOR غير مؤكّد'}}</div>
-                      <small>جرّب بلوكًا واحدًا بعلامات مستقلة. افحص أول وآخر صف على الجانبين قبل التكرار. عند الانحراف قلّل الطول وراجع المعايرة والعلامات الوسيطة في SignMaster.</small>
-                    </div>
-                    <div>التكلفة {{money(o.cost)}} · البيع المقترح {{money(o.sale)}}</div>
-                    <button type="button" class="cl-btn" v-if="r===latestQuote && o.token!==row.chosen" :disabled="busy" @click="choose(j,o,!!r.items)">اختيار وإعادة الحساب</button>
-                    <details :open="!row.chosen && row.options.length===1">
-                      <summary>المونتاج والمساحة وتفاصيل السعر</summary>
-                      <template v-for="p in [o.plan]">
-                        <div class="qc-compare">
-                          <table><caption>مقارنة قبل التفاوض · المظلّل هو المختار</caption>
-                            <thead><tr><th>التوزيع</th><th>أطول بلوك مم</th><th>البلوكات</th><th>تبديلات</th><th>الوقت</th><th>سحب م²</th><th>خارج القطع م²</th><th>التكلفة دج</th><th>البيع دج</th></tr></thead>
-                            <tbody><tr v-for="v in o.comparisons" :class="{best:v.mode===o.selected}">
-                              <th>{{v.mode}} {{v.fits?'':'· الرصيد لا يكفي'}}</th><td>{{v.max_pitch}}</td><td>{{v.groups}}</td><td>{{v.changes}}</td><td>{{duration(v.hours)}}</td>
-                              <td>{{num(v.area)}}</td><td>{{num(v.unused)}}</td><td>{{num(v.cost)}}</td><td>{{num(v.sale)}}</td>
-                            </tr></tbody>
-                          </table>
-                        </div>
-                        <p>الفاصل 3 مم · هامش جانبي 40 مم على الأقل · 40 مم قبل كل مجموعة وبعدها · حد الطباعة {{(o.limit||660)-80}} مم.</p>
-                        <small v-if="o.limit">المرجع الطويل للمقارنة فقط عند تجاوز الحد. حدّ التغذية المفترض للقاطعة 1350 مم وعرض القص بالكاميرا 1200 مم. الوقت يشمل نصف ساعة تجهيز والطباعة والقص بالتتابع. تُضاف 5 دقائق لكل تبديل أو تعديل للأخيرة. العلامات المعروضة تجريبية.</small>
-                        <section v-for="(g,k) in p.patterns" :key="k">
-                          <b>{{g.mode}} · {{g.count}} × {{g.size}} موضع · طول المجموعة {{g.pitch}} مم</b>
-                          <svg class="qc-plan" :viewBox="'0 0 '+p.roll+' '+g.pitch" role="img" aria-label="توزيع القطع في المجموعة">
-                            <rect :width="p.roll" :height="g.pitch" fill="#dbe9ef"/>
-                            <polygon v-if="o.limit" v-for="pts in marks(p.roll,g.pitch)" :points="pts.join(' ')" fill="black"/>
-                            <g v-for="(b,z) in g.blocks" :key="z" :transform="'translate('+b.x+' '+b.y+')'">
-                              <defs><pattern :id="['tiles',i,j,o.token,k,z].join('-')" patternUnits="userSpaceOnUse" :width="b.w+3" :height="b.h+3">
-                                <rect :width="b.w" :height="b.h" :fill="b.w>b.h?'#08688a':'#08765d'"/>
-                              </pattern></defs>
-                              <rect :width="b.across" :height="b.along" :fill="'url(#'+['tiles',i,j,o.token,k,z].join('-')+')'"/>
-                            </g>
-                          </svg>
-                          <BlockExport v-if="o.limit" :plan="p" :group="g" :qty="row.qty" :index="k"/>
-                          <details><summary>تفاصيل المناطق · {{g.blocks.length}}</summary>
-                            <div v-for="(b,z) in g.blocks">{{z+1}}. {{b.cols}} عمود × {{b.rows}} صف · <bdi>{{b.w}} × {{b.h}}</bdi> مم · من اليسار {{num(b.x)}} ومن الأعلى {{num(b.y)}} مم</div>
-                          </details>
-                        </section>
-                        <div>المجموع {{p.slots}} موضع · {{p.slots===row.qty?'كل المواضع مستخدمة':'اترك '+(p.slots-row.qty)+' فارغًا في آخر مجموعة'}}</div>
-                        <div>المسحوب <bdi>{{num(p.length)}} × {{num(p.roll/1000)}} = {{num(p.area)}}</bdi> م²</div>
-                        <div>صافي القطع {{num(p.net)}} م² · خارج القطع {{num(p.unused)}} م² · استغلال {{num(p.utilization)}}٪</div>
-                        <div>المتبقي النظري {{num(o.available-p.area)}} م² · تحقّق من طول اللفّة المتصل قبل الطباعة.</div>
-                        <div>مسار القص {{num(p.cut_m)}} م · عدد المجموعات {{p.groups}}</div>
-                      </template>
-                      <template v-for="c in [o.parts]">
-                        <dl>
-                          <dt>الخامة حسب تقييم المخزون</dt><dd>{{money(c.material)}}</dd>
-                          <dt>حبر {{num(c.ink_ml)}} مل × {{num(c.ink_rate)}} دج</dt><dd>{{money(c.ink)}}</dd>
-                          <dt>الطباعة {{num(c.print_hours)}} سا × 500 دج</dt><dd>{{money(c.printing)}}</dd>
-                          <dt>القص {{num(c.cut_hours)}} سا × 350 دج</dt><dd>{{money(c.cutting)}}</dd>
-                          <dt>أجور عاملين مع نصف ساعة تجهيز</dt><dd>{{money(c.labour)}}</dd>
-                          <dt>تشغيل {{c.overhead}}٪ من الخامة والحبر {{c.default_overhead?'(افتراضي)':''}}</dt><dd>{{money(c.operating)}}</dd>
-                          <dt>احتياطي 15٪</dt><dd>{{money(c.reserve)}}</dd>
-                          <dt v-if="o.extra">إضافات</dt><dd v-if="o.extra">{{money(o.extra)}}</dd>
-                          <dt>التكلفة الكاملة المقدّرة</dt><dd>{{money(o.cost)}}</dd>
-                        </dl>
-                        <small>فرضيات الحساب · حبر 6.6 مل/م² مسحوب · طباعة {{c.speed}} م²/سا · أجور 625 دج/سا · القص العادي 100 مم/ث + ثانية للقطعة ودقيقتان للمجموعة.</small>
-                        <div>سعر القطعة قبل التفاوض {{money(o.sale/row.qty)}} × {{row.qty}} = {{money(o.sale)}}</div>
-                        <div>هامش مستهدف {{row.margin??o.margin}}٪ من البيع · نقرّب سعر القطعة للأعلى إلى السنتيم ثم نضرب في العدد.</div>
-                        <b v-if="row.chosen===o.token && row.total">الربح المتوقع {{money(row.total-o.cost)}} · الهامش {{((1-o.cost/row.total)*100).toFixed(2)}}٪</b>
-                      </template>
-                    </details>
-                  </template>
-                </div>
+              <section v-if="row.options?.length" class="qc-summary">
+                <template v-for="o in row.options.filter(x=>x.token===row.chosen)">
+                  <svg :viewBox="'0 0 '+o.plan.roll+' '+o.plan.patterns[0].pitch" aria-label="معاينة البلوك الأول">
+                    <rect :width="o.plan.roll" :height="o.plan.patterns[0].pitch" fill="#e0ecf3"/>
+                    <g v-for="(b,z) in o.plan.patterns[0].blocks" :transform="'translate('+b.x+' '+b.y+')'">
+                      <defs><pattern :id="['mini',i,j,z].join('-')" patternUnits="userSpaceOnUse" :width="b.w+3" :height="b.h+3"><rect :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>
+                      <rect :width="b.across" :height="b.along" :fill="'url(#mini-'+i+'-'+j+'-'+z+')'"/>
+                    </g>
+                  </svg>
+                  <div><b>{{o.plan.groups}} بلوك · {{num(o.length)}} م</b>
+                    <small>{{o.plan.patterns.length===1?'قالب واحد يتكرر':o.plan.patterns.length+' قوالب'}} · {{num(o.plan.patterns[0].pitch/10)}} سم للبلوك الأول</small></div>
+                </template>
+                <button v-if="latestQuote===r" type="button" class="cl-btn primary" :disabled="busy" @click="openLayout(r,j,$event.currentTarget)">{{row.chosen?'فتح المونتاج':'اختيار الخامة والمونتاج'}}</button>
               </section>
             </template>
             <button v-if="r.prompt && i===turns.length-1" class="cl-btn primary" @click="input=r.prompt;$refs.box.focus()">{{r.prompt.includes('باقي')?'إضافة باقي المصاريف':'إدخال التكلفة الكاملة'}}</button>
@@ -198,16 +135,6 @@ export function makeQuoteChat(api, draft, back, canOrder) {
         <p v-if="busy">أراجع الطلب والأسعار…</p>
       </div>
       <footer>
-        <details class="qc-machine" v-if="!workshop || latestQuote">
-          <summary>إعدادات الطابعة والديكوب · {{machine.limit||'تلقائي'}} {{machine.limit?'مم':''}}</summary>
-          <div>
-            <label>حد تغذية الطابعة بالملليمتر<input class="input" type="number" min="100" max="10000" placeholder="غير محدد" v-model.number="machine.printer"></label>
-            <label>طول البلوك مع الهوامش<select class="input" v-model.number="machine.limit"><option :value="0">تلقائي · 480 للصغير</option><option v-for="n in [360,420,480,540,660]" :value="n">{{n}} مم</option></select></label>
-            <label>طريقة التنفيذ<select class="input" v-model="machine.mode"><option value="auto">تلقائي · سهولة التكرار</option><option value="fixed">قالب واحد</option><option value="mixed">مختلط · أقل سحب</option></select></label>
-            <button v-if="latestQuote" :disabled="busy || turns.length>=40" type="button" class="cl-btn" @click="recalc">إعادة الحساب</button>
-          </div>
-          <small>حد تجريبي للقطع التي لا يتجاوز ضلعها الأقصر 50 مم. يفضّل التلقائي قالبًا واحدًا إذا لم تتجاوز زيادة السحب 1٪. يسري التغيير عند إعادة الحساب أو إرسال الطلب.</small>
-        </details>
         <div role="alert" v-if="error">{{error}}</div>
         <form @submit.prevent="send" v-if="turns.length<40">
           <textarea class="input" rows="2" ref="box" aria-label="رسالة" placeholder="اسأل عن الورشة أو اكتب طلب العميل…" maxlength="600" v-model="input" @keydown.enter.exact.prevent="send"></textarea>
@@ -222,3 +149,192 @@ export function makeQuoteChat(api, draft, back, canOrder) {
     </section>`
   };
 }
+
+
+export const QuoteMontage={
+  props:["context"],emits:["close"],components:{BlockExport},
+  data(){return {r:this.context.reply,machine:{...this.context.machine},index:0,zoom:1,busy:false,error:"",command:null,
+    file:null,preview:"",landscape:false,fileError:"",uid:"block"+Math.random().toString(36).slice(2)};},
+  computed:{
+    row(){return this.r.items?.[this.context.index]||this.r;},
+    options(){return this.row.options||[];},
+    o(){return this.options.find(v=>v.token===this.row.chosen);},
+    p(){return this.o?.plan;},
+    spans(){
+      let count=0;
+      return (this.p?.patterns||[]).map(g=>{const start=count;count+=g.count;return {start,end:count,g};});
+    },
+    g(){return this.spans.find(s=>s.end>this.index)?.g;},
+    used(){return this.g.size-(this.index===this.p.groups-1?this.p.slots-this.row.qty:0);},
+    blocks(){
+      let n=this.used;const out=[];
+      for(const b of this.g.blocks){
+        const take=Math.min(n,b.cols*b.rows),rows=Math.floor(take/b.cols),tail=take%b.cols;
+        if(rows)out.push({...b,rows,along:rows*(b.h+3)-3});
+        if(tail)out.push({...b,cols:tail,rows:1,y:b.y+rows*(b.h+3),across:tail*(b.w+3)-3,along:b.h});
+        n-=take;
+      }
+      return out;
+    }
+  },
+  methods:{
+    marks,
+    showExport(){
+      const panel=this.$el.querySelector(".qc-export");
+      if(panel){panel.open=true;panel.scrollIntoView({block:"center"});}
+    },
+    pickBlock(e,s){
+      const box=e.currentTarget.getBoundingClientRect();
+      this.index=e.detail?Math.min(s.end-1,s.start+Math.floor((e.clientX-box.left)*s.g.count/box.width)):s.start;
+    },
+    clearDesign(){
+      if(this.preview)URL.revokeObjectURL(this.preview);
+      this.preview="";this.file=null;this.fileError="";
+    },
+    async loadDesign(e){
+      const file=e.target.files[0];if(!file)return;
+      e.target.value="";this.clearDesign();
+      try{
+        if(!["image/png","image/jpeg"].includes(file.type)||file.size>24000000)throw Error();
+        const img=await createImageBitmap(file);
+        const {width:w,height:h}=img;img.close();
+        const b=this.g.blocks[0];
+        if(w*h>32000000||Math.min(Math.abs(w*b.h/(h*b.w)-1),Math.abs(w*b.w/(h*b.h)-1))>.005)throw Error();
+        this.file=file;this.landscape=w>h;this.preview=URL.createObjectURL(file);
+      }catch{this.fileError="اختر صورة PNG أو JPEG بنفس نسبة أبعاد الملصق، حتى 24 ميغابايت و32 ميغابكسل.";}
+    },
+    num(n){return Number(n).toLocaleString("en-US",{maximumFractionDigits:5});},
+    money(n){return n.toLocaleString("en-US",{maximumFractionDigits:2})+" دج";},
+    duration(h){const m=Math.round(h*60);return Math.floor(m/60)+" س "+m%60+" د";},
+    async refresh(option){
+      if(this.busy)return;
+      this.busy=true;this.error="";
+      if(option)this.command=(this.r.items?"البند "+(this.context.index+1)+" ":"")+"اختيار الخامة "+option.token;
+      try{
+        this.r=await this.context.calculate({...this.machine},this.command);
+        this.index=0;this.zoom=1;
+      }catch(e){this.error=e.message||"تعذر تحديث المونتاج";}
+      finally{this.busy=false;}
+    },
+    apply(){
+      if(this.busy||this.error||!this.p)return;
+      this.context.accept(this.r,this.machine,this.command);
+      this.$emit("close");
+    }
+  },
+  beforeUnmount(){this.clearDesign();},
+  template:`<section class="qm" dir="rtl" @keydown.esc.stop="$emit('close')">
+    <header><button class="cl-btn" @click="$emit('close')">رجوع دون تعديل</button>
+      <h1 tabindex="-1" data-montage-heading>مونتاج الملصقات</h1>
+      <button class="cl-btn primary" :disabled="busy||!!error||!p" @click="apply">اعتماد والعودة</button>
+    </header>
+    <div class="qm-body">
+      <aside>
+        <h2>الخامة</h2>
+        <button v-for="v in options" :key="v.token" class="qm-stock" :aria-pressed="v===o" :disabled="busy||!!v.reason" @click="refresh(v)">
+          <bdi>{{v.name}}</bdi><small>{{v.grade}} · {{num(v.width/10)}} سم · متاح {{num(v.available)}} م²</small>
+          <small>{{v.reason||money(v.sale)+' للطلب قبل التفاوض'}}</small>
+        </button>
+        <div v-if="g && !busy" class="qm-art">
+          <label class="cl-btn">معاينة تصميمك<input type="file" accept="image/png,image/jpeg" @change="loadDesign" hidden></label>
+          <button v-if="file" @click="clearDesign">إزالة</button>
+          <small>{{fileError||file?.name||'اختر صورة بمقاس القطعة. تبقى على جهازك.'}}</small>
+        </div>
+        <fieldset :disabled="busy"><legend>شكل التوزيع</legend>
+          <button v-for="v in [['auto','تلقائي'],['fixed','قالب ثابت'],['mixed','أقل سحب']]" :aria-pressed="machine.mode===v[0]" @click="machine.mode=v[0];refresh()">{{v[1]}}</button>
+          <label>أقصى طول للبلوك مع الهوامش
+            <select v-model.number="machine.limit" @change="refresh()"><option :value="0">تلقائي</option><option v-for="n in [360,420,480,540,660]" :value="n">{{n/10}} سم</option></select>
+          </label>
+          <details><summary>إعدادات الطابعة</summary>
+            <label>أقصى عرض للتغذية بالملليمتر<input type="number" min="100" max="10000" placeholder="غير محدّد" v-model.number="machine.printer" @input="error='اضغط تحديث العرض لتطبيقه'"></label>
+            <button @click="refresh()">تحديث العرض</button>
+          </details>
+          <small>تطبّق إعدادات التوزيع على جميع بنود اللفّات في الطلب.</small>
+        </fieldset>
+        <template v-if="p && !busy && !error">
+          <h2>سعر هذا البند</h2><strong>{{money(row.total)}}</strong>
+          <p v-if="r.items && r.total">إجمالي الدوفي {{money(r.total)}}</p>
+          <p>{{num(p.length)}} م من اللفّة · {{num(p.area)}} م²</p>
+          <small v-if="o.open_length!=null">المفتوح {{num(o.open_length)}} م {{p.length>o.open_length?'· تحتاج لفّة أخرى':''}}</small>
+        </template>
+      </aside>
+      <div class="qm-stage">
+        <p v-if="busy" role="status">جارٍ تحديث الرسم والسعر…</p>
+        <div v-else-if="error" role="alert">{{error}} <button class="cl-btn" @click="refresh()">إعادة الحساب</button></div>
+        <div v-else-if="!p"><h2>{{options.some(x=>!x.reason)?'اختر خامة لمعاينة المونتاج':'تعذّر تنفيذ التوزيع الحالي'}}</h2>
+          <p>{{options[0]?.reason||r.answer}}</p><p v-if="options[0]?.area">المطلوب {{num(options[0].area)}} م² · المتاح {{num(options[0].available)}} م²</p>
+          <button class="cl-btn" @click="machine.limit=0;machine.mode='auto';machine.printer='';refresh()">العودة للإعدادات التلقائية</button>
+        </div>
+        <template v-else>
+          <h2>تسلسل البلوكات على اللفّة · {{p.groups}} بلوك</h2>
+          <div class="qm-strip" dir="ltr">
+            <button v-for="(s,k) in spans" :style="{flexGrow:s.g.count*s.g.pitch,'--step':(100/s.g.count)+'%'}" :aria-pressed="index>=s.start && index<s.end" @click="pickBlock($event,s)" :title="'البلوكات '+(s.start+1)+' – '+s.end">
+              {{s.start+1}}<span v-if="s.end>s.start"> – {{s.end}}</span>
+            </button>
+          </div>
+          <label class="qm-slide">اختيار البلوك<input type="range" dir="ltr" min="0" :max="p.groups-1" v-model.number="index"> <bdi>{{index+1}} / {{p.groups}}</bdi></label>
+          <header>
+            <h2>البلوك {{index+1}} · {{used}} قطعة</h2>
+            <button v-if="o.limit" class="cl-btn primary" @click="showExport">تصدير هذا البلوك</button>
+            <button @click="zoom=Math.max(1,zoom-0.5)" :disabled="zoom<=1" aria-label="تصغير">−</button>
+            <button @click="zoom=1">{{zoom*100}}٪</button>
+            <button @click="zoom=Math.min(4,zoom+0.5)" :disabled="zoom>=4" aria-label="تكبير">+</button>
+          </header>
+          <p>العرض {{num(p.roll/10)}} سم × الطول {{num(g.pitch/10)}} سم مع الهوامش · {{g.count}} تكرار لهذا القالب</p>
+          <div class="qm-view" dir="ltr">
+            <svg :viewBox="'0 0 '+p.roll+' '+g.pitch" :style="{width:(zoom*100)+'%'}" role="img" aria-label="مواضع الملصقات وعلامات التسجيل">
+              <rect :width="p.roll" :height="g.pitch" fill="white"/>
+              <polygon v-if="o.limit" v-for="pts in marks(p.roll,g.pitch)" :points="pts.join(' ')" fill="black"/>
+              <g v-for="(b,z) in blocks" :transform="'translate('+b.x+' '+b.y+')'">
+                <defs><pattern :id="uid+z" patternUnits="userSpaceOnUse" :width="b.w+3" :height="b.h+3"><image v-if="preview" :href="preview" preserveAspectRatio="none" :width="landscape===(b.w>b.h)?b.w:b.h" :height="landscape===(b.w>b.h)?b.h:b.w" :transform="landscape===(b.w>b.h)?'':'translate('+b.w+' 0) rotate(90)'"/>
+                <rect v-else :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>
+                <rect :width="b.across" :height="b.along" :fill="'url(#'+uid+z+')'"><title>{{b.cols}} × {{b.rows}} · {{b.w}} × {{b.h}} مم</title></rect>
+              </g>
+            </svg>
+          </div>
+          <div class="qm-legend"><span v-for="b in blocks" :style="{borderColor:b.w>b.h?'#126599':'#0f806d'}">{{b.cols}} عمود × {{b.rows}} صف · <bdi>{{b.w}} × {{b.h}}</bdi> مم</span></div>
+          <p v-if="o.limit">الزوايا السوداء علامات تجريبية. اختبر بلوكًا واحدًا قبل تكرار الطباعة.</p>
+          <BlockExport :design="file" v-if="o.limit" :key="o.token+'-'+index+'-'+used" :plan="p" :group="g" :qty="used" :index="index"/>
+          <details><summary>مقارنة التوزيعات والوقت</summary>
+          <div class="qc-compare">
+                          <table><caption>مقارنة قبل التفاوض · المظلّل هو المختار</caption>
+                            <thead><tr><th>التوزيع</th><th>أطول بلوك مم</th><th>البلوكات</th><th>تبديلات</th><th>الوقت</th><th>سحب م²</th><th>خارج القطع م²</th><th>التكلفة دج</th><th>البيع دج</th></tr></thead>
+                            <tbody><tr v-for="v in o.comparisons" :class="{best:v.mode===o.selected}">
+                              <th>{{v.mode}} {{v.fits?'':'· الرصيد لا يكفي'}}</th><td>{{v.max_pitch}}</td><td>{{v.groups}}</td><td>{{v.changes}}</td><td>{{duration(v.hours)}}</td>
+                              <td>{{num(v.area)}}</td><td>{{num(v.unused)}}</td><td>{{num(v.cost)}}</td><td>{{num(v.sale)}}</td>
+                            </tr></tbody>
+                          </table>
+                        </div>
+</details>
+          <details class="qc-option"><summary>تفاصيل التكلفة والهدر</summary>
+            <div>تقييم الخامة {{num(o.rate)}} دج/م² · الفاصل 3 مم · الهوامش 40 مم على الأقل</div>
+            <template v-for="p in [o.plan]">
+          <div>المجموع {{p.slots}} موضع · {{p.slots===row.qty?'كل المواضع مستخدمة':'اترك '+(p.slots-row.qty)+' فارغًا في آخر مجموعة'}}</div>
+                        <div>المسحوب <bdi>{{num(p.length)}} × {{num(p.roll/1000)}} = {{num(p.area)}}</bdi> م²</div>
+                        <div>صافي القطع {{num(p.net)}} م² · خارج القطع {{num(p.unused)}} م² · استغلال {{num(p.utilization)}}٪</div>
+                        <div>المتبقي النظري {{num(o.available-p.area)}} م² · تحقّق من طول اللفّة المتصل قبل الطباعة.</div>
+                        <div>مسار القص {{num(p.cut_m)}} م · عدد المجموعات {{p.groups}}</div>
+                      </template>
+                      <template v-for="c in [o.parts]">
+                        <dl>
+                          <dt>الخامة حسب تقييم المخزون</dt><dd>{{money(c.material)}}</dd>
+                          <dt>حبر {{num(c.ink_ml)}} مل × {{num(c.ink_rate)}} دج</dt><dd>{{money(c.ink)}}</dd>
+                          <dt>الطباعة {{num(c.print_hours)}} سا × 500 دج</dt><dd>{{money(c.printing)}}</dd>
+                          <dt>القص {{num(c.cut_hours)}} سا × 350 دج</dt><dd>{{money(c.cutting)}}</dd>
+                          <dt>أجور عاملين مع نصف ساعة تجهيز</dt><dd>{{money(c.labour)}}</dd>
+                          <dt>تشغيل {{c.overhead}}٪ من الخامة والحبر {{c.default_overhead?'(افتراضي)':''}}</dt><dd>{{money(c.operating)}}</dd>
+                          <dt>احتياطي 15٪</dt><dd>{{money(c.reserve)}}</dd>
+                          <dt v-if="o.extra">إضافات</dt><dd v-if="o.extra">{{money(o.extra)}}</dd>
+                          <dt>التكلفة الكاملة المقدّرة</dt><dd>{{money(o.cost)}}</dd>
+                        </dl>
+                        <small>فرضيات الحساب · حبر 6.6 مل/م² مسحوب · طباعة {{c.speed}} م²/سا · أجور 625 دج/سا · القص العادي 100 مم/ث + ثانية للقطعة ودقيقتان للمجموعة.</small>
+                        <div>سعر القطعة قبل التفاوض {{money(o.sale/row.qty)}} × {{row.qty}} = {{money(o.sale)}}</div>
+                        <div>هامش مستهدف {{row.margin??o.margin}}٪ من البيع · نقرّب سعر القطعة للأعلى إلى السنتيم ثم نضرب في العدد.</div>
+                        <b v-if="row.chosen===o.token && row.total">الربح المتوقع {{money(row.total-o.cost)}} · الهامش {{((1-o.cost/row.total)*100).toFixed(2)}}٪</b>
+                      </template>
+</details>
+        </template>
+      </div>
+    </div>
+  </section>`
+};

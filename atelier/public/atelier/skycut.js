@@ -103,8 +103,9 @@ export async function blockFile(plan,group,qty,file,mode){
 }
 
 export const BlockExport={
-  props:["plan","group","qty","index"],
-  data:()=>({file:null,error:"",busy:false}),
+  props:["plan","group","qty","index","design"],
+  data:()=>({error:"",busy:false}),
+  computed:{file(){return this.design||null;}},
   methods:{
     async save(mode){
       this.error="";this.busy=true;
@@ -118,7 +119,7 @@ export const BlockExport={
   },
   template:`<details class="qc-export"><summary>تصدير بلوك تجريبي واحد · {{Math.min(qty,group.size)}} قطعة</summary>
   <p>بدون صورة تحصل على إطارات معايرة. اختر صورة واحدة بالمقاس النهائي للطباعة على خلفية بيضاء دون نزف. المعالجة محلية.</p>
-  <label>تصميم PNG أو JPEG اختياري <input type="file" accept="image/png,image/jpeg" @change="file=$event.target.files[0]||null;error=''"></label>
+  <b>{{file?'سيُطبع التصميم المختار':'وضع المعايرة · إطارات فقط'}}</b>
   <p>للقص بالكاميرا افتح الملف الموحّد، حدّد CutContour فقط للقص وأضف العلامات في SignMaster ثم اطبع منه بنسبة 100٪. لا تضف العلامات مرتين.</p>
   <div class="btn-row"><button class="cl-btn primary" type="button" :disabled="busy" @click="save('master')">ملف موحّد PDF بلا علامات</button>
   <button class="cl-btn" type="button" :disabled="busy" @click="save('print')">طباعة PDF بعلامات L</button>

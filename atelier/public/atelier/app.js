@@ -8567,7 +8567,7 @@ const RecipesCard = {
 };
 // Cost calculator: price a job before the order exists. Same cost rules as the card's cost section.
 const {makeStudy} = await import(`./study.js${guideVersion}`);
-const {makeQuoteChat} = await import(`./quote_chat.js${guideVersion}`);
+const {makeQuoteChat,QuoteMontage} = await import(`./quote_chat.js${guideVersion}`);
 function quoteLinesFor(r){
   const lines=[];
   for(const row of r.items || [r]){
@@ -8583,7 +8583,7 @@ const QuoteChat = makeQuoteChat((...args)=>call(...args), r=>{
   if(r.blocked || state.sheet || !state.boot.can.order)return;
   const lines=quoteLinesFor(r);
   if(lines?.length)state.sheet={type:"order",offerMode:true,fill:{montage:lines[0],quoteLines:lines}};
-},()=>go("/calc"),()=>!!state.boot.can.order);
+},()=>go("/calc"),()=>!!state.boot.can.order,openMontage);
 const CalcPage = {
   emits: ["back"],
   components: { RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
@@ -10180,7 +10180,7 @@ const PurchaseRequestsPage = {
 
 const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });
 const App = {
-  components: { MontagePage, ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const allowed = n => (!n.need || state.boot.can[n.need]) && (!n.manager || state.boot.role === "manager");
@@ -10257,7 +10257,8 @@ const App = {
       <div v-if="state.boot.is_demo && route.name!=='home'" class="demo-banner" role="note"><Icon name="alert" :size="15"/>{{ t('demo_banner') }}</div>
       <div v-if="!state.online" class="alert warn" role="status" style="border-radius:0"><Icon name="wifi" :size="16"/>{{ t('offline') }}</div>
       <main v-if="state.montageContext" id="main" tabindex="-1" style="outline:none">
-        <MontagePage :boot="state.boot" :context="state.montageContext" @close="closeMontage"/>
+        <QuoteMontage v-if="state.montageContext.target==='quote-layout'" :context="state.montageContext" @close="closeMontage"/>
+        <MontagePage v-else :boot="state.boot" :context="state.montageContext" @close="closeMontage"/>
       </main>
       <main v-show="!state.montageContext" :id="state.montageContext ? null : 'main'" tabindex="-1" style="outline:none">
         <TodayPage v-if="route.name==='today'"/>
