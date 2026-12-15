@@ -115,6 +115,14 @@ def save_calc(data, id=None):
 	calc = _clean(data)
 	if not calc["title"]:
 		frappe.throw(_("اكتب اسمًا للحساب"))
+	from atelier.montage import _purchase_cost
+
+	for line in calc["lines"]:
+		if line["source"] != "montage" or line["qty"] <= 0:
+			continue
+		price = _purchase_cost({"input": line["montage"]["input"], "consumed_m2": line["qty"]}, api._company())
+		if price and price["date"] == line["purchase_date"] and price["rate"] == line["rate"]:
+			line["matched_purchase"] = price["source"]
 	rows = [c for c in _saved() if c["id"] != id]
 	row = {"id": id or uuid.uuid4().hex[:10], "title": calc["title"], "at": str(now_datetime())[:16],
 		"by": frappe.utils.get_fullname(frappe.session.user), "data": calc}

@@ -7,6 +7,8 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from atelier.material_units import material_cost, roll_area
+
 MACHINE_KEY = "atelier_montage_machine:"
 DEFAULT_MACHINE = {"name": "طابعة اللفّات", "width_mm": 1800}
 
@@ -112,7 +114,7 @@ def _layout(form, roll_width, machine_width):
 	# Sort partial rows last by filling each band up to its capacity.
 	length = sum((row["height_mm"] + gap) * count for row, count in bands) - gap + form["lead_mm"] + form["trail_mm"]
 	printed = w * h * form["qty"] / 1_000_000
-	consumed = roll_width * length / 1_000_000
+	consumed = float(roll_area(roll_width, length))
 	return {"input": form, "roll_width_mm": roll_width, "length_mm": round(length, 3),
 		"usable_width_mm": usable, "printed_m2": round(printed, 9), "consumed_m2": round(consumed, 9),
 		"waste_m2": round(max(0, consumed - printed), 9),
@@ -135,7 +137,8 @@ def _plan(form, company):
 def _purchase(item_code, company):
 	from atelier import materials
 
-	rows = frappe.db.sql("""select pi.posting_date,
+	rows = frappe.db.sql("""select pi.posting_date, pi.name invoice, pii.name invoice_line,
+			pii.base_net_amount, pii.stock_qty, pii.stock_uom,
 			pii.base_net_amount / nullif(pii.stock_qty, 0) as rate
 		from `tabPurchase Invoice Item` pii join `tabPurchase Invoice` pi on pi.name=pii.parent
 		where pii.item_code=%s and pi.company=%s and pii.warehouse=%s and pi.docstatus=1
@@ -154,8 +157,16 @@ def can_view_cost():
 
 def _purchase_cost(plan, company):
 	purchase = _purchase(plan["input"]["item_code"], company)
-	return {"date": str(purchase.posting_date), "rate": flt(purchase.rate),
-		"cost": flt(flt(purchase.rate) * plan["consumed_m2"], 2)} if purchase else None
+
+	if not purchase or purchase.stock_uom not in ("م²", "m²", "m2", "sq m") or purchase.rate <= 0:
+		return None
+	return {
+		"date": str(purchase.posting_date), "rate": flt(purchase.rate),
+		"cost": float(material_cost(purchase.base_net_amount, purchase.stock_qty, plan["consumed_m2"])),
+		"source": {"invoice": purchase.invoice, "line": purchase.invoice_line,
+			"stock_uom": purchase.stock_uom, "net": str(purchase.base_net_amount),
+			"stock_qty": str(purchase.stock_qty)},
+	}
 
 
 @frappe.whitelist()

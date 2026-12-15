@@ -52,3 +52,31 @@ class TestStockCost(unittest.TestCase):
 			stock, invoices = db.sql.call_args_list
 			self.assertEqual(stock.args[1], ("Stores A",))
 			self.assertEqual(invoices.args[1], ("Supplier", "A"))
+
+	def test_purchase_snapshot(self):
+		from atelier import calculator, montage
+
+		purchase = frappe._dict(invoice="INV", invoice_line="L", posting_date="2026-01-01",
+			base_net_amount=10500, stock_qty=53, stock_uom="م²", rate=10500 / 53)
+		plan = {"input": {"item_code": "roll"}, "consumed_m2": 47.5728}
+		with patch.object(montage, "_purchase", return_value=purchase):
+			price = montage._purchase_cost(plan, "A")
+			self.assertEqual(price["cost"], 9424.8)
+			purchase.stock_uom = "Nos"
+			self.assertIsNone(montage._purchase_cost(plan, "A"))
+			purchase.stock_uom = "م²"
+			line = dict(source="montage", montage=plan, qty=47.5728, purchase_date=price["date"])
+			calc = dict(title="test", lines=[dict(line, rate=price["rate"]), dict(line, rate=200)])
+			with (
+				patch.object(calculator, "_manager"),
+				patch.object(calculator, "_clean", return_value=calc),
+				patch.object(calculator, "_saved", return_value=[]),
+				patch.object(calculator, "now_datetime", return_value="2026-01-01"),
+				patch.object(api, "_company", return_value="A"),
+				patch.object(frappe, "session", Mock()),
+				patch.object(frappe.utils, "get_fullname", return_value="test"),
+				patch.object(frappe, "db", Mock()),
+			):
+				lines = calculator.save_calc({})["data"]["lines"]
+				self.assertEqual(lines[0]["matched_purchase"]["line"], "L")
+				self.assertNotIn("matched_purchase", lines[1])
