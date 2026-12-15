@@ -102,18 +102,32 @@ export function makeQuoteChat(api, draft, back, canOrder) {
                     <details :open="!row.chosen && row.options.length===1">
                       <summary>المونتاج والمساحة وتفاصيل السعر</summary>
                       <template v-for="p in [o.plan]">
-                        <svg class="qc-plan" :viewBox="'0 0 '+p.roll+' '+p.pitch" role="img" aria-label="توزيع القطع في مجموعة الطباعة">
-                          <defs><pattern :id="'tiles-'+i+'-'+j+'-'+o.token" patternUnits="userSpaceOnUse" :width="p.w+3" :height="p.h+3" :x="p.side_mm" y="40">
-                            <rect :width="p.w" :height="p.h" fill="#08688a"/>
-                          </pattern></defs>
-                          <rect :width="p.roll" :height="p.pitch" fill="#dbe9ef"/>
-                          <rect :x="p.side_mm" y="40" :width="p.across" :height="p.along" :fill="'url(#tiles-'+i+'-'+j+'-'+o.token+')'"/>
-                        </svg>
-                        <div>المجموعة القياسية · {{p.cols}} عمود × {{p.rows}} صف = {{p.size}} قطعة</div>
-                        <div>اتجاه القطعة <bdi>{{p.w}} × {{p.h}}</bdi> مم · الفاصل 3 مم · هامش كل جانب {{num(p.side_mm)}} مم</div>
-                        <div>عرض اللفّة من {{o.source}} · 40 مم قبل المجموعة و40 بعدها</div>
-                        <div>{{p.groups-1}} مجموعة × {{p.pitch}} مم + الأخيرة {{p.last_pitch}} مم = {{num(p.length)}} م</div>
-                        <div>الأخيرة {{p.last}} قطعة في {{p.last_rows}} صف · {{p.slots-row.qty}} موضع فارغ</div>
+                        <div class="qc-compare">
+                          <table><caption>مقارنة التوزيعات قبل التفاوض · الاختيار حسب أقل سحب</caption>
+                            <thead><tr><th>التوزيع</th><th>مجموعات</th><th>سحب م²</th><th>خارج القطع م²</th><th>التكلفة دج</th><th>البيع دج</th></tr></thead>
+                            <tbody><tr v-for="v in o.comparisons" :class="{best:v.mode==='أقل سحب'}">
+                              <th>{{v.mode}} {{v.fits?'':'· الرصيد لا يكفي'}}</th><td>{{v.groups}}</td>
+                              <td>{{num(v.area)}}</td><td>{{num(v.unused)}}</td><td>{{num(v.cost)}}</td><td>{{num(v.sale)}}</td>
+                            </tr></tbody>
+                          </table>
+                        </div>
+                        <p>الفاصل 3 مم · هامش جانبي 40 مم على الأقل · 40 مم قبل كل مجموعة وبعدها · حد الطباعة 580 مم.</p>
+                        <section v-for="(g,k) in p.patterns" :key="k">
+                          <b>{{g.mode}} · {{g.count}} × {{g.size}} موضع · طول المجموعة {{g.pitch}} مم</b>
+                          <svg class="qc-plan" :viewBox="'0 0 '+p.roll+' '+g.pitch" role="img" aria-label="توزيع القطع في المجموعة">
+                            <rect :width="p.roll" :height="g.pitch" fill="#dbe9ef"/>
+                            <g v-for="(b,z) in g.blocks" :key="z" :transform="'translate('+b.x+' '+b.y+')'">
+                              <defs><pattern :id="['tiles',i,j,o.token,k,z].join('-')" patternUnits="userSpaceOnUse" :width="b.w+3" :height="b.h+3">
+                                <rect :width="b.w" :height="b.h" :fill="b.w>b.h?'#08688a':'#08765d'"/>
+                              </pattern></defs>
+                              <rect :width="b.across" :height="b.along" :fill="'url(#'+['tiles',i,j,o.token,k,z].join('-')+')'"/>
+                            </g>
+                          </svg>
+                          <details><summary>تفاصيل المناطق · {{g.blocks.length}}</summary>
+                            <div v-for="(b,z) in g.blocks">{{z+1}}. {{b.cols}} عمود × {{b.rows}} صف · <bdi>{{b.w}} × {{b.h}}</bdi> مم · من اليسار {{num(b.x)}} ومن الأعلى {{num(b.y)}} مم</div>
+                          </details>
+                        </section>
+                        <div>المجموع {{p.slots}} موضع · اترك {{p.slots-row.qty}} فارغًا في آخر مجموعة.</div>
                         <div>المسحوب <bdi>{{num(p.length)}} × {{num(p.roll/1000)}} = {{num(p.area)}}</bdi> م²</div>
                         <div>صافي القطع {{num(p.net)}} م² · خارج القطع {{num(p.unused)}} م² · استغلال {{num(p.utilization)}}٪</div>
                         <div>المتبقي النظري {{num(o.available-p.area)}} م² · تحقّق من طول اللفّة المتصل قبل الطباعة.</div>

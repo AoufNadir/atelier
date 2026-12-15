@@ -1,0 +1,195 @@
+"""Strip layouts for a roll. All coordinates use 0.0001 mm integer units."""
+from decimal import Decimal as D
+from functools import lru_cache
+from bisect import bisect_right
+
+U = 10000
+G = 3*U
+
+
+def layouts(width,height,roll):
+	w,h,r = (int(D(str(v))*U) for v in (width,height,roll))
+	W,H = r-80*U+G,580*U+G
+	a,b = w+G,h+G
+	if min(w,h,W)<=0:
+		return {}
+	pools = {name:{} for name in ("مستقيم","مدوّر","صفوف مختلطة","أعمدة مختلطة")}
+
+	def block(c,n,rot,x=0,y=0):
+		return (c,n,h if rot else w,w if rot else h,x,y)
+
+	def save(mode,blocks):
+		cap=sum(c*n for c,n,*_ in blocks)
+		if not cap:
+			return
+		pitch=max(y+n*(bh+G) for c,n,bw,bh,x,y in blocks)+80*U-G
+		old=pools[mode].get(pitch)
+		if not old or cap>old[0]:
+			pools[mode][pitch]=(cap,blocks,mode)
+
+	for rot,dx,dy in [(False,a,b),(True,b,a)]:
+		if W>=dx:
+			for n in range(1,H//dy+1):
+				save("مدوّر" if rot else "مستقيم",[block(W//dx,n,rot)])
+	if a!=b and W>=max(a,b):
+		for i in range(1,H//b+1):
+			for j in range(1,(H-i*b)//a+1):
+				save("صفوف مختلطة",[block(W//a,i,False),block(W//b,j,True,y=i*b)])
+		for i in range(1,min(W//a,2000)+1):
+			j=(W-i*a)//b
+			if j<1:
+				continue
+			for length in range(b,H+1,b):
+				if length>=a:
+					save("أعمدة مختلطة",[block(i,length//b,False),block(j,length//a,True,x=i*a)])
+			for length in range(a,H+1,a):
+				if length>=b:
+					save("أعمدة مختلطة",[block(i,length//b,False),block(j,length//a,True,x=i*a)])
+		# A tighter packing can be obtained by splitting each zone again.
+		# Only coordinates that are sums of the two padded edges matter.
+		if W//min(a,b)<=32 and H//min(a,b)<=24:
+			pools["تقسيم إلى مناطق"]={}
+			def points(limit):
+				return sorted({i*a+j*b for i in range(limit//a+1) for j in range((limit-i*a)//b+1)})
+			xs,ys=points(W),points(H)
+
+			@lru_cache(None)
+			def solve(x,y):
+				best,tree=0,None
+				for rot,dx,dy in ((False,a,b),(True,b,a)):
+					n=(x//dx)*(y//dy)
+					if n>best:
+						best,tree=n,block(x//dx,y//dy,rot)
+				if best==0 or best==x*y//(a*b):
+					return best,tree
+				for horizontal,axis,length in ((False,xs,x),(True,ys,y)):
+					for k in axis[1:]:
+						if k*2>length:
+							break
+						other=axis[bisect_right(axis,length-k)-1]
+						l,lt=solve(x,k) if horizontal else solve(k,y)
+						if l+other*(x if horizontal else y)//(a*b)<=best:
+							continue
+						rn,rt=solve(x,other) if horizontal else solve(other,y)
+						if l+rn>best:
+							best,tree=l+rn,(horizontal,k,lt,rt)
+							if best==x*y//(a*b):
+								return best,tree
+				return best,tree
+
+			def flatten(tree,x=0,y=0):
+				if len(tree)==6:
+					return [(*tree[:4],x,y)]
+				horiz,k,left,right=tree
+				return flatten(left,x,y)+flatten(right,x if horiz else x+k,y+k if horiz else y)
+
+			for dy in ys[1:]:
+				n,tree=solve(xs[-1],dy)
+				if n:
+					save("تقسيم إلى مناطق",flatten(tree))
+			solve.cache_clear()
+	return {key:pool for key,pool in pools.items() if pool}
+
+
+def frontier(pools):
+	best={}
+	for pool in pools:
+		for pitch,v in pool.items():
+			if pitch not in best or v[0]>best[pitch][0]:
+				best[pitch]=v
+	out=[]
+	for pitch,(cap,blocks,name) in sorted(best.items()):
+		if not out or cap>out[-1][1]:
+			out.append((pitch,cap,blocks,name))
+	return out
+
+
+def combine(options,qty):
+	# Minimize feed first, then group count. Bound CPU for very large runs.
+	if qty*len(options)>4000000:
+		choices=[]
+		for opt in options:
+			n,left=divmod(qty-1,opt[1])
+			last=next(v for v in options if v[1]>left)
+			choices.append((n*opt[0]+last[0],n, opt,last))
+		_,n,opt,last=min(choices,key=lambda x:x[:2])
+		return ([(opt,n)] if n else [])+[(last,1)]
+	cost=[0]*(qty+1)
+	parent=[None]*(qty+1)
+	factor=qty+1
+	weights=[(o[0]*factor+1,o[1],o) for o in options]
+	for n in range(1,qty+1):
+		best=None
+		for weight,cap,opt in weights:
+			value=weight+(cost[n-cap] if n>cap else 0)
+			if best is None or value<best:
+				best=value
+				parent[n]=opt
+			if cap>=n:
+				break
+		cost[n]=best
+	counts={}
+	while qty>0:
+		opt=parent[qty]
+		counts.setdefault(opt[0],[opt,0])[1]+=1
+		qty-=opt[1]
+	return sorted(counts.values(),key=lambda x:-x[0][0])
+
+
+def compact(blocks):
+	"""Merge adjacent rectangles sharing orientation and a complete edge."""
+	blocks=list(blocks)
+	while True:
+		before=len(blocks)
+		for vertical in (False,True):
+			out=[]
+			for c,n,w,h,x,y in sorted(blocks,key=lambda b:(b[2],b[3],b[4],b[0],b[5]) if vertical else (b[2],b[3],b[5],b[1],b[4])):
+				if out:
+					C,N,W,H,X,Y=out[-1]
+					if (w,h)==(W,H):
+						if vertical and x==X and c==C and y==Y+N*(H+G):
+							out[-1]=(C,N+n,W,H,X,Y)
+							continue
+						if not vertical and y==Y and n==N and x==X+C*(W+G):
+							out[-1]=(C+c,N,W,H,X,Y)
+							continue
+				out.append((c,n,w,h,x,y))
+			blocks=out
+		if len(blocks)==before:
+			return blocks
+
+
+def describe(parts,qty,width,height,roll):
+	feed=sum(opt[0]*count for opt,count in parts)
+	slots=sum(opt[1]*count for opt,count in parts)
+	groups=sum(count for opt,count in parts)
+	patterns=[]
+	for (pitch,cap,blocks,mode),count in parts:
+		blocks=compact(blocks)
+		span=max(x+c*(bw+G)-G for c,n,bw,bh,x,y in blocks)
+		side=(float(roll)-span/U)/2
+		rects=[dict(cols=c,rows=n,w=bw/U,h=bh/U,x=x/U+side,y=y/U+40,
+			across=(c*(bw+G)-G)/U,along=(n*(bh+G)-G)/U) for c,n,bw,bh,x,y in blocks]
+		patterns.append(dict(mode=mode,count=count,size=cap,pitch=pitch/U,blocks=rects,side=side))
+	length=D(feed)/(1000*U)
+	return dict(groups=groups,slots=slots,length=length,roll=roll,area=length*D(str(roll))/1000,
+		cut_m=2*(D(str(width))+D(str(height)))*qty/1000,patterns=patterns)
+
+
+@lru_cache(maxsize=96)
+def alternatives(qty,width,height,roll):
+	pools=layouts(width,height,roll)
+	if not pools:
+		return []
+	results=[]
+	for name,pool in pools.items():
+		opts=frontier([pool])
+		opt=opts[-1]
+		n,left=divmod(qty-1,opt[1])
+		last=next(v for v in opts if v[1]>left)
+		parts=([(opt,n)] if n else [])+[(last,1)]
+		results.append((name,describe(parts,qty,width,height,roll)))
+	opts=frontier(pools.values())
+	parts=combine(opts,qty)
+	results.append(("أقل سحب",describe(parts,qty,width,height,roll)))
+	return results

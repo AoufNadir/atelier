@@ -422,10 +422,39 @@ class TestStudy(unittest.TestCase):
 				self.assertEqual(u["total"],o["sale"])
 				self.assertIn(o["name"],u["title"])
 				p=o["plan"]
-				self.assertEqual((p["groups"]-1)*p["size"]+p["last"],18000)
+				self.assertEqual(sum(g["size"]*g["count"] for g in p["patterns"]),p["slots"])
+				self.assertGreaterEqual(p["slots"],18000)
 				self.assertAlmostEqual(p["area"],p["net"]+p["unused"])
 				self.assertAlmostEqual(o["cost"],sum(o["parts"][k] for k in ("material","ink","printing","cutting","labour","operating","reserve")),delta=.011)
 				b=chat([s+" + تصميم بسيط","البند 1 "+line],d)
 				self.assertEqual(b["items"][0]["chosen"],o["token"])
 				self.assertEqual(b["total"],u["total"]+1437.5)
 			post.assert_not_called()
+
+	def test_roll_optimizer_geometry(self):
+		from atelier.roll_optimizer import alternatives
+		for qty,w,h,roll in [(18000,39,48,1060),(1,50,50,1060),(500,70,35,1200),(301,100,60,600),(5,400,500,1060)]:
+			choices=alternatives(qty,w,h,roll)
+			best=choices[-1][1]
+			self.assertEqual(best["area"],min(p["area"] for _,p in choices))
+			for mode,p in choices:
+				slots=feed=0
+				for group in p["patterns"]:
+					feed+=group["count"]*group["pitch"]
+					points=[]
+					self.assertLessEqual(group["pitch"],660)
+					for b in group["blocks"]:
+						self.assertIn((b["w"],b["h"]),[(w,h),(h,w)])
+						self.assertGreaterEqual(min(b["x"],b["y"]),40)
+						self.assertLessEqual(b["x"]+b["across"],roll-40)
+						self.assertLessEqual(b["y"]+b["along"],group["pitch"]-40)
+						for x,y,right,bottom in points:
+							self.assertTrue(right+3<=b["x"] or bottom+3<=b["y"] or b["x"]+b["across"]+3<=x or b["y"]+b["along"]+3<=y)
+						points.append((b["x"],b["y"],b["x"]+b["across"],b["y"]+b["along"]))
+						slots+=b["cols"]*b["rows"]*group["count"]
+				self.assertGreaterEqual(slots,qty)
+				self.assertEqual(slots,p["slots"])
+				self.assertAlmostEqual(feed/1000,float(p["length"]))
+		best=alternatives(18000,39,48,1060)[-1][1]
+		self.assertEqual((best["slots"],best["area"]),(18000,D("47.594")))
+		self.assertEqual(alternatives(1,800,800,1060),[])

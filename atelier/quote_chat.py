@@ -3,19 +3,8 @@ import re
 import hashlib
 from decimal import Decimal as D, ROUND_CEILING
 
-from atelier.study import layout
+from atelier.roll_optimizer import alternatives
 from atelier.study_text import extract
-
-
-def roll_plan(qty, width, height, roll):
-	plans = []
-	for w, h in [(width, height), (height, width)]:
-		cols = int((D(str(roll))-77)//(D(str(w))+3))
-		if cols:
-			plans.append(layout(dict(width=w, height=h, qty=qty, roll=roll, cols=cols,
-				rows=max(1, int(583 // (h + 3))), gap=3, extra=80, side=40, short=True)))
-			plans[-1].update(cols=cols,rows=plans[-1]["size"]//cols,w=w,h=h,roll=roll)
-	return min(plans,key=lambda p:p["area"]) if plans else None
 
 
 def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
@@ -54,10 +43,11 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra):
 		if not mm or m["stock_uom"] not in ("م²","m²"):
 			row["reason"]="راجع العرض ووحدة المساحة"
 			continue
-		plan=roll_plan(qty,width,height,mm)
-		if not plan:
-			row["reason"]="العرض لا يسمح بالمقاس"
+		choices=alternatives(qty,width,height,mm)
+		if not choices:
+			row["reason"]="المقاس لا يناسب عرض اللفّة أو طول المجموعة"
 			continue
+		plan=choices[-1][1].copy()
 		area=plan["area"]
 		row.update(area=float(area),length=float(plan["length"]))
 		if available<area or not m.get("rate") or m["rate"]<=0:
@@ -68,7 +58,13 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra):
 		sale=(total/(1-margin/100)/qty).quantize(D(".01"),rounding=ROUND_CEILING)*qty
 		net=D(str(width))*D(str(height))*qty/1000000
 		plan.update(net=net,unused=area-net,utilization=net/area*100,cut_m=plan["cut_m"] if cut else 0)
-		row.update(margin=float(margin),cost=float(total),sale=float(sale),plan={k:float(v) for k,v in plan.items()},
+		row["comparisons"]=[]
+		for mode,variant in choices:
+			cost=workshop_cost(variant,qty,speed,cut,D(str(m["rate"])),ink,overhead)[0]+(extra or 0)
+			price=(cost/(1-margin/100)/qty).quantize(D(".01"),rounding=ROUND_CEILING)*qty
+			row["comparisons"].append(dict(mode=mode,area=float(variant["area"]),unused=float(variant["area"]-net),
+				groups=variant["groups"],cost=float(cost),sale=float(price),fits=variant["area"]<=available))
+		row.update(margin=float(margin),cost=float(total),sale=float(sale),plan={k:float(v) if isinstance(v,D) else v for k,v in plan.items()},
 			parts={k:float(v) if isinstance(v,D) else v for k,v in parts.items()},extra=float(extra or 0))
 	return sorted(options,key=lambda x:(bool(x.get("reason")),x.get("cost",0),x["name"]))
 
