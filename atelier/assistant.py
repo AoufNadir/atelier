@@ -24,7 +24,7 @@ def inventory(items):
 		rows.append((free/minimum,f'{item["item_name"]} · المتاح {fmt(free)}، النقص {fmt(short)} {item["uom"]}{order}'))
 	rows.sort()
 	unset = sum(not i["safety_stock"] for i in items)
-	note = f" · {unset} دون حد أدنى" if unset else ""
+	note = (f" · {unset} دون حد أدنى" if unset else "") + (" · الكميات للوصول إلى الحد الأدنى فقط" if rows else "")
 	return dict(title="مشتريات المخزون", summary=f"{len(rows)} مواد تحتاج تموينًا بعد طرح المحجوز"+note,
 		lines=[x[1] for x in rows[:8]],path="/stock",flag="empty" if rows and not rows[0][0] else "low" if rows else "")
 
@@ -203,3 +203,43 @@ def briefing(text,keys,company,today,currency,config=None):
 	result["actions"]=[ACTIONS[k] for k in flags]
 	result["answer"]="ملخص الورشة · "+today if len(cards)>1 else "حسب سجلات الورشة · "+today
 	return result
+
+
+# Free wording is reduced to common workshop terms before any optional routing.
+ROUTE_WORDS = set("""
+واش شحال شكون وين كيفاش لازم راني نحب نعرف عندي اليوم البارح هذا الشهر باقي راه ما عليا علينا عندهم
+نخلص خلص دفع دفعو دفعوا سدد يسدد المبالغ المعلقة المستحقات تحصيل كريدي كريديهم يسالوني نسالهم
+رولو لفات اللفات الخامات الخامة الحبر الأحبار ينقص قرب يوفى قربت تخلص نجيب نشرو ناقص يكفي
+داخل خارج دخل خرج صرفنا صرفت كسبنا كسبت ربحنا خسرنا المردود المداخيل نفقات صرف مداخيل مصاريف
+نخدم نسلم نسلمو نكمل نكملو نوجد واجد متعطل معطل تأخر فات الوقت الموعد الخدمة الخدمة الطلبيات
+état atelier manque acheter rouleaux encre retard livrer livraisons paiement reste payer payé chiffre affaires résultat dépenses
+""".split())
+
+
+def route(text,config):
+	import requests
+	if re.search(r"\d|دوفي|عرض سعر|سعر البيع|تكلفة|خصم|ملصق|devis",text):
+		return None
+	words=[w for w in re.findall(r"[^\W\d_]+",text.lower()) if w in ROUTE_WORDS]
+	if len(words)<2 or not any(w in ROUTE_WORDS-set("واش شحال شكون وين كيفاش لازم راني نحب نعرف عندي اليوم البارح هذا الشهر باقي راه ما عليا علينا عندهم".split()) for w in words):
+		return None
+	reply={"retry":True,"usage":{},"answer":"تقصد التموين، التسليم، الفواتير أم نتيجة الشهر؟"}
+	try:
+		res=requests.post("https://api.openai.com/v1/responses",headers={"Authorization":"Bearer "+config["key"]},
+			timeout=12,allow_redirects=False,json={"model":config["model"],"store":False,"max_output_tokens":96,
+			"input":" ".join(words[:24]),"instructions":"Algerian workshop question. Output matching labels separated by spaces: stock (supplies), orders (work deadlines), clients (unpaid invoices), finance (income or expenses), or unknown."})
+		res.raise_for_status()
+		body=res.json()
+		reply["model"]=config["model"]
+		count=(body.get("usage") or {}).get("total_tokens")
+		if isinstance(count,int):
+			reply["usage"]["total_tokens"]=count
+		for item in body.get("output",[]):
+			for part in item.get("content",[]):
+				if part.get("type")=="output_text":
+					keys=part["text"].split()
+					if keys and set(keys)<=set(KEYS):
+						return dict(keys=list(dict.fromkeys(keys)),usage=reply["usage"],model=config["model"])
+	except Exception:
+		pass
+	return reply

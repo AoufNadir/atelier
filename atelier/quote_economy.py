@@ -104,6 +104,24 @@ def decode(answer, safe, numbers, products):
 
 def chat(messages,data,config=None):
 	text = messages[-1].strip()
+	change = re.fullmatch(r"(ضاعف|دوبل|نصّف|نصف|نقص للنصف|خليها الضعف|خليها النص)(?: الكمية| العدد)?(?: (?:للبند|البند) (\d+))?[؟!]?",text)
+	if change and len(messages)>1:
+		last = recommend(messages[:-1],data)
+		rows = last.get("items") or [last]
+		if not change[2] and len(rows)>1:
+			return dict(retry=True,answer="أي بند؟ اكتب مثلاً «ضاعف البند 2».")
+		idx = int(change[2] or "1")-1
+		if not 0<=idx<len(rows) or not rows[idx].get("qty"):
+			return dict(retry=True,answer="حدّد البند والعدد الجديد.")
+		qty = rows[idx]["qty"]
+		if change[1] in ("ضاعف","دوبل","خليها الضعف"):
+			qty *= 2
+		elif qty%2:
+			return dict(retry=True,answer="العدد فردي. كم قطعة تريد بالضبط؟")
+		else:
+			qty //= 2
+		line = (f"البند {idx+1} " if last.get("items") else "")+f"خليها {qty}"
+		return dict(recommend(messages[:-1]+[line],data),normalized=line)
 	add = re.match(r"^(?:أضف|اضف|زيدلي|ضيف|ajoute)\s+",text)
 	if not config or (len(messages)>1 and not add):
 		return recommend(messages,data)

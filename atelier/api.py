@@ -1845,14 +1845,23 @@ def quote_chat(messages, online=0, context=""):
 		isinstance(line, str) and 0 < len(line) <= 600 for line in messages
 	):
 		frappe.throw("ابدأ محادثة جديدة أو اختصر الرسالة.")
-	from atelier.assistant import briefing, topics
+	from atelier.assistant import briefing, topics, route
+	online_config = config if str(online) == "1" and config.get("key") and config.get("model") else None
 	keys = topics(messages[-1],context,len(messages)>1)
+	routed = None
+	if not keys and online_config and len(messages)==1:
+		routed = route(messages[-1],online_config)
+		if routed:
+			if "keys" not in routed:
+				return routed
+			keys = routed.pop("keys")
 	if keys:
 		from frappe.utils import nowdate
 		company = _company()
 		currency = frappe.db.get_value("Company",company,"default_currency")
-		client = config if str(online)=="1" and config.get("key") and config.get("model") else None
-		return briefing(messages[-1],keys,company,nowdate(),currency,client)
+		result = briefing(messages[-1],keys,company,nowdate(),currency,None if routed else online_config)
+		result.update(routed or {})
+		return result
 	data = calc_data()
 	warehouse = store_for(_company())
 	if warehouse:
@@ -1862,7 +1871,6 @@ def quote_chat(messages, online=0, context=""):
 		""", (warehouse,)))
 		for item in data["materials"]:
 			item["available"] = stock.get(item["item_code"]) or 0
-	online_config = config if str(online) == "1" and config.get("key") and config.get("model") else None
 	try:
 		return chat(messages, data, online_config)
 	except (ValueError, ArithmeticError):

@@ -328,3 +328,17 @@ class TestStudy(unittest.TestCase):
 			r=a.briefing("رتب الأولويات",keys,"c","2026-01-01","DZD",config)
 			self.assertEqual(post.call_args.kwargs["json"]["input"],"empty late")
 			self.assertEqual(r["actions"][0],a.ACTIONS["late"])
+
+	def test_private_routing_and_local_change(self):
+		from unittest.mock import patch
+		from atelier.assistant import route
+		from atelier.quote_economy import chat
+		cfg=dict(key="mock",model="mock")
+		with patch("requests.post") as post:
+			post.return_value.json.return_value=dict(output=[dict(content=[dict(type="output_text",text="finance")])])
+			self.assertEqual(route("شحال صرفنا private",cfg)["keys"],["finance"])
+			self.assertEqual(post.call_args.kwargs["json"]["input"],"شحال صرفنا")
+			d=dict(margins={"Individual":40},services=[],materials=[])
+			r=chat(["200 فلاير تكلفة 15 للحبة + تصميم تكلفة 600","ضاعف البند 1"],d,cfg)
+			self.assertEqual(r["total"],11000)
+			self.assertEqual(post.call_count,1)
