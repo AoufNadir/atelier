@@ -335,6 +335,24 @@ def study_roll(data):
 		result = study.simulate(d, net, quantity)
 	except (ValueError, ArithmeticError) as exc:
 		frappe.throw(_(str(exc)) if isinstance(exc, ValueError) else _("راجع دقة الأرقام"))
+	order = d.get("order")
+	if order:
+		if not isinstance(order, str) or len(order) > 140:
+			frappe.throw(_("رقم الطلب غير صالح"))
+		doc = frappe.get_doc("Sales Order", order.strip())
+		doc.check_permission("read")
+		if doc.company != company or doc.docstatus != 1 or not doc.project:
+			frappe.throw(_("اختر طلبًا معتمدًا مرتبطًا بمشروع الورشة"))
+		if frappe.db.count("Sales Order", {"project": doc.project, "docstatus": 1}) != 1:
+			frappe.throw(_("المشروع يضم عدة طلبات ولا يمكن عزل استهلاك هذا الطلب"))
+		actual = frappe.db.sql("""select -sum(l.actual_qty), -sum(l.stock_value_difference)
+			from `tabStock Ledger Entry` l join `tabStock Entry` e on e.name=l.voucher_no
+			where l.voucher_type='Stock Entry' and l.company=%s and l.warehouse=%s and l.item_code=%s
+			and l.is_cancelled=0 and e.docstatus=1 and e.project=%s and e.company=%s
+			and e.stock_entry_type='Material Issue' and ifnull(e.atelier_printer_test,0)=0
+			and ifnull(e.atelier_issue_reason,'') in ('','production')""",
+			(company, store, code, doc.project, company))[0]
+		result["actual"] = study.variance(result, *actual)
 	active = materials.open_roll_length(cfg, on_hand)
 	return {**result, "item_name": item.item_name, "roll": d["roll"], "available": available,
 		"active": active, "source": source, "reference": ref, "read_date": nowdate(),

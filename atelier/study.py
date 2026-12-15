@@ -118,3 +118,17 @@ def simulate(d, net=None, stock_qty=None):
 	report["print_hours"] = float(printing) if printing is not None else None
 	report["cut_hours"] = float(cutting) if cutting is not None else None
 	return report
+
+
+def variance(plan, actual_area, actual_value):
+	if actual_area is None:
+		return None
+	actual = D(str(actual_area))
+	expected = D(str(plan["area"]))
+	cost = plan["costs"]["material"]
+	return {
+		"area": float(actual), "delta": float(actual - expected),
+		"percent": money((actual - expected) * 100 / expected),
+		"value": money(D(str(actual_value))) if actual_value is not None else None,
+		"cost_delta": money(D(str(actual_value)) - D(str(cost))) if cost is not None and actual_value is not None else None,
+	}

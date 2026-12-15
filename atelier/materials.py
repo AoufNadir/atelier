@@ -742,7 +742,9 @@ def material_ledger(item_code, limit=60):
 	"""Every move of one material with the balance after it, and the order or supplier behind it."""
 	api._require("Bin")
 	_material(item_code)
-	rows = frappe.get_all("Stock Ledger Entry", filters={"item_code": item_code, "is_cancelled": 0},
+	company = api._company()
+	store = store_for(company)
+	rows = frappe.get_all("Stock Ledger Entry", filters={"item_code": item_code, "warehouse": store, "is_cancelled": 0},
 		fields=["posting_date", "voucher_type", "voucher_no", "actual_qty", "qty_after_transaction", "valuation_rate"],
 		order_by="posting_date desc, posting_time desc, creation desc", limit=cint(limit) or 60)
 	entries = [r.voucher_no for r in rows if r.voucher_type == "Stock Entry"] or [""]
@@ -770,14 +772,14 @@ def material_ledger(item_code, limit=60):
 			r.printer_test = True
 			r.test_length_m = flt(e.atelier_test_length_m) or None
 	month = str(frappe.utils.get_first_day(nowdate()))
-	used = -flt(frappe.db.sql("""select sum(actual_qty) from `tabStock Ledger Entry` where item_code=%s and is_cancelled=0
-		and voucher_type='Stock Entry' and actual_qty<0 and posting_date>=%s""", (item_code, month))[0][0])
-	used60 = -flt(frappe.db.sql("""select sum(actual_qty) from `tabStock Ledger Entry` where item_code=%s and is_cancelled=0
-		and voucher_type='Stock Entry' and actual_qty<0 and posting_date>=%s""", (item_code, frappe.utils.add_days(nowdate(), -60)))[0][0])
+	used = -flt(frappe.db.sql("""select sum(actual_qty) from `tabStock Ledger Entry` where item_code=%s and warehouse=%s and is_cancelled=0
+		and voucher_type='Stock Entry' and actual_qty<0 and posting_date>=%s""", (item_code, store, month))[0][0])
+	used60 = -flt(frappe.db.sql("""select sum(actual_qty) from `tabStock Ledger Entry` where item_code=%s and warehouse=%s and is_cancelled=0
+		and voucher_type='Stock Entry' and actual_qty<0 and posting_date>=%s""", (item_code, store, frappe.utils.add_days(nowdate(), -60)))[0][0])
 	# the price as bought (per roll / pack) and per stock unit: a roll at 5,000 is 93.46 per m², not 5,000 per m²
 	last = frappe.db.sql("""select pi.posting_date, pi.supplier_name, pii.rate, pii.uom, pii.conversion_factor,
 		pii.amount / nullif(pii.stock_qty, 0) as stock_rate from `tabPurchase Invoice Item` pii join `tabPurchase Invoice` pi on pi.name=pii.parent
-		where pii.item_code=%s and pi.docstatus=1 order by pi.posting_date desc, pi.creation desc limit 1""", item_code, as_dict=True)
+		where pii.item_code=%s and pi.company=%s and pii.warehouse=%s and pi.docstatus=1 and pi.is_return=0 order by pi.posting_date desc, pi.creation desc limit 1""", (item_code, company, store), as_dict=True)
 	cycles = frappe.get_all("Material Cycle", filters={"item": item_code}, fields=["opened_on", "closed_on", "size", "cost", "recorded", "gap", "coverage"],
 		order_by="closed_on desc, creation desc", limit=12) if _cycles_ok() else []
 	real, good = _real_cost(item_code)  # the same figure as the stock list and the reports (all reliable cycles)

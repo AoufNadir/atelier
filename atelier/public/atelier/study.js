@@ -94,6 +94,10 @@ export function makeStudy(call) {
           <div class="study-fields"><label>أساس البيع<select class="input" v-model="d.basis"><option value="piece">القطعة المطلوبة</option><option value="area">المتر المربع المسحوب</option></select></label>
           <label>سعر البيع (دج)<input class="input" v-model="d.price" inputmode="decimal"></label>
           <label>هامش مستهدف %<input class="input" v-model="d.target" type="number" min="0" max="99.99" step="any"></label></div>
+          <details><summary>مقارنة مع مشروع منفّذ</summary>
+            <label>رقم طلب البيع<input class="input" dir="ltr" v-model.trim="d.order" placeholder="SAL-ORD-…"></label>
+            <p>قارن الطلب كاملًا. يشمل الصرف المسجّل لهذه الخامة في مشروع الطلب ولا يشمل اختبارات الطابعة.</p>
+          </details>
           <button class="cl-btn primary" :disabled="busy">{{busy?'جارٍ الحساب…':'احسب الدراسة'}}</button>
           <p v-if="error" class="alert error" role="alert">{{error}}</p>
         </form>
@@ -115,6 +119,11 @@ export function makeStudy(call) {
             <dl><div v-for="(cost,key) in r.costs" :key="key"><dt>{{names[key]}} {{key==='eyelets'?r.eyelet_count:''}}</dt><dd>{{fmt(cost)}}</dd></div></dl>
             <p v-if="r.missing.length" class="bad">المجموع الجزئي {{fmt(r.partial)}} دج. أكمل {{r.missing.map(k=>names[k]).join('، ')}}.</p>
             <dl><div v-for="(label,key) in {total:'التكلفة الكاملة',sales:'المبيعات',profit:'الربح التقديري',margin:'الهامش من البيع %',markup:'الزيادة على التكلفة %',target_sale:'إجمالي البيع المستهدف'}" :key="key"><dt>{{label}}</dt><dd>{{fmt(r[key])}}</dd></div></dl>
+            <template v-if="d.order">
+              <h3>الاستهلاك الفعلي · <bdi>{{d.order}}</bdi></h3>
+              <dl v-if="r.actual"><div v-for="(label,key) in {area:'المصروف (م²)',delta:'الفعلي ناقص التقدير (م²)',percent:'الفرق %',value:'قيمة الصرف (دج)',cost_delta:'فرق تكلفة الخامة (دج)'}" :key="key"><dt>{{label}}</dt><dd>{{fmt(r.actual[key])}}</dd></div></dl>
+              <p v-else>لا توجد بيانات صرف إنتاج لهذه الخامة.</p>
+            </template>
             <template v-if="canOffer && r.sales && !r.missing.length">
               <p>راجع العميل والسعر ثم احفظ العرض. تُنقل التكلفة الإجمالية دون حجز الخامة. عند البيع بالمساحة تُعرض الكمية كدفعة واحدة.</p>
               <button type="button" class="cl-btn primary" @click="$emit('transfer',{d,r})">مراجعة مسودة عرض السعر</button>

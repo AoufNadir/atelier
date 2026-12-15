@@ -91,3 +91,11 @@ class TestStudy(unittest.TestCase):
 		self.assertEqual(result["eyelet_count"], 24)
 		self.assertEqual(result["costs"]["film"], 300)
 		self.assertEqual(result["costs"]["cut"], 0)
+
+	def test_variance(self):
+		from atelier.study import variance
+
+		plan = {"area": 50, "costs": {"material": 10000}}
+		self.assertIsNone(variance(plan, None, None))
+		report = variance(plan, 52, 10400)
+		self.assertEqual((report["delta"], report["percent"], report["cost_delta"]), (2, 4, 400))
