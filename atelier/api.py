@@ -1837,11 +1837,11 @@ from atelier.workshop_audit import workshop_audit  # noqa: E402, F401
 def quote_chat(messages, online=0):
 	from atelier.calculator import calc_data
 	from atelier.materials import store_for
-	from atelier.conversation import conversation
+	from atelier.quote_bundle import quote
 	from atelier.study_settings import credentials
 
 	config = credentials()
-	if not isinstance(messages, list) or not 1 <= len(messages) <= 20 or not all(
+	if not isinstance(messages, list) or not 1 <= len(messages) <= 40 or not all(
 		isinstance(line, str) and 0 < len(line) <= 600 for line in messages
 	):
 		frappe.throw("ابدأ محادثة جديدة أو اختصر الرسالة.")
@@ -1856,6 +1856,6 @@ def quote_chat(messages, online=0):
 			item["available"] = stock.get(item["item_code"]) or 0
 	online_config = config if str(online) == "1" and config.get("key") and config.get("model") else None
 	try:
-		return conversation(messages, data, online_config)
+		return quote(messages, data, online_config)
 	except (ValueError, ArithmeticError):
 		return {"answer": "راجع العدد والمقاس والمبلغ ثم أعد المحاولة."}

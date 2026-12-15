@@ -57,12 +57,18 @@ def mask(lines, services):
 
 def interpret(history, config):
 	import requests
+	schema = {"type":"object","properties":FIELDS,"required":list(FIELDS),"additionalProperties":False}
+	prompt = PROMPT
+	if isinstance(history,dict):
+		schema = {"type":"object","properties":dict.fromkeys(history,schema),"required":list(history),"additionalProperties":False}
+		prompt += " Each job key is independent. Interpret each separately. N and S identifiers are local to that key."
+		history = json.dumps(history,ensure_ascii=False)
 
 	response = requests.post("https://api.openai.com/v1/responses", timeout=30, allow_redirects=False,
 		headers={"Authorization":"Bearer " + config["key"]},
-		json={"model":config["model"], "store":False, "instructions":PROMPT, "input":history,
+		json={"model":config["model"], "store":False, "instructions":prompt, "input":history,
 			"text":{"format":{"type":"json_schema","name":"print_job","strict":True,
-				"schema":{"type":"object","properties":FIELDS,"required":list(FIELDS),"additionalProperties":False}}}})
+				"schema":schema}}})
 	response.raise_for_status()
 	for item in response.json()["output"]:
 		for part in item.get("content", []):
@@ -75,7 +81,7 @@ def planned(lines, data, config):
 	history, numbers, catalog = mask(lines, data["services"])
 	if not history.strip():
 		raise ValueError("empty")
-	p = interpret(history, config)
+	p = config["plan"] if "plan" in config else interpret(history, config)
 	if set(p) != set(FIELDS) or any(p[k] not in choices for k,choices in OPTIONS.items()):
 		raise ValueError("schema")
 	refs = [p[k] for k in SLOTS[:-1] if p[k]]
@@ -86,7 +92,7 @@ def planned(lines, data, config):
 	if p["extra"] and not any(w in history.split() for w in "زيد زيدلي تشطيب إضافات اضافات توصيل نقل قص تركيب تغليف".split()):
 		raise ValueError("no extra evidence")
 	if p["job"] == "multiple":
-		return dict(answer="خلّينا نسعّر كل خدمة وحدها. افتح طلبًا جديدًا لكل خدمة أو أعطني تكلفة المجموعة كاملة والعدد 1.")
+		return dict(answer="وضح لي حدود البنود بكتابة علامة + بين الخدمات مع عدد كل خدمة.")
 	n = numbers.get(p["quantity"], "")
 	if not n.isdigit():
 		return dict(answer="شحال من قطعة حاب الزبون؟")

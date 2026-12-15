@@ -32,7 +32,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
         <div v-if="!turns.length" class="qc-start">
           <h2>وش طلب الزبون؟</h2>
           <p>اكتب الطلب بكلامك. نعطيك سعر البيع، وإذا نقصت معلومة نسقسيك عليها.</p>
-          <button v-for="s in ['1000 ملصق 4 × 5 سم','500 بطاقة زيارة خارج الورشة','خدمة تصميم واحدة، الكمية 1 تكلفة 3000 دج']" @click="input=s;$refs.box.focus()">{{s}}</button>
+          <button v-for="s in ['1000 ملصق 4 × 5 سم و500 بطاقة زيارة + تصميم','500 بطاقة زيارة خارج الورشة','خدمة تصميم واحدة، الكمية 1 تكلفة 3000 دج']" @click="input=s;$refs.box.focus()">{{s}}</button>
         </div>
         <article v-for="({text,reply:r},i) in turns" :key="i">
           <p class="qc-user">{{text}}</p>
@@ -40,24 +40,32 @@ export function makeQuoteChat(api, draft, back, canOrder) {
             <template v-if="r.total">
               <small>سعر البيع المقترح · {{r.customer}}</small>
               <strong>{{money(r.total)}}</strong>
-              <div>{{r.title}} · العدد {{r.qty}} <span v-if="r.qty>1">· حوالي {{money(r.unit)}} للواحدة</span></div>
+              <div v-if="!r.items">{{r.title}} · العدد {{r.qty}} <span v-if="r.qty>1">· حوالي {{money(r.unit)}} للواحدة</span></div>
             </template>
+            <div v-if="r.items" class="qc-items">
+              <div v-for="(item,j) in r.items" :key="j">
+                <span>{{j+1}}. {{item.title}} <small v-if="item.qty">العدد {{item.qty}}</small></span>
+                <b>{{item.total ? money(item.total) : "بانتظار الرد"}}</b>
+                <button v-if="i===turns.length-1 && !busy" class="cl-btn" @click="input='البند '+(j+1)+' ';$refs.box.focus()">تعديل</button>
+              </div>
+            </div>
             <p>{{r.answer}}</p>
             <button class="cl-btn primary" v-if="r.total && i===turns.length-1 && canOrder()" @click="draft(r)">مراجعة الدوفي</button>
             <small>{{r.model ? "فهم الطلب عبر "+r.model : "تحليل محلي"}}</small>
           </div>
         </article>
-        <div v-if="!busy && turns.at(-1)?.reply?.total && turns.length<20" class="qc-suggestions">
-          <button class="cl-btn" @click="input='خليها ';$refs.box.focus()">تغيير العدد</button>
+        <div v-if="!busy && turns.at(-1)?.reply?.total && turns.length<40" class="qc-suggestions">
+          <button class="cl-btn" @click="input='أضف ';$refs.box.focus()">إضافة خدمة</button>
+          <button v-if="!turns.at(-1).reply.items" class="cl-btn" @click="input='خليها ';$refs.box.focus()">تغيير العدد</button>
           <button class="cl-btn" @click="input='كيفاش حسبتها؟';send()">كيف حسبتها؟</button>
           <button class="cl-btn" @click="input='خصم 5%';$refs.box.focus()">تجربة خصم</button>
-          <button class="cl-btn" @click="input='بيع ';$refs.box.focus()">تحديد سعر البيع</button>
+          <button v-if="!turns.at(-1).reply.items" class="cl-btn" @click="input='بيع ';$refs.box.focus()">تحديد سعر البيع</button>
         </div>
         <p v-if="busy">أراجع الطلب والأسعار…</p>
       </div>
       <footer>
         <div role="alert" v-if="error">{{error}}</div>
-        <form @submit.prevent="send" v-if="turns.length<20">
+        <form @submit.prevent="send" v-if="turns.length<40">
           <textarea class="input" rows="2" ref="box" aria-label="رسالة" placeholder="اكتب طلب العميل أو عدّل العدد…" maxlength="600" v-model="input" @keydown.enter.exact.prevent="send"></textarea>
           <button class="cl-btn primary" :disabled="busy||!input.trim()">إرسال</button>
         </form>

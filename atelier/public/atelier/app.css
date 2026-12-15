@@ -7418,3 +7418,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .qc small,.qc label{display:block;font-size:13px;color:#49627d;margin-top:5px}
 .qc textarea.input{flex:1;min-width:0;min-height:60px;resize:vertical;padding:10px;font:inherit}
 .qc [role=alert]{color:#993b0c}
+.qc-items>div{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #dbe5ed}
+.qc-items span{flex:1;min-width:130px}
+.qc-items b{color:#006451}
+.qc-suggestions{display:flex;flex-wrap:wrap;gap:6px}

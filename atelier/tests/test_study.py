@@ -185,3 +185,47 @@ class TestStudy(unittest.TestCase):
 			p["price"]="N1"
 			p["basis"]="cost"
 			self.assertNotIn("total",run())
+
+	def test_multi_quote(self):
+		from atelier.quote_bundle import quote
+		d = dict(margins={"Individual":40},services=[],materials=[])
+		lines = ["500 بطاقة زيارة و100 دعوة + تصميم","6000","1200","3000"]
+		self.assertNotIn("total",quote(lines[:3],d))
+		self.assertEqual(quote(lines,d)["total"],17000)
+		self.assertEqual(quote(lines+["نحّي التصميم"],d)["total"],12000)
+		self.assertNotIn("total",quote(lines+["خلي البطاقات 700"],d))
+		lines.extend(["خصم 5%","البند 2 خليها 200"])
+		self.assertNotIn("total",quote(lines,d))
+		lines.append("1800")
+		r = quote(lines,d)
+		self.assertEqual([row["total"] for row in r["items"]],[9500,2850,4750])
+		self.assertEqual(r["total"],17100)
+		self.assertEqual(quote(lines+["احذف الأول"],d)["total"],7600)
+		self.assertEqual(quote(["2 أكواب تكلفة 60 للحبة","أضف 5 قمصان بيع 3000"],d)["total"],3200)
+		self.assertEqual(quote(["5 flyers vente 1000 et 3 cartes de visite vente 800"],d)["total"],1800)
+
+	def test_shared_inventory(self):
+		from atelier.quote_bundle import quote
+		d = dict(margins={"Individual":40},services=[dict(item_name="نسخ",area=False,recipe=[dict(item_code="P",qty=1)])],
+			materials=[dict(item_code="P",available=100,rate=6)])
+		lines = ["60 نسخ + 50 نسخ"]
+		r = quote(lines,d)
+		self.assertNotIn("total",r)
+		self.assertTrue(r["answer"].startswith("البند 2"))
+		self.assertEqual(quote(lines+["600"],d)["total"],1600)
+		self.assertEqual(d["materials"][0]["available"],100)
+
+	def test_private_bundle(self):
+		from unittest.mock import patch
+		from atelier.quote_bundle import quote
+		import json
+		d = dict(margins={"Individual":40},services=[],materials=[])
+		p = dict(job="external",quantity="N0",width="",height="",price="N1",extra="",service="",
+			unit="unknown",basis="cost",quality="normal",company=False,finishing=False)
+		with patch("requests.post") as post:
+			post.return_value.json.return_value = {"output":[{"content":[{"type":"output_text","text":json.dumps({"job0":p,"job1":p})}]}]}
+			r = quote(["100 بطاقة زيارة تكلفة 6000 + 20 أكواب تكلفة 3000"],d,dict(key="test",model="mock"))
+			self.assertEqual((r["total"],r["model"]),(15000,"mock"))
+			self.assertEqual(post.call_count,1)
+			self.assertNotIn("6000",post.call_args.kwargs["json"]["input"])
+			self.assertNotIn("_usage",str(r))

@@ -2017,7 +2017,7 @@ const BoardPanel = {
     });
     onMounted(() => {
       if (props.fill?.montage) {
-        f.lines[0] = { ...props.fill.montage };
+        f.lines = (props.fill.quoteLines || [props.fill.montage]).map(line=>({...line}));
         if (props.fill.pricing && canQuoteCost.value) {
           margin.value = props.fill.pricing.margin;
           marginEdited.value = true;
@@ -8510,11 +8510,15 @@ const {makeStudy} = await import(`./study.js${guideVersion}`);
 const {makeQuoteChat} = await import(`./quote_chat.js${guideVersion}`);
 const QuoteChat = makeQuoteChat((...args)=>call(...args), r=>{
   if(state.sheet || !state.boot.can.order)return;
-  const lump=Math.round(r.unit*100)*r.qty!==Math.round(r.total*100);
-  const unit=state.boot.units.find(u=>u.calc==="count"&&u.name===(lump?"خدمة":"قطعة")) || state.boot.units.find(u=>u.calc==="count"&&u.name!=="ساعة");
-  if(!unit)return toast("أضف وحدة بيع بالقطعة من الإعدادات","error");
-  state.sheet={type:"order",offerMode:true,fill:{montage:{...newLine(),unit:unit.name,
-    text:(lump?r.qty+" قطعة · ":"")+r.title,qty:lump?1:r.qty,rate:lump?r.total:r.unit}}};
+  const lines=[];
+  for(const row of r.items || [r]){
+    const lump=!row.unit || Math.round(row.unit*100)*row.qty!==Math.round(row.total*100);
+    const unit=state.boot.units.find(u=>u.calc==="count"&&u.name===(lump?"خدمة":"قطعة")) || state.boot.units.find(u=>u.calc==="count"&&u.name!=="ساعة");
+    if(!unit)return toast("أضف وحدة بيع بالقطعة من الإعدادات","error");
+    lines.push({...newLine(),unit:unit.name,text:(lump?row.qty+" قطعة · ":"")+row.title,
+      qty:lump?1:row.qty,rate:lump?row.total:row.unit});
+  }
+  state.sheet={type:"order",offerMode:true,fill:{montage:lines[0],quoteLines:lines}};
 },()=>go("/calc"),()=>!!state.boot.can.order);
 const CalcPage = {
   emits: ["back"],

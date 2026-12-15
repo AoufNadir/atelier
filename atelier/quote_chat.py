@@ -72,6 +72,7 @@ def estimate(lines, data):
 	title = "خدمة"
 	note = ""
 	amount = None
+	usage = {}
 	needs_cost = "أعطني التكلفة الكاملة بما فيها خدمة المناول إن وجدت. اكتب مثلاً «تكلفة 6000 دج» أو «تكلفة 25 دج للقطعة» أو حدّد «بيع 9000 دج»."
 	if manual:
 		value, selling, per = manual
@@ -86,7 +87,7 @@ def estimate(lines, data):
 		if re.search("خارج|مناول|خارجي|sous.traitance|externe", full):
 			return dict(ask="cost",answer=needs_cost)
 		if len(services) > 1:
-			return dict(answer="وجدت أكثر من خدمة. افتح محادثة لكل خدمة أو أعطني التكلفة الإجمالية.")
+			return dict(answer="اكتب الخدمات مفصولة بعلامة + مع عدد كل خدمة.")
 		mats = data["materials"]
 		if services:
 			s = services[0]
@@ -108,6 +109,10 @@ def estimate(lines, data):
 					required = D(str(part["qty"])) * units
 					if not m.get("rate") or required <= 0 or required > D(str(m.get("available", 0))):
 						return dict(ask="cost",answer="مواد الخدمة غير كافية أو غير مسعّرة. " + needs_cost)
+					code = part["item_code"]
+					usage[code] = usage.get(code,D(0))+required
+					if usage[code] > D(str(m.get("available",0))):
+						return dict(ask="cost",answer="المخزون لا يكفي. " + needs_cost)
 					amount += required * D(str(m["rate"]))
 				note = "تقدير من مواد الوصفة فقط، قبل أجور التشغيل."
 		elif re.search("ملصق|ستيكر|اوتوكولون|أوتوكولون|autocollant|sticker|étiquette|لاصقات", full):
@@ -126,6 +131,8 @@ def estimate(lines, data):
 			area = roll_area(qty, width, height, float(match[1].replace(",", "."))*1000)
 			if not area or area > D(str(m.get("available", 0))):
 				return dict(ask="cost",answer="اللفّة المتاحة لا تكفي لهذا الطلب. " + needs_cost)
+			if m.get("item_code"):
+				usage[m["item_code"]] = area
 			speed = 10 if "عالية" in full else 20 if "اقتصادية" in full else 14
 			ink = sum(inks)/len(inks) * D("0.0066")
 			amount = area * (D(str(m["rate"])) + ink + D(100000)/160/speed)
@@ -151,5 +158,5 @@ def estimate(lines, data):
 		return dict(answer="المبلغ أقل من سنتيم. راجع المقاس والتعريفة.")
 	if width and height:
 		title += f" · {width:g} × {height:g} مم"
-	return dict(answer=note, margin=None if selling else float(margin), title=title, qty=qty, total=float(amount), unit=float((amount/qty).quantize(D(".01"))),
+	return dict(_usage=usage, answer=note, margin=None if selling else float(margin), title=title, qty=qty, total=float(amount), unit=float((amount/qty).quantize(D(".01"))),
 		customer="شركة" if company else "فرد")
