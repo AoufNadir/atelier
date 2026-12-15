@@ -5810,10 +5810,11 @@ const SETTINGS_GROUPS = [
   ["فريق العمل والطلبات", [["team", "users", "الفريق والحسابات"], ["columns", "grid", "أعمدة اللوحة"], ["statuses", "tag", "الحالات والوسوم"], ["calendar", "calendar", "التقويم"],
     ["prices", "tag", "الخدمات والأسعار"], ["lists", "grid", "القوائم"]]],
   ["المال", [["funds", "wallet", "الدفع والصناديق"], ["year", "calendar", "السنة المالية والإقفال"]]],
-  ["النظام والبيانات", [["alerts", "bell", "التنبيهات"], ["mail", "invoice", "البريد"], ["folders", "file", "المجلدات"], ["import", "file", "استيراد من Excel"], ["backup", "box", "النسخ الاحتياطي"]]],
+  ["النظام والبيانات", [["alerts", "bell", "التنبيهات"], ["mail", "invoice", "البريد"], ["openai", "settings", "OpenAI"], ["folders", "file", "المجلدات"], ["import", "file", "استيراد من Excel"], ["backup", "box", "النسخ الاحتياطي"]]],
 ];
 // settings search: what people type, and where it lives
 const SETTINGS_INDEX = [
+  ["ذكاء اصطناعي مفتاح Open AI API", "openai", "مفتاح OpenAI"],
   ["اسم المطبعة الشعار logo", "profile", "الشعار والاسم"], ["العنوان المدينة الهاتف البريد email", "profile", "العنوان والاتصال"],
   ["RC السجل التجاري NIF الرقم الجبائي NIS AI المادة RIB الحساب البنكي", "profile", "البيانات القانونية"],
   ["TVA الضريبة نص أسفل الوثائق مهلة الدفع صلاحية Devis الوصف", "docs", "الوثائق والضريبة"],
@@ -7039,8 +7040,37 @@ const GuidePage = {
     </template>
   </div>`,
 };
+const AISettings = {
+  data:()=>({configured:false,model:"",busy:true,message:"",error:""}),
+  async mounted(){
+    try{Object.assign(this,await call("ai_status"));}catch(e){this.error=e.message;}finally{this.busy=false;}
+  },
+  methods:{
+    async save(disable){
+      if(this.busy || (disable && !await ask("حذف المفتاح المحفوظ لهذه الشركة وتعطيل الاستشارة؟")))return;
+      this.busy=true;this.error="";this.message="";
+      const field=this.$refs.secret;
+      try{
+        const result=await call("save_ai_settings",{password:disable?"":field.value,model:this.model,disable:disable?1:0},true);
+        Object.assign(this,result);
+        this.message=disable?"عُطلت الاستشارة":"حُفظت الإعدادات محليًا. لم يتم اختبار الاتصال.";
+      }catch(e){this.error=e.message;}finally{field.value="";this.busy=false;}
+    }
+  },
+  template:`<section class="st2-card">
+    <div class="st2-grp"><div class="st2-lbl"><b>مفتاح OpenAI</b><span>يُحفظ مشفّرًا على خادم نسق لهذه الشركة. التحليل المحلي يعمل دون مفتاح.</span></div>
+    <div class="st2-fields"><b>{{configured?"مفتاح محفوظ":"الاستشارة غير مفعّلة"}}</b>
+      <label class="cl-fgroup">مفتاح API<input ref="secret" class="input" type="password" autocomplete="new-password" spellcheck="false" dir="ltr" :disabled="busy" :placeholder="configured?'اتركه فارغًا للاحتفاظ بالمفتاح':'sk-…'"></label>
+      <label class="cl-fgroup">النموذج<input class="input" dir="ltr" v-model.trim="model" :disabled="busy" maxlength="91"></label>
+      <p>من دراسة الرولو يمكنك مراجعة كلمات الطباعة ثم طلب تصنيف القص. الاستشارة اختيارية وقد تترتب عليها تكلفة.</p>
+      <div class="btn-row"><button class="cl-btn primary" type="button" :disabled="busy" @click="save(false)">حفظ الإعدادات</button>
+      <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="save(true)">حذف المفتاح وتعطيل الاستشارة</button></div>
+      <p v-if="error" role="alert" class="alert error">{{error}}</p><p v-if="message" role="status">{{message}}</p>
+    </div></div></section>`
+};
+
 const SettingsPage = {
-  props: ["start"], components: { Icon, Avatar, BoardSettings, PricesPage, TeamPage, ListEditor, OpeningGroup, YearPanel, ImportPanel, SetupPanel },
+  props: ["start"], components: { AISettings, Icon, Avatar, BoardSettings, PricesPage, TeamPage, ListEditor, OpeningGroup, YearPanel, ImportPanel, SetupPanel },
   setup(props) {
     const { s, load } = useLoad(() => call("settings"));
     onMounted(load);
@@ -7145,6 +7175,7 @@ const SettingsPage = {
     const META = { profile: ["بيانات المطبعة", "تظهر في رأس كل بون وفاتورة وكشف حساب", saveProfile], docs: ["الوثائق والضريبة", "الضريبة ونص أسفل الوثائق ومهلة الدفع", saveDocs],
       team: ["الفريق والحسابات", "من يدخل إلى البرنامج وبأي صلاحية"], columns: ["أعمدة اللوحة", "مراحل الطلب كما يراها الفريق في اللوحة"], statuses: ["الحالات والوسوم", "حالات البطاقة ووسومها وألوانها"], calendar: ["التقويم", "الحد اليومي للطلبات وأيام العطلة"], prices: ["الخدمات والأسعار", "سعر الأفراد وسعر المؤسسات لكل خدمة"],
       lists: ["القوائم", "وحدات البيع والأوسام ومواعيد التسليم وأنواع التكلفة والأدوار"], funds: ["الدفع والصناديق", "أسماء الصناديق وطرق الدفع"], alerts: ["التنبيهات", "ما يصل إلى جرس كل عضو", saveAlerts],
+      openai: ["OpenAI", "مفتاح ونموذج تصنيف طلبات الطباعة"],
       mail: ["البريد", "لإرسال رابط كلمة السر ورسائل الحسابات الجديدة", saveMail], folders: ["المجلدات", "مجلد لكل عميل ولكل بطاقة على هذا الحاسوب", saveFolders], backup: ["النسخ الاحتياطي", "نسخة كاملة من البيانات والملفات"],
       year: ["السنة المالية والإقفال", "جدول النتائج والميزانية، وإقفال السنة بعد نهايتها"],
       setup: ["تجهيز المطبعة", "الخطوات الأساسية لبدء العمل. كل خطوة تُكتشف تلقائيًا من بياناتك"],
@@ -7190,7 +7221,7 @@ const SettingsPage = {
     };
     // changed-field highlight: each field remembers its saved value; a field that differs is tinted until saved or undone
     const valOf = (el) => (el.type === "checkbox" || el.type === "radio" ? String(el.checked) : el.value);
-    const FIELDS = ".st2-body input:not([type=search]):not([type=file]), .st2-body select, .st2-body textarea";
+    const FIELDS = ".st2-body input:not([type=search]):not([type=file]):not([type=password]), .st2-body select, .st2-body textarea";
     const markOrig = () => nextTick(() => document.querySelectorAll(FIELDS).forEach((el) => { el.dataset.orig = valOf(el); el.classList.remove("st2-changed"); }));
     const onEdit = (e) => { const el = e.target; if (!el.matches?.(FIELDS)) return;
       el.classList.toggle("st2-changed", el.dataset.orig === undefined ? !!valOf(el) && valOf(el) !== "false" : valOf(el) !== el.dataset.orig); };
@@ -7366,6 +7397,7 @@ const SettingsPage = {
               <label class="st2-check"><input type="checkbox" :checked="!!alerts.due" @change="alerts.due = $event.target.checked ? 1 : 0"><span>المواعيد القريبة والمتأخرة</span></label></div></div>
         </div>
 
+        <AISettings v-else-if="tab === 'openai'"/>
         <div v-else-if="tab === 'mail'" class="st2-card">
           <div class="st2-grp"><div class="st2-lbl"><b>البريد الصادر</b><span>بريد المطبعة الذي تُرسل منه رسائل «نسيت كلمة السر» وروابط الحسابات الجديدة. كلمة السر تُحفظ مشفّرة، ولا تظهر بعد الحفظ.</span></div>
             <div class="st2-fields">

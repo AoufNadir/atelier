@@ -220,3 +220,28 @@ class TestStockCost(unittest.TestCase):
 		self.assertIn("18\u202f000", dz_qty(18000, "fr"))
 		self.assertIn("52,5", dz_qty(52.5, "fr"))
 		self.assertIn("18,000", dz_qty(18000))
+
+	def test_ai_secret_is_write_only(self):
+		import json
+		from atelier import study_settings as ai
+		from frappe.utils import password
+
+		store = {}
+		def save(dt, company, data, field):
+			store[company] = data
+		def get(dt, company, field, raise_exception):
+			return store.get(company)
+		with (
+			patch.object(ai, "_scope", return_value="company"),
+			patch.object(password, "get_decrypted_password", side_effect=get),
+			patch.object(password, "set_encrypted_password", side_effect=save),
+		):
+			secret = "sk-" + "fake"*8
+			result = ai.save_ai_settings(secret, "test-model")
+			self.assertNotIn(secret, json.dumps(result))
+			self.assertEqual(ai.ai_status(), {"configured":True, "model":"test-model"})
+			ai.save_ai_settings("", "other-model")
+			self.assertEqual(ai.credentials()["key"], secret)
+			ai.save_ai_settings(disable=1)
+			self.assertFalse(ai.ai_status()["configured"])
+			self.assertNotIn(secret, store["company"])

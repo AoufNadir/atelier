@@ -397,10 +397,12 @@ def study_text(text, online=0):
 	if not isinstance(text, str) or len(text) > 1500:
 		frappe.throw(_("النص طويل جدًا"))
 	result = extract(text)
-	result["configured"] = bool(frappe.conf.get("atelier_openai_key") and frappe.conf.get("atelier_openai_model"))
+	from atelier.study_settings import credentials
+	config = credentials()
+	result["configured"] = bool(config.get("key") and config.get("model"))
 	if cint(online) and result["configured"]:
 		try:
-			result["suggestion"] = classify_cut(text, frappe.conf.atelier_openai_key, frappe.conf.atelier_openai_model)
+			result["suggestion"] = classify_cut(text, config["key"], config["model"])
 		except Exception:
 			result["suggestion"] = None
 	return result
