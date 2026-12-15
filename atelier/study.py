@@ -42,3 +42,20 @@ def operations(data, area, groups, cut=True):
 		"setup": setup,
 		"overhead": indirect,
 	}, print_hours, cut_hours
+
+
+def profitability(costs, sales, target):
+	missing = [name for name, value in costs.items() if value is None]
+	partial = sum((v for v in costs.values() if v is not None), D(0))
+	total = None if missing else partial
+	profit = sales - total if sales is not None and total is not None else None
+	if target is not None and target >= 100:
+		raise ValueError("الهامش المستهدف يجب أن يكون أقل من 100٪")
+	return {
+		"missing": missing, "partial": money(partial), "total": money(total),
+		"sales": money(sales), "profit": money(profit),
+		"margin": money(profit * 100 / sales) if sales and profit is not None else None,
+		"markup": money(profit * 100 / total) if total and profit is not None else None,
+		"target_sale": money(total * 100 / (100 - target)) if total and target is not None else None,
+		"costs": {key: money(value) for key, value in costs.items()},
+	}

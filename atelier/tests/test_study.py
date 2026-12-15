@@ -16,3 +16,12 @@ class TestStudy(unittest.TestCase):
 		self.assertEqual((printing, cutting), (5, 1))
 		self.assertEqual(costs["cut"], 120)
 		self.assertEqual(costs["print"], 100)
+
+	def test_margin_and_markup(self):
+		from atelier.study import profitability
+
+		r = profitability({"work": D(80)}, D(100), D(20))
+		self.assertEqual((r["margin"], r["markup"], r["target_sale"]), (20, 25, 100))
+		self.assertIsNone(profitability({"work": None}, D(100), D(20))["profit"])
+		with self.assertRaises(ValueError):
+			profitability({}, None, D(100))
