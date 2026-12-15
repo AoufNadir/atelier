@@ -80,3 +80,14 @@ class TestStudy(unittest.TestCase):
 		self.assertEqual(dimensions(b'<svg width="3.9cm" height="48mm"/>')["width"], 39)
 		with self.assertRaises(ValueError):
 			dimensions(b'<!DOCTYPE svg><svg/>')
+
+	def test_banner(self):
+		from atelier.study import simulate
+
+		d = dict(qty=3, width=900, height=1000, cols=1, rows=1, gap=0, side=0, extra=0, roll=1000, product="banner",
+			cut=False, cutter_width=500, eyelets=8, eyelet_rate="3.60", laminate=True, film=100)
+		result = simulate(d)
+		self.assertEqual(result["costs"]["eyelets"], 86.4)
+		self.assertEqual(result["eyelet_count"], 24)
+		self.assertEqual(result["costs"]["film"], 300)
+		self.assertEqual(result["costs"]["cut"], 0)

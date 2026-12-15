@@ -1,8 +1,8 @@
 const geometry = {qty:"عدد القطع", width:"عرض القطعة (مم)", height:"طول القطعة (مم)", gap:"الفاصل (مم)", cols:"الأعمدة", rows:"الصفوف", side:"أقل هامش لكل جانب (مم)", extra:"إجمالي الزيادة لكل مجموعة (مم)"};
 const limits = {printer_width:"عرض تغذية الطابعة (مم)", cutter_width:"عرض تغذية القاطعة (مم)", max_feed:"أقصى طول للمجموعة (مم)"};
 const operation = {speed:"سرعة الطباعة (م²/سا)", printer_hour:"الطابعة (دج/سا)", cut_minutes:"دقائق القص للمجموعة", cutter_hour:"القاطعة (دج/سا)", ink:"الحبر (دج/م² مسحوب)", hours:"ساعات العمل", labour:"العمل (دج/سا)", setup:"تجهيز وتشطيب (دج)", overhead:"حصة المصاريف المشتركة (دج)"};
-const names = {material:"الخامة", ink:"الحبر", print:"الطباعة", cut:"القص", work:"العمل", setup:"التجهيز والتشطيب", overhead:"المصاريف المشتركة"};
-const init = () => ({item:"",source:"purchase",basis:"piece",cut:true,rotate:false,short:false,gap:0,side:0,extra:0});
+const names = {eyelets:"الحلقات",film:"التغليف",material:"الخامة", ink:"الحبر", print:"الطباعة", cut:"القص", work:"العمل", setup:"التجهيز والتشطيب", overhead:"المصاريف المشتركة"};
+const init = () => ({product:"stickers",item:"",source:"purchase",basis:"piece",cut:true,rotate:false,short:false,gap:0,side:0,extra:0});
 const fmt = v => v == null ? "—" : Number(v).toLocaleString("en-US",{maximumFractionDigits:5});
 
 export function makeStudy(call) {
@@ -70,7 +70,16 @@ export function makeStudy(call) {
             <button type="button" v-if="file?.width" class="cl-btn" @click="d.width=file.width;d.height=file.height">تطبيق {{file.width}} × {{file.height}} مم</button>
             <p v-else-if="file">أدخل دقة الطباعة ثم أعد القراءة.</p>
           </details>
-          <h3>الخامة ومصدر السعر</h3>
+          <h3>المنتج والخامة</h3>
+          <div class="study-fields">
+            <label>المنتج<select v-model="d.product" class="input"><option value="stickers">ملصقات مستطيلة</option><option value="banner">لافتة بحلقات</option><option value="poster">ملصق جداري</option></select></label>
+            <template v-if="d.product==='banner'">
+              <label>الحلقات لكل لافتة<input class="input" type="number" required min="0" v-model="d.eyelets"></label>
+              <label>سعر الحلقة (دج)<input class="input" inputmode="decimal" v-model="d.eyelet_rate"></label>
+            </template>
+            <label><span><input type="checkbox" v-model="d.laminate"> تغليف كامل المساحة</span></label>
+            <label v-if="d.laminate">التغليف لكل م² (دج)<input class="input" inputmode="decimal" v-model="d.film"></label>
+          </div>
           <div class="study-fields">
             <label>خامة الورشة<select class="input" required v-model="d.item"><option value="">اختر اللفّة</option><option v-for="m in rolls" :key="m.item_code" :value="m.item_code">{{m.item_name}}</option></select></label>
             <label>التكلفة<select class="input" v-model="d.source"><option value="purchase">آخر فاتورة شراء</option><option value="stock">تقييم المخزن</option><option value="manual">إدخال يدوي</option></select></label>
@@ -103,7 +112,7 @@ export function makeStudy(call) {
             <p v-else-if="r.active==null || r.length>r.active" class="bad">تحقّق من توفر طول متصل في اللفّة.</p>
             <p>{{r.reference.invoice || (r.source==='manual'?'سعر يدوي':r.source==='stock'?'تقييم المخزن':'لا توجد فاتورة مطابقة')}} · {{r.reference.date || r.read_date}}</p>
             <h3>التكلفة والبيع بالدينار</h3>
-            <dl><div v-for="(label,key) in names" :key="key"><dt>{{label}}</dt><dd>{{fmt(r.costs[key])}}</dd></div></dl>
+            <dl><div v-for="(cost,key) in r.costs" :key="key"><dt>{{names[key]}} {{key==='eyelets'?r.eyelet_count:''}}</dt><dd>{{fmt(cost)}}</dd></div></dl>
             <p v-if="r.missing.length" class="bad">المجموع الجزئي {{fmt(r.partial)}} دج. أكمل {{r.missing.map(k=>names[k]).join('، ')}}.</p>
             <dl><div v-for="(label,key) in {total:'التكلفة الكاملة',sales:'المبيعات',profit:'الربح التقديري',margin:'الهامش من البيع %',markup:'الزيادة على التكلفة %',target_sale:'إجمالي البيع المستهدف'}" :key="key"><dt>{{label}}</dt><dd>{{fmt(r[key])}}</dd></div></dl>
             <template v-if="canOffer && r.sales && !r.missing.length">

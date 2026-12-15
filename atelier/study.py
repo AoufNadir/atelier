@@ -76,6 +76,8 @@ def layout(data):
 	if across + 2 * side > roll:
 		raise ValueError("عدد الأعمدة يتجاوز عرض اللفّة بعد الهوامش")
 	for field in ("printer_width", "cutter_width"):
+		if field == "cutter_width" and data.get("cut") is False:
+			continue
 		limit = number(data, field, optional=True)
 		if limit and roll > limit:
 			raise ValueError("عرض اللفّة يتجاوز عرض التغذية المدخل")
@@ -100,6 +102,14 @@ def simulate(d, net=None, stock_qty=None):
 	area = plan["area"]
 	qty = number(d, "qty", integer=True)
 	costs, printing, cutting = operations(d, area, plan["groups"], d.get("cut") is not False)
+	if d.get("product") == "banner":
+		count = number(d, "eyelets", zero=True, integer=True)
+		unit = number(d, "eyelet_rate", optional=True)
+		plan["eyelet_count"] = count * qty
+		costs["eyelets"] = (unit * count * qty if unit else None) if count else D(0)
+	if d.get("laminate") is True:
+		rate = number(d, "film", optional=True)
+		costs["film"] = rate * area if rate else None
 	costs["material"] = area * D(str(net)) / D(str(stock_qty)) if net and stock_qty else None
 	price = number(d, "price", optional=True)
 	sale = price * (area if d.get("basis") == "area" else qty) if price else None
