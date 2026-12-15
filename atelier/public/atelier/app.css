@@ -7422,3 +7422,9 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .qc-items span{flex:1;min-width:130px}
 .qc-items b{color:#006451}
 .qc-suggestions{display:flex;flex-wrap:wrap;gap:6px}
+.qc-report{border-top:1px solid #dbe5ed;margin:14px 0;padding:12px 0;min-width:min(480px,55vw)}
+.qc-report h3{font-size:17px;margin:0 0 8px;color:#075e94}
+.qc-report button{float:inline-end}
+.qc-report div{padding:4px 0;font-size:14px}
+.qc-answer ol{padding-inline-start:20px}
+.qc-start:has(>div){margin-block:0}

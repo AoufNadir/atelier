@@ -10208,6 +10208,7 @@ const App = {
       <div class="sb2-ws"><span class="brand-mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 1.5v21M1.5 12h21" stroke="currentColor" stroke-width="1.8"/><path d="M12 12V5.8A6.2 6.2 0 0 1 18.2 12Z M12 12v6.2A6.2 6.2 0 0 1 5.8 12Z" fill="currentColor"/></svg></span><span class="name"><b>{{ state.boot.company_label || t('app_name') }}</b><small>{{ t('app_name') }}</small></span></div>
       <button type="button" class="sb2-search" aria-label="بحث" @click="state.palette = true"><Icon name="search" :size="15"/><span class="lbl">بحث</span><kbd class="lbl">Ctrl K</kbd></button>
       <button v-if="state.boot.can.order" type="button" class="sb3-new" aria-label="طلب جديد" data-tour="new-order" title="طلب جديد (N)" :disabled="!!state.montageContext" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/><span class="lbl">طلب جديد</span><kbd class="lbl">N</kbd></button>
+      <a v-if="state.boot.can.finance && state.boot.role==='manager'" class="nav" :class="{active:route.name==='calc' && state.query.get('chat')}" href="/atelier/calc?chat=assistant" @click.prevent="go('/calc?chat=assistant')" title="مساعد نسق"><Icon name="home"/><span class="lbl">مساعد نسق</span></a>
       <a v-for="n in primary" :key="n.key" :data-tour="'nav-' + n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+(n.path==='/'?'':n.path)" @click.prevent="go(n.path)"
         :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ n.text || t(n.label) }}</span><span v-if="n.key==='orders' && state.openOrders" class="nav-n">{{ state.openOrders }}</span></a>
       <div v-if="state.boot.can.finance" class="group">{{ t('nav_group_admin') }}</div>
@@ -10243,7 +10244,7 @@ const App = {
           <MontagePage v-if="state.boot.can.montage" :boot="state.boot"/>
           <div v-else class="noaccess"><h1>المونتاج الذكي</h1><p class="muted">هذه الصفحة مخصّصة لحسابات الفريق.</p></div>
         </template>
-        <QuoteChat v-else-if="route.name==='calc' && state.query.get('chat')==='1' && state.boot.role==='manager'"/>
+        <QuoteChat v-else-if="route.name==='calc' && ['1','assistant'].includes(state.query.get('chat')) && state.boot.role==='manager'" :workshop="state.query.get('chat')==='assistant'" @open="go"/>
         <CalcPage v-else-if="route.name==='calc'" @back="back"/>
         <ReportsPage2 v-else-if="route.name==='reports'" @back="back"/>
         <ServicesPage v-else-if="route.name==='prices'" @back="back"/>

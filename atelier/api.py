@@ -1834,7 +1834,7 @@ from atelier.studio_production import manage_studio_option, save_studio_press, r
 from atelier.workshop_audit import workshop_audit  # noqa: E402, F401
 
 @frappe.whitelist(methods=["POST"])
-def quote_chat(messages, online=0):
+def quote_chat(messages, online=0, context=""):
 	from atelier.calculator import calc_data
 	from atelier.materials import store_for
 	from atelier.quote_economy import chat
@@ -1845,6 +1845,14 @@ def quote_chat(messages, online=0):
 		isinstance(line, str) and 0 < len(line) <= 600 for line in messages
 	):
 		frappe.throw("ابدأ محادثة جديدة أو اختصر الرسالة.")
+	from atelier.assistant import briefing, topics
+	keys = topics(messages[-1],context,len(messages)>1)
+	if keys:
+		from frappe.utils import nowdate
+		company = _company()
+		currency = frappe.db.get_value("Company",company,"default_currency")
+		client = config if str(online)=="1" and config.get("key") and config.get("model") else None
+		return briefing(messages[-1],keys,company,nowdate(),currency,client)
 	data = calc_data()
 	warehouse = store_for(_company())
 	if warehouse:

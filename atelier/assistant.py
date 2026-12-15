@@ -15,7 +15,13 @@ def inventory(items):
 		if minimum <= free:
 			continue
 		short = minimum-free
-		rows.append((free/minimum,f'{item["item_name"]} · المتاح {fmt(free)}، النقص {fmt(short)} {item["uom"]}'))
+		cfg = item.get("cfg") or {}
+		pack = D(str(cfg.get("pack_qty") or 0))
+		order = ""
+		if pack>0 and cfg.get("pack"):
+			units = (short/pack).to_integral_value(rounding=ROUND_CEILING)
+			order = f' · اقترح شراء {units} {cfg["pack"]}'
+		rows.append((free/minimum,f'{item["item_name"]} · المتاح {fmt(free)}، النقص {fmt(short)} {item["uom"]}{order}'))
 	rows.sort()
 	unset = sum(not i["safety_stock"] for i in items)
 	note = f" · {unset} دون حد أدنى" if unset else ""
@@ -32,7 +38,7 @@ def production(orders,today):
 	return dict(title="أولويات التسليم",summary=f"{len(orders)} طلبات مؤكدة مفتوحة · {late} متأخرة · {now} اليوم"+note,
 		lines=[f'{r["delivery_date"] or "دون موعد"} {str(r.get("atelier_due_time") or "")[:5]} · {r.get("atelier_subject") or r["name"]} · {r["customer_name"]}'
 			for r in (due+[r for r in orders if not r.get("delivery_date")])[:8]],path="/orders",
-		flag="late" if late else "due" if now else "")
+		flag="late" if late else "due" if now else "undated" if note else "")
 
 
 def load_stock():
@@ -92,3 +98,108 @@ def load_finance(company,start,end,currency):
 		where g.company=%s and g.is_cancelled=0 and g.posting_date between %s and %s
 		and a.root_type in ('Income','Expense') group by a.root_type""",(company,start,end))
 	return financials(dict(values),start,end,currency)
+
+
+KEYS = ("stock","orders","clients","finance")
+PATTERNS = {
+	"stock":r"مخزون|مخزن|الستوك|واش ناقص|خصنا نشرو|نشري|نشتري|مواد ناقصة|التموين|stock|acheter",
+	"orders":r"إنتاج|انتاج|طلبات|طلبيات|تسليم|آجال|المواعيد|متأخرين|commandes|livraisons",
+	"clients":r"عملاء|زبائن|زباين|ديون|التحصيل|شكون نسال|مازال ما خلص|ما خلصني|ما خلصوش|فواتير|impay|clients",
+	"finance":r"المالية|ربحت|الربح الشهري|ربح الورشة|واش دخلنا|شحال دخلنا|الأرباح|ارباح|المصاريف|مداخيل|المداخيل|المبيعات|خسرت|bénéfice|dépenses",
+}
+ACTIONS = {
+	"empty":"تحقّق من المواد النافدة قبل تأكيد موعد جديد.",
+	"late":"راجع الطلبات المتأخرة واتفق على مواعيد قابلة للتنفيذ.",
+	"due":"راجع جاهزية طلبات اليوم قبل التسليم.",
+	"overdue":"ابدأ بمتابعة الفواتير الأعلى تأخرًا في السداد.",
+	"low":"راجع الكميات الناقصة قبل طلب التموين.",
+	"undated":"حدّد مواعيد الطلبات المفتوحة حتى تظهر أولويات التسليم.",
+	"loss":"راجع المصاريف والإيرادات المسجلة قبل منح تخفيضات.",
+}
+
+
+def topics(text,previous="",in_quote=False):
+	t = text.strip().lower()
+	if re.match(r"(?:البند|تكلفة|باقي المصاريف|أضف|خليها|خصم|الزبون عرض|بيع|\d+\s+)",t):
+		return []
+	if re.search(r"ملخص|تقرير شامل|واش عندي اليوم|أولوياتي|الأولويات|الاولويات|بماذا أبدأ|نبدا بواش|résumé",t):
+		return list(KEYS)
+	if re.search(r"دوفي|سعر بيع|عرض سعر|تكلفني|للقطعة|للحبة|devis",t):
+		return []
+	if in_quote and re.match("شحال نربح|كم الربح|كيفاش حسبتها|التفاصيل",t):
+		return []
+	found = [k for k in KEYS if re.search(PATTERNS[k],t)]
+	if found:
+		return found
+	if previous=="all" and re.search("البارح|أمس|اليوم|الشهر|السنة|العام",t):
+		return ["finance"]
+	if previous in KEYS and re.search("البارح|أمس|اليوم|الشهر|السنة|العام|زيد وضح|التفاصيل|الباقي",t):
+		return [previous]
+	return []
+
+
+def period(text,today):
+	from datetime import date,timedelta
+	d=date.fromisoformat(today)
+	first=d.replace(day=1)
+	if re.search("الشهر الماضي|الشهر اللي فات|الشهر الفارط",text):
+		end=first-timedelta(days=1)
+		return str(end.replace(day=1)),str(end)
+	if re.search("البارح|أمس|امس",text):
+		return (str(d-timedelta(days=1)),)*2
+	if re.search("السنة|العام",text):
+		return str(first.replace(month=1)),today
+	return (today if "اليوم" in text and "الشهر" not in text else str(first)),today
+
+
+def prioritize(flags,config,usage):
+	import requests
+	res=requests.post("https://api.openai.com/v1/responses",timeout=15,allow_redirects=False,
+		headers={"Authorization":"Bearer "+config["key"]},json={"model":config["model"],"store":False,
+		"max_output_tokens":128,"input":" ".join(flags),
+		"instructions":"Print shop. Rank these alerts by operational urgency. late/due/undated=jobs, overdue=invoices, empty/low=stock. Return only original words once each separated by spaces."})
+	res.raise_for_status()
+	body=res.json()
+	if isinstance((body.get("usage") or {}).get("total_tokens"),int):
+		usage["total_tokens"]=body["usage"]["total_tokens"]
+	for item in body.get("output",[]):
+		for part in item.get("content",[]):
+			if part.get("type")=="output_text":
+				order=part["text"].split()
+				if sorted(order)==sorted(flags):
+					return order
+	raise ValueError("invalid ordering")
+
+
+def briefing(text,keys,company,today,currency,config=None):
+	start,end=period(text,today)
+	loaders={"stock":load_stock,"orders":lambda:load_orders(company,today),
+		"clients":lambda:load_clients(company,today,currency),"finance":lambda:load_finance(company,start,end,currency)}
+	cards=[]
+	for key in keys:
+		try:
+			card=loaders[key]()
+		except ValueError:
+			if key!="clients":
+				raise
+			card=dict(title="العملاء",summary="توجد فواتير بعملة أخرى. راجع أرصدة العملاء حسب العملة.",lines=[],path="/customers",flag="")
+		if key=="finance" and re.search("قارن|مقارنة|مقابل",text):
+			from datetime import date,timedelta
+			a,b=date.fromisoformat(start),date.fromisoformat(end)
+			last=a-timedelta(days=1)
+			prev=load_finance(company,str(last-(b-a)),str(last),currency)
+			card["lines"].append("الفترة السابقة بنفس عدد الأيام · "+prev["summary"])
+		card["key"]=key
+		cards.append(card)
+	flags=[f for f in ACTIONS if any(c["flag"]==f for c in cards)]
+	result=dict(sections=cards,context=keys[0] if len(keys)==1 else "all",actions=[])
+	if config and len(flags)>1 and re.search("رتب|رتّب|أولوياتي|بماذا أبدأ",text):
+		result["usage"]={}
+		try:
+			flags=prioritize(flags,config,result["usage"])
+			result["model"]=config["model"]
+		except Exception:
+			result["localOrder"]=True
+	result["actions"]=[ACTIONS[k] for k in flags]
+	result["answer"]="ملخص الورشة · "+today if len(cards)>1 else "حسب سجلات الورشة · "+today
+	return result

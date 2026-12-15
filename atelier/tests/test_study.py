@@ -306,3 +306,25 @@ class TestStudy(unittest.TestCase):
 		self.assertIn("600",r["summary"])
 		self.assertTrue(r["lines"][0].startswith("B"))
 		self.assertEqual(financials({"Income":120,"Expense":-155},"a","b","DZD")["flag"],"loss")
+
+	def test_assistant_topics(self):
+		from atelier.assistant import topics, period, KEYS
+		self.assertEqual(topics("واش عندي اليوم وشحال ربحت هذا الشهر وشكون مازال ما خلص وواش لازم نشري"),list(KEYS))
+		self.assertEqual(topics("شحال نربح؟","",True),[])
+		self.assertEqual(topics("باقي المصاريف 500"),[])
+		self.assertEqual(topics("والشهر اللي فات؟","finance"),["finance"])
+		self.assertEqual(period("الشهر الماضي","2024-03-04"),("2024-02-01","2024-02-29"))
+
+	def test_assistant_local(self):
+		from unittest.mock import patch
+		from atelier import assistant as a
+		with patch.object(a,"load_stock",return_value=dict(flag="empty")),patch.object(a,"load_orders",return_value=dict(flag="late")),patch("requests.post") as post:
+			keys=["stock","orders"]
+			config=dict(key="mock",model="test")
+			r=a.briefing("ملخص",keys,"c","2026-01-01","DZD",config)
+			self.assertEqual(len(r["actions"]),2)
+			post.assert_not_called()
+			post.return_value.json.return_value=dict(output=[dict(content=[dict(type="output_text",text="late empty")])])
+			r=a.briefing("رتب الأولويات",keys,"c","2026-01-01","DZD",config)
+			self.assertEqual(post.call_args.kwargs["json"]["input"],"empty late")
+			self.assertEqual(r["actions"][0],a.ACTIONS["late"])
