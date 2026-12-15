@@ -1,0 +1,74 @@
+const geometry = {qty:"عدد القطع", width:"عرض القطعة (مم)", height:"طول القطعة (مم)", gap:"الفاصل (مم)", cols:"الأعمدة", rows:"الصفوف", side:"أقل هامش لكل جانب (مم)", extra:"إجمالي الزيادة لكل مجموعة (مم)"};
+const limits = {printer_width:"عرض تغذية الطابعة (مم)", cutter_width:"عرض تغذية القاطعة (مم)", max_feed:"أقصى طول للمجموعة (مم)"};
+const operation = {speed:"سرعة الطباعة (م²/سا)", printer_hour:"الطابعة (دج/سا)", cut_minutes:"دقائق القص للمجموعة", cutter_hour:"القاطعة (دج/سا)", ink:"الحبر (دج/م² مسحوب)", hours:"ساعات العمل", labour:"العمل (دج/سا)", setup:"تجهيز وتشطيب (دج)", overhead:"حصة المصاريف المشتركة (دج)"};
+const names = {material:"الخامة", ink:"الحبر", print:"الطباعة", cut:"القص", work:"العمل", setup:"التجهيز والتشطيب", overhead:"المصاريف المشتركة"};
+const init = () => ({item:"",source:"purchase",basis:"piece",cut:true,rotate:false,short:false,gap:0,side:0,extra:0});
+const fmt = v => v == null ? "—" : Number(v).toLocaleString("en-US",{maximumFractionDigits:5});
+
+export function makeStudy(call) {
+  return {
+    props:["materials"], emits:["transfer"],
+    data:()=>({d:init(), r:null, busy:false, error:"", geometry,limits,operation,names}),
+    computed:{
+      rolls(){return this.materials.filter(m=>["م²","m²","m2","sq m"].includes(m.stock_uom));},
+      cells(){return this.r && this.r.size<=1200 ? this.r.size : 0;}
+    },
+    watch:{d:{deep:true,handler(){this.r=null;this.error="";}}},
+    methods:{
+      fmt,
+      example(){this.d={...init(),item:this.d.item,qty:18000,width:39,height:48,rotate:true,gap:3,cols:19,rows:14,side:47,extra:75,price:4.50};},
+      async run(){
+        if(this.busy)return;
+        const data=JSON.stringify(this.d);
+        this.busy=true;this.r=null;this.error="";
+        try{const r=await call("study_roll",{data},true);if(data===JSON.stringify(this.d))this.r=r;}
+        catch(e){this.error=e.message;}finally{this.busy=false;}
+      }
+    },
+    template:`
+    <section class="study-panel mn-card" dir="rtl">
+      <header><h2>دراسة الرولو · Étude &amp; Chiffrage</h2><button class="cl-btn" type="button" @click="example">تحميل مثال 18,000 ملصق</button></header>
+      <div class="study-layout">
+        <form @submit.prevent="run">
+          <h3>الخامة ومصدر السعر</h3>
+          <div class="study-fields">
+            <label>خامة الورشة<select class="input" required v-model="d.item"><option value="">اختر اللفّة</option><option v-for="m in rolls" :key="m.item_code" :value="m.item_code">{{m.item_name}}</option></select></label>
+            <label>التكلفة<select class="input" v-model="d.source"><option value="purchase">آخر فاتورة شراء</option><option value="stock">تقييم المخزن</option><option value="manual">إدخال يدوي</option></select></label>
+            <label v-if="d.source==='manual'">دج لكل م²<input class="input" v-model="d.manual" required inputmode="decimal"></label>
+          </div>
+          <h3>توزيع المجموعة</h3>
+          <div class="study-fields"><label v-for="(label,key) in geometry" :key="key">{{label}}<input class="input" v-model="d[key]" required type="number" step="any" min="0"></label></div>
+          <div class="study-flags"><label><input type="checkbox" v-model="d.rotate"> تدوير 90°</label><label><input type="checkbox" v-model="d.short"> اختصار آخر مجموعة</label><label><input type="checkbox" v-model="d.cut"> قص محيطي</label></div>
+          <details><summary>قيود الماكينات وتكاليف التشغيل</summary>
+          <p>اترك المجهول فارغًا. أدخل صفرًا فقط للمصاريف التي لا تنطبق. يشمل زمن القص قراءة العلامات.</p>
+          <div class="study-fields"><label v-for="(label,key) in {...limits,...operation}" :key="key" v-show="d.cut || !['cut_minutes','cutter_hour','cutter_width'].includes(key)">{{label}}<input class="input" v-model="d[key]" type="number" step="any" min="0"></label></div></details>
+          <div class="study-fields"><label>أساس البيع<select class="input" v-model="d.basis"><option value="piece">القطعة المطلوبة</option><option value="area">المتر المربع المسحوب</option></select></label>
+          <label>سعر البيع (دج)<input class="input" v-model="d.price" inputmode="decimal"></label>
+          <label>هامش مستهدف %<input class="input" v-model="d.target" type="number" min="0" max="99.99" step="any"></label></div>
+          <button class="cl-btn primary" :disabled="busy">{{busy?'جارٍ الحساب…':'احسب الدراسة'}}</button>
+          <p v-if="error" class="alert error" role="alert">{{error}}</p>
+        </form>
+        <aside aria-live="polite">
+          <h3>معاينة مجموعة واحدة</h3>
+          <p>محاكاة بلا حجز أو صرف. تحقّق من هوامش الطابعة وعلامات الكاميرا قبل الإنتاج.</p>
+          <template v-if="r">
+            <svg v-if="cells" :viewBox="'0 0 '+r.roll+' '+r.pitch" aria-label="توزيع المستطيلات النظري">
+              <rect v-for="n in cells" :key="n" :x="r.side_mm+((n-1)%d.cols)*(Number(d.rotate?d.height:d.width)+Number(d.gap))" :y="Number(d.extra)/2+Math.floor((n-1)/d.cols)*(Number(d.rotate?d.width:d.height)+Number(d.gap))" :width="d.rotate?d.height:d.width" :height="d.rotate?d.width:d.height" fill="#267aa3"/>
+            </svg>
+            <p v-else>المجموعة كبيرة للعرض التفصيلي.</p>
+            <b>{{r.cols || d.cols}} × {{d.rows}} · {{r.size}} موضعًا · {{r.groups}} مجموعة</b>
+            <p>{{fmt(r.across)}} × {{fmt(r.along)}} مم · هامش جانبي {{fmt(r.side_mm)}} مم · {{r.last}} قطعة مطلوبة في الأخيرة</p>
+            <dl><div v-for="(label,key) in {slots:'إجمالي المواضع',length:'طول السحب (م)',area:'المساحة (م²)',cut_m:'محيط المطلوب (م)',available:'الرصيد المتاح (م²)',active:'اللفّة المفتوحة (م)',rate:'تكلفة المتر المربع (دج)',print_hours:'ساعات الطباعة',cut_hours:'ساعات القص'}" :key="key"><dt>{{label}}</dt><dd>{{fmt(r[key])}}</dd></div></dl>
+            <p v-if="r.area>r.available" class="bad">الرصيد لا يكفي لهذه الكمية.</p>
+            <p v-else-if="r.active==null || r.length>r.active" class="bad">تحقّق من توفر طول متصل في اللفّة.</p>
+            <p>{{r.reference.invoice || (r.source==='manual'?'سعر يدوي':r.source==='stock'?'تقييم المخزن':'لا توجد فاتورة مطابقة')}} · {{r.reference.date || r.read_date}}</p>
+            <h3>التكلفة والبيع بالدينار</h3>
+            <dl><div v-for="(label,key) in names" :key="key"><dt>{{label}}</dt><dd>{{fmt(r.costs[key])}}</dd></div></dl>
+            <p v-if="r.missing.length" class="bad">المجموع الجزئي {{fmt(r.partial)}} دج. أكمل {{r.missing.map(k=>names[k]).join('، ')}}.</p>
+            <dl><div v-for="(label,key) in {total:'التكلفة الكاملة',sales:'المبيعات',profit:'الربح التقديري',margin:'الهامش من البيع %',markup:'الزيادة على التكلفة %',target_sale:'إجمالي البيع المستهدف'}" :key="key"><dt>{{label}}</dt><dd>{{fmt(r[key])}}</dd></div></dl>
+          </template>
+        </aside>
+      </div>
+    </section>`
+  };
+}

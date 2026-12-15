@@ -287,3 +287,55 @@ def overhead_history():
 	""", (company, start, end))[0][0])
 	return {"start": start, "end": add_days(end, -1), "expenses": expenses, "base": base,
 		"rate": round(100 * expenses / base, 2) if expenses > 0 and base > 0 else None}
+
+
+@frappe.whitelist(methods=["POST"])
+def study_roll(data):
+	"""Simulate only. The selected roll is always read in the current workshop."""
+	_manager()
+	from atelier import materials, montage, study
+
+	d = frappe.parse_json(data)
+	if not isinstance(d, dict):
+		frappe.throw(_("راجع بيانات الدراسة"))
+	code = d.get("item")
+	if not isinstance(code, str) or not code:
+		frappe.throw(_("اختر خامة الرولو"))
+	item = frappe.db.get_value("Item", {"name": code, "disabled": 0, "is_stock_item": 1},
+		["stock_uom", "atelier_packs", "item_name"], as_dict=True)
+	if not item or item.stock_uom not in ("م²", "m²", "m2", "sq m"):
+		frappe.throw(_("تحتاج الدراسة إلى خامة بالمتر المربع"))
+	cfg = materials.material_cfg(item.atelier_packs)
+	if cfg["width"] <= 0:
+		frappe.throw(_("عرض اللفّة غير مسجّل"))
+	d["roll"] = round(cfg["width"] * 1000, 3)
+	company = api._company()
+	store = materials.store_for(company)
+	if not store:
+		frappe.throw(_("حدّد مخزن الورشة"))
+	balance = frappe.db.get_value("Bin", {"warehouse": store, "item_code": code},
+		["actual_qty", "reserved_qty", "valuation_rate"], as_dict=True) or {}
+	on_hand = flt(balance.get("actual_qty"))
+	available = max(0, on_hand - max(0, flt(balance.get("reserved_qty"))))
+	source = d.get("source")
+	ref = {}
+	net, quantity = None, 1
+	try:
+		if source == "purchase":
+			p = montage._purchase(code, company)
+			if p and p.rate > 0 and p.stock_uom == item.stock_uom:
+				net, quantity = p.base_net_amount, p.stock_qty
+				ref = {"invoice": p.invoice, "line": p.invoice_line, "date": str(p.posting_date)}
+		elif source == "stock":
+			net = stock_rates(company, [code]).get(code)
+		elif source == "manual":
+			net = study.number(d, "manual", optional=True)
+		else:
+			raise ValueError("اختر مصدر التكلفة")
+		result = study.simulate(d, net, quantity)
+	except (ValueError, ArithmeticError) as exc:
+		frappe.throw(_(str(exc)) if isinstance(exc, ValueError) else _("راجع دقة الأرقام"))
+	active = materials.open_roll_length(cfg, on_hand)
+	return {**result, "item_name": item.item_name, "roll": d["roll"], "available": available,
+		"active": active, "source": source, "reference": ref, "read_date": nowdate(),
+		"rate": float(net) / float(quantity) if net else None}

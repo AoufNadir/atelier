@@ -40,3 +40,13 @@ class TestStudy(unittest.TestCase):
 		self.assertEqual(layout(dict(job, cols=20, side="21.5", short=True))["length"], D("42.48"))
 		with self.assertRaises(ValueError):
 			layout(dict(job, max_feed=659))
+
+	def test_simulation(self):
+		from atelier.study import simulate
+
+		d = dict(qty=18000, cols=19, rows=14, width=39, height=48, rotate=True, gap=3, extra=75, side=47, roll=1060, price="4.50")
+		r = simulate(d, 10500, 53)
+		self.assertEqual(r["costs"]["material"], 9424.8)
+		self.assertEqual(r["sales"], 81000)
+		self.assertIsNone(r["profit"])
+		self.assertEqual(simulate(dict(d, price=2300, basis="area"))["sales"], 109417.44)

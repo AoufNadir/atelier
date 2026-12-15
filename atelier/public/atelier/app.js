@@ -8473,10 +8473,12 @@ const RecipesCard = {
           <div class="row" style="gap:8px"><button type="button" class="cl-btn sm" :disabled="!d.materials.length" @click="add">+ مادة</button><button type="button" class="cl-btn primary sm" :disabled="busy" @click="save">حفظ الوصفة</button></div></template></template></div></section>`,
 };
 // Cost calculator: price a job before the order exists. Same cost rules as the card's cost section.
+const {makeStudy} = await import(`./study.js${guideVersion}`);
 const CalcPage = {
   emits: ["back"],
-  components: { Icon, get ListPicker() { return ListPicker; } },
+  components: { RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
   setup() {
+    const showStudy = ref(false);
     const { s, load } = useLoad(() => call("calc_data"));
     const num = (v) => +v || 0;
     const blank = () => ({ id: null, title: "", item_code: "", qty: 1, width: "", height: "", waste_percent: 5, lines: [],
@@ -8565,7 +8567,7 @@ const CalcPage = {
       const r = await call("save_calc", { data: payload(), id: c.value.id, revision: c.value.revision }, true);
       c.value.id = r.id; c.value.revision = r.revision; s.data.saved = [r, ...s.data.saved.filter((x) => x.id !== r.id)].slice(0, 50);
     }, "حُفظ الحساب");
-    const open = (x, revision) => run("open", async () => { const r = await call("get_calc", { id: x.id, revision }); c.value = { ...blank(), ...r.data, id: revision ? null : r.id, revision: revision ? null : r.revision, margins: { ...r.data.margins } }; list.value = false; });
+    const open = (x, revision) => run("open", async () => { const r = await call("get_calc", revision ? { id: x.id, revision } : { id: x.id }); c.value = { ...blank(), ...r.data, id: revision ? null : r.id, revision: revision ? null : r.revision, margins: { ...r.data.margins } }; list.value = false; });
     const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟\nيُحذف الحساب وجميع إصداراته المحفوظة، ولا يمس أي طلب.`))) run("drop", async () => { await call("delete_calc", { id: x.id, revision: x.revision }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); }); };
     const fresh = () => { c.value = blank(); err.value = null; };
     // order / devis
@@ -8588,7 +8590,7 @@ const CalcPage = {
         sheet.value = null; toast(f.kind === "devis" ? "أُنشئ الطلب وعرض السعر" : "أُنشئ الطلب"); go("/orders/" + encodeURIComponent(so));
       } catch (e) { if (win) win.close(); f.error = e.message; } finally { busy.value = null; }
     };
-    return { go, s, reload, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, rateLabel, incomplete, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
+    return { showStudy, go, s, reload, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, rateLabel, incomplete, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
       KINDS, PRESETS, busy, err, dialog, keepDialogFocus, calcMontage, staleMontage, startMontage, date, saveMargins, savePrice, list, save, open, drop, fresh, sheet, customers, startOrder, pickCustomer, submitOrder, money, moneyValue, num, uom, state };
   },
   template: `
@@ -8597,6 +8599,7 @@ const CalcPage = {
       <button type="button" class="cl-btn icon ghost operations-back" aria-label="رجوع" @click="$emit('back')"><Icon name="back" :size="19"/></button>
       <h1>حاسبة التكلفة</h1>
       <div class="workspace-actions btn-row">
+        <button class="cl-btn primary" type="button" :aria-expanded="showStudy" @click="showStudy=!showStudy">{{showStudy?'إخفاء الدراسة':'دراسة الرولو'}}</button>
         <button v-if="state.boot.can.montage" type="button" class="cl-btn" :disabled="!s.data || !!busy" @click="startMontage($event.currentTarget)"><Icon name="montage" :size="16"/>المونتاج الذكي</button>
         <button type="button" class="cl-btn" :disabled="!s.data" :aria-expanded="list" :aria-controls="list ? 'calc-saved' : null" @click="list = !list"><Icon name="file" :size="16"/>الحسابات المحفوظة</button>
         <button type="button" class="cl-btn" :disabled="!s.data || !!busy" @click="fresh"><Icon name="plus" :size="16"/>حساب جديد</button>
@@ -8606,6 +8609,7 @@ const CalcPage = {
     <div v-if="s.error" class="alert error operations-error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="reload">إعادة المحاولة</button></div>
     <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الحاسبة…</div>
     <div v-if="err" class="alert error" role="alert">{{ err }}</div>
+    <RollStudy v-if="s.data" v-show="showStudy" :materials="s.data.materials"/>
     <section v-if="list && s.data" class="mn-card calc-saved" id="calc-saved" aria-labelledby="calc-saved-title">
       <div class="operations-panel-head"><h2 id="calc-saved-title">الحسابات المحفوظة</h2><span class="muted">{{ s.data.saved.length }} حساب · آخر 10 إصدارات لكل حساب</span></div>
       <div v-for="x in s.data.saved" :key="x.id" class="cl-line"><div style="flex:1;min-width:0"><a href="#" class="cl-line-t ellipsis" style="display:block" @click.prevent="open(x)">{{ x.title }}</a><span class="muted">الإصدار {{ x.revision || 1 }} · {{ x.at }} · {{ x.by }}</span>

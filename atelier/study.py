@@ -93,3 +93,18 @@ def layout(data):
 		"pitch": along + extra, "side_mm": (roll - across) / 2,
 		"length": length, "area": roll * length / 1000, "cut_m": 2 * (w + h) * n / 1000,
 	}
+
+
+def simulate(d, net=None, stock_qty=None):
+	plan = layout(d)
+	area = plan["area"]
+	qty = number(d, "qty", integer=True)
+	costs, printing, cutting = operations(d, area, plan["groups"], d.get("cut") is not False)
+	costs["material"] = area * D(str(net)) / D(str(stock_qty)) if net and stock_qty else None
+	price = number(d, "price", optional=True)
+	sale = price * (area if d.get("basis") == "area" else qty) if price else None
+	report = profitability(costs, sale, number(d, "target", optional=True, zero=True))
+	report.update({key: float(n) if isinstance(n, D) else n for key, n in plan.items()})
+	report["print_hours"] = float(printing) if printing is not None else None
+	report["cut_hours"] = float(cutting) if cutting is not None else None
+	return report
