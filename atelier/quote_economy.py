@@ -1,0 +1,147 @@
+"""One bounded interpretation of a new request. Prices and product names stay local."""
+import re
+
+from atelier.conversation import mask
+from atelier.quote_advice import recommend
+from atelier.quote_bundle import PRODUCT
+
+PROMPT = """Parse Algerian print jobs. Output only one line per P in order:
+P# quantity cost basis
+Use exact N# tokens, - for absent. basis T total cost, E cost per piece, - if unknown.
+Never infer costs from sale prices or budget. Use every N once. Return ? if ambiguous.
+Example: N0 P0 تكلفة N1 للحبة P1 تكلفة N2 -> P0 N0 N1 E
+P1 - N2 T"""
+PRODUCTS = re.compile(PRODUCT)
+SIZE = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:[x×*]|على|في|par)\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|مم|سم|متر|m\b)")
+
+
+def encode(text, services):
+	text = text.lower().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫","0123456789."))
+	text = re.sub(r"(?<=\d)[ \u00a0](?=\d{3}\b)", "", text)
+	text = re.sub(r"(?:تقاملي|يخرجلي|خرجتلي|كلفتني|تكلفني|يحسبلي|تجيني|يكلفني|كلفني|تكلفتها|يكلفوني|راهي عليا|coût)\s*ب?\s*(?=\d)", "تكلفة ",text)
+	text = re.sub(r"\bو(?=ال|تصميم|توصيل|طباعة|تكلفة|معاها|زيد)","و ",text)
+	names = sorted([s["item_name"].lower() for s in services if s["item_name"]],key=len,reverse=True)
+	pattern = re.compile("|".join([re.escape(name) for name in names]+[PRODUCTS.pattern]))
+	products, chunks = [], []
+	last = 0
+	for m in pattern.finditer(text):
+		chunks.append(text[last:m.start()])
+		products.append(m[0])
+		last = m.end()
+	chunks.append(text[last:])
+	for idx,chunk in enumerate(chunks):
+		sizes = list(SIZE.finditer(chunk))
+		if not sizes:
+			continue
+		if idx==0 or len(sizes)!=1:
+			raise ValueError("ambiguous dimensions")
+		size=sizes[0]
+		products[idx-1] += f" {size[1]}x{size[2]} {size[3]}"
+		chunks[idx] = chunk[:size.start()]+" "+chunk[size.end():]
+	# Placeholder separators are made locally. Raw names are never copied into the request.
+	safe, numbers, _ = mask(chunks,[])
+	tokens = []
+	for i,chunk in enumerate(safe.split("\n")):
+		if i:
+			tokens.append("P"+str(i-1))
+		tokens.append(chunk)
+	return " ".join(" ".join(tokens).split()), numbers, products
+
+
+def ask(config, safe, usage):
+	import requests
+
+	body = dict(model=config["model"],store=False,input=safe,instructions=PROMPT,max_output_tokens=320)
+	if config["model"].startswith(("gpt-5","gpt-6")):
+		body["reasoning"] = {"effort":"low"}
+	res = requests.post("https://api.openai.com/v1/responses",headers={"Authorization":"Bearer "+config["key"]},
+		json=body,timeout=25,allow_redirects=False)
+	res.raise_for_status()
+	obj = res.json()
+	counts = obj.get("usage") or {}
+	usage.update({k:counts[k] for k in ("input_tokens","output_tokens","total_tokens") if isinstance(counts.get(k),int)})
+	if obj.get("status")!="completed":
+		raise ValueError("incomplete")
+	return next(part["text"] for item in obj["output"] for part in item.get("content",[]) if part["type"]=="output_text")
+
+
+def decode(answer, safe, numbers, products):
+	lines = answer.strip().splitlines()
+	if len(lines)!=len(products):
+		raise ValueError("incomplete")
+	used, jobs = set(), []
+	for i,line in enumerate(lines):
+		key,q,c,basis = line.split()
+		if key!="P"+str(i) or basis not in ("T","E","-") or (c=="-")!=(basis=="-"):
+			raise ValueError("invalid")
+		for ref in (q,c):
+			if ref!="-":
+				if ref not in numbers or ref in used:
+					raise ValueError("unknown reference")
+				used.add(ref)
+		qty = numbers.get(q,"")
+		if not qty and products[i] in ("تصميم","توصيل","livraison","شعار","لوغو"):
+			qty = "1"
+		if not qty.isdigit() or not 0<int(qty)<=1000000:
+			raise ValueError("missing quantity")
+		job = qty+" قطعة "+products[i]
+		if c!="-":
+			if not re.fullmatch(r"\d+(?:\.\d{1,2})?",numbers[c]):
+				raise ValueError("invalid amount")
+			if not re.search(r"(?:تكلفة|التكلفة|شراء|achat|كلفني|تكلفني) "+c+r"\b",safe):
+				raise ValueError("unverified cost")
+			each = bool(re.search(r"\b"+c+r"(?: (?:دج|da|dzd))? (?:للحبة|للقطعة|للوحدة|الواحدة|unité|chaque)\b",safe))
+			if each!=(basis=="E"):
+				raise ValueError("ambiguous basis")
+			job += " تكلفة "+numbers[c]+(" للقطعة" if each else "")
+		jobs.append(job)
+	if [v for v in safe.split() if v.startswith("N")] != [v for line in lines for v in line.split()[1:3] if v!="-"]:
+		raise ValueError("unexpected ordering")
+	if set(numbers)!=used:
+		raise ValueError("unused value")
+	return " + ".join(jobs)
+
+
+def chat(messages,data,config=None):
+	text = messages[-1].strip()
+	add = re.match(r"^(?:أضف|اضف|زيدلي|ضيف|ajoute)\s+",text)
+	if not config or (len(messages)>1 and not add):
+		return recommend(messages,data)
+	raw = text[add.end():] if add else text
+	try:
+		safe, numbers, products = encode(raw,data["services"])
+	except ValueError:
+		return dict(answer="اكتب المقاس بعد اسم كل خدمة مع الوحدة، مثلاً 100 ملصق 4 × 5 سم.",retry=True)
+	if len(products)==1:
+		local = recommend(messages,data)
+		if local.get("total"):
+			return local
+	if not products or not numbers or len(products)>10 or len(safe)>480 or re.search(r"بيع|عرض|خصم|ميزانية|تخفيض|[%٪×*]|\d\s*[xX]\s*\d|قص|تركيب|تغليف|[-−]\s*\d", SIZE.sub("",raw.lower())):
+		return recommend(messages,data)
+	usage = {}
+	try:
+		answer = ask(config,safe,usage)
+		canonical = decode(answer,safe,numbers,products)
+		if re.search(r"شركة|entreprise",raw):
+			canonical += " شركة"
+		if add:
+			canonical = "أضف "+canonical
+		if len(canonical)>600:
+			raise ValueError("long")
+		result = recommend(messages[:-1]+[canonical],data)
+		if len(products)>1:
+			items = result.get("items",[])
+			if len(items)<len(products):
+				raise ValueError("missing service")
+			for item,name in zip(items[-len(products):],products):
+				size = SIZE.search(name)
+				if size and "×" not in item.get("title",""):
+					item["title"] += " · "+size[0]
+		result.update(model=config["model"],normalized=canonical)
+	except Exception:
+		result = recommend(messages,data)
+		if len(products)>1 and len(result.get("items",[]))<len(products):
+			result = dict(answer="لم أتمكن من فصل الخدمات بثقة. افصلها بعلامة + واكتب تكلفة كل خدمة للقطعة أو للطلب كاملًا.",retry=True)
+		result["fallback"] = True
+	result["usage"] = usage
+	return result

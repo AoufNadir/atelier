@@ -1,6 +1,9 @@
 export function makeQuoteChat(api, draft, back, canOrder) {
   return {
     data:()=>({turns:[],input:"",busy:false,configured:false,online:false,model:"",error:"",canOrder}),
+    computed:{
+      tokens(){return this.turns.reduce((sum,t)=>sum+(t.reply?.usage?.total_tokens||0),0);},
+    },
     async mounted(){
       try {Object.assign(this,await api("ai_status"));}
       catch {this.error="تعذّر التحقق من إعدادات الذكاء الاصطناعي.";}
@@ -16,9 +19,9 @@ export function makeQuoteChat(api, draft, back, canOrder) {
         this.busy=true;this.error="";this.input="";
         this.turns.push({text});this.scroll();
         try{
-          const r=await api("quote_chat",{messages:this.turns.map(t=>t.text),online:Number(this.online)},true);
+          const r=await api("quote_chat",{messages:this.turns.filter(t=>!t.reply?.retry).map(t=>t.reply?.normalized||t.text),online:Number(this.online)},true);
           this.turns.at(-1).reply=r;
-          if(this.online&&!r.model)this.error="تعذّرت الاستشارة. استُخدم الحساب المحلي.";
+          if(r.fallback)this.error="تعذّر تأكيد فهم النموذج. راجع البنود قبل المتابعة.";
         }catch(e){this.turns.pop();this.input=text;this.error=e.message;}
         finally{this.busy=false;this.scroll();this.$nextTick(()=>this.$refs.box?.focus());}
       },
@@ -52,7 +55,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
             <p>{{r.answer}}</p>
             <button v-if="r.prompt && i===turns.length-1" class="cl-btn primary" @click="input=r.prompt;$refs.box.focus()">{{r.prompt.includes('باقي')?'إضافة باقي المصاريف':'إدخال التكلفة الكاملة'}}</button>
             <button class="cl-btn primary" v-if="r.total && !r.blocked && i===turns.length-1 && canOrder()" @click="draft(r)">مراجعة الدوفي</button>
-            <small>{{r.model ? "فهم الطلب عبر "+r.model : "تحليل محلي"}}</small>
+            <small>{{r.model ? "فهم الطلب عبر "+r.model : "تحليل محلي"}} · {{r.usage ? (r.usage.total_tokens ?? "غير متاح") : 0}} توكن</small>
           </div>
         </article>
         <div v-if="!busy && turns.at(-1)?.reply?.total && turns.length<40" class="qc-suggestions">
@@ -73,8 +76,9 @@ export function makeQuoteChat(api, draft, back, canOrder) {
           <button class="cl-btn primary" :disabled="busy||!input.trim()">إرسال</button>
         </form>
         <p v-else>وصلت لنهاية المحادثة. ابدأ طلبًا جديدًا.</p>
-        <label v-if="configured"><input type="checkbox" v-model="online" :disabled="busy"> فهم المحادثة عبر {{model}} · تُرسل كلمات محددة ورموز بدل الأرقام وقد تطبّق رسوم</label>
+        <label v-if="configured"><input type="checkbox" v-model="online" :disabled="busy"> الوضع الاقتصادي · {{model}} · تُرسل كلمات محددة ورموز بدل الأرقام وقد تطبّق رسوم</label>
         <small v-else>الوضع المحلي · لتفعيل OpenAI افتح الإعدادات ← النظام والبيانات</small>
+        <small v-if="tokens">الاستهلاك المُبلّغ عنه لهذه المحادثة · {{tokens}} توكن</small>
         <small>المحادثة مؤقتة. راجع الوصف والسعر قبل حفظ العرض.</small>
       </footer>
     </section>`

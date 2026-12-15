@@ -4,7 +4,7 @@ from decimal import Decimal as D, ROUND_HALF_UP
 
 from atelier.conversation import conversation, interpret, mask
 
-PRODUCT = r"بطاق(?:ات|ة)(?: زيارة)?|كارت فيزيت|ملصقات?|ملصق|ستيكرات|ستيكر|أ?وتوكولون|اوتوكولون|تصميم|لافتات|لافتة|بنر|بانر|مطويات|مطوية|بروشور|دعوات|دعوة|أكواب|قمصان|كتب|دفاتر|أكياس|كيس|منشورات|منشور|لوغو|شعار|مجلات|مجلة|كتالوج|مطبوعات|أظرفة|ظرف|أختام|ختم|تيشرت|قميص|كوب|أجندة|رول أب|رولاب|واجهة|بلاكة|لوحة|قبعات|علب|علبة|فلاير|flyers?|cartes? de visite|autocollants?|stickers?|affiches?|bâches?"
+PRODUCT = r"توصيل|livraison|بطاق(?:ات|ة)(?: زيارة)?|كارت فيزيت|ملصقات?|ملصق|ستيكرات|ستيكر|أ?وتوكولون|اوتوكولون|تصميم|لافتات|لافتة|بنر|بانر|مطويات|مطوية|بروشور|دعوات|دعوة|أكواب|قمصان|كتب|دفاتر|أكياس|كيس|منشورات|منشور|لوغو|شعار|مجلات|مجلة|كتالوج|مطبوعات|أظرفة|ظرف|أختام|ختم|تيشرت|قميص|كوب|أجندة|رول أب|رولاب|واجهة|بلاكة|لوحة|قبعات|علب|علبة|فلاير|flyers?|cartes? de visite|autocollants?|stickers?|affiches?|bâches?"
 ORDINAL = ("الأول","الثاني","الثالث","الرابع","الخامس","السادس","السابع","الثامن","التاسع","العاشر")
 TARGET = re.compile(r"^(?:(احذف|نحي|انزع|عدل|بدل|خلي)\s+)?(?:البند\s*|الخدمة\s*|رقم\s*)?(" +
 	"|".join(ORDINAL) + r"|الاول|الأولى|الاولى|الثانية|الثالثة|الرابعة|الخامسة)(?:\s*[:،]?\s+|$)")
@@ -175,7 +175,7 @@ def quote(messages, data, config=None):
 	for i,row in enumerate(evaluate(jobs,data,plans,config)):
 		job = jobs[i]
 		if not row.get("title") or row["title"].startswith("خدمة حسب الطلب"):
-			row["title"] = title(job[0],names)
+			row["title"] = title(job[0],names) + row.get("title","").removeprefix("خدمة حسب الطلب")
 		if not row.get("total") and not question:
 			prompt = row["answer"]
 			if row.get("ask")=="cost":

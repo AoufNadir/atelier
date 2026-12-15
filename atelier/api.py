@@ -1837,7 +1837,7 @@ from atelier.workshop_audit import workshop_audit  # noqa: E402, F401
 def quote_chat(messages, online=0):
 	from atelier.calculator import calc_data
 	from atelier.materials import store_for
-	from atelier.quote_advice import recommend
+	from atelier.quote_economy import chat
 	from atelier.study_settings import credentials
 
 	config = credentials()
@@ -1856,6 +1856,6 @@ def quote_chat(messages, online=0):
 			item["available"] = stock.get(item["item_code"]) or 0
 	online_config = config if str(online) == "1" and config.get("key") and config.get("model") else None
 	try:
-		return recommend(messages, data, online_config)
+		return chat(messages, data, online_config)
 	except (ValueError, ArithmeticError):
 		return {"answer": "راجع العدد والمقاس والمبلغ ثم أعد المحاولة."}

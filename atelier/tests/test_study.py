@@ -261,3 +261,31 @@ class TestStudy(unittest.TestCase):
 		r = recommend(["10 نسخ + تصميم تكلفة 3000",r["prompt"]+"60"],data)
 		self.assertFalse(r["blocked"])
 		self.assertEqual(r["total"],5200)
+
+	def test_economy(self):
+		from unittest.mock import patch
+		from atelier.quote_economy import chat
+		d = dict(margins={"Individual":40},services=[],materials=[])
+		cfg = dict(model="mock",key="fake")
+		raw = "الزبون حاب 500 بطاقة زيارة عند المناول تكلفني 6000 دج ومعاها 200 فلاير تجيني 15 دج للحبة، تصميم يخرجلي 2500 دج والتوصيل يكلفني 500 دج"
+		with patch("requests.post") as post:
+			post.return_value.json.return_value = dict(status="completed",usage={"total_tokens":180},output=[dict(content=[
+				dict(type="output_text",text="P0 N0 N1 T\nP1 N2 N3 E\nP2 - N4 T\nP3 - N5 T")])])
+			r = chat([raw],d,cfg)
+			self.assertEqual(r["total"],20010)
+			self.assertEqual(r["items"][3]["title"],"توصيل")
+			self.assertEqual(r["usage"]["total_tokens"],180)
+			self.assertNotIn("6000",post.call_args.kwargs["json"]["input"])
+			self.assertEqual(chat([r["normalized"],"الزبون عرض 17000"],d,cfg)["total"],20000.01)
+			self.assertEqual(chat([r["normalized"],"شحال نربح؟"],d,cfg)["total"],20010)
+			self.assertEqual(post.call_count,1)
+			post.return_value.json.return_value["output"][0]["content"][0]["text"]="P0 N0 N99 T"
+			self.assertTrue(chat([raw],d,cfg)["fallback"])
+
+	def test_private_dimensions(self):
+		from atelier.quote_economy import encode, decode
+		safe, numbers, products = encode("500 ملصق 4 × 5 سم و200 فلاير تكلفة 15 للحبة",[])
+		self.assertEqual(list(numbers.values()),["500","200","15"])
+		self.assertIn("ملصق 4x5 سم",decode("P0 N0 - -\nP1 N1 N2 E",safe,numbers,products))
+		with self.assertRaises(ValueError):
+			decode("P0 N0 - -\nP1 N1 N2 T",safe,numbers,products)
