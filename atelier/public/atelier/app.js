@@ -8799,7 +8799,7 @@ const StockPage = {
   emits: ["back"],
   components: { Icon, SizeControl, ListPicker, MatLine },
   setup() {
-    const { s, load } = useLoad(() => call("stock"));
+    const { s, load } = useLoad(() => call("stock", { workshop: 1 }));
     onMounted(load); watch(() => state.rev, load);
     const busy = ref(false), err = ref(null), q = ref(""), sheet = ref(null), orders = ref([]);
     const onlyLow = ref(false), rowMenu = ref(null);
@@ -8877,7 +8877,7 @@ const StockPage = {
       if (closed) parts.push(`${num(closed)} ${word} مغلقة`);
       if (hasOpenStock(i)) {
         const length = w === "roll" && c.width ? ` (${num(left / c.width)} م طولًا)` : "";
-        parts.push(`المفتوحة ${c.roll_id || ""} ≈ ${qn(i, left)} ${stockUnitLabel(i.uom)}${length}`);
+        parts.push(`المفتوحة ${qn(i, left)} ${stockUnitLabel(i.uom)}${length}`);
       }
       return parts.join(" · ");
     };
@@ -9061,7 +9061,7 @@ const StockPage = {
       if (kind === "buy") loadSuppliers();
     };
     const testPresses = computed(() => (s.data?.ink_presses || []).filter(p =>
-      p.kind === "roll" && p.width_mm >= Math.round((sheet.value?.item?.cfg?.width || 0)*1000)));
+      p.kind === "roll" && !p.archived && p.width_mm >= Math.round((sheet.value?.item?.cfg?.width || 0)*1000000)/1000));
     const reminderDays = ref(store.get("nasaq.test.days") ?? 3);
     watch(reminderDays, days => store.set("nasaq.test.days",days));
     const reminders = computed(() => (s.data?.ink_presses || []).filter(p => p.kind==="roll" && reminderDays.value && p.idle >= reminderDays.value));
@@ -9091,6 +9091,8 @@ const StockPage = {
       await open("issue",item);
       await issueReasonChanged("printer_test");
       sheet.value.cm = true;
+      sheet.value.quick = true;
+      nextTick(() => document.getElementById("st-qty")?.focus());
       const recent = testPresses.value.filter(p=>p.last_test?.item_code===item.item_code).sort((a,b)=>a.last_test.days-b.last_test.days)[0];
       if (recent) sheet.value.testPress = recent.id;
     };
@@ -9225,7 +9227,7 @@ const StockPage = {
           if (rate !== null && !(rate >= 0)) throw new Error("سعر غير صحيح");
           await call("stock_count", { item_code: code, qty: counted.value, rate, expected_roll:f.item.cfg?.roll_id || "", expected_balance:f.item.qty, closed_packs: pack.value ? readAmount(f.closed) : null }, true);
         }
-        sheet.value = null; toast("تم الحفظ"); await load(); if (sel.value && code === sel.value) pick(f.item);
+        sheet.value = null; toast(f.quick ? "سُجّل الاختبار وخُصمت الخامة. لا حاجة للجرد." : "تم الحفظ"); await load(); if (sel.value && code === sel.value) pick(f.item);
       } catch (e) { err.value = e.message; } finally { busy.value = false; }
     };
     const remove = async (i) => {
@@ -9281,9 +9283,9 @@ const StockPage = {
               <bdi v-else-if="testRoll">{{ testRoll.item_name }}</bdi>
               <span v-if="testBlock(testRoll)" role="status" class="stock-test-warning">{{ testBlock(testRoll) }}</span>
               <button v-if="testRoll && testBlock(testRoll)" type="button" class="cl-link" @click="reviewRoll(testRoll)">مراجعة اللفّة</button>
-              <span v-if="!testBlock(testRoll)">المتاح في اللفّة {{ num(openLeft(testRoll) / testRoll.cfg.width) }} م طولي</span>
+              <span v-if="!testBlock(testRoll)">لفّة مفتوحة · متبقي {{ num(openLeft(testRoll) / testRoll.cfg.width) }} م</span>
             </div>
-            <small>سجّل طول الخامة المستهلكة في اختبار الطابعة. يُخصم من المخزون عند التأكيد فقط.</small>
+            <small>أدخل طول الاختبار بالسنتيمتر. يُحدّث الرصيد تلقائيًا عند التأكيد، دون جرد يدوي.</small>
           </section>
           <div class="catalog-tools stock-tools">
             <div v-if="s.data.can_issue && s.data.ink_presses?.some(p=>p.kind==='roll')" class="test-reminders">
@@ -9325,10 +9327,12 @@ const StockPage = {
               <button type="button" class="cl-btn sm stk-act" :disabled="fitting || i.qty < 1" @click="fitBottle(i)">ركّبت قارورة</button>
             </template>
             <button v-else-if="wayOf(i) === 'roll' && staleClosed(i)" type="button" class="cl-btn sm" @click="reviewRoll(i)">مراجعة اللفّة</button>
+            <button v-else-if="wayOf(i)==='roll' && s.data.can_issue && !testBlock(i)" type="button" class="cl-btn sm" @click="open('issue',i)">صرف</button>
             <button v-else-if="canOpen(i) && s.data.can_issue && s.data.can_close" type="button" class="cl-btn sm stk-act" :disabled="!(i.cfg.closed > 0)" :title="i.cfg.closed > 0 ? 'السابقة انتهت وفتحت جديدة' : 'لا ' + packWord(i) + ' مغلقة مسجّلة'" @click="openPack(i)">انتهت ال{{ packWord(i) }}</button>
             <button v-else-if="s.data.can_issue" type="button" class="cl-btn sm stk-act" @click="i.qty > 0 ? open('issue', i) : toast('لا كمية في المخزون للصرف — سجّل شراءً أولًا', 'error')">صرف</button>
             <button type="button" class="cl-btn sm stk-more-btn" :aria-label="'إجراءات أخرى لـ ' + i.item_name" :aria-expanded="rowMenu === i.item_code" @click.stop="rowMenu = rowMenu === i.item_code ? null : i.item_code">▾</button>
             <div v-if="rowMenu === i.item_code" class="tm-pop stk-more" data-guide-window="stock-actions" @click.stop>
+              <button v-if="wayOf(i)==='roll' && s.data.can_issue && s.data.can_close && !testBlock(i) && i.cfg.closed" type="button" class="tm-pop-row" @click="rowMenu=null;openPack(i)">انتهت اللفّة</button>
               <button v-if="state.boot.can.purchase_requests" type="button" class="tm-pop-row" @click="go('/purchase-requests?item=' + encodeURIComponent(i.item_code))">طلب شراء</button>
               <button v-if="s.data.can_buy" type="button" class="tm-pop-row stk-buy" @click="newBill(i)">شراء هذه المادة</button>
               <button v-if="s.data.can_issue && wayOf(i) !== 'bottle' && canOpen(i)" type="button" class="tm-pop-row" @click="rowMenu = null; i.qty > 0 ? open('issue', i) : toast('لا كمية في المخزون للصرف — سجّل شراءً أولًا', 'error')">صرف يدوي</button>
@@ -9373,7 +9377,7 @@ const StockPage = {
           <div v-for="(o, k) in selItem.cfg.opens.slice().reverse().slice(0, 5)" :key="k"><span class="m">{{ date(o.date) }}</span><span>{{ packWord(selItem) }} · استُهلكت {{ qn(selItem, o.size) }} {{ stockUnitLabel(selItem.uom) }}</span>
             <span :class="o.gap > 0.01 ? 'bad' : 'm'">{{ o.gap > 0.01 ? 'منها تالف ' + qn(selItem, o.gap) : o.gap < -0.01 ? 'أقل من المسجّل بـ ' + qn(selItem, -o.gap) : 'مطابق' }}</span></div></div>
         <div v-if="!ledger" class="m stk-small">جارٍ التحميل…</div><div v-else-if="ledger.error" class="alert error operations-error" role="alert">{{ ledger.error }} <button type="button" class="cl-btn sm" @click="pick(selItem)">إعادة المحاولة</button></div>
-        <table v-else class="cl-table stk-led"><thead><tr><th>التاريخ</th><th>الحركة</th><th class="n">الكمية</th><th class="n">الرصيد</th><th v-if="state.boot.role === 'manager'"><span class="sr-only">إجراء</span></th></tr></thead>
+        <table v-else class="cl-table stk-led"><caption>سجل الحركات</caption><thead><tr><th>التاريخ</th><th>الحركة</th><th class="n">الكمية</th><th class="n">الرصيد</th><th v-if="state.boot.role === 'manager'"><span class="sr-only">إجراء</span></th></tr></thead>
           <tbody><tr v-for="(m, k) in ledger.rows" :key="k"><td class="m">{{ date(m.posting_date) }}</td>
             <td><span class="stk-tag" :class="MOVE_TAG[m.voucher_type]">{{ m.printer_test ? 'اختبار طابعة' : issueLabels[m.issue_reason] || MOVE[m.voucher_type] || m.voucher_type }}</span>
               <small v-if="m.roll_id" class="m"><bdi>{{ m.roll_id }}</bdi></small>
@@ -9434,7 +9438,30 @@ const StockPage = {
       <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="!closing.d || closing.busy || cycleCalc.waste < 0 || !(closing.d.closed > 0)">تأكيد — فتحت الجديدة</button><button type="button" class="cl-btn" @click="closing = null" :disabled="closing.busy">إلغاء</button></div>
     </form></div>
     <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="stock-editor-title">
-      <form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="submit">
+      <form v-if="sheet.quick" ref="dialog" class="dialog-surface test-editor" @submit.prevent="submit">
+        <header><div><h2 id="stock-editor-title">اختبار الطابعة · TEST</h2><bdi>{{ sheet.item.item_name }}</bdi></div>
+          <button class="cl-btn icon ghost" type="button" aria-label="إغلاق" :disabled="busy" @click="sheet=null"><Icon name="x"/></button>
+        </header>
+        <fieldset :disabled="busy">
+          <label v-if="testPresses.length > 1">الطابعة<select class="input" v-model="sheet.testPress" required><option disabled value="">اختر الطابعة</option><option v-for="p in testPresses" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
+          <div class="test-meta"><b>{{ testPresses[0] ? (testPresses.find(p=>p.id===sheet.testPress)?.name || 'اختر طابعة') : 'تسجيل دون ماكينة متوافقة' }}</b><span>عرض اللفّة {{ num(sheet.item.cfg.width) }} م</span></div>
+          <label for="st-qty">كم سحبْت من اللفّة؟</label>
+          <div class="test-length"><input id="st-qty" class="input" dir="ltr" inputmode="decimal" placeholder="0" data-amount v-model="sheet.qty" required><span>سم</span>
+            <button v-for="n in [10,15,20,30]" :key="n" type="button" class="cl-btn" :aria-pressed="+sheet.qty===n" @click="sheet.qty=n">{{ n }} سم</button>
+          </div>
+          <small>احسب الفراغات ضمن الطول. لا تُدخل ما سبق خصمه بالجرد أو الصرف.</small>
+          <p v-if="rollWarning || err" class="alert error" role="alert">{{ err || rollWarning }}</p>
+          <div v-else class="test-preview" role="status">
+            <div>مساحة الخصم<b>{{ num(issueQty || 0) }} م²</b></div>
+            <div v-if="s.data.can_value">تكلفة تقديرية<b>{{ sheet.item.value > 0 ? money((issueQty || 0)*sheet.item.value/sheet.item.qty) : '—' }}</b></div>
+            <div>المتبقي في اللفّة<b>{{ num(remainingRoll ?? (openLeft(sheet.item)/sheet.item.cfg.width)) }} م</b></div>
+          </div>
+          <label for="test-note">ملاحظة اختيارية</label><input class="input" id="test-note" v-model="sheet.note" maxlength="140">
+        </fieldset>
+        <footer><button type="submit" class="cl-btn primary" :disabled="busy || !canIssue">{{ busy ? 'جارٍ التسجيل…' : 'تسجيل الاختبار وخصم الخامة' }}</button>
+        <button type="button" class="cl-btn" :disabled="busy" @click="sheet=null">إلغاء</button></footer>
+      </form>
+      <form v-else ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="submit">
       <div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span>
         <div class="stock-editor-heading"><h2 id="stock-editor-title">{{ TITLES[sheet.kind] }}</h2><small v-if="sheet.item" class="muted"><bdi>{{ sheet.item.item_name }}</bdi></small></div>
         <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="busy"><Icon name="x" :size="18"/></button>

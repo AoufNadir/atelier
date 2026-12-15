@@ -7365,3 +7365,26 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .stock-workspace .stock-fold .m { margin-inline-start:auto; }
 .stock-workspace .roll-rack p { margin:0; font-size:14px; line-height:1.65; }
 #stock-roll-review:focus { outline:2px solid var(--primary); outline-offset:-2px; }
+.stock-workspace .mn-card, .overlay .test-editor { border-radius:0!important; }
+.stock-workspace .stock-test { background:#fff; border-inline-start:4px solid #086595; padding:16px 20px; }
+.stock-workspace .stock-test-line > span:last-child { margin-inline-start:auto; color:#126458; font-weight:600; }
+.stock-workspace .stock-test-line > bdi { font-weight:600; }
+.stock-workspace .stk-led caption { text-align:start; padding:12px 16px; font-weight:700; color:#18354d; border-block-start:1px solid #dce5ed; }
+.stock-workspace .stock-tools .test-reminders { font-size:13px; color:#53657b; }
+.stock-workspace .stk-side .roll-rack { background:#f1f7fb; padding:14px 16px; }
+.stock-workspace .stk-side .rack-current { display:flex; align-items:center; justify-content:space-between; }
+.stock-workspace .stk-side .rack-current bdi { font-size:12px; color:#53657b; }
+.overlay .test-editor { width:min(540px,94vw); background:white; color:#193048; max-height:92vh; overflow:auto; box-shadow:0 16px 60px #102c4833; }
+.test-editor header,.test-editor footer,.test-meta,.test-length,.test-preview { display:flex; align-items:center; gap:10px; }
+.test-editor header,.test-editor footer { padding:18px 24px; border-bottom:1px solid #d4e0ea; }
+.test-editor header,.test-meta { justify-content:space-between; }
+.test-editor header h2 { margin:0 0 4px; font-size:21px; }
+.test-editor fieldset { padding:18px 24px; margin:0; border:0; min-width:0; }
+.test-editor label { display:block; font-weight:600; margin:16px 0 8px; }
+.test-editor small,.test-meta,.test-editor header bdi { color:#53657b; font-size:14px; }
+.test-length { flex-wrap:wrap; margin-block-end:8px; }
+.test-length .input { width:95px; font-size:21px; text-align:center; }
+.test-length .cl-btn[aria-pressed=true] { background:#075e94; color:white; }
+.test-preview { margin-top:18px; padding:16px; justify-content:space-between; background:#edf6fc; font-size:13px; }
+.test-preview b { display:block; font-size:18px; }
+.test-editor footer { border-top:1px solid #d4e0ea; }

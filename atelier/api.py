@@ -1165,18 +1165,21 @@ def money():
 
 
 @frappe.whitelist()
-def stock():
+def stock(workshop=0):
 	"""Stock items with quantity per warehouse, value, reserved quantity and low-stock flag."""
 	_require("Bin")
+	from atelier.materials import store_for
+	store = store_for(_company())
+	scoped = str(workshop) == "1"
+	if scoped and not store:
+		frappe.throw(_("لم يتم تحديد مخزن الورشة"))
 	rows = frappe.db.sql(
 		"""select item.item_code, item.item_name, item.item_group, item.stock_uom, item.safety_stock,
 		bin.warehouse, bin.actual_qty, bin.reserved_qty, bin.stock_value
-		from `tabItem` item left join `tabBin` bin on bin.item_code = item.name
+		from `tabItem` item left join `tabBin` bin on bin.item_code = item.name and (%s=0 or bin.warehouse=%s)
 		where item.is_stock_item=1 and item.disabled=0 order by item.item_group, item.item_name""",
-		as_dict=True,
+		(int(scoped), store), as_dict=True,
 	)
-	from atelier.materials import store_for
-	store = store_for(_company())
 	items = {}
 	for r in rows:
 		it = items.setdefault(r.item_code, {"item_code": r.item_code, "item_name": r.item_name, "group": r.item_group,
@@ -1198,7 +1201,7 @@ def stock():
 	for it in items.values():
 		it["has_moves"] = it["item_code"] in moved
 	moves = frappe.get_list(
-		"Stock Ledger Entry", filters={"is_cancelled": 0},
+		"Stock Ledger Entry", filters={"is_cancelled": 0, **({"warehouse": store} if scoped else {})},
 		fields=["posting_date", "item_code", "warehouse", "actual_qty", "voucher_type", "voucher_no", "stock_value_difference"],
 		order_by="posting_date desc, creation desc", limit=20,
 	)
