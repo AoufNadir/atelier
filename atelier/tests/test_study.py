@@ -289,3 +289,11 @@ class TestStudy(unittest.TestCase):
 		self.assertIn("ملصق 4x5 سم",decode("P0 N0 - -\nP1 N1 N2 E",safe,numbers,products))
 		with self.assertRaises(ValueError):
 			decode("P0 N0 - -\nP1 N1 N2 T",safe,numbers,products)
+
+	def test_assistant_operations(self):
+		from atelier.assistant import inventory, production
+		r = inventory([dict(item_name="Paper",available=2,safety_stock=10,uom="pcs"),dict(available=4,safety_stock=0)])
+		self.assertEqual(r["flag"],"low")
+		self.assertIn("النقص 8",r["lines"][0])
+		rows = [dict(delivery_date=k,name=k,customer_name="X") for k in ("2026-01-02","2026-01-01")]
+		self.assertEqual(production(rows,"2026-01-02")["flag"],"late")
