@@ -342,3 +342,21 @@ class TestStudy(unittest.TestCase):
 			r=chat(["200 فلاير تكلفة 15 للحبة + تصميم تكلفة 600","ضاعف البند 1"],d,cfg)
 			self.assertEqual(r["total"],11000)
 			self.assertEqual(post.call_count,1)
+
+	def test_multiline_sticker_cut(self):
+		from unittest.mock import patch
+		from atelier.quote_economy import chat
+		d=dict(margins={"Individual":40},services=[],materials=[
+			dict(item_name="AUTO-ADHÉSIF 1.06*50M",stock_uom="م²",available=52.5,rate=198)
+		]+[dict(item_name="encre",stock_uom="قارورة",rate=4000) for _ in range(4)])
+		s="عميل له ملصق بمقاس 39*48 مم\nيحتاج منها 18 الف قطعة\nطباعة اتوكولون + ديكوب"
+		with patch("requests.post") as post:
+			for text in (s,s.replace("18 الف","١٨ ألف").replace("ديكوب","découpe")):
+				r=chat([text],d,dict(model="mock",key="fake"))
+				self.assertEqual((r["qty"],r["ask"]),(18000,"extra"))
+				self.assertNotIn("items",r)
+				r=chat([text,"1500 دج"],d,dict(model="mock",key="fake"))
+				self.assertIn("مع القص · 39 × 48 مم",r["title"])
+				self.assertFalse(r["blocked"])
+			post.assert_not_called()
+			self.assertEqual(len(chat(["200 بطاقة زيارة تكلفة 900\n20 كوب تكلفة 600"],d)["items"]),2)

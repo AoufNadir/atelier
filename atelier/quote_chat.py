@@ -124,8 +124,6 @@ def estimate(lines, data):
 					amount += required * D(str(m["rate"]))
 				note = "تقدير من مواد الوصفة فقط، قبل أجور التشغيل."
 		elif re.search("ملصق|ستيكر|اوتوكولون|أوتوكولون|autocollant|sticker|étiquette|لاصقات", full):
-			if extra is None and (cut or re.search("تغليف|تركيب|توصيل|لامين|pelliculage|قص خاص", full)):
-				return dict(ask="extra", answer="كم تكلفة القص أو الإضافات للطلب كاملًا؟ اكتب مثلاً «إضافات 1500 دج» لأضيفها إلى تكلفة الطباعة.")
 			if not width or not height:
 				return dict(answer="المقاس بالمليمتر أم بالسنتيمتر؟" if pending else "ما مقاس الملصق؟ مثلاً 4 × 5 سم.")
 			rolls = [m for m in mats if re.search("auto.adh[eé]sif", m["item_name"], re.I) and m.get("rate")]
@@ -145,6 +143,10 @@ def estimate(lines, data):
 			ink = sum(inks)/len(inks) * D("0.0066")
 			amount = area * (D(str(m["rate"])) + ink + D(100000)/160/speed)
 			title = "ملصقات لاصقة لامعة"
+			if extra is None and (cut or re.search("تغليف|تركيب|توصيل|لامين|pelliculage|قص خاص",full)):
+				description = f"{qty:,} ملصق بمقاس {width:g} × {height:g} مم"
+				finish = "القص" if cut else "التشطيب"
+				return dict(ask="extra",qty=qty,title=title,answer=f"فهمت طلبك، {description}، طباعة مع {finish}. كم تكلفة {finish} وباقي المصاريف معًا للطلب كاملًا بالدينار؟")
 			note = "تقدير للخامة والحبر وأجور الطباعة فقط. القص والتشطيب والمصاريف الأخرى غير مشمولة."
 	if amount is None:
 		return dict(ask="cost",answer="لم أجد تعريفة لهذه الخدمة. " + needs_cost)

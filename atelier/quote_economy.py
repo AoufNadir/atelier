@@ -1,5 +1,6 @@
 """One bounded interpretation of a new request. Prices and product names stay local."""
 import re
+from decimal import Decimal
 
 from atelier.conversation import mask
 from atelier.quote_advice import recommend
@@ -102,7 +103,20 @@ def decode(answer, safe, numbers, products):
 	return " + ".join(jobs)
 
 
+def normalize_request(text):
+	text = text.lower().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789."))
+	text = re.sub(r"(?<![\d.,])(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:ألف|الف|آلاف|الاف)\b",
+		lambda m: str(int(Decimal(m[1].replace(",", "."))*1000)), text)
+	text = re.sub(r"\b(و?)(?:ديكوب|ديكوباج|ديكوبج|découpe|decoupe)\b",r"\1قص",text)
+	text = re.sub(r"\b[اأ]و?تو?كو?لو?ن\b","اوتوكولون",text)
+	# Line breaks between specifications and finishing belong to the preceding job.
+	text = re.sub(r"\s*\n\s*(?=(?:يحتاج|العدد|الكمية|المقاس|بمقاس|مقاس|طباعة\s+اوتوكولون|\d+\s*(?:قطعة|حبة)|\d+\s*[*×x]))"," ",text)
+	text = re.sub(r"\s*(?:\+|\n)\s*(?=(?:قص|تقطيع|تغليف)\b)"," ",text)
+	return text.strip()
+
+
 def chat(messages,data,config=None):
+	messages = [normalize_request(line) for line in messages]
 	text = messages[-1].strip()
 	change = re.fullmatch(r"(ضاعف|دوبل|نصّف|نصف|نقص للنصف|خليها الضعف|خليها النص)(?: الكمية| العدد)?(?: (?:للبند|البند) (\d+))?[؟!]?",text)
 	if change and len(messages)>1:

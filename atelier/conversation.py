@@ -167,7 +167,12 @@ def conversation(messages, data, config=None):
 		if lines and re.fullmatch(r"\d+(?:[.,]\d+)?\s*(?:دج|da)?(?:\s*للقطعة)?", line):
 			last = estimate(lines, data)
 			if last.get("ask") in ("cost","extra"):
-				line = ("إضافات " if last["ask"] == "extra" else "تكلفة ") + line
+				if last["ask"]=="extra":
+					if "للقطعة" in line:
+						return dict(answer="كم المبلغ الإجمالي للقص وباقي المصاريف؟")
+					lines.extend(["إضافات "+re.match(r"\d+(?:[.,]\d+)?",line)[0],"باقي المصاريف 0"])
+					continue
+				line = "تكلفة " + line
 		if lines and line.startswith("إضافات "):
 			previous = estimate(lines, data)
 			if previous.get("ask") == "cost":
