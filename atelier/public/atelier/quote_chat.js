@@ -38,7 +38,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
           <p class="qc-user">{{text}}</p>
           <div class="qc-answer" v-if="r">
             <template v-if="r.total">
-              <small>سعر البيع المقترح · {{r.customer}}</small>
+              <small>{{r.blocked?"تقدير يحتاج تكلفة كاملة":"سعر البيع المقترح"}} · {{r.customer}}</small>
               <strong>{{money(r.total)}}</strong>
               <div v-if="!r.items">{{r.title}} · العدد {{r.qty}} <span v-if="r.qty>1">· حوالي {{money(r.unit)}} للواحدة</span></div>
             </template>
@@ -50,13 +50,16 @@ export function makeQuoteChat(api, draft, back, canOrder) {
               </div>
             </div>
             <p>{{r.answer}}</p>
-            <button class="cl-btn primary" v-if="r.total && i===turns.length-1 && canOrder()" @click="draft(r)">مراجعة الدوفي</button>
+            <button v-if="r.prompt && i===turns.length-1" class="cl-btn primary" @click="input=r.prompt;$refs.box.focus()">{{r.prompt.includes('باقي')?'إضافة باقي المصاريف':'إدخال التكلفة الكاملة'}}</button>
+            <button class="cl-btn primary" v-if="r.total && !r.blocked && i===turns.length-1 && canOrder()" @click="draft(r)">مراجعة الدوفي</button>
             <small>{{r.model ? "فهم الطلب عبر "+r.model : "تحليل محلي"}}</small>
           </div>
         </article>
         <div v-if="!busy && turns.at(-1)?.reply?.total && turns.length<40" class="qc-suggestions">
           <button class="cl-btn" @click="input='أضف ';$refs.box.focus()">إضافة خدمة</button>
           <button v-if="!turns.at(-1).reply.items" class="cl-btn" @click="input='خليها ';$refs.box.focus()">تغيير العدد</button>
+          <button class="cl-btn" v-if="!turns.at(-1).reply.blocked" @click="input='الزبون عرض ';$refs.box.focus()">تقييم عرض الزبون</button>
+          <button class="cl-btn" v-if="!turns.at(-1).reply.blocked" @click="input='أقل سعر';send()">أقل سعر</button>
           <button class="cl-btn" @click="input='كيفاش حسبتها؟';send()">كيف حسبتها؟</button>
           <button class="cl-btn" @click="input='خصم 5%';$refs.box.focus()">تجربة خصم</button>
           <button v-if="!turns.at(-1).reply.items" class="cl-btn" @click="input='بيع ';$refs.box.focus()">تحديد سعر البيع</button>

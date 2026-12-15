@@ -229,3 +229,35 @@ class TestStudy(unittest.TestCase):
 			self.assertEqual(post.call_count,1)
 			self.assertNotIn("6000",post.call_args.kwargs["json"]["input"])
 			self.assertNotIn("_usage",str(r))
+
+	def test_profit_guard(self):
+		from atelier.quote_advice import recommend
+		data = dict(margins={"Individual":40,"Company":30},services=[],materials=[])
+		job = ["500 بطاقة زيارة تكلفة 6000"]
+		for text in ("الزبون قالي 8000 دج نقبل؟", "الزبون عرض 8000", "بيع 4000", "خصم 70%", "أقل سعر"):
+			self.assertEqual(recommend(job+[text],data)["total"],10000)
+		self.assertEqual(recommend(job+["الزبون عرض 12000 وخصم 5%"],data)["total"],11400)
+		self.assertEqual(recommend(["500 بطاقة زيارة تكلفة 6000 + 600 توصيل"],data)["total"],11000)
+		self.assertEqual(recommend(["500 بطاقة زيارة الحبة تكلفني 12"],data)["total"],10000)
+		self.assertIn("4,000",recommend(job+["شحال نربح؟"],data)["answer"])
+		self.assertTrue(recommend(["2 تصميم بيع 5000"],data)["blocked"])
+		self.assertFalse(recommend(["2 تصميم بيع 5000","تكلفة كاملة 3000"],data)["blocked"])
+		lines = ["500 بطاقة زيارة تكلفة 6000 + تصميم تكلفة 3000 + 20 أكواب تكلفة 1000"]
+		r = recommend(lines+["نحي التصميم وخلي البطاقات 600","7200","الزبون عرض 9000"],data)
+		self.assertEqual(r["total"],13666.67)
+		self.assertEqual(len(r["items"]),2)
+		self.assertNotIn("_cost",str(r))
+		r = recommend(lines+["الزبون عرض 20000"],data)
+		self.assertEqual(r["total"],20000)
+		self.assertAlmostEqual(sum(row["total"] for row in r["items"]),20000)
+
+	def test_missing_cost_guard(self):
+		from atelier.quote_advice import recommend
+		data = dict(margins={"Individual":40},services=[dict(item_name="نسخ",area=False,recipe=[dict(item_code="P",qty=1)])],
+			materials=[dict(item_code="P",available=100,rate=6)])
+		r = recommend(["10 نسخ + تصميم تكلفة 3000"],data)
+		self.assertTrue(r["blocked"])
+		self.assertEqual(r["prompt"],"البند 1 باقي المصاريف ")
+		r = recommend(["10 نسخ + تصميم تكلفة 3000",r["prompt"]+"60"],data)
+		self.assertFalse(r["blocked"])
+		self.assertEqual(r["total"],5200)

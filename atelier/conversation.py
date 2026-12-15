@@ -186,7 +186,7 @@ def conversation(messages, data, config=None):
 		result.update(total=float(total), unit=float((total/result["qty"]).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)),
 			answer="بعد التخفيض المطلوب. راجع الهامش قبل اعتماد العرض.")
 		return result
-	if config:
+	if config and not any("باقي المصاريف" in line for line in lines):
 		try:
 			result = planned(lines, data, config)
 			local = estimate(lines, data)
@@ -195,6 +195,8 @@ def conversation(messages, data, config=None):
 			if local.get("ask") == "extra" or local.get("answer","").startswith("تغيّر العدد"):
 				local["model"] = config["model"]
 				return local
+			if result.get("complete") and (not local.get("complete") or local.get("_cost") != result.get("_cost")):
+				result["complete"] = False
 			result["model"] = config["model"]
 			return result
 		except Exception:

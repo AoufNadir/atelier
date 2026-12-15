@@ -7047,6 +7047,16 @@ const AISettings = {
     try{Object.assign(this,await call("ai_status"));}catch(e){this.error=e.message;}finally{this.busy=false;}
   },
   methods:{
+    async testConnection(){
+      if(this.busy)return;
+      this.busy=true;this.error="";this.message="";
+      try{
+        const r=await call("test_ai_connection",{},true);
+        if(r.ok)this.message="نجح اختبار النموذج المحفوظ "+r.model;
+        else this.error=r.message;
+      }catch{this.error="تعذّر اختبار الاتصال الآن.";}
+      finally{this.busy=false;}
+    },
     async save(disable){
       if(this.busy || (disable && !await ask("حذف المفتاح المحفوظ لهذه الشركة وتعطيل الاستشارة؟")))return;
       this.busy=true;this.error="";this.message="";
@@ -7063,8 +7073,9 @@ const AISettings = {
     <div class="st2-fields"><b>{{configured?"مفتاح محفوظ":"الاستشارة غير مفعّلة"}}</b>
       <label class="cl-fgroup">مفتاح API<input ref="secret" class="input" type="password" autocomplete="new-password" spellcheck="false" dir="ltr" :disabled="busy" :placeholder="configured?'اتركه فارغًا للاحتفاظ بالمفتاح':'sk-…'"></label>
       <label class="cl-fgroup">النموذج<input class="input" dir="ltr" v-model.trim="model" :disabled="busy" maxlength="91"></label>
-      <p>يمكن تفعيل فهم طلب العميل في دردشة الدوفي أو تصنيف القص في دراسة الرولو. الاستشارة اختيارية وقد تترتب عليها تكلفة.</p>
+      <p>بعد الحفظ، اختبر الاتصال بطلب تجريبي قصير دون بيانات عملاء. قد يترتب على الاختبار والاستخدام رسوم.</p>
       <div class="btn-row"><button class="cl-btn primary" type="button" :disabled="busy" @click="save(false)">حفظ الإعدادات</button>
+      <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="testConnection">اختبار الاتصال</button>
       <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="save(true)">حذف المفتاح وتعطيل الاستشارة</button></div>
       <p v-if="error" role="alert" class="alert error">{{error}}</p><p v-if="message" role="status">{{message}}</p>
     </div></div></section>`
@@ -8509,7 +8520,7 @@ const RecipesCard = {
 const {makeStudy} = await import(`./study.js${guideVersion}`);
 const {makeQuoteChat} = await import(`./quote_chat.js${guideVersion}`);
 const QuoteChat = makeQuoteChat((...args)=>call(...args), r=>{
-  if(state.sheet || !state.boot.can.order)return;
+  if(r.blocked || state.sheet || !state.boot.can.order)return;
   const lines=[];
   for(const row of r.items || [r]){
     const lump=!row.unit || Math.round(row.unit*100)*row.qty!==Math.round(row.total*100);

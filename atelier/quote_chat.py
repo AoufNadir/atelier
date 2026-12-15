@@ -20,10 +20,15 @@ def estimate(lines, data):
 	lines = [s.lower().strip().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789.")) for s in lines]
 	full = " ".join(lines)
 	qty = width = height = manual = pending = None
+	remaining = None
 	extra = None
 	cut = False
 	stale = False
 	for line in lines:
+		balance = re.fullmatch(r"(?:باقي المصاريف|باقي التكاليف|المصاريف الباقية)\s*(\d+(?:[.,]\d{1,2})?)\s*(?:دج|da)?",line)
+		if balance:
+			remaining = D(balance[1].replace(",","."))
+			continue
 		addition = re.fullmatch(r"(?:إضافات|اضافات|زيد|أضف|اضف|تشطيب|قص)\s*(\d+(?:[.,]\d{1,2})?)\s*(?:دج|da)?", line)
 		if addition:
 			extra = D(addition[1].replace(",", "."))
@@ -37,12 +42,14 @@ def estimate(lines, data):
 		cut = values.get("cut", cut)
 		size = re.search(r"\d+(?:[.,]\d+)?\s*(?:[x×*]|على|par)\s*\d+(?:[.,]\d+)?\s*(?:mm|مم|سم|cm|متر|m\b)?", line)
 		if size:
+			remaining = None
 			width, height = values.get("width"), values.get("height")
 			pending = None if width else size[0]
 			line = line[:size.start()] + " " + line[size.end():]
 		line = re.sub(r"(?:عند المناول|سعر المناول|يعطيني|تكلفني|كلفتني|يكلفني|يكلفوني|تكلفتها|كلفتني|سعر الشراء)\s*ب?\s*(?=\d)", "تكلفة ", line)
 		price = re.search(r"(تكلفة|التكلفة|تكلفته|كلفني|يكلفني|يكلفوني|شريتو|شراء|بيع|نبيع|سعر البيع|coût|vente)\s*(?:[:=ب]|هي)?\s*(\d+(?:[.,]\d+)?)", line)
 		if price:
+			remaining = None
 			stale = False
 			extra = None
 			if re.search(r"\d", line[price.end():]):
@@ -56,6 +63,7 @@ def estimate(lines, data):
 		if values.get("qty") or count:
 			new_qty = values.get("qty") or int(count[1])
 			if qty and qty != new_qty:
+				remaining = None
 				extra = None
 				if not price and manual and not manual[2]:
 					stale = True
@@ -147,6 +155,9 @@ def estimate(lines, data):
 		if title.startswith("ملصقات لاصقة"):
 			title += " مع القص" if cut else " مع الإضافات"
 		note = "يشمل التكلفة المقدّرة والإضافات التي حدّدتها."
+	if remaining is not None and not selling:
+		amount += remaining
+	cost = None if selling else amount
 	if not selling:
 		if not 0 <= margin <= 90:
 			return dict(answer="راجع هامش البيع المحفوظ في الحاسبة.")
@@ -158,5 +169,5 @@ def estimate(lines, data):
 		return dict(answer="المبلغ أقل من سنتيم. راجع المقاس والتعريفة.")
 	if width and height:
 		title += f" · {width:g} × {height:g} مم"
-	return dict(_usage=usage, answer=note, margin=None if selling else float(margin), title=title, qty=qty, total=float(amount), unit=float((amount/qty).quantize(D(".01"))),
+	return dict(_usage=usage, _cost=cost, complete=bool((manual or remaining is not None) and not selling), answer=note, margin=None if selling else float(margin), title=title, qty=qty, total=float(amount), unit=float((amount/qty).quantize(D(".01"))),
 		customer="شركة" if company else "فرد")

@@ -1770,7 +1770,7 @@ from atelier.simple import add_card, add_comment, board, board2, card, delete_fi
 from atelier.simple import money as money_simple  # noqa: E402, F401
 from atelier.folders import pull_files, save_settings as save_folders, sync_all as sync_folders  # noqa: E402, F401
 from atelier.montage import calculate_montage, montage_data, save_montage_machine  # noqa: E402, F401
-from atelier.study_settings import ai_status, save_ai_settings  # noqa: E402, F401
+from atelier.study_settings import ai_status, save_ai_settings, test_ai_connection  # noqa: E402, F401
 from atelier.calculator import roll_versions, save_roll_version, study_dimensions, study_text, study_roll, overhead_history, save_overhead, calc_data, calc_order, delete_calc, get_calc, save_calc, save_margins  # noqa: E402, F401
 from atelier.simple import card_templates, save_card_template, delete_card_template  # noqa: E402, F401
 from atelier.simple import set_ui_scale, ui_scale  # noqa: E402, F401
@@ -1837,7 +1837,7 @@ from atelier.workshop_audit import workshop_audit  # noqa: E402, F401
 def quote_chat(messages, online=0):
 	from atelier.calculator import calc_data
 	from atelier.materials import store_for
-	from atelier.quote_bundle import quote
+	from atelier.quote_advice import recommend
 	from atelier.study_settings import credentials
 
 	config = credentials()
@@ -1856,6 +1856,6 @@ def quote_chat(messages, online=0):
 			item["available"] = stock.get(item["item_code"]) or 0
 	online_config = config if str(online) == "1" and config.get("key") and config.get("model") else None
 	try:
-		return quote(messages, data, online_config)
+		return recommend(messages, data, online_config)
 	except (ValueError, ArithmeticError):
 		return {"answer": "راجع العدد والمقاس والمبلغ ثم أعد المحاولة."}
