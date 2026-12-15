@@ -7351,3 +7351,17 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .manager-month details {overflow:auto}
 .manager-month label {display:flex; align-items:center; gap:12px; padding:8px; cursor:pointer}
 .manager-month label b {margin-inline-start:auto}
+
+/* Stock workspace: keep test recording distinct from stock corrections. */
+.stock-test { padding:12px 16px; background:#f1f7fc; border-inline-start:3px solid var(--primary); border-block-end:1px solid var(--workspace-line); }
+.stock-test-line { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; font-size:14px; }
+.stock-test-line .input { max-width:260px; }
+.stock-test-line .cl-btn:disabled { background:#e0e9f0; color:#455468; border-color:#b8c7d5; opacity:1; }
+.stock-test-warning { color:#8f470a; font-weight:600; }
+.stock-test small { display:block; margin-block-start:6px; color:#455468; font-size:13px; }
+.stock-workspace .test-reminders { padding:0 0 8px; font-size:13px; }
+.stock-workspace .stk-table tr.stk-sec td:has(.stock-fold) { padding:0 !important; }
+.stock-workspace .stock-fold { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:6px 12px; min-height:36px; }
+.stock-workspace .stock-fold .m { margin-inline-start:auto; }
+.stock-workspace .roll-rack p { margin:0; font-size:14px; line-height:1.65; }
+#stock-roll-review:focus { outline:2px solid var(--primary); outline-offset:-2px; }
