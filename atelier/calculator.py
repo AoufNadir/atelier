@@ -356,3 +356,17 @@ def study_text(text, online=0):
 		except Exception:
 			result["suggestion"] = None
 	return result
+
+
+@frappe.whitelist(methods=["POST"])
+def study_dimensions(content, dpi=None):
+	_manager()
+	import base64
+	from atelier.study_files import dimensions
+
+	try:
+		if not isinstance(content, str) or len(content) > 7000000:
+			raise ValueError
+		return dimensions(base64.b64decode(content, validate=True), dpi)
+	except Exception:
+		frappe.throw(_("تعذرت قراءة المقاس. تحقّق من الملف وأبعاده ودقة الطباعة."))

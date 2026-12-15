@@ -59,3 +59,24 @@ class TestStudy(unittest.TestCase):
 		self.assertNotIn("width", extract("10x20")["values"])
 		self.assertFalse(extract("بدون قص")["values"]["cut"])
 		self.assertEqual(terms("Customer 12345 طباعة وقص"), "طباعة وقص")
+
+	def test_file_dimensions(self):
+		from io import BytesIO
+		from PIL import Image
+		from pypdf import PdfWriter
+		from atelier.study_files import dimensions
+
+		for kind in ("PNG", "TIFF", "JPEG"):
+			buf = BytesIO()
+			Image.new("RGB", (300, 150)).save(buf, format=kind)
+			self.assertEqual(dimensions(buf.getvalue(), 300)["width"], 25.4)
+			if kind == "PNG":
+				self.assertNotIn("width", dimensions(buf.getvalue()))
+		buf = BytesIO()
+		doc = PdfWriter()
+		doc.add_blank_page(72, 144)
+		doc.write(buf)
+		self.assertEqual(dimensions(buf.getvalue())["height"], 50.8)
+		self.assertEqual(dimensions(b'<svg width="3.9cm" height="48mm"/>')["width"], 39)
+		with self.assertRaises(ValueError):
+			dimensions(b'<!DOCTYPE svg><svg/>')

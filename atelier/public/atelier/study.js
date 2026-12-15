@@ -8,7 +8,7 @@ const fmt = v => v == null ? "—" : Number(v).toLocaleString("en-US",{maximumFr
 export function makeStudy(call) {
   return {
     props:["materials","canOffer"], emits:["transfer"],
-    data:()=>({text:"",parsed:null,d:init(), r:null, busy:false, error:"", geometry,limits,operation,names}),
+    data:()=>({file:null,dpi:"",text:"",parsed:null,d:init(), r:null, busy:false, error:"", geometry,limits,operation,names}),
     computed:{
       rolls(){return this.materials.filter(m=>["م²","m²","m2","sq m"].includes(m.stock_uom));},
       cells(){return this.r && this.r.size<=1200 ? this.r.size : 0;}
@@ -17,6 +17,16 @@ export function makeStudy(call) {
     methods:{
       fmt,
       example(){this.d={...init(),item:this.d.item,qty:18000,width:39,height:48,rotate:true,gap:3,cols:19,rows:14,side:47,extra:75,price:4.50};},
+      async inspect(){
+        const file=this.$refs.design.files[0];
+        this.file=null;this.error="";
+        if(!file || file.size>5242880){this.error="اختر ملفًا حتى 5 ميغابايت";return;}
+        this.busy=true;
+        try{
+          const url=await new Promise((ok,fail)=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=()=>fail(f.error);f.readAsDataURL(file);});
+          this.file=await call("study_dimensions",{content:url.split(",")[1],dpi:this.dpi},true);
+        }catch(e){this.error=e.message;}finally{this.busy=false;}
+      },
       async parse(online=0){
         const text=this.text;
         this.busy=true;this.error="";
@@ -50,6 +60,15 @@ export function makeStudy(call) {
                 <p v-if="parsed.suggestion!==undefined">{{parsed.suggestion===null?'تعذّر تحديد القص':parsed.suggestion?'المقترح طباعة وقص':'المقترح طباعة دون قص'}}</p>
               </template>
             </template>
+          </details>
+          <details><summary>قراءة مقاس ملف التصميم</summary>
+            <p>يُفحص الملف محليًا في خادم نسق. في PDF نقرأ مقاس القص للصفحة الأولى وفي SVG نعتبر البكسل بدقة 96.</p>
+            <input type="file" ref="design" aria-label="ملف التصميم" :disabled="busy" @change="file=null" accept=".pdf,.svg,.jpg,.jpeg,.tif,.tiff,.png">
+            <label>دقة بديلة للصورة DPI<input class="input" :disabled="busy" v-model="dpi" @input="file=null" inputmode="decimal"></label>
+            <button type="button" class="cl-btn" :disabled="busy" @click="inspect">قراءة المقاس</button>
+            <p v-if="file">{{file.kind}} · {{file.pixels?.join(' × ')}} {{file.pages ? file.pages+' صفحة' : ''}} {{file.dpi ? file.dpi.join(' × ')+' DPI' : ''}}</p>
+            <button type="button" v-if="file?.width" class="cl-btn" @click="d.width=file.width;d.height=file.height">تطبيق {{file.width}} × {{file.height}} مم</button>
+            <p v-else-if="file">أدخل دقة الطباعة ثم أعد القراءة.</p>
           </details>
           <h3>الخامة ومصدر السعر</h3>
           <div class="study-fields">
