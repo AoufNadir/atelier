@@ -7401,3 +7401,20 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .study-panel summary { cursor:pointer; font-weight:bold; color:#085682; padding:12px 0; }
 .study-panel details { margin-top:12px; border-block:1px solid #dae2ea; }
 @media(max-width:950px){.study-layout{grid-template-columns:1fr}}
+
+.qc{width:min(900px,96%);margin:16px auto;display:flex;flex-direction:column;height:calc(100dvh - 136px);min-height:380px;background:white;border:1px solid #d6e1ed;color:#132c4c;line-height:1.65}
+.qc header,.qc form{display:flex;align-items:center;gap:12px}
+.qc header,.qc footer{padding:14px 4%;border-block:1px solid #e2e9f2}
+.qc h1{font-size:19px;margin:0;flex:1}
+.qc-log{flex:1;overflow:auto;padding:20px 5%;background:#f6f9fc;overflow-wrap:anywhere}
+.qc-start{margin:6vh auto;max-width:520px}
+.qc-start button{display:block;padding:12px 16px;text-align:right;width:100%;background:white;color:#075e94;border:1px solid #ccdeed;margin:8px 0;cursor:pointer;font:inherit}
+.qc-start button:hover{background:#e2f2ff}
+.qc-user,.qc-answer{width:fit-content;max-width:90%;padding:12px 18px;margin:14px 0;white-space:pre-wrap}
+.qc-user{background:#0b608e;color:white}
+.qc-answer{margin-inline-start:auto;background:white;border:1px solid #d3e1ef}
+.qc-answer strong{display:block;font-size:28px;color:#006451}
+.qc-answer p{margin:6px 0}
+.qc small,.qc label{display:block;font-size:13px;color:#49627d;margin-top:5px}
+.qc textarea.input{flex:1;min-width:0;min-height:60px;resize:vertical;padding:10px;font:inherit}
+.qc [role=alert]{color:#993b0c}

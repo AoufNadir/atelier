@@ -125,3 +125,35 @@ class TestStudy(unittest.TestCase):
 		self.assertEqual(simulate(dict(job, side=40, extra=80))["length"], 45.22)
 		with self.assertRaises(ValueError):
 			simulate(dict(job, side=50, extra=100))
+
+	def test_chat(self):
+		from atelier.quote_chat import estimate
+		d = dict(margins={"Individual": 40, "Company": 30}, services=[], materials=[])
+		lines = ["500 بطاقة زيارة خارج الورشة"]
+		self.assertNotIn("total", estimate(lines, d))
+		r = estimate(lines + ["تكلفة 6000 دج"], d)
+		self.assertEqual((r["total"], r["unit"]), (10000, 20))
+		self.assertNotIn("6000", r["title"])
+		self.assertEqual(estimate(lines + ["تكلفة 12 للقطعة", "خليها 1000"], d)["total"], 20000)
+		self.assertEqual(estimate(lines + ["بيع 8000"], d)["total"], 8000)
+		self.assertEqual(estimate(lines + ["شركة", "تكلفة 7000"], d)["total"], 10000)
+		self.assertNotIn("total", estimate(lines + ["تكلفة -100"], d))
+		d["services"] = [dict(item_name="تصميم", area=False, price_individual=1000)]
+		self.assertEqual(estimate(["2 تصميم"], d)["total"], 2000)
+		d["materials"] = [dict(item_name="AUTO-ADHÉSIF 1.06*50M", stock_uom="م²", available=52.5, rate=198)] + [
+			dict(item_name="encre", stock_uom="قارورة", rate=4000) for _ in range(4)]
+		lines = ["1000 ملصق", "4 × 5"]
+		self.assertNotIn("total", estimate(lines, d))
+		self.assertGreater(estimate(lines + ["سم"], d)["total"], 0)
+		self.assertNotIn("total", estimate(lines + ["سم", "طباعة وقص"], d))
+		self.assertGreater(estimate(lines + ["سم", "طباعة وقص", "إضافات 1500"], d)["total"], 2500)
+		self.assertNotIn("total", estimate(["500 بطاقة", "تكلفة 6000", "خليها 1000"], d))
+		self.assertNotIn("total", estimate(lines + ["سم", "خليها 100000"], d))
+
+	def test_chat_private(self):
+		from unittest.mock import patch
+		from atelier.quote_chat import classify
+		with patch("requests.post") as post:
+			post.return_value.json.return_value = {"output":[{"content":[{"type":"output_text","text":"STICKER N0"}]}]}
+			self.assertEqual(classify(["عميل 300 ملصق 0555555555"], {"key":"fake","model":"mock"}), ("STICKER", 300))
+			self.assertEqual(post.call_args.kwargs["json"]["input"], "N0 ملصق N1")

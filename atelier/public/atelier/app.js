@@ -3315,6 +3315,7 @@ const Board = {
         <div v-if="!s.data.worker && openValue > 0.005"><dt>قيمة الطلبات المفتوحة</dt><dd class="num">{{ money(openValue) }}</dd></div>
       </dl>
       <span class="spacer"></span>
+      <button class="cl-btn primary" v-if="state.boot.can.finance && state.boot.role==='manager'" @click="go('/calc?chat=1')">دردشة الدوفي</button>
       <button v-if="state.boot.can.order && s.data && !s.data.worker" type="button" class="cl-btn" @click="state.sheet = {type: 'offers'}"><Icon name="file" :size="16"/>عروض الأسعار</button>
       <div class="tb-bell-host"><button type="button" class="cl-btn icon cb-bell" :aria-label="'التنبيهات' + (notes.unread ? ' — ' + notes.unread + ' جديدة' : '')" :aria-expanded="bell" aria-controls="board-alerts" @click.stop="fopen = false; more = false; toggleBell()"><Icon name="bell" :size="18"/><span v-if="notes.unread" class="cb-dot"></span></button>
         <section v-if="bell" id="board-alerts" class="tm-pop tb-bell-pop dialog-surface" aria-labelledby="board-alerts-title" @keydown.esc.stop="bell = false" @click.stop>
@@ -7062,7 +7063,7 @@ const AISettings = {
     <div class="st2-fields"><b>{{configured?"مفتاح محفوظ":"الاستشارة غير مفعّلة"}}</b>
       <label class="cl-fgroup">مفتاح API<input ref="secret" class="input" type="password" autocomplete="new-password" spellcheck="false" dir="ltr" :disabled="busy" :placeholder="configured?'اتركه فارغًا للاحتفاظ بالمفتاح':'sk-…'"></label>
       <label class="cl-fgroup">النموذج<input class="input" dir="ltr" v-model.trim="model" :disabled="busy" maxlength="91"></label>
-      <p>من دراسة الرولو يمكنك مراجعة كلمات الطباعة ثم طلب تصنيف القص. الاستشارة اختيارية وقد تترتب عليها تكلفة.</p>
+      <p>يمكن تفعيل فهم طلب العميل في دردشة الدوفي أو تصنيف القص في دراسة الرولو. الاستشارة اختيارية وقد تترتب عليها تكلفة.</p>
       <div class="btn-row"><button class="cl-btn primary" type="button" :disabled="busy" @click="save(false)">حفظ الإعدادات</button>
       <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="save(true)">حذف المفتاح وتعطيل الاستشارة</button></div>
       <p v-if="error" role="alert" class="alert error">{{error}}</p><p v-if="message" role="status">{{message}}</p>
@@ -8506,6 +8507,15 @@ const RecipesCard = {
 };
 // Cost calculator: price a job before the order exists. Same cost rules as the card's cost section.
 const {makeStudy} = await import(`./study.js${guideVersion}`);
+const {makeQuoteChat} = await import(`./quote_chat.js${guideVersion}`);
+const QuoteChat = makeQuoteChat((...args)=>call(...args), r=>{
+  if(state.sheet || !state.boot.can.order)return;
+  const lump=Math.round(r.unit*100)*r.qty!==Math.round(r.total*100);
+  const unit=state.boot.units.find(u=>u.calc==="count"&&u.name===(lump?"خدمة":"قطعة")) || state.boot.units.find(u=>u.calc==="count"&&u.name!=="ساعة");
+  if(!unit)return toast("أضف وحدة بيع بالقطعة من الإعدادات","error");
+  state.sheet={type:"order",offerMode:true,fill:{montage:{...newLine(),unit:unit.name,
+    text:(lump?r.qty+" قطعة · ":"")+r.title,qty:lump?1:r.qty,rate:lump?r.total:r.unit}}};
+},()=>go("/calc"),()=>!!state.boot.can.order);
 const CalcPage = {
   emits: ["back"],
   components: { RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
@@ -8644,7 +8654,8 @@ const CalcPage = {
       <button type="button" class="cl-btn icon ghost operations-back" aria-label="رجوع" @click="$emit('back')"><Icon name="back" :size="19"/></button>
       <h1>حاسبة التكلفة</h1>
       <div class="workspace-actions btn-row">
-        <button class="cl-btn primary" type="button" :aria-expanded="showStudy" @click="showStudy=!showStudy">{{showStudy?'إخفاء الدراسة':'دراسة الرولو'}}</button>
+        <button class="cl-btn primary" v-if="state.boot.can.finance && state.boot.role==='manager'" @click="go('/calc?chat=1')">دردشة الدوفي</button>
+      <button class="cl-btn primary" type="button" :aria-expanded="showStudy" @click="showStudy=!showStudy">{{showStudy?'إخفاء الدراسة':'دراسة الرولو'}}</button>
         <button v-if="state.boot.can.montage" type="button" class="cl-btn" :disabled="!s.data || !!busy" @click="startMontage($event.currentTarget)"><Icon name="montage" :size="16"/>المونتاج الذكي</button>
         <button type="button" class="cl-btn" :disabled="!s.data" :aria-expanded="list" :aria-controls="list ? 'calc-saved' : null" @click="list = !list"><Icon name="file" :size="16"/>الحسابات المحفوظة</button>
         <button type="button" class="cl-btn" :disabled="!s.data || !!busy" @click="fresh"><Icon name="plus" :size="16"/>حساب جديد</button>
@@ -10101,7 +10112,7 @@ const PurchaseRequestsPage = {
 
 const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });
 const App = {
-  components: { MontagePage, ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { MontagePage, ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const allowed = n => (!n.need || state.boot.can[n.need]) && (!n.manager || state.boot.role === "manager");
@@ -10195,6 +10206,7 @@ const App = {
           <MontagePage v-if="state.boot.can.montage" :boot="state.boot"/>
           <div v-else class="noaccess"><h1>المونتاج الذكي</h1><p class="muted">هذه الصفحة مخصّصة لحسابات الفريق.</p></div>
         </template>
+        <QuoteChat v-else-if="route.name==='calc' && state.query.get('chat')==='1' && state.boot.role==='manager'"/>
         <CalcPage v-else-if="route.name==='calc'" @back="back"/>
         <ReportsPage2 v-else-if="route.name==='reports'" @back="back"/>
         <ServicesPage v-else-if="route.name==='prices'" @back="back"/>

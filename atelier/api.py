@@ -1832,3 +1832,38 @@ def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, m
 from atelier.studio_production import manage_studio_option, save_studio_press, recommend_studio_media, unbilled_print_lines  # noqa: E402, F401
 
 from atelier.workshop_audit import workshop_audit  # noqa: E402, F401
+
+@frappe.whitelist(methods=["POST"])
+def quote_chat(messages, online=0):
+	from atelier.calculator import calc_data
+	from atelier.materials import store_for
+	from atelier.quote_chat import classify, estimate
+	from atelier.study_settings import credentials
+
+	config = credentials()
+	if not isinstance(messages, list) or not 1 <= len(messages) <= 20 or not all(
+		isinstance(line, str) and 0 < len(line) <= 600 for line in messages
+	):
+		frappe.throw("ابدأ محادثة جديدة أو اختصر الرسالة.")
+	data = calc_data()
+	warehouse = store_for(_company())
+	if warehouse:
+		stock = dict(frappe.db.sql("""
+			select item_code, greatest(0, actual_qty - greatest(0, reserved_qty))
+			from tabBin where warehouse=%s
+		""", (warehouse,)))
+		for item in data["materials"]:
+			item["available"] = stock.get(item["item_code"]) or 0
+	intent = None
+	if str(online) == "1" and config.get("key") and config.get("model"):
+		try:
+			intent = classify(messages, config)
+		except Exception:
+			# Never expose remote error bodies or credentials.
+			pass
+	try:
+		reply = estimate(messages, data, intent)
+	except (ValueError, ArithmeticError):
+		reply = {"answer": "راجع العدد والمقاس والمبلغ ثم أعد المحاولة."}
+	reply["model"] = config["model"] if intent else None
+	return reply
