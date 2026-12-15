@@ -74,7 +74,7 @@ def _options(raw):
 	return {"item_code": raw["item_code"], "rotation": rotation,
 		"width_mm": _number(raw.get("width_mm"), "عرض القطعة", 0.001, 100000),
 		"height_mm": _number(raw.get("height_mm"), "ارتفاع القطعة", 0.001, 100000),
-		"qty": _number(raw.get("qty"), "عدد القطع", 1, 10000, integer=True),
+		"qty": _number(raw.get("qty"), "عدد القطع", 1, 1_000_000, integer=True),
 		**{key: _number(raw.get(key) or 0, label, 0, 1000) for key, label in (
 			("side_mm", "الهامش الجانبي"), ("lead_mm", "هامش البداية"),
 			("trail_mm", "هامش النهاية"), ("gap_mm", "التباعد"))}}
@@ -87,8 +87,18 @@ def _rows(orientations, qty, gap):
 		return [(first, math.ceil(qty / first["capacity"]))]
 	second = other[0]
 	best = None
-	for turned in range(math.ceil(qty / second["capacity"]) + 1):
-		straight = math.ceil(max(qty - turned * second["capacity"], 0) / first["capacity"])
+	# Equal-capacity blocks can always be replaced by the cheaper orientation.
+	a, b = first["capacity"], second["capacity"]
+	g = math.gcd(a, b)
+	x, y = b // g, a // g
+	prefer_first = (round(x * (first["height_mm"] + gap), 6), x, 0) <= (
+		round(y * (second["height_mm"] + gap), 6), y, y)
+	limit = min(y - 1, (qty + b - 1) // b) if prefer_first else min(x - 1, (qty + a - 1) // a)
+	for k in range(limit + 1):
+		if prefer_first:
+			turned, straight = k, max(0, (qty - k * b + a - 1) // a)
+		else:
+			straight, turned = k, max(0, (qty - k * a + b - 1) // b)
 		length = straight * (first["height_mm"] + gap) + turned * (second["height_mm"] + gap)
 		score = (round(length, 6), straight + turned, turned)
 		if best is None or score < best:

@@ -25,3 +25,18 @@ class TestStudy(unittest.TestCase):
 		self.assertIsNone(profitability({"work": None}, D(100), D(20))["profit"])
 		with self.assertRaises(ValueError):
 			profitability({}, None, D(100))
+
+	def test_group_layout(self):
+		from atelier.study import layout
+
+		job = dict(qty=18000, cols=19, rows=14, width=39, height=48, rotate=True, gap=3, extra=75, side=47, roll=1060)
+		r = layout(job)
+		self.assertEqual((r["size"], r["groups"], r["slots"], r["cut_m"]), (266, 68, 18088, 3132))
+		self.assertEqual((r["across"], r["along"], r["pitch"]), (966, 585, 660))
+		self.assertEqual((r["area"], r["length"]), (D("47.5728"), D("44.88")))
+		self.assertEqual(layout(dict(job, short=True))["length"], D("44.712"))
+		with self.assertRaises(ValueError):
+			layout(dict(job, cols=20))
+		self.assertEqual(layout(dict(job, cols=20, side="21.5", short=True))["length"], D("42.48"))
+		with self.assertRaises(ValueError):
+			layout(dict(job, max_feed=659))

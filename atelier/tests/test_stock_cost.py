@@ -154,3 +154,15 @@ class TestStockCost(unittest.TestCase):
 					calc._check_revision(rows, "test", old)
 			with self.assertRaises(ValueError):
 				calc._check_revision([], "test", 3)
+
+	def test_large_montage_matches_exhaustive_search(self):
+		from atelier.montage import _options, _rows
+
+		self.assertEqual(_options(dict(item_code="A", width_mm=39, height_mm=48, qty=18000))["qty"], 18000)
+		for a in range(1, 10):
+			for b in range(1, 10):
+				for n in (1, 23, 157):
+					rows = [dict(capacity=a, height_mm=7), dict(capacity=b, height_mm=11)]
+					result = _rows(rows, n, 1)
+					best = min(max(0, (n-k*b+a-1)//a)*8 + k*12 for k in range(n+1))
+					self.assertEqual(sum((r["height_mm"]+1)*k for r, k in result), best)

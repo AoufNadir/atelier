@@ -59,3 +59,37 @@ def profitability(costs, sales, target):
 		"target_sale": money(total * 100 / (100 - target)) if total and target is not None else None,
 		"costs": {key: money(value) for key, value in costs.items()},
 	}
+
+
+def layout(data):
+	n = number(data, "qty", integer=True)
+	cols = number(data, "cols", integer=True)
+	rows = number(data, "rows", integer=True)
+	w, h, roll = (number(data, k) for k in ("width", "height", "roll"))
+	gap, extra, side = (number(data, k, zero=True) for k in ("gap", "extra", "side"))
+	if data.get("rotate") is True:
+		w, h = h, w
+	if n > 1_000_000 or rows * cols > 1_000_000 or max(w, h, roll, gap, extra, side) > 100000:
+		raise ValueError("تجاوز حدود المحاكاة")
+	across = cols * (w + gap) - gap
+	along = rows * (h + gap) - gap
+	if across + 2 * side > roll:
+		raise ValueError("عدد الأعمدة يتجاوز عرض اللفّة بعد الهوامش")
+	for field in ("printer_width", "cutter_width"):
+		limit = number(data, field, optional=True)
+		if limit and roll > limit:
+			raise ValueError("عرض اللفّة يتجاوز عرض التغذية المدخل")
+	limit = number(data, "max_feed", optional=True)
+	if limit and along + extra > limit:
+		raise ValueError("طول المجموعة يتجاوز الحد المدخل")
+	size = rows * cols
+	groups = (n + size - 1) // size
+	last = n - (groups - 1) * size
+	last_rows = (last + cols - 1) // cols if data.get("short") is True else rows
+	length = (groups * (along + extra) - (rows - last_rows) * (h + gap)) / 1000
+	return {
+		"groups": groups, "size": size, "last": last, "last_rows": last_rows,
+		"slots": (groups - 1) * size + last_rows * cols, "across": across, "along": along,
+		"pitch": along + extra, "side_mm": (roll - across) / 2,
+		"length": length, "area": roll * length / 1000, "cut_m": 2 * (w + h) * n / 1000,
+	}
