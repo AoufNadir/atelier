@@ -7428,3 +7428,12 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .qc-report div{padding:4px 0;font-size:14px}
 .qc-answer ol{padding-inline-start:20px}
 .qc-start:has(>div){margin-block:0}
+.ai-key-state{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 18px;border:1px solid #cad7e6;background:#f5f8fc}
+.ai-key-state.saved{color:#075a45;background:#edf9f4;border-color:#9ed9c5;border-inline-start:4px solid #168562}
+.ai-key-state>div{flex:1;min-width:160px}
+.ai-key-state span{display:block;font-size:13px;margin-top:5px}
+.ai-mask{letter-spacing:2px}
+.st2-fields select.ai-model-select{appearance:auto;cursor:pointer}
+.od-ov>.qc{pointer-events:auto;position:relative;margin:auto;height:min(840px,92dvh);min-height:0}
+.od-new-actions .od-chat-btn{white-space:nowrap}
+@media(max-width:680px){.od-new-actions .od-chat-btn{padding:5px;font-size:12px}.od-hd:has(.od-chat-btn){flex-wrap:wrap;height:auto}}

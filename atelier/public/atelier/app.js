@@ -1595,7 +1595,7 @@ const RollMontage = {
 };
 // Side panel: a new order (one short form) or an existing order card.
 const BoardPanel = {
-  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill", "offerMode", "offerName"], emits: ["close", "saved", "move"], components: { Icon, Avatar, CustomerField, RollMontage, get ListPicker() { return ListPicker; } },
+  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill", "offerMode", "offerName"], emits: ["close", "saved", "move"], components: { get QuoteChat(){return QuoteChat;}, Icon, Avatar, CustomerField, RollMontage, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const f = reactive({ from_archive: null, customer: props.preset || null, phone: "", type: "", subject: "", lines: [newLine()], advance: "", due: "", assignee: "", tags: [], column: null, mode: "", description: "", checklist: [], cover_color: "", coverIdx: -1 });
     // opened from any page: the board settings come with it, or are fetched once
@@ -2236,7 +2236,24 @@ const BoardPanel = {
     const windowTour = () => editing.value
       ? startGuideTour(productionGuide.value, 1, { currentCard: props.edit })
       : startGuideTour("sale", 1, { opened: "order-cust" });
-    return { reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    const chatVisible=ref(false), chatStarted=ref(false);
+    const showOrderChat=()=>{
+      chatStarted.value=true;
+      chatVisible.value=true;
+      nextTick(()=>document.querySelector(".od-ov .qc textarea")?.focus());
+    };
+    const applyChat=(reply)=>{
+      if(!chatVisible.value || reply.blocked || !reply.total || !state.boot.can.order)return;
+      const rows=quoteLinesFor(reply);
+      if(!rows?.length)return;
+      const blank=newLine();
+      if(f.lines.length===1 && Object.keys(blank).every(k=>k==="focus" || blank[k]===f.lines[0][k])){
+        f.lines.splice(0,1,...rows);
+      }else f.lines.push(...rows);
+      chatVisible.value=false;
+      toast("أُضيفت البنود للمراجعة دون حفظ");
+    };
+    return { chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -2246,8 +2263,9 @@ const BoardPanel = {
   },
   template: `
   <aside v-show="!state.montageContext" class="bd-panel" :aria-label="mode === 'new' ? 'طلب جديد' : 'الطلب'">
-    <div v-if="mode === 'new'" class="overlay od-ov" :class="{'od-new-ov': !editing}" @click.self="editing ? closeEdit() : isOffer ? cancelNew() : $emit('close')">
-    <form class="od" :class="editing ? 'od-edit' : 'od-new'" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.esc.stop="offerPreview ? offerPreview = false : isOffer && cancelNew()">
+    <div v-if="mode === 'new'" class="overlay od-ov" :class="{'od-new-ov': !editing}" @click.self="chatVisible ? chatVisible=false : editing ? closeEdit() : isOffer ? cancelNew() : $emit('close')">
+    <QuoteChat v-if="chatStarted" v-show="chatVisible" embedded @apply="applyChat" @close="chatVisible=false" @keydown.esc.stop="chatVisible=false"/>
+    <form v-show="!chatVisible" class="od" :class="editing ? 'od-edit' : 'od-new'" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.esc.stop="offerPreview ? offerPreview = false : isOffer && cancelNew()">
       <header class="od-hd"><a v-if="ed && ed.cover" class="od-ic od-cov" :href="ed.cover" target="_blank" rel="noopener" title="عرض صورة الغلاف"><img :src="ed.cover" alt=""></a>
         <span v-else-if="ed && ed.cover_color" class="od-ic od-cov" :style="{background: ed.cover_color}"><b>{{ (f.subject || ed.title || '?').trim().charAt(0).toUpperCase() }}</b></span>
 
@@ -2277,6 +2295,7 @@ const BoardPanel = {
             <button type="button" :aria-pressed="!isOffer" @click="isOffer = false">بون طلب</button>
             <button type="button" :aria-pressed="isOffer" @click="isOffer = true">عرض سعر</button></div>
           <div class="od-new-actions">
+            <button v-if="canQuoteCost && state.boot.can.order && !offerName && !offer && !offerPreview" type="button" class="cl-btn primary od-chat-btn" @click="showOrderChat">دردشة الدوفي</button>
             <button v-if="!isOffer && state.boot.can.order" type="button" class="cl-btn sm od-help" aria-label="جولة هذه النافذة" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
             <button type="button" class="od-x" aria-label="إغلاق" @click="isOffer ? cancelNew() : $emit('close')"><Icon name="x" :size="18"/></button>
           </div>
@@ -7042,13 +7061,13 @@ const GuidePage = {
   </div>`,
 };
 const AISettings = {
-  data:()=>({configured:false,model:"",models:[],custom:false,savedModel:"",busy:true,message:"",error:""}),
+  data:()=>({configured:false,model:"",models:[],custom:false,replacing:false,verified:false,savedModel:"",busy:true,message:"",error:""}),
   async mounted(){
     try{Object.assign(this,await call("ai_status"));await this.refreshModels();}catch(e){this.error=e.message;}finally{this.busy=false;}
   },
   methods:{
     async refreshModels(){
-      this.savedModel=this.model;
+      this.replacing=false;this.verified=false;this.savedModel=this.model;
       this.custom=false;
       this.models=[];
       if(!this.configured)return;
@@ -7058,13 +7077,15 @@ const AISettings = {
       }catch{}
     },
     async testConnection(){
-      if(this.model!==this.savedModel || this.$refs.secret.value){
+      if(this.model!==this.savedModel || (this.replacing && this.$refs.secret.value)){
         this.error="احفظ التغييرات أولاً لاختبارها.";return;
       }
       if(this.busy)return;
       this.busy=true;this.error="";this.message="";
       try{
+        this.verified=false;
         const r=await call("test_ai_connection",{},true);
+        this.verified=!!r.ok;
         if(r.ok)this.message="نجح اختبار النموذج المحفوظ "+r.model;
         else this.error=r.message;
       }catch{this.error="تعذّر اختبار الاتصال الآن.";}
@@ -7075,7 +7096,7 @@ const AISettings = {
       this.busy=true;this.error="";this.message="";
       const field=this.$refs.secret;
       try{
-        const result=await call("save_ai_settings",{password:disable?"":field.value,model:this.model,disable:disable?1:0},true);
+        const result=await call("save_ai_settings",{password:disable || (this.configured && !this.replacing)?"":field.value,model:this.model,disable:disable?1:0},true);
         Object.assign(this,result);
         await this.refreshModels();
         this.message=disable?"عُطلت الاستشارة":"حُفظت الإعدادات محليًا. لم يتم اختبار الاتصال.";
@@ -7084,10 +7105,16 @@ const AISettings = {
   },
   template:`<section class="st2-card">
     <div class="st2-grp"><div class="st2-lbl"><b>مفتاح OpenAI</b><span>يُحفظ مشفّرًا على خادم نسق لهذه الشركة. التحليل المحلي يعمل دون مفتاح.</span></div>
-    <div class="st2-fields"><b>{{configured?"مفتاح محفوظ":"الاستشارة غير مفعّلة"}}</b>
-      <label class="cl-fgroup">مفتاح API<input ref="secret" class="input" type="password" autocomplete="new-password" spellcheck="false" dir="ltr" :disabled="busy" :placeholder="configured?'اتركه فارغًا للاحتفاظ بالمفتاح':'sk-…'"></label>
-      <label class="cl-fgroup">النموذج
-        <select class="input" dir="ltr" :disabled="busy" :value="custom?'manual':model" @change="custom=$event.target.value==='manual'; if(!custom)model=$event.target.value">
+    <div class="st2-fields">
+      <div class="ai-key-state" :class="{saved:configured}" role="status">
+        <div><b>{{configured?'✓ مفتاح محفوظ':busy?'جارٍ التحقق…':'لم يُحفظ مفتاح بعد'}}</b>
+        <span v-if="configured">{{verified?'نجح اختبار الاتصال':'المفتاح مشفّر على الخادم'}} · <bdi>{{savedModel}}</bdi></span></div>
+        <bdi v-if="configured" class="ai-mask" aria-label="المفتاح مخفي">•••• •••• ••••</bdi>
+        <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="replacing=!replacing;$refs.secret.value=''">{{replacing?'إلغاء الاستبدال':'تغيير المفتاح'}}</button>
+      </div>
+      <label v-show="!configured || replacing" class="cl-fgroup">مفتاح API<input ref="secret" class="input" type="password" autocomplete="new-password" spellcheck="false" dir="ltr" :disabled="busy || (configured && !replacing)" :placeholder="configured?'اتركه فارغًا للاحتفاظ بالمفتاح':'sk-…'"></label>
+      <label class="cl-fgroup">اختيار النموذج
+        <select class="input ai-model-select" dir="ltr" :disabled="busy" :value="custom?'manual':model" @change="custom=$event.target.value==='manual'; if(!custom)model=$event.target.value">
           <option v-if="!models.includes(model)" :value="model">{{model}}</option>
           <option v-for="id in models" :key="id" :value="id">{{id}}</option>
           <option value="manual">إدخال اسم آخر يدويًا</option>
@@ -8541,8 +8568,7 @@ const RecipesCard = {
 // Cost calculator: price a job before the order exists. Same cost rules as the card's cost section.
 const {makeStudy} = await import(`./study.js${guideVersion}`);
 const {makeQuoteChat} = await import(`./quote_chat.js${guideVersion}`);
-const QuoteChat = makeQuoteChat((...args)=>call(...args), r=>{
-  if(r.blocked || state.sheet || !state.boot.can.order)return;
+function quoteLinesFor(r){
   const lines=[];
   for(const row of r.items || [r]){
     const lump=!row.unit || Math.round(row.unit*100)*row.qty!==Math.round(row.total*100);
@@ -8551,7 +8577,12 @@ const QuoteChat = makeQuoteChat((...args)=>call(...args), r=>{
     lines.push({...newLine(),unit:unit.name,text:(lump?row.qty+" قطعة · ":"")+row.title,
       qty:lump?1:row.qty,rate:lump?row.total:row.unit});
   }
-  state.sheet={type:"order",offerMode:true,fill:{montage:lines[0],quoteLines:lines}};
+  return lines;
+}
+const QuoteChat = makeQuoteChat((...args)=>call(...args), r=>{
+  if(r.blocked || state.sheet || !state.boot.can.order)return;
+  const lines=quoteLinesFor(r);
+  if(lines?.length)state.sheet={type:"order",offerMode:true,fill:{montage:lines[0],quoteLines:lines}};
 },()=>go("/calc"),()=>!!state.boot.can.order);
 const CalcPage = {
   emits: ["back"],

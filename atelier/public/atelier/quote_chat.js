@@ -1,8 +1,8 @@
 export function makeQuoteChat(api, draft, back, canOrder) {
   return {
-    props:{workshop:Boolean},
-    emits:["open"],
-    data:()=>({turns:[],input:"",busy:false,configured:false,online:false,model:"",error:"",canOrder}),
+    props:{workshop:Boolean,embedded:Boolean},
+    emits:["open","apply","close"],
+    data:()=>({turns:[],applied:null,input:"",busy:false,configured:false,online:false,model:"",error:"",canOrder}),
     computed:{
       latestQuote(){return this.turns.filter(t=>!t.reply?.sections && !t.reply?.retry).at(-1)?.reply;},
       tokens(){return this.turns.reduce((sum,t)=>sum+(t.reply?.usage?.total_tokens||0),0);},
@@ -14,6 +14,11 @@ export function makeQuoteChat(api, draft, back, canOrder) {
     },
     methods:{
       draft,back,
+      transfer(r){
+        if(!this.embedded)return draft(r);
+        if(this.applied===r)return;
+        this.$emit("apply",r);this.applied=r;
+      },
       reset(){this.turns=[];this.input="";this.error="";this.$refs.box.focus();},
       scroll(){this.$nextTick(()=>{const log=this.$refs.log;if(log)log.scrollTop=log.scrollHeight;});},
       async send(){
@@ -31,8 +36,8 @@ export function makeQuoteChat(api, draft, back, canOrder) {
       money(n){return n.toLocaleString("en-US",{maximumFractionDigits:2})+" دج";}
     },
     template:`
-    <section class="qc" dir="rtl">
-      <header><button class="cl-btn" @click="back">رجوع</button><h1>{{workshop?'مساعد نسق':'دردشة الدوفي'}}</h1>
+    <section class="qc" dir="rtl" :role="embedded?'dialog':undefined" :aria-modal="embedded||undefined" aria-label="الدردشة">
+      <header><button class="cl-btn" @click="embedded?$emit('close'):back()">{{embedded?'العودة للنموذج':'رجوع'}}</button><h1>{{workshop?'مساعد نسق':'دردشة الدوفي'}}</h1>
         <button class="cl-btn" :disabled="busy" @click="reset">طلب جديد</button></header>
       <div class="qc-log" role="log" ref="log">
         <div v-if="!turns.length" class="qc-start">
@@ -50,7 +55,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
               <b>{{r.answer}}</b>
               <ol v-if="r.actions.length"><li v-for="action in r.actions">{{action}}</li></ol>
               <section class="qc-report" v-for="section in r.sections" :key="section.key">
-                <button class="cl-btn" @click="$emit('open',section.path)">فتح القسم</button>
+                <button v-if="!embedded" class="cl-btn" @click="$emit('open',section.path)">فتح القسم</button>
                 <h3>{{section.title}}</h3><p>{{section.summary}}</p>
                 <div v-for="line in section.lines">{{line}}</div>
               </section>
@@ -70,7 +75,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
             </div>
             <p v-if="!r.sections">{{r.answer}}</p>
             <button v-if="r.prompt && i===turns.length-1" class="cl-btn primary" @click="input=r.prompt;$refs.box.focus()">{{r.prompt.includes('باقي')?'إضافة باقي المصاريف':'إدخال التكلفة الكاملة'}}</button>
-            <button class="cl-btn primary" v-if="r.total && !r.blocked && r===latestQuote && !busy && canOrder()" @click="draft(r)">مراجعة الدوفي</button>
+            <button class="cl-btn primary" v-if="r.total && !r.blocked && r===latestQuote && !busy && canOrder()" :disabled="applied===r" @click="transfer(r)">{{embedded?(applied===r?'تمت الإضافة':'إضافة البنود للنموذج'):'مراجعة الدوفي'}}</button>
             <small>{{r.model ? "فهم الطلب عبر "+r.model : "تحليل محلي"}} · {{r.usage ? (r.usage.total_tokens ?? "غير متاح") : 0}} توكن</small>
           </div>
         </article>
