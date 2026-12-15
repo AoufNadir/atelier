@@ -52,7 +52,7 @@ def evaluate(jobs,data,plans=None,config=None):
 	for i,job in enumerate(jobs):
 		key = "job"+str(i)
 		cfg = dict(config,plan=plans[key]) if config and isinstance(plans,dict) and key in plans else None
-		row = conversation(job,dict(data,materials=stock),cfg)
+		row = conversation(job,dict(data,materials=stock,job_index=i),cfg)
 		for code,qty in row.pop("_usage",{}).items():
 			for m in stock:
 				if m.get("item_code")==code:

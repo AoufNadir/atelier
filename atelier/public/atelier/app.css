@@ -7499,3 +7499,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .qm-art input[hidden]{display:none!important}
 .qm-strip button,.qm-strip button[aria-pressed=true]{background-size:var(--step) 100%!important;background-image:linear-gradient(90deg,transparent calc(100% - 1px),white 0)!important;background-color:#dfebf2!important}
 .qm-strip button[aria-pressed=true]{background-color:#bde9dc!important}
+.qm-tools{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.qm-handle{cursor:grab;fill:transparent;touch-action:none;pointer-events:all}
+.qm-handle:hover,.qm-handle.active{stroke:#f97316;stroke-width:2;fill:#ffb94077}
+.qm-note{background:#fff4dc;padding:8px 12px;color:#703600}

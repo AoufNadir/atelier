@@ -154,7 +154,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
 export const QuoteMontage={
   props:["context"],emits:["close"],components:{BlockExport},
   data(){return {r:this.context.reply,machine:{...this.context.machine},index:0,zoom:1,busy:false,error:"",command:null,
-    file:null,preview:"",landscape:false,fileError:"",uid:"block"+Math.random().toString(36).slice(2)};},
+    file:null,preview:"",landscape:false,fileError:"",editMode:false,picked:-1,drag:null,notice:"",undoStack:[],shift:0,uid:"block"+Math.random().toString(36).slice(2)};},
   computed:{
     row(){return this.r.items?.[this.context.index]||this.r;},
     options(){return this.row.options||[];},
@@ -166,6 +166,17 @@ export const QuoteMontage={
     },
     g(){return this.spans.find(s=>s.end>this.index)?.g;},
     used(){return this.g.size-(this.index===this.p.groups-1?this.p.slots-this.row.qty:0);},
+    run(){return this.spans.findIndex(s=>s.end>this.index);},
+    cells(){
+      if(!this.g||this.g.size>600)return [];
+      const out=[],base=this.g.baseWidth||this.g.blocks[0].w;
+      for(const b of this.g.blocks)for(let y=0;y<b.rows;y++)for(let x=0;x<b.cols;x++)
+        out.push({x:+(b.x+x*(b.w+3)).toFixed(5),y:+(b.y+y*(b.h+3)).toFixed(5),w:b.w,h:b.h,rot:+(b.w!==base)});
+      return out;
+    },
+    runs(){
+      return this.p.patterns.map((g,k)=>({source:g.source??k,count:g.count,...(g.manual?{cells:g.blocks.map(b=>[b.x,b.y,+(b.w!==g.baseWidth)])}:{})}));
+    },
     blocks(){
       let n=this.used;const out=[];
       for(const b of this.g.blocks){
@@ -179,11 +190,86 @@ export const QuoteMontage={
   },
   methods:{
     marks,
+    async commitRuns(runs,index=this.index,undo=false){
+      if(this.busy)return;
+      this.notice="";
+      const sig=this.o.signature,edits={...this.machine.edits};
+      if(runs)edits[sig]={runs};else delete edits[sig];
+      const machine={...this.machine,edits};
+      this.busy=true;
+      try{
+        const reply=await this.context.calculate(machine,this.command);
+        const row=reply.items?.[this.context.index]||reply;
+        const option=row.options?.find(v=>v.token===this.o.token);
+        if(!option?.plan||row.chosen!==this.o.token||option.signature!==sig||(runs&&option.selected!=="يدوي")||(!reply.total&&this.r.total)){
+          this.notice=option?.reason||reply.answer||"تعذّر تطبيق التوزيع.";return;
+        }
+        if(!undo){
+          this.undoStack.push({runs:this.machine.edits?.[sig]?.runs||null,index:this.index});
+          if(this.undoStack.length>20)this.undoStack.shift();
+        }else this.undoStack.pop();
+        const delta=option.area-this.o.area,price=row.total-this.row.total;
+        this.notice="فرق السحب "+(delta>0?"+":"")+this.num(delta)+" م² · فرق البيع "+(price>0?"+":"")+this.money(price);
+        this.machine=machine;this.r=reply;this.index=index;
+      }catch{this.notice="تعذّر الحساب، بقي التوزيع السابق.";}
+      finally{this.busy=false;}
+    },
+    undo(){const u=this.undoStack.at(-1);if(u)this.commitRuns(u.runs,u.index,true);},
+    split(){
+      const runs=this.runs,s=this.spans[this.run],v=runs[this.run];
+      runs.splice(this.run,1,...[this.index-s.start,1,s.end-this.index-1].filter(Boolean).map(count=>({...v,count})));
+      this.commitRuns(runs);
+    },
+    moveRun(from,to){
+      const runs=this.runs;
+      if(from===to||from<0||to<0||to>=runs.length)return;
+      runs.splice(to,0,runs.splice(from,1)[0]);
+      this.picked=-1;
+      this.commitRuns(runs,runs.slice(0,to).reduce((a,b)=>a+b.count,0));
+    },
+    place(cell){
+      const side=Math.max(40,(this.p.roll-1200)/2);
+      const {x,y,w,h}=cell;
+      if(x<side||y<40||x+w>this.p.roll-side||y+h>(this.o.limit||660)-40){
+        this.notice="تجاوزت الهامش. حرّك القطعة للداخل أو زد طول البلوك.";return;
+      }
+      if(this.cells.some((b,k)=>k!==this.picked && !(x+w+3<=b.x+1e-7||b.x+b.w+3<=x+1e-7||y+h+3<=b.y+1e-7||b.y+b.h+3<=y+1e-7))){
+        this.notice="اترك 3 مم على الأقل بين القطع. بقيت القطعة في مكانها.";return;
+      }
+      const runs=this.runs;
+      runs[this.run].cells=this.cells.map((v,k)=>{const b=k===this.picked?cell:v;return [b.x,b.y,b.rot];});
+      this.commitRuns(runs);
+    },
+    nudge(dx,dy){
+      const b=this.cells[this.picked];
+      if(b)this.place({...b,x:+(b.x+dx).toFixed(5),y:+(b.y+dy).toFixed(5)});
+    },
+    rotate(){
+      const b=this.cells[this.picked];if(!b)return;
+      this.place({...b,w:b.h,h:b.w,rot:1-b.rot});
+    },
+    startMove(e,k){
+      if(this.busy||this.drag)return;
+      this.picked=k;this.notice="";
+      const p={x:e.clientX,y:e.clientY,scale:e.currentTarget.ownerSVGElement.getScreenCTM().a};e.currentTarget.setPointerCapture(e.pointerId);
+      this.drag={id:e.pointerId,scale:p.scale,x:p.x,y:p.y,dx:0,dy:0};
+    },
+    moving(e){
+      if(this.drag?.id!==e.pointerId)return;
+      this.drag.dx=Math.round((e.clientX-this.drag.x)/this.drag.scale);this.drag.dy=Math.round((e.clientY-this.drag.y)/this.drag.scale);
+    },
+    drop(e){
+      if(this.drag?.id!==e.pointerId)return;
+      this.moving(e);
+      const {dx,dy}=this.drag,b=this.cells[this.picked];this.drag=null;
+      if(dx||dy)this.place({...b,x:+(b.x+dx).toFixed(5),y:+(b.y+dy).toFixed(5)});
+    },
     showExport(){
       const panel=this.$el.querySelector(".qc-export");
       if(panel){panel.open=true;panel.scrollIntoView({block:"center"});}
     },
     pickBlock(e,s){
+      this.picked=-1;
       const box=e.currentTarget.getBoundingClientRect();
       this.index=e.detail?Math.min(s.end-1,s.start+Math.floor((e.clientX-box.left)*s.g.count/box.width)):s.start;
     },
@@ -209,6 +295,7 @@ export const QuoteMontage={
     async refresh(option){
       if(this.busy)return;
       this.busy=true;this.error="";
+      this.undoStack=[];this.picked=-1;this.notice="";this.drag=null;this.machine.edits={};
       if(option)this.command=(this.r.items?"البند "+(this.context.index+1)+" ":"")+"اختيار الخامة "+option.token;
       try{
         this.r=await this.context.calculate({...this.machine},this.command);
@@ -242,6 +329,7 @@ export const QuoteMontage={
         </div>
         <fieldset :disabled="busy"><legend>شكل التوزيع</legend>
           <button v-for="v in [['auto','تلقائي'],['fixed','قالب ثابت'],['mixed','أقل سحب']]" :aria-pressed="machine.mode===v[0]" @click="machine.mode=v[0];refresh()">{{v[1]}}</button>
+          <small v-if="o?.selected==='يدوي'">تغيير الخامة أو إعدادات التوزيع يعيد التخطيط التلقائي.</small>
           <label>أقصى طول للبلوك مع الهوامش
             <select v-model.number="machine.limit" @change="refresh()"><option :value="0">تلقائي</option><option v-for="n in [360,420,480,540,660]" :value="n">{{n/10}} سم</option></select>
           </label>
@@ -254,6 +342,7 @@ export const QuoteMontage={
         <template v-if="p && !busy && !error">
           <h2>سعر هذا البند</h2><strong>{{money(row.total)}}</strong>
           <p v-if="r.items && r.total">إجمالي الدوفي {{money(r.total)}}</p>
+          <p>التكلفة {{money(o.cost)}} · خارج القطع {{num(p.unused)}} م²</p>
           <p>{{num(p.length)}} م من اللفّة · {{num(p.area)}} م²</p>
           <small v-if="o.open_length!=null">المفتوح {{num(o.open_length)}} م {{p.length>o.open_length?'· تحتاج لفّة أخرى':''}}</small>
         </template>
@@ -267,12 +356,22 @@ export const QuoteMontage={
         </div>
         <template v-else>
           <h2>تسلسل البلوكات على اللفّة · {{p.groups}} بلوك</h2>
+          <div class="qm-tools">
+            <button class="cl-btn" :aria-pressed="editMode" @click="editMode=!editMode;picked=-1">{{editMode?'إنهاء التحرير':'تحريك وتدوير'}}</button>
+            <button v-if="editMode" :disabled="!cells[picked]||cells[picked].w===cells[picked].h" @click="rotate">تدوير 90°</button>
+            <button v-if="editMode && g.count>1" @click="split">فصل البلوك الحالي</button>
+            <button v-if="editMode && spans.length>1" :disabled="!run" @click="moveRun(run,run-1)">تقديم المجموعة</button>
+            <button v-if="editMode && spans.length>1" :disabled="run===spans.length-1" @click="moveRun(run,run+1)">تأخير المجموعة</button>
+            <button :disabled="!undoStack.length" @click="undo">تراجع</button>
+            <button v-if="o.selected==='يدوي'" @click="commitRuns(null)">استعادة التلقائي</button>
+          </div>
+          <small v-if="editMode">اسحب القطعة أو اخترها للتدوير. التعديل يشمل {{g.count}} بلوك. افصل بلوكًا لتجربته وحده. اسحب مجموعات الشريط لتبديل ترتيبها.</small>
           <div class="qm-strip" dir="ltr">
-            <button v-for="(s,k) in spans" :style="{flexGrow:s.g.count*s.g.pitch,'--step':(100/s.g.count)+'%'}" :aria-pressed="index>=s.start && index<s.end" @click="pickBlock($event,s)" :title="'البلوكات '+(s.start+1)+' – '+s.end">
+            <button v-for="(s,k) in spans" :draggable="editMode" @dragstart="shift=k" @dragover.prevent @drop.prevent="editMode && moveRun(shift,k)" :style="{flexGrow:s.g.count*s.g.pitch,'--step':(100/s.g.count)+'%'}" :aria-pressed="index>=s.start && index<s.end" @click="pickBlock($event,s)" :title="'البلوكات '+(s.start+1)+' – '+s.end">
               {{s.start+1}}<span v-if="s.end>s.start"> – {{s.end}}</span>
             </button>
           </div>
-          <label class="qm-slide">اختيار البلوك<input type="range" dir="ltr" min="0" :max="p.groups-1" v-model.number="index"> <bdi>{{index+1}} / {{p.groups}}</bdi></label>
+          <label class="qm-slide">اختيار البلوك<input type="range" dir="ltr" min="0" :max="p.groups-1" v-model.number="index" @input="picked=-1"> <bdi>{{index+1}} / {{p.groups}}</bdi></label>
           <header>
             <h2>البلوك {{index+1}} · {{used}} قطعة</h2>
             <button v-if="o.limit" class="cl-btn primary" @click="showExport">تصدير هذا البلوك</button>
@@ -290,9 +389,22 @@ export const QuoteMontage={
                 <rect v-else :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>
                 <rect :width="b.across" :height="b.along" :fill="'url(#'+uid+z+')'"><title>{{b.cols}} × {{b.rows}} · {{b.w}} × {{b.h}} مم</title></rect>
               </g>
+              <g v-if="editMode">
+                <rect v-for="(b,z) in cells.slice(0,used)" :key="z" class="qm-handle" :class="{active:picked===z}"
+                  :x="b.x" :y="b.y" :width="b.w" :height="b.h"
+                  :transform="picked===z&&drag?'translate('+drag.dx+' '+drag.dy+')':null"
+                  @pointerdown.prevent="startMove($event,z)" @pointermove="moving" @pointerup="drop" @pointercancel="drag=null"/>
+              </g>
             </svg>
           </div>
-          <div class="qm-legend"><span v-for="b in blocks" :style="{borderColor:b.w>b.h?'#126599':'#0f806d'}">{{b.cols}} عمود × {{b.rows}} صف · <bdi>{{b.w}} × {{b.h}}</bdi> مم</span></div>
+          <div v-if="editMode && cells[picked]" class="qm-tools">
+            <b>القطعة {{picked+1}} · تحريك 1 مم</b>
+            <button v-for="d in [[1,0,'→'],[-1,0,'←'],[0,-1,'↑'],[0,1,'↓']]" @click="nudge(d[0],d[1])">{{d[2]}}</button>
+            <span>من اليسار {{cells[picked].x}} مم · من الأعلى {{cells[picked].y}} مم</span>
+          </div>
+          <small v-if="editMode && !cells.length">تحرير القطع متاح حتى 600 قطعة في القالب.</small>
+          <p class="qm-note" v-if="notice" role="status">{{notice}}</p>
+          <div v-if="!g.manual" class="qm-legend"><span v-for="b in blocks" :style="{borderColor:b.w>b.h?'#126599':'#0f806d'}">{{b.cols}} عمود × {{b.rows}} صف · <bdi>{{b.w}} × {{b.h}}</bdi> مم</span></div>
           <p v-if="o.limit">الزوايا السوداء علامات تجريبية. اختبر بلوكًا واحدًا قبل تكرار الطباعة.</p>
           <BlockExport :design="file" v-if="o.limit" :key="o.token+'-'+index+'-'+used" :plan="p" :group="g" :qty="used" :index="index"/>
           <details><summary>مقارنة التوزيعات والوقت</summary>

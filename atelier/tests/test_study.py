@@ -476,3 +476,25 @@ class TestStudy(unittest.TestCase):
 		self.assertTrue(all(p["pitch"]<=420 for p in option(limit=420)["plan"]["patterns"]))
 		m["cfg"]["width"]=1.4
 		self.assertIn("Skycut",option()["reason"])
+
+	def test_manual_layout(self):
+		from atelier.roll_optimizer import manual_plan, camera_options
+		p=dict(camera_options(18000,39,48,1060,480))["قالب واحد"]
+		g=p["patterns"][0]
+		cells=[[b["x"]+i*(b["w"]+3),b["y"]+j*(b["h"]+3),int(b["w"]!=39)] for b in g["blocks"] for j in range(b["rows"]) for i in range(b["cols"])]
+		cells[22][2]=1
+		cells[-1][1]+=4
+		run=dict(source=0,count=100,cells=cells)
+		def apply(*runs):
+			return manual_plan(p,dict(runs=list(runs)),480,18000)
+		self.assertEqual(apply(run)["area"],D("50.88"))
+		self.assertEqual(apply(dict(run,count=1),dict(source=0,count=99))["area"],D("50.46024"))
+		self.assertEqual(g["pitch"],476)
+		with self.assertRaises(ValueError):
+			apply(dict(run,count=99))
+		cells[-1][1]+=1
+		with self.assertRaises(ValueError):
+			apply(run)
+		cells[-1]=cells[0]
+		with self.assertRaises(ValueError):
+			apply(run)

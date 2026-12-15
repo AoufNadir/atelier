@@ -3,7 +3,7 @@ import re
 import hashlib
 from decimal import Decimal as D, ROUND_CEILING
 
-from atelier.roll_optimizer import alternatives, camera_options
+from atelier.roll_optimizer import alternatives, camera_options, manual_plan
 from atelier.study_text import extract
 
 
@@ -12,7 +12,8 @@ def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 	hourly = D(2*50000)/160
 	print_hours = plan["area"]/speed
 	# Effective travel 100 mm/s, one second per contour and two minutes per batch.
-	changes=len(plan["patterns"])-1+int(plan["slots"]>qty and plan["groups"]>1)
+	patterns=plan["patterns"]
+	changes=sum(a["blocks"]!=b["blocks"] or a["pitch"]!=b["pitch"] for a,b in zip(patterns,patterns[1:]))+int(plan["slots"]>qty and plan["groups"]>1)
 	cut_hours = (plan["cut_m"]*10+qty+120*plan["groups"]+300*changes)/3600 if cut else D(0)
 	stock = plan["area"]*(material+ink)
 	labour = hourly*(print_hours+cut_hours+D("0.5"))
@@ -26,7 +27,7 @@ def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 		changes=changes if cut else 0,print_hours=print_hours,cut_hours=cut_hours,speed=speed,ink_ml=plan["area"]*D("6.6"),ink_rate=ink/D("6.6"))
 
 
-def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,machine=None):
+def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,machine=None,job_index=0):
 	machine=machine or {}
 	options=[]
 	for m in mats:
@@ -71,6 +72,13 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 			row.update(limit=limit,printer=machine.get("printer"),policy=mode)
 		row["selected"]=selected
 		plan=dict(choices)[selected].copy()
+		signature=hashlib.sha256(str((job_index,token,qty,width,height,mm,cut,limit,selected)).encode()).hexdigest()[:20]
+		row["signature"]=signature
+		edits=machine.get("edits") or {}
+		if isinstance(edits,dict) and signature in edits:
+			plan=manual_plan(plan,edits[signature],limit if cut else 660,qty)
+			row["selected"]="يدوي"
+			choices=[*choices,("يدوي",plan)]
 		area=plan["area"]
 		row.update(area=float(area),length=float(plan["length"]))
 		if available<area or not m.get("rate") or m["rate"]<=0:
@@ -228,7 +236,7 @@ def estimate(lines, data):
 			other = re.search("تغليف|تركيب|توصيل|لامين|pelliculage|قص خاص|قص معقد|تفريغ|قص دقيق|قص كونتور معقد",full)
 			if other and extra is None:
 				return dict(ask="extra",qty=qty,title=title,answer=f"كم تكلفة {other[0]} للطلب كاملًا؟")
-			options=material_options(mats,qty,width,height,cut and not (other and other[0].startswith("قص")),speed,ink,data.get("overhead"),margin,extra,data.get("machine"))
+			options=material_options(mats,qty,width,height,cut and not (other and other[0].startswith("قص")),speed,ink,data.get("overhead"),margin,extra,data.get("machine"),data.get("job_index",0))
 			valid=[x for x in options if not x.get("reason")]
 			picks=re.findall(r"اختيار الخامة ([a-f0-9]{16})",full)
 			chosen=next((x for x in valid if picks and x["token"]==picks[-1]),None)

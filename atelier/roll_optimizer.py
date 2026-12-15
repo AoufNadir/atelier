@@ -242,3 +242,49 @@ def camera_options(qty,width,height,roll,limit):
 		if legacy:
 			result.append(("مرجع طويل",adjust(legacy[-1][1])))
 	return result
+
+
+def manual_plan(plan,edit,limit,qty):
+	"""Rebuild from trusted pattern counts and tile sizes, never client pricing."""
+	if not isinstance(edit,dict) or not isinstance(edit.get("runs"),list) or not 1<=len(edit["runs"])<=32:
+		raise ValueError("invalid runs")
+	source=plan["patterns"]
+	left=[g["count"] for g in source]
+	out=[]
+	feed=D(0)
+	for run in edit["runs"]:
+		if not isinstance(run,dict):
+			raise ValueError("invalid run")
+		idx,n=run.get("source"),run.get("count")
+		if type(idx)!=int or not 0<=idx<len(source) or type(n)!=int or not 1<=n<=left[idx]:
+			raise ValueError("invalid count")
+		left[idx]-=n
+		g=dict(source[idx],source=idx,count=n)
+		cells=run.get("cells")
+		if cells is not None:
+			if not isinstance(cells,list) or len(cells)!=g["size"] or len(cells)>600:
+				raise ValueError("invalid positions")
+			first=g["blocks"][0]
+			w,h=D(str(first["w"])),D(str(first["h"]))
+			boxes=[]
+			blocks=[]
+			side=max(D(40),(D(str(plan["roll"]))-1200)/2)
+			for cell in cells:
+				if not isinstance(cell,list) or len(cell)!=3 or any(type(x) not in (float,int) for x in cell) or cell[2] not in (0,1):
+					raise ValueError("invalid point")
+				x,y=(D(str(v)) for v in cell[:2])
+				a,b=(h,w) if cell[2] else (w,h)
+				if x<side or y<40 or x+a>D(str(plan["roll"]))-side or y+b>limit-40:
+					raise ValueError("margin")
+				if any(not (x>=r+3 or y>=bottom+3 or x+a+3<=l or y+b+3<=top) for l,top,r,bottom in boxes):
+					raise ValueError("collision")
+				boxes.append((x,y,x+a,y+b))
+				blocks.append(dict(cols=1,rows=1,x=float(x),y=float(y),w=float(a),h=float(b),across=float(a),along=float(b)))
+			g.update(baseWidth=float(w),blocks=blocks,pitch=float(max(b[3] for b in boxes)+40),manual=True,
+				mode="يدوي",side=float(min(min(b[0],D(str(plan["roll"]))-b[2]) for b in boxes)))
+		feed+=D(str(g["pitch"]))*n
+		out.append(g)
+	if any(left) or plan["slots"]-qty>=out[-1]["size"]:
+		raise ValueError("incomplete")
+	length=feed/1000
+	return dict(plan,patterns=out,length=length,area=length*D(str(plan["roll"]))/1000)
