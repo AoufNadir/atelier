@@ -32,7 +32,7 @@ def operations(data, area, groups, cut=True):
 	minutes = rate("cut_minutes") if cut else D(0)
 	cut_hours = minutes * groups / 60 if minutes is not None else None
 	setup = rate("setup")
-	labour = rate("labour")
+	labour = None if data.get("payroll") is True else rate("labour")
 	if data.get("allocate") is True:
 		monthly = rate("monthly")
 		capacity = number(data, "monthly_hours", optional=True)
@@ -41,7 +41,7 @@ def operations(data, area, groups, cut=True):
 	else:
 		indirect = rate("overhead")
 	return {
-		"ink": product(area, rate("ink")),
+		"ink": None if data.get("ink_mode") in ("coverage", "rip") else product(area, rate("ink")),
 		"print": product(print_hours, rate("printer_hour")),
 		"cut": product(cut_hours, rate("cutter_hour")) if cut else D(0),
 		"work": product(labour, rate("hours")),
@@ -80,7 +80,8 @@ def layout(data):
 	across = cols * (w + gap) - gap
 	along = rows * (h + gap) - gap
 	if across + 2 * side > roll:
-		raise ValueError("عدد الأعمدة يتجاوز عرض اللفّة بعد الهوامش")
+		limit = max(0, int((roll - 2 * side + gap) // (w + gap)))
+		raise ValueError(f"بعد الهوامش يتسع عرض اللفّة لـ {limit} عمودًا كحد أقصى. راجع عدد الأعمدة أو اتجاه القطعة.")
 	for field in ("printer_width", "cutter_width"):
 		if field == "cutter_width" and data.get("cut") is False:
 			continue
@@ -117,11 +118,42 @@ def layout(data):
 	}
 
 
+def workshop_costs(d, plan, costs, printing, cutting):
+	"""Optional modes preserve the original meaning of saved manual rates."""
+	mode = d.get("ink_mode")
+	if mode in ("coverage", "rip"):
+		bottle = number(d, "bottle_ml")
+		price = number(d, "bottle_price")
+		if mode == "rip":
+			ml = number(d, "rip_ml", optional=True, zero=True)
+		else:
+			# Total CMYK per printed square metre, excluding gaps and unused slots.
+			surface = number(d, "width") * number(d, "height") * number(d, "qty") / 1_000_000
+			allowance = number(d, "ink_extra", zero=True)
+			ml = surface * number(d, "ink_density") * (1 + allowance / 100)
+			plan["print_area"] = surface
+		plan["ink_ml"] = ml
+		plan["price_ml"] = price / bottle
+		costs["ink"] = ml * price / bottle if ml is not None else None
+	if d.get("payroll") is True:
+		workers = number(d, "workers", integer=True)
+		if workers > 2:
+			raise ValueError("اختر عاملًا واحدًا أو عاملين")
+		hourly = number(d, "salary") / number(d, "productive_hours")
+		hours = number(d, "hours", optional=True, zero=True)
+		plan["worker_rate"] = hourly
+		plan["crew_rate"] = hourly * workers
+		costs["work"] = hourly * workers * hours if hours is not None else None
+		if printing is not None and cutting is not None:
+			plan["sequential_hours"] = printing + cutting
+
+
 def simulate(d, net=None, stock_qty=None):
 	plan = layout(d)
 	area = plan["area"]
 	qty = number(d, "qty", integer=True)
 	costs, printing, cutting = operations(d, area, plan["groups"], d.get("cut") is not False)
+	workshop_costs(d, plan, costs, printing, cutting)
 	if d.get("product") == "banner":
 		count = number(d, "eyelets", zero=True, integer=True)
 		unit = number(d, "eyelet_rate", optional=True)

@@ -454,7 +454,9 @@ def save_roll_version(data, title, key=None, revision=None):
 		frappe.throw(_("راجع بيانات الدراسة"))
 	fields = set(("item source manual product qty width height cols rows gap extra side rotate short mixed cut "
 		"printer_width cutter_width max_feed speed printer_hour cutter_hour cut_minutes ink setup hours labour "
-		"overhead allocate monthly monthly_hours price basis target order laminate film eyelets eyelet_rate printer cutter").split())
+		"overhead allocate monthly monthly_hours price basis target order laminate film eyelets eyelet_rate printer cutter "
+		"quality speed4 speed6 speed8 ink_mode bottle_ml bottle_price rip_ml ink_extra ink_density density_profile "
+		"payroll salary productive_hours workers").split())
 	d = {k: v for k, v in d.items() if k in fields and isinstance(v, (str, int, float, bool))}
 	report = study_roll(d)
 	name = _study_key()

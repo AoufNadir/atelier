@@ -1,8 +1,11 @@
 const geometry = {qty:"عدد القطع", width:"عرض القطعة (مم)", height:"طول القطعة (مم)", gap:"الفاصل (مم)", cols:"الأعمدة", rows:"الصفوف", side:"أقل هامش لكل جانب (مم)", extra:"إجمالي الزيادة لكل مجموعة (مم)"};
 const limits = {printer_width:"عرض تغذية الطابعة (مم)", cutter_width:"عرض تغذية القاطعة (مم)", max_feed:"أقصى طول للمجموعة (مم)"};
-const operation = {speed:"سرعة الطباعة (م²/سا)", printer_hour:"الطابعة (دج/سا)", cut_minutes:"دقائق القص للمجموعة", cutter_hour:"القاطعة (دج/سا)", ink:"الحبر (دج/م² مسحوب)", hours:"ساعات العمل", labour:"العمل (دج/سا)", setup:"تجهيز وتشطيب (دج)", overhead:"حصة المصاريف المشتركة (دج)"};
+const operation = { printer_hour:"الطابعة (دج/سا)", cut_minutes:"دقائق القص للمجموعة", cutter_hour:"القاطعة (دج/سا)", setup:"تجهيز وتشطيب (دج)", overhead:"حصة المصاريف المشتركة (دج)"};
 const names = {eyelets:"الحلقات",film:"التغليف",material:"الخامة", ink:"الحبر", print:"الطباعة", cut:"القص", work:"العمل", setup:"التجهيز والتشطيب", overhead:"المصاريف المشتركة"};
-const init = () => ({product:"stickers",item:"",source:"purchase",basis:"piece",cut:true,rotate:false,short:false,gap:0,side:0,extra:0});
+const defaults = {printer:"LOCOR i3200",cutter:"SKYCUT V48",quality:"6",speed4:20,speed6:14,speed8:10,speed:14,
+  ink_mode:"coverage",bottle_ml:1000,bottle_price:4000,ink_extra:10,ink_density:6,density_profile:"6",
+  payroll:true,salary:50000,productive_hours:160,workers:1};
+const init = () => ({...defaults,product:"stickers",item:"",source:"purchase",basis:"piece",cut:true,rotate:false,short:false,gap:0,side:40,extra:80});
 const fmt = v => v == null ? "—" : Number(v).toLocaleString("en-US",{maximumFractionDigits:5});
 
 export function makeStudy(call) {
@@ -24,7 +27,7 @@ export function makeStudy(call) {
         this.busy=true;
         try{
           const s=await call("roll_versions",{key:row.id,revision});
-          this.d={...init(),...s.data.input};
+          this.d={...init(),payroll:false,ink_mode:"manual",quality:"custom",speed:"",printer:"",cutter:"",...s.data.input};
           this.key=revision===row.revision?s.id:null;this.revision=this.key?s.revision:null;
           this.title=s.title;await this.$nextTick();this.r=s.data.report;this.historyMode=true;
         }catch(e){this.error=e.message;}finally{this.busy=false;}
@@ -38,7 +41,12 @@ export function makeStudy(call) {
           this.saved=[v,...this.saved.filter(s=>s.id!==v.id)].slice(0,50);
         }catch(e){this.error=e.message;}finally{this.busy=false;}
       },
-      example(){this.title="";this.key=null;this.revision=null;this.d={...init(),item:this.d.item,qty:18000,width:39,height:48,rotate:true,gap:3,cols:19,rows:14,side:47,extra:75,price:4.50};},
+      rememberSpeed(event){if(this.d.quality!=="custom")this.d["speed"+this.d.quality]=event.target.value;},
+      changeSpeed(){
+        if(this.d.quality!=="custom")this.d.speed=this.d["speed"+this.d.quality];
+      },
+      changeDensity(){if(this.d.density_profile!=="custom")this.d.ink_density=Number(this.d.density_profile);},
+      example(){this.title="";this.key=null;this.revision=null;this.d={...init(),item:this.d.item,qty:18000,width:39,height:48,rotate:true,gap:3,cols:19,rows:14,side:47,extra:75,price:4.50,ink_density:2,density_profile:"2"};},
       async inspect(){
         const file=this.$refs.design.files[0];
         this.file=null;this.error="";
@@ -117,7 +125,43 @@ export function makeStudy(call) {
           </div>
           <h3>توزيع المجموعة</h3>
           <div class="study-fields"><label v-for="(label,key) in geometry" :key="key">{{label}}<input class="input" v-model="d[key]" required type="number" step="any" min="0"></label></div>
+          <div class="study-flags"><span>الهامش الأدنى لكل جانب</span>
+            <button v-for="cm in [3,4,5]" class="cl-btn sm" type="button" @click="d.side=cm*10;d.extra=cm*20">{{cm}} سم</button>
+          </div>
+          <small>مثال 18,000 يحافظ على هوامشه الأصلية. راجع علامات التسجيل قبل اعتماد التوزيع.</small>
           <div class="study-flags"><label><input type="checkbox" v-model="d.rotate"> تدوير 90°</label><label><input type="checkbox" v-model="d.short"> اختصار آخر مجموعة</label><label v-if="d.short"><input type="checkbox" v-model="d.mixed"> السماح بصفوف مدوّرة في الأخيرة</label><label><input type="checkbox" v-model="d.cut"> قص محيطي</label></div>
+          <details open><summary>الجودة والحبر والأجور</summary>
+          <p>السرعات وكثافة الحبر تقديرات أولية. استبدلها بالقياس الفعلي عند توفره.</p>
+          <div class="study-fields">
+            <label>جودة الطباعة<select class="input" v-model="d.quality" @change="changeSpeed">
+              <option value="4">سريعة · 4 Pass</option><option value="6">عادية · 6 Pass</option><option value="8">عالية · 8 Pass</option><option value="custom">أخرى</option>
+            </select></label>
+            <label>السرعة (م²/سا)<input class="input" type="number" min="0.01" step="any" v-model.number="d.speed" @input="rememberSpeed($event)"></label>
+            <label>مصدر الحبر<select class="input" v-model="d.ink_mode"><option value="coverage">تقدير حسب الطبعة</option><option value="rip">استهلاك RIP للطلب</option><option value="manual">تكلفة يدوية للمتر المسحوب</option></select></label>
+            <template v-if="d.ink_mode==='coverage'">
+              <label>كثافة التصميم<select class="input" v-model="d.density_profile" @change="changeDensity"><option value="2">نص خفيف على أبيض</option><option value="6">رسومات متوسطة</option><option value="12">صور أو خلفية كثيفة</option><option value="custom">مخصصة</option></select></label>
+              <label>مجموع الألوان (مل/م² مطبوع)<input class="input" min="0.01" type="number" step="any" v-model="d.ink_density" @input="d.density_profile='custom'" required></label>
+              <label>احتياط الحبر %<input class="input" type="number" min="0" step="any" v-model="d.ink_extra" required></label>
+            </template>
+            <label v-if="d.ink_mode==='rip'">إجمالي الحبر (مل)<input class="input" inputmode="decimal" v-model="d.rip_ml"></label>
+            <template v-if="d.ink_mode!=='manual'">
+              <label>سعة القارورة (مل)<input class="input" type="number" min="1" v-model="d.bottle_ml" required></label>
+              <label>سعر القارورة (دج)<input class="input" type="number" min="0.01" step="any" v-model="d.bottle_price" required></label>
+            </template>
+            <label v-else>الحبر (دج/م² مسحوب)<input class="input" type="number" min="0" step="any" v-model="d.ink"></label>
+          </div>
+          <label><input type="checkbox" v-model="d.payroll"> حساب أجور العاملين من الراتب</label>
+          <div class="study-fields">
+            <template v-if="d.payroll">
+              <label>الراتب لكل عامل (دج/شهر)<input class="input" v-model="d.salary" type="number" min="1" required></label>
+              <label>ساعات إنتاجية للعامل شهريًا<input class="input" v-model="d.productive_hours" type="number" step="any" min="1" required></label>
+              <label>المشاركون في الطلب<select class="input" v-model.number="d.workers"><option :value="1">عامل واحد</option><option :value="2">عاملان</option></select></label>
+            </template>
+            <label v-else>تكلفة الفريق بالساعة<input class="input" type="number" min="0" step="any" v-model="d.labour"></label>
+            <label>ساعات مشاركة الفريق<input class="input" v-model="d.hours" type="number" min="0" step="any"></label>
+          </div>
+          <small v-if="d.payroll && d.productive_hours>0">إجمالي الراتبين {{fmt(d.salary*2)}} دج شهريًا · تكلفة ساعة الفريق المحدد {{fmt(d.salary*d.workers/d.productive_hours)}} دج. أدخل مدة مشاركة الفريق الفعلية ولا تكرر الأجور في المصاريف.</small>
+          </details>
           <details><summary>قيود الماكينات وتكاليف التشغيل</summary>
           <p>اترك المجهول فارغًا. أدخل صفرًا فقط للمصاريف التي لا تنطبق. يشمل زمن القص قراءة العلامات.</p>
           <div class="study-fields"><label>الطابعة<input class="input" v-model="d.printer" maxlength="80" placeholder="LOCOR"></label><label v-if="d.cut">القاطعة<input class="input" v-model="d.cutter" maxlength="80" placeholder="SKYCUT V48"></label></div>
@@ -150,6 +194,8 @@ export function makeStudy(call) {
             <p v-if="r.area>r.available" class="bad">الرصيد لا يكفي لهذه الكمية.</p>
             <p v-else-if="r.active==null || r.length>r.active" class="bad">تحقّق من توفر طول متصل في اللفّة.</p>
             <p>{{r.reference.invoice || (r.source==='manual'?'سعر يدوي':r.source==='stock'?'تقييم المخزن':'لا توجد فاتورة مطابقة')}} · {{r.reference.date || r.read_date}}</p>
+            <p v-if="r.ink_ml!=null">{{d.ink_mode==='rip'?'حبر RIP':'الحبر التقريبي'}} · {{fmt(r.ink_ml)}} مل × {{fmt(r.price_ml)}} دج/مل<template v-if="r.print_area"> · {{fmt(r.print_area)}} م² مساحة القطع</template></p>
+            <p v-if="r.crew_rate">الساعة للعامل {{fmt(r.worker_rate)}} دج · الفريق {{fmt(r.crew_rate)}} دج/سا</p>
             <h3>التكلفة والبيع بالدينار</h3>
             <dl><div v-for="(cost,key) in r.costs" :key="key"><dt>{{names[key]}} {{key==='eyelets'?r.eyelet_count:''}}</dt><dd>{{fmt(cost)}}</dd></div></dl>
             <p v-if="r.missing.length" class="bad">المجموع الجزئي {{fmt(r.partial)}} دج. أكمل {{r.missing.map(k=>names[k]).join('، ')}}.</p>

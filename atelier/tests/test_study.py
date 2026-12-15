@@ -105,3 +105,23 @@ class TestStudy(unittest.TestCase):
 	def test_overhead(self):
 		costs, _, _ = operations(dict(allocate=True, monthly=8000, monthly_hours=160, hours=2, overhead=500), D(5), 3)
 		self.assertEqual(costs["overhead"], 100)
+
+	def test_workshop_example(self):
+		from atelier.study import simulate
+
+		job = dict(qty=18000, cols=19, rows=14, width=39, height=48, rotate=True, gap=3, extra=75, side=47, roll=1060,
+			ink_mode="coverage", bottle_ml=1000, bottle_price=4000, ink_extra=10, ink_density=2, speed=14,
+			payroll=True, workers=2, hours=2, salary=50000, productive_hours=160)
+		result = simulate(job, 10500, 53)
+		self.assertEqual(result["print_area"], 33.696)
+		self.assertEqual(result["ink_ml"], 74.1312)
+		self.assertEqual(result["costs"]["ink"], 296.52)
+		self.assertEqual(result["worker_rate"], 312.5)
+		self.assertEqual(result["crew_rate"], 625)
+		self.assertEqual(result["costs"]["work"], 1250)
+		self.assertEqual(simulate(dict(job, ink_mode="rip", rip_ml=80))["costs"]["ink"], 320)
+		self.assertEqual(simulate(dict(job, workers=1))["costs"]["work"], 625)
+		self.assertIsNone(simulate(dict(job, hours=None))["costs"]["work"])
+		self.assertEqual(simulate(dict(job, side=40, extra=80))["length"], 45.22)
+		with self.assertRaises(ValueError):
+			simulate(dict(job, side=50, extra=100))
