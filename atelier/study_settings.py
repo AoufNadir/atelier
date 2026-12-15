@@ -70,3 +70,20 @@ def test_ai_connection():
 			400:"تحقق من دعم النموذج للاستجابات المنظّمة."}
 		return dict(ok=False,message=msg.get(code,"تعذّر الاتصال. تحقق من الشبكة ثم أعد المحاولة."))
 	return dict(ok=False,message="وصل رد غير متوقع. راجع النموذج المحفوظ.")
+
+
+@frappe.whitelist(methods=["POST"])
+def ai_models():
+	import requests
+
+	config = credentials()
+	if not config.get("key"):
+		return []
+	try:
+		response = requests.get("https://api.openai.com/v1/models", timeout=12, allow_redirects=False,
+			headers={"Authorization": "Bearer " + config["key"]})
+		response.raise_for_status()
+		return sorted({row["id"] for row in response.json()["data"]
+			if re.fullmatch(r"gpt-\d+(?:\.\d+)?o?(?:-(?:mini|nano|astra|sol|pro))?", row["id"])}, reverse=True)
+	except (requests.RequestException, ValueError, KeyError, TypeError):
+		return []

@@ -7042,12 +7042,25 @@ const GuidePage = {
   </div>`,
 };
 const AISettings = {
-  data:()=>({configured:false,model:"",busy:true,message:"",error:""}),
+  data:()=>({configured:false,model:"",models:[],custom:false,savedModel:"",busy:true,message:"",error:""}),
   async mounted(){
-    try{Object.assign(this,await call("ai_status"));}catch(e){this.error=e.message;}finally{this.busy=false;}
+    try{Object.assign(this,await call("ai_status"));await this.refreshModels();}catch(e){this.error=e.message;}finally{this.busy=false;}
   },
   methods:{
+    async refreshModels(){
+      this.savedModel=this.model;
+      this.custom=false;
+      this.models=[];
+      if(!this.configured)return;
+      try{
+        const list=await call("ai_models",{},true);
+        if(Array.isArray(list))this.models=list;
+      }catch{}
+    },
     async testConnection(){
+      if(this.model!==this.savedModel || this.$refs.secret.value){
+        this.error="احفظ التغييرات أولاً لاختبارها.";return;
+      }
       if(this.busy)return;
       this.busy=true;this.error="";this.message="";
       try{
@@ -7064,6 +7077,7 @@ const AISettings = {
       try{
         const result=await call("save_ai_settings",{password:disable?"":field.value,model:this.model,disable:disable?1:0},true);
         Object.assign(this,result);
+        await this.refreshModels();
         this.message=disable?"عُطلت الاستشارة":"حُفظت الإعدادات محليًا. لم يتم اختبار الاتصال.";
       }catch(e){this.error=e.message;}finally{field.value="";this.busy=false;}
     }
@@ -7072,7 +7086,15 @@ const AISettings = {
     <div class="st2-grp"><div class="st2-lbl"><b>مفتاح OpenAI</b><span>يُحفظ مشفّرًا على خادم نسق لهذه الشركة. التحليل المحلي يعمل دون مفتاح.</span></div>
     <div class="st2-fields"><b>{{configured?"مفتاح محفوظ":"الاستشارة غير مفعّلة"}}</b>
       <label class="cl-fgroup">مفتاح API<input ref="secret" class="input" type="password" autocomplete="new-password" spellcheck="false" dir="ltr" :disabled="busy" :placeholder="configured?'اتركه فارغًا للاحتفاظ بالمفتاح':'sk-…'"></label>
-      <label class="cl-fgroup">النموذج<input class="input" dir="ltr" v-model.trim="model" :disabled="busy" maxlength="91"></label>
+      <label class="cl-fgroup">النموذج
+        <select class="input" dir="ltr" :disabled="busy" :value="custom?'manual':model" @change="custom=$event.target.value==='manual'; if(!custom)model=$event.target.value">
+          <option v-if="!models.includes(model)" :value="model">{{model}}</option>
+          <option v-for="id in models" :key="id" :value="id">{{id}}</option>
+          <option value="manual">إدخال اسم آخر يدويًا</option>
+        </select>
+      </label>
+      <input v-if="custom" aria-label="اسم النموذج يدويًا" class="input" dir="ltr" v-model.trim="model" :disabled="busy" maxlength="91">
+      <p v-if="!busy">{{!configured?'تظهر خيارات حسابك بعد حفظ المفتاح.':models.length?'نماذج المحادثة المتاحة لحسابك. اختبر النموذج بعد الحفظ.':'تعذّر تحميل القائمة. يمكنك إدخال الاسم يدويًا.'}}</p>
       <p>بعد الحفظ، اختبر الاتصال بطلب تجريبي قصير دون بيانات عملاء. قد يترتب على الاختبار والاستخدام رسوم.</p>
       <div class="btn-row"><button class="cl-btn primary" type="button" :disabled="busy" @click="save(false)">حفظ الإعدادات</button>
       <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="testConnection">اختبار الاتصال</button>
