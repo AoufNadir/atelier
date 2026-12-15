@@ -30,6 +30,11 @@ def encode(text, services):
 		products.append(m[0])
 		last = m.end()
 	chunks.append(text[last:])
+	for i,name in enumerate(products):
+		if name=="تصميم":
+			level=re.match(r"\s*(بسيط|احترافي)\b",chunks[i+1])
+			if level:
+				products[i]+=" "+level[1]
 	for idx,chunk in enumerate(chunks):
 		sizes = list(SIZE.finditer(chunk))
 		if not sizes:
@@ -46,6 +51,13 @@ def encode(text, services):
 		if i:
 			tokens.append("P"+str(i-1))
 		tokens.append(chunk)
+	for i,name in enumerate(products):
+		if re.search("ملصق|اوتوكولون",name):
+			scope=chunks[i+1]
+			if re.search(r"قص|تقطيع",scope) and not re.search("بدون قص|بلا قص",scope):
+				products[i]+=" مع قص"
+			if "عالية" in scope:
+				products[i]+=" جودة عالية"
 	return " ".join(" ".join(tokens).split()), numbers, products
 
 
@@ -81,7 +93,7 @@ def decode(answer, safe, numbers, products):
 					raise ValueError("unknown reference")
 				used.add(ref)
 		qty = numbers.get(q,"")
-		if not qty and products[i] in ("تصميم","توصيل","livraison","شعار","لوغو"):
+		if not qty and products[i] in ("تصميم","تصميم بسيط","تصميم احترافي","توصيل","livraison","شعار","لوغو"):
 			qty = "1"
 		if not qty.isdigit() or not 0<int(qty)<=1000000:
 			raise ValueError("missing quantity")
@@ -104,6 +116,7 @@ def decode(answer, safe, numbers, products):
 
 
 def normalize_request(text):
+	text = re.sub(r"(?<=\d),(?=\d{1,2}(?!\d))",".",text)
 	text = text.lower().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789."))
 	text = re.sub(r"(?<![\d.,])(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:ألف|الف|آلاف|الاف|k|mille)\b",
 		lambda m: str(int(Decimal(m[1].replace(",", "."))*1000)), text)
@@ -118,6 +131,13 @@ def normalize_request(text):
 	text = re.sub(r"\b(?:الكمية|quantité|quantite|qté|العدد|نحتاج منها|يحتاج منها|ديرلي|حبيت منهم|نحتاج منهم|نحب منهم|حاب منهم)\s*[:=]?\s*(?=\d+\b)","العدد ",text)
 	text = re.sub(r"\b(و?)(?:ديكوب|ديكوباج|ديكوبج|découpe|decoupe)\b",r"\1قص",text)
 	text = re.sub(r"\b[اأ]و?تو?كو?لو?ن\b","اوتوكولون",text)
+	text = re.sub(r"\b(?:création|creation|design|conception)\s+(?:simple|basique)\b","تصميم بسيط",text)
+	text = re.sub(r"\b(?:design|conception)\s+(?:pro|professionnel|professionnelle)\b","تصميم احترافي",text)
+	text = re.sub(r"\b(?:frais de livraison|livraison)\b","توصيل",text)
+	text = re.sub(r"\b(?:cartes? de visite)\b","بطاقة زيارة",text)
+	text = re.sub(r"\b(?:تكلفني|المناول يحسبلي|تجيني|يخرجلي|يكلفني|كلفتني|coût|cout|revient à)\s*ب?\s*(?=\d)","تكلفة ",text)
+	text = re.sub(r"\b(?:par pièce|par unité|chaque|la pièce|للحبة)\b","للقطعة",text)
+	text = re.sub(r"\b(?:ومعاها|ومعاه|وزيدلي|وزيد|بالإضافة إلى)\s+"," + ",text)
 	# Line breaks between specifications and finishing belong to the preceding job.
 	text = re.sub(r"\s*\n\s*(?=(?:يحتاج|العدد|الكمية|المقاس|بمقاس|مقاس|طباعة\s+(?:اوتوكولون|ملصق)|\d+\s*(?:قطعة|حبة)|\d+\s*[*×x]))"," ",text)
 	text = re.sub(r"\s*(?:\+|\n)\s*(?=(?:قص|تقطيع|تغليف)\b)"," ",text)
@@ -191,16 +211,25 @@ def chat(messages,data,config=None):
 		safe, numbers, products = encode(raw,data["services"])
 	except ValueError:
 		return dict(answer="اكتب المقاس بعد اسم كل خدمة مع الوحدة، مثلاً 100 ملصق 4 × 5 سم.",retry=True)
+	if len(products)>1 and re.search(r"[+;؛\n،,]",raw):
+		local = recommend(messages,data)
+		if local.get("total") and len(local.get("items",[]))==len(products) and not local.get("blocked"):
+			return local
 	if len(products)==1:
 		local = recommend(messages,data)
 		if local.get("total"):
 			return local
-	if not products or not numbers or len(products)>10 or len(safe)>480 or re.search(r"بيع|عرض|خصم|ميزانية|تخفيض|[%٪×*]|\d\s*[xX]\s*\d|قص|تركيب|تغليف|[-−]\s*\d", SIZE.sub("",raw.lower())):
+	if re.search("قص|تقطيع",raw) and not any(" مع قص" in p for p in products):
+		return recommend(messages,data)
+	if not products or not numbers or len(products)>10 or len(safe)>480 or re.search(r"بيع|عرض|خصم|ميزانية|تخفيض|[%٪×*]|\d\s*[xX]\s*\d|قص خاص|قص معقد|تركيب|تغليف|[-−]\s*\d", SIZE.sub("",raw.lower())):
 		return recommend(messages,data)
 	usage = {}
 	try:
 		answer = ask(config,safe,usage)
 		canonical = decode(answer,safe,numbers,products)
+		if "مناول" in raw or "خارج" in raw or "externe" in raw:
+			if any("تكلفة" not in part and not re.search("ملصق|تصميم بسيط|تصميم احترافي",part) for part in canonical.split(" + ")):
+				raise ValueError("missing outside charge")
 		if re.search(r"شركة|entreprise",raw):
 			canonical += " شركة"
 		if add:

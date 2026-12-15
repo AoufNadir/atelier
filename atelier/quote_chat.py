@@ -137,6 +137,16 @@ def estimate(lines, data):
 						return dict(ask="cost",answer="المخزون لا يكفي. " + needs_cost)
 					amount += required * D(str(m["rate"]))
 				note = "تقدير من مواد الوصفة فقط، قبل أجور التشغيل."
+		elif re.search(r"تصميم (?:بسيط|احترافي)",full) and not re.search("ملصق|بطاق|خارجي|مناول",full):
+			pro = "تصميم احترافي" in full
+			title = "تصميم احترافي" if pro else "تصميم بسيط"
+			# Provisional one-designer time per distinct artwork, including revisions.
+			hours = D(6 if pro else 2)
+			rate = D(50000)/160
+			pct = D(str(data["overhead"] if data.get("overhead") is not None else 20))
+			amount = (qty*hours*rate*(1+pct/100)*D("1.15")).quantize(D(".01"),rounding=ROUND_CEILING)
+			estimated = True
+			note = "تقدير وقت التصميم والمراجعة."
 		elif re.search("ملصق|ستيكر|اوتوكولون|أوتوكولون|autocollant|sticker|étiquette|لاصقات", full):
 			if not width or not height:
 				return dict(answer="المقاس بالمليمتر أم بالسنتيمتر؟" if pending else "ما مقاس الملصق؟ مثلاً 4 × 5 سم.")

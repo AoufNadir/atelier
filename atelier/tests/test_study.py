@@ -382,3 +382,22 @@ class TestStudy(unittest.TestCase):
 			r=chat(["ملصق العرض 39 مم والطول 48 مم ديكوب عدد 18000"],d,dict(model="mock"))
 			self.assertEqual(r["qty"],18000)
 			self.assertEqual(r["model"],"mock")
+
+	def test_four_service_languages(self):
+		from unittest.mock import patch
+		from atelier.quote_economy import chat
+		d=dict(margins={"Individual":40},services=[],materials=[
+			dict(item_name="AUTO-ADHÉSIF 1.06*50M",stock_uom="م²",available=52.5,rate=198)
+		]+[dict(item_name="encre",stock_uom="قارورة",rate=4000) for _ in range(4)])
+		samples=["3000 ملصق 39×48 مم مع قص + تصميم بسيط + 500 بطاقة زيارة عند المناول تكلفة 6000 + توصيل تكلفة 500","3k stickers 3,9 x 4,8 cm avec découpe ; conception simple ; 500 cartes de visite coût 6000 DA ; livraison coût 500 DA","الزبون حاب ٣ آلاف ستيكرات ٣٩ في ٤٨ مم بالديكوب ومعاها تصميم بسيط وزيدلي ٥٠٠ بطاقة زيارة تجيني ٦٠٠٠ دج وزيد توصيل يكلفني ٥٠٠ دج","نحتاج 3000 ملصق 39*48 مم ديكوب، تصميم بسيط، 500 بطاقة زيارة عند المناول تكلفني 6000 دج، توصيل يكلفني 500 دج"]
+		with patch("requests.post") as post:
+			results=[chat([s],d,dict(model="mock")) for s in samples]
+			self.assertEqual(len({r["total"] for r in results}),1)
+			for r in results:
+				self.assertEqual([i["qty"] for i in r["items"]],[3000,1,500,1])
+				self.assertIn("مع القص",r["items"][0]["title"])
+				self.assertTrue(r["estimated"])
+				self.assertFalse(r["blocked"])
+			post.assert_not_called()
+			self.assertNotIn("total",chat(["تصميم بسيط + 500 بطاقة زيارة خارج الورشة"],d))
+			self.assertGreater(chat(["تصميم احترافي"],d)["total"],chat(["تصميم بسيط"],d)["total"])
