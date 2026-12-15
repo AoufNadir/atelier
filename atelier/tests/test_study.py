@@ -99,3 +99,7 @@ class TestStudy(unittest.TestCase):
 		self.assertIsNone(variance(plan, None, None))
 		report = variance(plan, 52, 10400)
 		self.assertEqual((report["delta"], report["percent"], report["cost_delta"]), (2, 4, 400))
+
+	def test_overhead(self):
+		costs, _, _ = operations(dict(allocate=True, monthly=8000, monthly_hours=160, hours=2, overhead=500), D(5), 3)
+		self.assertEqual(costs["overhead"], 100)

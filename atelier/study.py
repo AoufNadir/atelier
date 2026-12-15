@@ -33,7 +33,13 @@ def operations(data, area, groups, cut=True):
 	cut_hours = minutes * groups / 60 if minutes is not None else None
 	setup = rate("setup")
 	labour = rate("labour")
-	indirect = rate("overhead")
+	if data.get("allocate") is True:
+		monthly = rate("monthly")
+		capacity = number(data, "monthly_hours", optional=True)
+		hours = rate("hours")
+		indirect = monthly * hours / capacity if monthly is not None and capacity and hours is not None else None
+	else:
+		indirect = rate("overhead")
 	return {
 		"ink": product(area, rate("ink")),
 		"print": product(print_hours, rate("printer_hour")),

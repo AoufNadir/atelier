@@ -6,7 +6,9 @@ Cost Estimate, so a calculation turned into an order shows the same cost on the 
 Suggested price = unit cost / (1 - margin), margin taken on the selling price.
 """
 
+import base64
 import json
+import zlib
 import re
 import uuid
 
@@ -53,13 +55,41 @@ def _versioned(row, previous):
 	return {**row, "revision": last["revision"] + 1, "history": [last, *previous.get("history", [])[:8]]}
 
 
-def _locked_calcs():
-	# The default row is replaced on each write and may not exist on first save.
-	# Lock a stable site-local row before reading the latest committed collection.
+def _archive_parent(key):
+	return "atelier:archive:" + key
+
+
+def _archive_rows(key, lock=False):
+	# Fetch every part in one consistent read. Only the legacy calculator used a global key.
+	suffix = " for update" if lock else ""
+	parts = frappe.db.sql("select defkey, defvalue from tabDefaultValue where parent=%s order by defkey" + suffix,
+		(_archive_parent(key),))
+	if not parts:
+		if key != SAVED_KEY:
+			return []
+		old = frappe.db.sql("select defvalue from tabDefaultValue where parent='__default' and defkey=%s" + suffix, (key,))
+		return json.loads(old[0][0]) if old else []
+	raw = base64.b64decode("".join(value for _, value in parts), validate=True)
+	return json.loads(zlib.decompress(raw))
+
+
+def _store_archive(key, rows):
+	raw = json.dumps(rows, ensure_ascii=False, separators=(",", ":" )).encode()
+	encoded = base64.b64encode(zlib.compress(raw)).decode("ascii")
+	parent = _archive_parent(key)
+	old = {k for k, in frappe.db.sql("select defkey from tabDefaultValue where parent=%s for update", (parent,))}
+	for index in range(0, len(encoded), 48000):
+		part = f"part{index:010d}"
+		frappe.db.set_default(part, encoded[index:index+48000], parent=parent)
+		old.discard(part)
+	for part in old:
+		frappe.db.set_default(part, None, parent=parent)
+
+
+def _locked_calcs(key=SAVED_KEY):
+	# This row exists even when two operators save for the first time.
 	frappe.db.sql("select name from tabDocType where name='Cost Estimate' for update")
-	rows = frappe.db.sql("""select defvalue from tabDefaultValue
-		where parent='__default' and defkey=%s for update""", (SAVED_KEY,))
-	return json.loads(rows[0][0]) if rows else []
+	return _archive_rows(key, lock=True)
 
 
 def _check_revision(saved, key, revision):
@@ -71,8 +101,8 @@ def _check_revision(saved, key, revision):
 
 def _saved():
 	try:
-		return json.loads(frappe.db.get_default(SAVED_KEY) or "[]")
-	except ValueError:
+		return _archive_rows(SAVED_KEY)
+	except (ValueError, zlib.error):
 		frappe.throw(_("تعذرت قراءة الحسابات المحفوظة. راجع البيانات قبل الحفظ."))
 
 
@@ -184,7 +214,7 @@ def save_calc(data, id=None, revision=None):
 		"by": frappe.utils.get_fullname(frappe.session.user), "data": calc}
 	row = _versioned(row, previous)
 	rows = ([row] + rows)[:50]
-	frappe.db.set_default(SAVED_KEY, json.dumps(rows, ensure_ascii=False))
+	_store_archive(SAVED_KEY, rows)
 	return {**_listed(row), "data": calc}
 
 
@@ -204,7 +234,7 @@ def delete_calc(id, revision=None):
 	_manager()
 	saved = _locked_calcs()
 	_check_revision(saved, id, revision)
-	frappe.db.set_default(SAVED_KEY, json.dumps([c for c in saved if c["id"] != id], ensure_ascii=False))
+	_store_archive(SAVED_KEY, [c for c in saved if c["id"] != id])
 	return True
 
 
@@ -379,7 +409,6 @@ def study_text(text, online=0):
 @frappe.whitelist(methods=["POST"])
 def study_dimensions(content, dpi=None):
 	_manager()
-	import base64
 	from atelier.study_files import dimensions
 
 	try:
@@ -388,3 +417,49 @@ def study_dimensions(content, dpi=None):
 		return dimensions(base64.b64decode(content, validate=True), dpi)
 	except Exception:
 		frappe.throw(_("تعذرت قراءة المقاس. تحقّق من الملف وأبعاده ودقة الطباعة."))
+
+
+def _study_key():
+	import hashlib
+
+	company = api._company()
+	if not company:
+		frappe.throw(_("حدّد الشركة"))
+	return "atelier_study_" + hashlib.sha256(company.encode()).hexdigest()[:24]
+
+
+@frappe.whitelist()
+def roll_versions(key=None, revision=None):
+	_manager()
+	rows = _archive_rows(_study_key())
+	if not key:
+		return [_listed(r) for r in rows]
+	for row in rows:
+		if row["id"] == key:
+			for v in [row, *row.get("history", [])]:
+				if str(v["revision"]) == str(revision):
+					return {**_summary(v), "data": v["data"]}
+	frappe.throw(_("الإصدار غير موجود"))
+
+
+@frappe.whitelist(methods=["POST"])
+def save_roll_version(data, title, key=None, revision=None):
+	_manager()
+	if not isinstance(title, str) or not title.strip() or len(title) > 120:
+		frappe.throw(_("أدخل اسم الدراسة"))
+	d = frappe.parse_json(data)
+	if not isinstance(d, dict) or len(json.dumps(d)) > 5000:
+		frappe.throw(_("راجع بيانات الدراسة"))
+	fields = set(("item source manual product qty width height cols rows gap extra side rotate short cut "
+		"printer_width cutter_width max_feed speed printer_hour cutter_hour cut_minutes ink setup hours labour "
+		"overhead allocate monthly monthly_hours price basis target order laminate film eyelets eyelet_rate printer cutter").split())
+	d = {k: v for k, v in d.items() if k in fields and isinstance(v, (str, int, float, bool))}
+	report = study_roll(d)
+	name = _study_key()
+	rows = _locked_calcs(name)
+	previous = _check_revision(rows, key, revision) if key else None
+	record = _versioned({"id": key or uuid.uuid4().hex, "title": title.strip(), "at":str(now_datetime())[:16],
+		"by": frappe.utils.get_fullname(frappe.session.user), "data": {"input": d, "report": report}}, previous)
+	rows = [record] + [row for row in rows if row["id"] != key]
+	_store_archive(name, rows[:50])
+	return {**_listed(record), "report": report}

@@ -71,6 +71,7 @@ class TestStockCost(unittest.TestCase):
 				patch.object(calculator, "_manager"),
 				patch.object(calculator, "_clean", return_value=calc),
 				patch.object(calculator, "_locked_calcs", return_value=[]),
+				patch.object(calculator, "_store_archive"),
 				patch.object(calculator, "now_datetime", return_value="2026-01-01"),
 				patch.object(api, "_company", return_value="A"),
 				patch.object(frappe, "session", Mock()),
@@ -166,3 +167,49 @@ class TestStockCost(unittest.TestCase):
 					result = _rows(rows, n, 1)
 					best = min(max(0, (n-k*b+a-1)//a)*8 + k*12 for k in range(n+1))
 					self.assertEqual(sum((r["height_mm"]+1)*k for r, k in result), best)
+
+	def test_large_archive(self):
+		import random
+		from atelier import calculator as calc
+
+		parts = {}
+		def store(key, value, parent):
+			if value is None:
+				parts.pop(key)
+			else:
+				parts[key] = value
+		def query(sql, args):
+			if "defkey, defvalue" in sql:
+				return sorted(parts.items())
+			return [(k,) for k in parts]
+		with patch.object(frappe, "db", Mock(sql=query, set_default=store)):
+			rows = [{"title":"دراسة", "data":random.Random(1).randbytes(150000).hex()}]
+			calc._store_archive("test", rows)
+			self.assertGreater(len(parts), 2)
+			self.assertLessEqual(max(map(len, parts.values())), 48000)
+			self.assertEqual(calc._archive_rows("test"), rows)
+			calc._store_archive("test", [])
+			self.assertEqual(len(parts), 1)
+			self.assertEqual(calc._archive_rows("test"), [])
+
+	def test_study_snapshot_roundtrip(self):
+		from atelier import calculator as calc
+
+		archive = {}
+		with (
+			patch.object(calc, "_manager"),
+			patch.object(calc, "_study_key", return_value="A"),
+			patch.object(calc, "_locked_calcs", side_effect=lambda key: archive.get(key, [])),
+			patch.object(calc, "_archive_rows", side_effect=lambda key: archive[key]),
+			patch.object(calc, "_store_archive", side_effect=lambda key, rows: archive.update({key:rows})),
+			patch.object(calc, "now_datetime", return_value="2026-12-15"),
+			patch.object(calc, "study_roll", side_effect=lambda d: {"sales": d["qty"]*3}),
+			patch.object(frappe, "parse_json", side_effect=lambda x:x),
+			patch.object(frappe, "session", Mock()),
+			patch.object(frappe.utils, "get_fullname", return_value="test"),
+		):
+			first = calc.save_roll_version({"qty":10, "report":{"sales":1}}, "A")
+			calc.save_roll_version({"qty":20}, "B", first["id"], 1)
+			self.assertEqual(calc.roll_versions()[0]["revision"], 2)
+			self.assertEqual(calc.roll_versions(first["id"], 1)["data"]["report"]["sales"], 30)
+			self.assertEqual(calc.roll_versions(first["id"], 2)["data"]["report"]["sales"], 60)

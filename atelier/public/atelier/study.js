@@ -8,7 +8,7 @@ const fmt = v => v == null ? "—" : Number(v).toLocaleString("en-US",{maximumFr
 export function makeStudy(call) {
   return {
     props:["materials","canOffer"], emits:["transfer"],
-    data:()=>({file:null,dpi:"",text:"",parsed:null,d:init(), r:null, busy:false, error:"", geometry,limits,operation,names}),
+    data:()=>({title:"",saved:[],key:null,revision:null,historyMode:false,file:null,dpi:"",text:"",parsed:null,d:init(), r:null, busy:false, error:"", geometry,limits,operation,names}),
     computed:{
       rolls(){return this.materials.filter(m=>["م²","m²","m2","sq m"].includes(m.stock_uom));},
       cells(){return this.r && this.r.size<=1200 ? this.r.size : 0;}
@@ -16,7 +16,28 @@ export function makeStudy(call) {
     watch:{d:{deep:true,handler(){this.r=null;this.error="";}}},
     methods:{
       fmt,
-      example(){this.d={...init(),item:this.d.item,qty:18000,width:39,height:48,rotate:true,gap:3,cols:19,rows:14,side:47,extra:75,price:4.50};},
+      async versions(){
+        try{this.saved=await call("roll_versions");}catch(e){this.error=e.message;}
+      },
+      async restore(row,revision){
+        this.busy=true;
+        try{
+          const s=await call("roll_versions",{key:row.id,revision});
+          this.d={...init(),...s.data.input};
+          this.key=revision===row.revision?s.id:null;this.revision=this.key?s.revision:null;
+          this.title=s.title;await this.$nextTick();this.r=s.data.report;this.historyMode=true;
+        }catch(e){this.error=e.message;}finally{this.busy=false;}
+      },
+      async save(){
+        if(!this.r || this.busy)return;
+        this.busy=true;this.error="";
+        try{
+          const v=await call("save_roll_version",{title:this.title,key:this.key,revision:this.revision,data:JSON.stringify(this.d)},true);
+          this.key=v.id;this.revision=v.revision;this.r=v.report;
+          this.saved=[v,...this.saved.filter(s=>s.id!==v.id)].slice(0,50);
+        }catch(e){this.error=e.message;}finally{this.busy=false;}
+      },
+      example(){this.title="";this.key=null;this.revision=null;this.d={...init(),item:this.d.item,qty:18000,width:39,height:48,rotate:true,gap:3,cols:19,rows:14,side:47,extra:75,price:4.50};},
       async inspect(){
         const file=this.$refs.design.files[0];
         this.file=null;this.error="";
@@ -36,16 +57,24 @@ export function makeStudy(call) {
       async run(){
         if(this.busy)return;
         const data=JSON.stringify(this.d);
-        this.busy=true;this.r=null;this.error="";
+        this.busy=true;this.historyMode=false;this.r=null;this.error="";
         try{const r=await call("study_roll",{data},true);if(data===JSON.stringify(this.d))this.r=r;}
         catch(e){this.error=e.message;}finally{this.busy=false;}
       }
     },
     template:`
     <section class="study-panel mn-card" dir="rtl">
-      <header><h2>دراسة الرولو · Étude &amp; Chiffrage</h2><button class="cl-btn" type="button" @click="example">تحميل مثال 18,000 ملصق</button></header>
+      <header><h2>دراسة الرولو · Étude &amp; Chiffrage</h2><button class="cl-btn" type="button" :disabled="busy" @click="example">تحميل مثال 18,000 ملصق</button></header>
+      <details @toggle="$event.target.open && versions()"><summary>الدراسات المحفوظة · آخر 50 دراسة و10 إصدارات لكل دراسة</summary>
+        <p>فتح إصدار أقدم يتيح حفظه كدراسة مستقلة. أعد الحساب لتحديث الأسعار والرصيد.</p>
+        <p v-if="!saved.length">لا توجد دراسات محفوظة.</p>
+        <div v-for="s in saved" :key="s.id">
+          <button type="button" class="cl-btn" :disabled="busy" @click="restore(s,s.revision)">{{s.title}} · الإصدار {{s.revision}} · {{s.at}}</button>
+          <button class="cl-link" type="button" v-for="v in s.versions" :key="v.revision" :disabled="busy" @click="restore(s,v.revision)">نسخة {{v.revision}} · {{v.at}}</button>
+        </div>
+      </details>
       <div class="study-layout">
-        <form @submit.prevent="run">
+        <form @submit.prevent="run"><fieldset :disabled="busy" style="padding:0;border:0;min-width:0;margin:0">
           <details><summary>استخراج المقاس والكمية من نص الطلب</summary>
             <textarea class="input" maxlength="1500" v-model="text" @input="parsed=null" placeholder="طبعلي 18000 ملصق 39 على 48 مم وقص" aria-label="طلب الطباعة"></textarea>
             <button class="cl-btn" type="button" :disabled="busy || !text.trim()" @click="parse()">تحليل محلي</button>
@@ -90,7 +119,10 @@ export function makeStudy(call) {
           <div class="study-flags"><label><input type="checkbox" v-model="d.rotate"> تدوير 90°</label><label><input type="checkbox" v-model="d.short"> اختصار آخر مجموعة</label><label><input type="checkbox" v-model="d.cut"> قص محيطي</label></div>
           <details><summary>قيود الماكينات وتكاليف التشغيل</summary>
           <p>اترك المجهول فارغًا. أدخل صفرًا فقط للمصاريف التي لا تنطبق. يشمل زمن القص قراءة العلامات.</p>
-          <div class="study-fields"><label v-for="(label,key) in {...limits,...operation}" :key="key" v-show="d.cut || !['cut_minutes','cutter_hour','cutter_width'].includes(key)">{{label}}<input class="input" v-model="d[key]" type="number" step="any" min="0"></label></div></details>
+          <div class="study-fields"><label>الطابعة<input class="input" v-model="d.printer" maxlength="80" placeholder="LOCOR"></label><label v-if="d.cut">القاطعة<input class="input" v-model="d.cutter" maxlength="80" placeholder="SKYCUT V48"></label></div>
+          <label><input type="checkbox" v-model="d.allocate"> توزيع المصاريف حسب ساعات العمل</label>
+          <div v-if="d.allocate" class="study-fields"><label>المصاريف الشهرية (دج)<input class="input" inputmode="decimal" v-model="d.monthly"></label><label>ساعات العمل الشهرية<input class="input" inputmode="decimal" v-model="d.monthly_hours"></label></div>
+          <div class="study-fields"><label v-for="(label,key) in {...limits,...operation}" :key="key" v-show="(!d.allocate || key!=='overhead') && (d.cut || !['cut_minutes','cutter_hour','cutter_width'].includes(key))">{{label}}<input class="input" v-model="d[key]" type="number" step="any" min="0"></label></div></details>
           <div class="study-fields"><label>أساس البيع<select class="input" v-model="d.basis"><option value="piece">القطعة المطلوبة</option><option value="area">المتر المربع المسحوب</option></select></label>
           <label>سعر البيع (دج)<input class="input" v-model="d.price" inputmode="decimal"></label>
           <label>هامش مستهدف %<input class="input" v-model="d.target" type="number" min="0" max="99.99" step="any"></label></div>
@@ -100,11 +132,12 @@ export function makeStudy(call) {
           </details>
           <button class="cl-btn primary" :disabled="busy">{{busy?'جارٍ الحساب…':'احسب الدراسة'}}</button>
           <p v-if="error" class="alert error" role="alert">{{error}}</p>
-        </form>
+        </fieldset></form>
         <aside aria-live="polite">
           <h3>معاينة مجموعة واحدة</h3>
           <p>محاكاة بلا حجز أو صرف. تحقّق من هوامش الطابعة وعلامات الكاميرا قبل الإنتاج.</p>
           <template v-if="r">
+            <p v-if="historyMode" class="bad">نسخة تاريخية · الأسعار والرصيد عند الحفظ. أعد الحساب قبل إعداد العرض.</p>
             <svg v-if="cells" :viewBox="'0 0 '+r.roll+' '+r.pitch" aria-label="توزيع المستطيلات النظري">
               <rect v-for="n in cells" :key="n" :x="r.side_mm+((n-1)%d.cols)*(Number(d.rotate?d.height:d.width)+Number(d.gap))" :y="Number(d.extra)/2+Math.floor((n-1)/d.cols)*(Number(d.rotate?d.width:d.height)+Number(d.gap))" :width="d.rotate?d.height:d.width" :height="d.rotate?d.width:d.height" fill="#267aa3"/>
             </svg>
@@ -124,7 +157,12 @@ export function makeStudy(call) {
               <dl v-if="r.actual"><div v-for="(label,key) in {area:'المصروف (م²)',delta:'الفعلي ناقص التقدير (م²)',percent:'الفرق %',value:'قيمة الصرف (دج)',cost_delta:'فرق تكلفة الخامة (دج)'}" :key="key"><dt>{{label}}</dt><dd>{{fmt(r.actual[key])}}</dd></div></dl>
               <p v-else>لا توجد بيانات صرف إنتاج لهذه الخامة.</p>
             </template>
-            <template v-if="canOffer && r.sales && !r.missing.length">
+            <div v-if="!historyMode">
+              <label>اسم الدراسة<input class="input" maxlength="120" v-model="title" :disabled="busy"></label>
+              <button type="button" class="cl-btn" @click="save" :disabled="!title.trim() || busy">حفظ إصدار بالأسعار الحالية</button>
+              <span v-if="revision">الإصدار المحفوظ {{revision}}</span>
+            </div>
+            <template v-if="!busy && !historyMode && canOffer && r.sales && !r.missing.length">
               <p>راجع العميل والسعر ثم احفظ العرض. تُنقل التكلفة الإجمالية دون حجز الخامة. عند البيع بالمساحة تُعرض الكمية كدفعة واحدة.</p>
               <button type="button" class="cl-btn primary" @click="$emit('transfer',{d,r})">مراجعة مسودة عرض السعر</button>
             </template>
