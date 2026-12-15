@@ -80,3 +80,29 @@ class TestStockCost(unittest.TestCase):
 				lines = calculator.save_calc({})["data"]["lines"]
 				self.assertEqual(lines[0]["matched_purchase"]["line"], "L")
 				self.assertNotIn("matched_purchase", lines[1])
+
+	def test_revision_history(self):
+		from atelier import calculator as calc
+
+		old = dict(id="a", title="old", by="tester", at="today", data={"qty": 1})
+		row = old
+		for qty in range(2, 13):
+			row = calc._versioned(dict(old, data={"qty": qty}), row)
+		self.assertEqual(row["revision"], 12)
+		self.assertEqual(len(row["history"]), 9)
+		self.assertNotIn("data", calc._listed(row)["versions"][0])
+		self.assertNotIn("history", row["history"][0])
+		with patch.object(calc, "_manager"), patch.object(calc, "_saved", return_value=[row]):
+			self.assertEqual(calc.get_calc("a")["data"]["qty"], 12)
+			self.assertEqual(calc.get_calc("a", "3")["data"]["qty"], 3)
+			with patch.object(frappe, "throw", side_effect=ValueError), patch.object(calc, "_", str):
+				with self.assertRaises(ValueError):
+					calc.get_calc("a", "2")
+
+	def test_legacy_revision(self):
+		from atelier import calculator as calc
+
+		old = dict(id="a", title="old", by="tester", at="today", data={"qty": 1})
+		new = calc._versioned(dict(old, data={"qty": 2}), old)
+		self.assertEqual(new["history"], [dict(old, revision=1)])
+		self.assertNotIn("revision", old)

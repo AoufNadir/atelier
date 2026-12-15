@@ -38,11 +38,26 @@ def margins():
 	return m
 
 
+def _summary(row):
+	return {**{k: row[k] for k in ("id", "title", "at", "by")}, "revision": row.get("revision", 1)}
+
+
+def _listed(row):
+	return {**_summary(row), "versions": [_summary(v) for v in row.get("history", [])]}
+
+
+def _versioned(row, previous):
+	if not previous:
+		return {**row, "revision": 1, "history": []}
+	last = {**_summary(previous), "data": previous["data"]}
+	return {**row, "revision": last["revision"] + 1, "history": [last, *previous.get("history", [])[:8]]}
+
+
 def _saved():
 	try:
 		return json.loads(frappe.db.get_default(SAVED_KEY) or "[]")
 	except ValueError:
-		return []
+		frappe.throw(_("تعذرت قراءة الحسابات المحفوظة. راجع البيانات قبل الحفظ."))
 
 
 @frappe.whitelist()
@@ -66,7 +81,7 @@ def calc_data():
 	return {
 		"services": services, "materials": materials,
 		"cost_types": [{"value": t["value"], "label": t["label"], "material": 1 if t["value"] in mat else 0} for t in types],
-		"margins": margins(), "saved": [{k: c[k] for k in ("id", "title", "at", "by")} for c in _saved()],
+		"margins": margins(), "saved": [_listed(c) for c in _saved()],
 		"can_price": api._can("Item Price", "write"),
 	}
 
@@ -123,20 +138,27 @@ def save_calc(data, id=None):
 		price = _purchase_cost({"input": line["montage"]["input"], "consumed_m2": line["qty"]}, api._company())
 		if price and price["date"] == line["purchase_date"] and price["rate"] == line["rate"]:
 			line["matched_purchase"] = price["source"]
-	rows = [c for c in _saved() if c["id"] != id]
+	saved = _saved()
+	previous = next((c for c in saved if c["id"] == id), None)
+	if id and not previous:
+		frappe.throw(_("الحساب غير موجود"))
+	rows = [c for c in saved if c["id"] != id]
 	row = {"id": id or uuid.uuid4().hex[:10], "title": calc["title"], "at": str(now_datetime())[:16],
 		"by": frappe.utils.get_fullname(frappe.session.user), "data": calc}
+	row = _versioned(row, previous)
 	rows = ([row] + rows)[:50]
 	frappe.db.set_default(SAVED_KEY, json.dumps(rows, ensure_ascii=False))
-	return row
+	return {**_listed(row), "data": calc}
 
 
 @frappe.whitelist()
-def get_calc(id):
+def get_calc(id, revision=None):
 	_manager()
 	for c in _saved():
 		if c["id"] == id:
-			return c
+			for version in [c, *c.get("history", [])]:
+				if revision is None or str(version.get("revision", 1)) == str(revision):
+					return {**_summary(version), "data": version["data"]}
 	frappe.throw(_("الحساب غير موجود"))
 
 

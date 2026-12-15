@@ -8555,10 +8555,10 @@ const CalcPage = {
     const save = () => run("save", async () => {
       if (!c.value.title) c.value.title = svc.value?.item_name || "";
       const r = await call("save_calc", { data: payload(), id: c.value.id }, true);
-      c.value.id = r.id; s.data.saved = [r, ...s.data.saved.filter((x) => x.id !== r.id)];
+      c.value.id = r.id; s.data.saved = [r, ...s.data.saved.filter((x) => x.id !== r.id)].slice(0, 50);
     }, "حُفظ الحساب");
-    const open = (x) => run("open", async () => { const r = await call("get_calc", { id: x.id }); c.value = { ...blank(), ...r.data, id: r.id, margins: { ...r.data.margins } }; list.value = false; });
-    const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟\nيُحذف هذا الحساب المحفوظ فقط، ولا يمس أي طلب.`))) run("drop", async () => { await call("delete_calc", { id: x.id }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); }); };
+    const open = (x, revision) => run("open", async () => { const r = await call("get_calc", { id: x.id, revision }); c.value = { ...blank(), ...r.data, id: revision ? null : r.id, margins: { ...r.data.margins } }; list.value = false; });
+    const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟\nيُحذف الحساب وجميع إصداراته المحفوظة، ولا يمس أي طلب.`))) run("drop", async () => { await call("delete_calc", { id: x.id }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); }); };
     const fresh = () => { c.value = blank(); err.value = null; };
     // order / devis
     const sheet = ref(null), customers = ref([]);
@@ -8599,8 +8599,11 @@ const CalcPage = {
     <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الحاسبة…</div>
     <div v-if="err" class="alert error" role="alert">{{ err }}</div>
     <section v-if="list && s.data" class="mn-card calc-saved" id="calc-saved" aria-labelledby="calc-saved-title">
-      <div class="operations-panel-head"><h2 id="calc-saved-title">الحسابات المحفوظة</h2><span class="muted">{{ s.data.saved.length }} حساب</span></div>
-      <div v-for="x in s.data.saved" :key="x.id" class="cl-line"><div style="flex:1;min-width:0"><a href="#" class="cl-line-t ellipsis" style="display:block" @click.prevent="open(x)">{{ x.title }}</a><span class="muted">{{ x.at }} · {{ x.by }}</span></div>
+      <div class="operations-panel-head"><h2 id="calc-saved-title">الحسابات المحفوظة</h2><span class="muted">{{ s.data.saved.length }} حساب · آخر 10 إصدارات لكل حساب</span></div>
+      <div v-for="x in s.data.saved" :key="x.id" class="cl-line"><div style="flex:1;min-width:0"><a href="#" class="cl-line-t ellipsis" style="display:block" @click.prevent="open(x)">{{ x.title }}</a><span class="muted">الإصدار {{ x.revision || 1 }} · {{ x.at }} · {{ x.by }}</span>
+        <details v-if="x.versions?.length"><summary>الإصدارات السابقة</summary>
+          <div v-for="v in x.versions" :key="v.revision"><button type="button" class="cl-btn sm ghost" @click="open(x, v.revision)">فتح نسخة من الإصدار {{ v.revision }}</button> {{ v.at }} · {{ v.by }}</div>
+        </details></div>
         <button type="button" class="cl-btn sm ghost" :aria-label="'حذف ' + x.title" @click="drop(x)"><Icon name="x" :size="14"/></button></div>
       <p v-if="!s.data.saved.length" class="mn-empty">لا حسابات محفوظة بعد.</p></section>
     <div v-if="s.data" class="calc-body">
