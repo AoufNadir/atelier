@@ -1,5 +1,7 @@
+const {BlockExport,marks}=await import(`./skycut.js${new URL(import.meta.url).search}`);
 export function makeQuoteChat(api, draft, back, canOrder) {
   return {
+    components:{BlockExport},
     props:{workshop:Boolean,embedded:Boolean},
     emits:["open","apply","close"],
     data:()=>({machine:{mode:"auto",limit:0,printer:""},turns:[],applied:null,input:"",busy:false,configured:false,online:false,model:"",error:"",canOrder}),
@@ -13,7 +15,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
       this.$refs.box?.focus();
     },
     methods:{
-      draft,back,
+      marks,draft,back,
       transfer(r){
         if(!this.embedded)return draft(r);
         if(this.applied===r)return;
@@ -128,11 +130,12 @@ export function makeQuoteChat(api, draft, back, canOrder) {
                           </table>
                         </div>
                         <p>الفاصل 3 مم · هامش جانبي 40 مم على الأقل · 40 مم قبل كل مجموعة وبعدها · حد الطباعة {{(o.limit||660)-80}} مم.</p>
-                        <small v-if="o.limit">المرجع الطويل للمقارنة فقط عند تجاوز الحد. حدّ التغذية المفترض للقاطعة 1350 مم وعرض القص بالكاميرا 1200 مم. الوقت يشمل نصف ساعة تجهيز والطباعة والقص بالتتابع. تُضاف 5 دقائق لكل تبديل أو تعديل للأخيرة. الرسوم لا تتضمن علامات التسجيل.</small>
+                        <small v-if="o.limit">المرجع الطويل للمقارنة فقط عند تجاوز الحد. حدّ التغذية المفترض للقاطعة 1350 مم وعرض القص بالكاميرا 1200 مم. الوقت يشمل نصف ساعة تجهيز والطباعة والقص بالتتابع. تُضاف 5 دقائق لكل تبديل أو تعديل للأخيرة. العلامات المعروضة تجريبية.</small>
                         <section v-for="(g,k) in p.patterns" :key="k">
                           <b>{{g.mode}} · {{g.count}} × {{g.size}} موضع · طول المجموعة {{g.pitch}} مم</b>
                           <svg class="qc-plan" :viewBox="'0 0 '+p.roll+' '+g.pitch" role="img" aria-label="توزيع القطع في المجموعة">
                             <rect :width="p.roll" :height="g.pitch" fill="#dbe9ef"/>
+                            <polygon v-if="o.limit" v-for="pts in marks(p.roll,g.pitch)" :points="pts.join(' ')" fill="black"/>
                             <g v-for="(b,z) in g.blocks" :key="z" :transform="'translate('+b.x+' '+b.y+')'">
                               <defs><pattern :id="['tiles',i,j,o.token,k,z].join('-')" patternUnits="userSpaceOnUse" :width="b.w+3" :height="b.h+3">
                                 <rect :width="b.w" :height="b.h" :fill="b.w>b.h?'#08688a':'#08765d'"/>
@@ -140,6 +143,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
                               <rect :width="b.across" :height="b.along" :fill="'url(#'+['tiles',i,j,o.token,k,z].join('-')+')'"/>
                             </g>
                           </svg>
+                          <BlockExport v-if="o.limit" :plan="p" :group="g" :qty="row.qty" :index="k"/>
                           <details><summary>تفاصيل المناطق · {{g.blocks.length}}</summary>
                             <div v-for="(b,z) in g.blocks">{{z+1}}. {{b.cols}} عمود × {{b.rows}} صف · <bdi>{{b.w}} × {{b.h}}</bdi> مم · من اليسار {{num(b.x)}} ومن الأعلى {{num(b.y)}} مم</div>
                           </details>
