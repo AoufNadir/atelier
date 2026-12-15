@@ -7,7 +7,7 @@ const fmt = v => v == null ? "—" : Number(v).toLocaleString("en-US",{maximumFr
 
 export function makeStudy(call) {
   return {
-    props:["materials"], emits:["transfer"],
+    props:["materials","canOffer"], emits:["transfer"],
     data:()=>({d:init(), r:null, busy:false, error:"", geometry,limits,operation,names}),
     computed:{
       rolls(){return this.materials.filter(m=>["م²","m²","m2","sq m"].includes(m.stock_uom));},
@@ -66,6 +66,10 @@ export function makeStudy(call) {
             <dl><div v-for="(label,key) in names" :key="key"><dt>{{label}}</dt><dd>{{fmt(r.costs[key])}}</dd></div></dl>
             <p v-if="r.missing.length" class="bad">المجموع الجزئي {{fmt(r.partial)}} دج. أكمل {{r.missing.map(k=>names[k]).join('، ')}}.</p>
             <dl><div v-for="(label,key) in {total:'التكلفة الكاملة',sales:'المبيعات',profit:'الربح التقديري',margin:'الهامش من البيع %',markup:'الزيادة على التكلفة %',target_sale:'إجمالي البيع المستهدف'}" :key="key"><dt>{{label}}</dt><dd>{{fmt(r[key])}}</dd></div></dl>
+            <template v-if="canOffer && r.sales && !r.missing.length">
+              <p>راجع العميل والسعر ثم احفظ العرض. تُنقل التكلفة الإجمالية دون حجز الخامة. عند البيع بالمساحة تُعرض الكمية كدفعة واحدة.</p>
+              <button type="button" class="cl-btn primary" @click="$emit('transfer',{d,r})">مراجعة مسودة عرض السعر</button>
+            </template>
           </template>
         </aside>
       </div>

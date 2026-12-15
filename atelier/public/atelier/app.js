@@ -8479,6 +8479,18 @@ const CalcPage = {
   components: { RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
   setup() {
     const showStudy = ref(false);
+    const draftStudy = ({d,r}) => {
+      if (!state.boot.can.order || state.sheet || !r.sales || r.missing.length) return;
+      const unit = state.boot.units.find(u => u.calc === "count" && !["ساعة","خدمة"].includes(u.name));
+      if (!unit) return toast("أضف وحدة بيع بالقطعة من الإعدادات", "error");
+      const lump = d.basis === "area";
+      const text = (lump ? "دفعة واحدة · " + d.qty + " قطعة · " : "") + r.item_name +
+        " · " + d.width + " × " + d.height + " مم" + (d.cut ? " · طباعة وقص" : " · طباعة");
+      state.sheet = {type:"order",offerMode:true,fill:{
+        montage:{...newLine(),text,unit:unit.name,qty:lump ? 1 : Number(d.qty),rate:lump ? r.sales : Number(d.price)},
+        pricing:{extra:r.total,margin:d.target ?? ""}
+      }};
+    };
     const { s, load } = useLoad(() => call("calc_data"));
     const num = (v) => +v || 0;
     const blank = () => ({ id: null, title: "", item_code: "", qty: 1, width: "", height: "", waste_percent: 5, lines: [],
@@ -8590,7 +8602,7 @@ const CalcPage = {
         sheet.value = null; toast(f.kind === "devis" ? "أُنشئ الطلب وعرض السعر" : "أُنشئ الطلب"); go("/orders/" + encodeURIComponent(so));
       } catch (e) { if (win) win.close(); f.error = e.message; } finally { busy.value = null; }
     };
-    return { showStudy, go, s, reload, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, rateLabel, incomplete, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
+    return { draftStudy, showStudy, go, s, reload, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, rateLabel, incomplete, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
       KINDS, PRESETS, busy, err, dialog, keepDialogFocus, calcMontage, staleMontage, startMontage, date, saveMargins, savePrice, list, save, open, drop, fresh, sheet, customers, startOrder, pickCustomer, submitOrder, money, moneyValue, num, uom, state };
   },
   template: `
@@ -8609,7 +8621,7 @@ const CalcPage = {
     <div v-if="s.error" class="alert error operations-error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="reload">إعادة المحاولة</button></div>
     <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الحاسبة…</div>
     <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-    <RollStudy v-if="s.data" v-show="showStudy" :materials="s.data.materials"/>
+    <RollStudy @transfer="draftStudy" :can-offer="!!state.boot.can.order" v-if="s.data" v-show="showStudy" :materials="s.data.materials"/>
     <section v-if="list && s.data" class="mn-card calc-saved" id="calc-saved" aria-labelledby="calc-saved-title">
       <div class="operations-panel-head"><h2 id="calc-saved-title">الحسابات المحفوظة</h2><span class="muted">{{ s.data.saved.length }} حساب · آخر 10 إصدارات لكل حساب</span></div>
       <div v-for="x in s.data.saved" :key="x.id" class="cl-line"><div style="flex:1;min-width:0"><a href="#" class="cl-line-t ellipsis" style="display:block" @click.prevent="open(x)">{{ x.title }}</a><span class="muted">الإصدار {{ x.revision || 1 }} · {{ x.at }} · {{ x.by }}</span>
