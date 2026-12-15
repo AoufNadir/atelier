@@ -1,5 +1,6 @@
 """Read-only chat. The model can classify intent, never supply prices or issue orders."""
 import re
+import hashlib
 from decimal import Decimal as D, ROUND_CEILING
 
 from atelier.study import layout
@@ -9,10 +10,11 @@ from atelier.study_text import extract
 def roll_plan(qty, width, height, roll):
 	plans = []
 	for w, h in [(width, height), (height, width)]:
-		cols = int((roll - 80 + 3) // (w + 3))
+		cols = int((D(str(roll))-77)//(D(str(w))+3))
 		if cols:
 			plans.append(layout(dict(width=w, height=h, qty=qty, roll=roll, cols=cols,
 				rows=max(1, int(583 // (h + 3))), gap=3, extra=80, side=40, short=True)))
+			plans[-1].update(cols=cols,rows=plans[-1]["size"]//cols,w=w,h=h,roll=roll)
 	return min(plans,key=lambda p:p["area"]) if plans else None
 
 
@@ -26,7 +28,49 @@ def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 	labour = hourly*(print_hours+cut_hours+D("0.5"))
 	machines = print_hours*500+cut_hours*350
 	operating = stock*D(str(20 if overhead is None else overhead))/100
-	return ((stock+labour+machines+operating)*D("1.15")).quantize(D(".01"),rounding=ROUND_CEILING)
+	base = stock+labour+machines+operating
+	total = (base*D("1.15")).quantize(D(".01"),rounding=ROUND_CEILING)
+	return total,dict(material=plan["area"]*material,ink=plan["area"]*ink,labour=labour,
+		printing=print_hours*500,cutting=cut_hours*350,operating=operating,reserve=total-base,
+		overhead=20 if overhead is None else overhead,default_overhead=overhead is None,
+		print_hours=print_hours,cut_hours=cut_hours,speed=speed,ink_ml=plan["area"]*D("6.6"),ink_rate=ink/D("6.6"))
+
+
+def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra):
+	options=[]
+	for m in mats:
+		name=m["item_name"]
+		cfg=m.get("cfg") or {}
+		grade=cfg.get("print_grade") or ""
+		if not re.search(r"auto[ .-]?(?:adh[ée]sif|collant)|sticker|ملصق|[اأ]و?توكولون|لاصق|vinyl",name+" "+grade,re.I):
+			continue
+		code=m.get("item_code") or name
+		token=hashlib.sha256(code.encode()).hexdigest()[:16]
+		size=re.search(r"(\d+(?:[.,]\d+)?)\s*[*×x]\s*\d+\s*m", name,re.I)
+		mm=round((cfg.get("width") or (float(size[1].replace(",",".")) if size else 0))*1000,4)
+		available=D(str(m.get("available") or 0))
+		row=dict(open_length=m.get("open_length"),name=name,grade=grade,code=code,token=token,available=float(available),rate=m.get("rate"),width=mm,source="المخزون" if cfg.get("width") else "اسم الخامة")
+		options.append(row)
+		if not mm or m["stock_uom"] not in ("م²","m²"):
+			row["reason"]="راجع العرض ووحدة المساحة"
+			continue
+		plan=roll_plan(qty,width,height,mm)
+		if not plan:
+			row["reason"]="العرض لا يسمح بالمقاس"
+			continue
+		area=plan["area"]
+		row.update(area=float(area),length=float(plan["length"]))
+		if available<area or not m.get("rate") or m["rate"]<=0:
+			row["reason"]="الرصيد لا يكفي" if available<area else "سعر الخامة غير متاح"
+			continue
+		total,parts=workshop_cost(plan,qty,speed,cut,D(str(m["rate"])),ink,overhead)
+		total+=extra or 0
+		sale=(total/(1-margin/100)/qty).quantize(D(".01"),rounding=ROUND_CEILING)*qty
+		net=D(str(width))*D(str(height))*qty/1000000
+		plan.update(net=net,unused=area-net,utilization=net/area*100,cut_m=plan["cut_m"] if cut else 0)
+		row.update(margin=float(margin),cost=float(total),sale=float(sale),plan={k:float(v) for k,v in plan.items()},
+			parts={k:float(v) if isinstance(v,D) else v for k,v in parts.items()},extra=float(extra or 0))
+	return sorted(options,key=lambda x:(bool(x.get("reason")),x.get("cost",0),x["name"]))
 
 
 def estimate(lines, data):
@@ -45,6 +89,8 @@ def estimate(lines, data):
 		addition = re.fullmatch(r"(?:إضافات|اضافات|زيد|أضف|اضف|تشطيب|قص)\s*(\d+(?:[.,]\d{1,2})?)\s*(?:دج|da)?", line)
 		if addition:
 			extra = D(addition[1].replace(",", "."))
+			continue
+		if line.startswith("اختيار الخامة "):
 			continue
 		if re.search(r"[-−]\s*\d", line):
 			return dict(answer="راجع الأرقام السالبة واكتب القيمة الموجبة.")
@@ -95,6 +141,7 @@ def estimate(lines, data):
 	amount = None
 	usage = {}
 	estimated = False
+	audit = {}
 	needs_cost = "أعطني التكلفة الكاملة بما فيها خدمة المناول إن وجدت. اكتب مثلاً «تكلفة 6000 دج» أو «تكلفة 25 دج للقطعة» أو حدّد «بيع 9000 دج»."
 	if manual:
 		value, selling, per = manual
@@ -150,27 +197,26 @@ def estimate(lines, data):
 		elif re.search("ملصق|ستيكر|اوتوكولون|أوتوكولون|autocollant|sticker|étiquette|لاصقات", full):
 			if not width or not height:
 				return dict(answer="المقاس بالمليمتر أم بالسنتيمتر؟" if pending else "ما مقاس الملصق؟ مثلاً 4 × 5 سم.")
-			rolls = [m for m in mats if re.search("auto.adh[eé]sif", m["item_name"], re.I) and m.get("rate")]
 			inks = [D(str(m["rate"])) for m in mats if "encre" in m["item_name"].lower() and m.get("rate") and m["stock_uom"] == "قارورة"]
-			if len(rolls) != 1 or len(inks) < 4:
-				return dict(ask="cost",answer="لا أجد خامة واحدة واضحة وأحبارًا مسعّرة. " + needs_cost)
-			m = rolls[0]
-			match = re.search(r"(\d+[.,]\d+)\s*[*×x]\s*\d+\s*m", m["item_name"], re.I)
-			if not match or m["stock_uom"] not in ("م²", "m²"):
-				return dict(ask="cost",answer=needs_cost)
-			plan = roll_plan(qty, width, height, float(match[1].replace(",", "."))*1000)
-			area = plan["area"] if plan else None
-			if not area or area > D(str(m.get("available", 0))):
-				return dict(ask="cost",answer="اللفّة المتاحة لا تكفي لهذا الطلب. " + needs_cost)
-			if m.get("item_code"):
-				usage[m["item_code"]] = area
+			if len(inks)<4 or not 0<=margin<=90:
+				return dict(ask="cost",answer="راجع الأحبار المسعّرة وهامش البيع. "+needs_cost)
 			speed = 10 if "عالية" in full else 20 if "اقتصادية" in full else 14
 			ink = sum(inks)/len(inks) * D("0.0066")
 			title = "ملصقات لاصقة لامعة"
 			other = re.search("تغليف|تركيب|توصيل|لامين|pelliculage|قص خاص|قص معقد|تفريغ|قص دقيق|قص كونتور معقد",full)
 			if other and extra is None:
 				return dict(ask="extra",qty=qty,title=title,answer=f"كم تكلفة {other[0]} للطلب كاملًا؟")
-			amount = workshop_cost(plan,qty,speed,cut and not (other and other[0].startswith("قص")),D(str(m["rate"])),ink,data.get("overhead"))
+			options=material_options(mats,qty,width,height,cut and not (other and other[0].startswith("قص")),speed,ink,data.get("overhead"),margin,extra)
+			valid=[x for x in options if not x.get("reason")]
+			picks=re.findall(r"اختيار الخامة ([a-f0-9]{16})",full)
+			chosen=next((x for x in valid if picks and x["token"]==picks[-1]),None)
+			if not chosen and (picks or len(valid)!=1):
+				return dict(options=options,qty=qty,title="ملصقات",answer="اختر الخامة المناسبة من المقارنة." if valid else "لا توجد خامة لاصقة متاحة بهذا المقاس. "+needs_cost,ask="choose" if valid else "cost")
+			chosen=chosen or valid[0]
+			usage[chosen["code"]]=D(str(chosen["area"]))
+			amount=D(str(chosen["cost"]))-(extra or 0)
+			audit=dict(options=options,chosen=chosen["token"],explicit=bool(picks))
+			title="ملصقات · "+chosen["name"]
 			estimated = True
 			if cut:
 				title += " مع القص"
@@ -181,7 +227,7 @@ def estimate(lines, data):
 		if selling:
 			return dict(answer="عند وجود سعر بيع محدد، اكتب المبلغ النهائي شامل الإضافات مثل «بيع 9000 دج».")
 		amount += extra
-		if title.startswith("ملصقات لاصقة"):
+		if audit:
 			title += " مع الإضافات"
 		note = "يشمل التكلفة المقدّرة والإضافات التي حدّدتها."
 	if remaining is not None and not selling:
@@ -202,5 +248,11 @@ def estimate(lines, data):
 		return dict(answer="المبلغ أقل من سنتيم. راجع المقاس والتعريفة.")
 	if width and height:
 		title += f" · {width:g} × {height:g} مم"
-	return dict(_usage=usage, _cost=cost, estimated=estimated, complete=bool((manual or estimated or remaining is not None) and not selling), answer=note, margin=None if selling else float(margin), title=title, qty=qty, total=float(amount), unit=float((amount/qty).quantize(D(".01"))),
+	if remaining:
+		for option in audit.get("options",[]):
+			if "cost" in option:
+				option["cost"] = float(D(str(option["cost"]))+remaining)
+				option["extra"] = float(D(str(option["extra"]))+remaining)
+				option["sale"] = float((D(str(option["cost"]))/(1-margin/100)/qty).quantize(D(".01"),rounding=ROUND_CEILING)*qty)
+	return dict(**audit,_usage=usage, _cost=cost, estimated=estimated, complete=bool((manual or estimated or remaining is not None) and not selling), answer=note, margin=None if selling else float(margin), title=title, qty=qty, total=float(amount), unit=float((amount/qty).quantize(D(".01"))),
 		customer="شركة" if company else "فرد")

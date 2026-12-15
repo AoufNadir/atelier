@@ -1867,12 +1867,20 @@ def quote_chat(messages, online=0, context=""):
 	data["overhead"] = overhead()
 	warehouse = store_for(_company())
 	if warehouse:
-		stock = dict(frappe.db.sql("""
-			select item_code, greatest(0, actual_qty - greatest(0, reserved_qty))
+		stock = {code:(available,actual) for code,available,actual in frappe.db.sql("""
+			select item_code, greatest(0, actual_qty - greatest(0, reserved_qty)),actual_qty
 			from tabBin where warehouse=%s
-		""", (warehouse,)))
+		""", (warehouse,))}
+		from atelier.materials import material_cfg, open_roll_length
+		meta = frappe.get_all("Item",filters={"name":["in",[i["item_code"] for i in data["materials"]] or [""]],"atelier_family":"roll"},fields=["name","atelier_packs"])
+		configs = {r.name:material_cfg(r.atelier_packs) for r in meta}
 		for item in data["materials"]:
-			item["available"] = stock.get(item["item_code"]) or 0
+			available,actual = stock.get(item["item_code"],(0,0))
+			cfg = configs.get(item["item_code"])
+			if cfg:
+				item["cfg"] = cfg
+				item["open_length"] = open_roll_length(cfg,float(actual or 0))
+			item["available"] = available or 0
 	try:
 		return chat(messages, data, online_config)
 	except (ValueError, ArithmeticError):

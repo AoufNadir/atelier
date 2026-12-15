@@ -21,13 +21,19 @@ export function makeQuoteChat(api, draft, back, canOrder) {
       },
       reset(){this.turns=[];this.input="";this.error="";this.$refs.box.focus();},
       scroll(){this.$nextTick(()=>{const log=this.$refs.log;if(log)log.scrollTop=log.scrollHeight;});},
-      async send(){
-        const text=this.input.trim();
+      choose(index,option,bundle){
+        const prefix=bundle?"البند "+(index+1)+" ":"";
+        this.send(prefix+"اختيار الخامة "+option.token,prefix+"اعتمد "+option.name);
+      },
+      num(n){return Number(n).toLocaleString("en-US",{maximumFractionDigits:5});},
+      async send(command,label){
+
+        const text=label||this.input.trim();
         if(!text || this.busy)return;
         this.busy=true;this.error="";this.input="";
-        this.turns.push({text});this.scroll();
+        this.turns.push({text,command:label?command:null});this.scroll();
         try{
-          const r=await api("quote_chat",{context:this.turns.at(-2)?.reply?.context||"",messages:this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections).map(t=>t.reply?.normalized||t.text),online:Number(this.online)},true);
+          const r=await api("quote_chat",{context:this.turns.at(-2)?.reply?.context||"",messages:this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections).map(t=>t.reply?.normalized||t.command||t.text),online:Number(this.online)},true);
           this.turns.at(-1).reply=r;
           if(r.fallback)this.error="تعذّر تأكيد فهم النموذج. راجع البنود قبل المتابعة.";
         }catch(e){this.turns.pop();this.input=text;this.error=e.message;}
@@ -74,6 +80,67 @@ export function makeQuoteChat(api, draft, back, canOrder) {
               </div>
             </div>
             <p v-if="!r.sections">{{r.answer}}</p>
+            <template v-for="(row,j) in (r.items||[r])" :key="j">
+              <details v-if="row.costBasis && !row.options?.length" class="qc-audit">
+                <summary>مراجعة حساب {{row.title}}</summary>
+                <div>التكلفة {{money(row.costBasis)}} · العدد {{row.qty}} · السعر {{money(row.total)}}</div>
+                <div>الربح المتوقع {{money(row.total-row.costBasis)}} · الهامش {{((1-row.costBasis/row.total)*100).toFixed(2)}}٪</div>
+                <small v-if="row.estimated && row.title.startsWith('تصميم')">تقدير لكل تصميم · {{row.title.includes('بسيط')?2:6}} سا × 312.50 دج مع التشغيل واحتياطي 15٪</small>
+              </details>
+              <section v-if="row.options?.length" class="qc-audit">
+                <h3>{{r.items?'البند '+(j+1)+' · ':''}}{{row.chosen?(row.explicit?'الخامة المختارة':'الخامة الوحيدة المتاحة'):'قارن الخامات واختر واحدة'}}</h3>
+                <p v-if="row.options.length>1">مرتبة حسب تكلفة الطلب قبل التفاوض. راجع النوع والتشطيب قبل الاختيار.</p>
+                <div v-for="o in row.options" :key="o.code" class="qc-option" :class="{picked:o.token===row.chosen}">
+                  <bdi>{{o.name}}</bdi> <small>{{o.grade||'تصنيف الطباعة غير مسجّل'}} · {{o.code}}</small>
+                  <div>العرض {{num(o.width)}} مم · المتاح {{num(o.available)}} م² · {{o.rate?num(o.rate)+' دج/م²':'دون تقييم'}}</div>
+                  <div v-if="o.area">السحب {{num(o.length)}} م · {{num(o.area)}} م²</div>
+                  <div v-if="o.open_length!=null">طول اللفّة المفتوحة حاليًا {{num(o.open_length)}} م <b v-if="o.length>o.open_length">· تحتاج لفّة أخرى</b></div>
+                  <b v-if="o.reason">{{o.reason}}</b>
+                  <template v-else>
+                    <div>التكلفة {{money(o.cost)}} · البيع المقترح {{money(o.sale)}}</div>
+                    <button type="button" class="cl-btn" v-if="r===latestQuote && o.token!==row.chosen" :disabled="busy" @click="choose(j,o,!!r.items)">اختيار وإعادة الحساب</button>
+                    <details :open="!row.chosen && row.options.length===1">
+                      <summary>المونتاج والمساحة وتفاصيل السعر</summary>
+                      <template v-for="p in [o.plan]">
+                        <svg class="qc-plan" :viewBox="'0 0 '+p.roll+' '+p.pitch" role="img" aria-label="توزيع القطع في مجموعة الطباعة">
+                          <defs><pattern :id="'tiles-'+i+'-'+j+'-'+o.token" patternUnits="userSpaceOnUse" :width="p.w+3" :height="p.h+3" :x="p.side_mm" y="40">
+                            <rect :width="p.w" :height="p.h" fill="#08688a"/>
+                          </pattern></defs>
+                          <rect :width="p.roll" :height="p.pitch" fill="#dbe9ef"/>
+                          <rect :x="p.side_mm" y="40" :width="p.across" :height="p.along" :fill="'url(#tiles-'+i+'-'+j+'-'+o.token+')'"/>
+                        </svg>
+                        <div>المجموعة القياسية · {{p.cols}} عمود × {{p.rows}} صف = {{p.size}} قطعة</div>
+                        <div>اتجاه القطعة <bdi>{{p.w}} × {{p.h}}</bdi> مم · الفاصل 3 مم · هامش كل جانب {{num(p.side_mm)}} مم</div>
+                        <div>عرض اللفّة من {{o.source}} · 40 مم قبل المجموعة و40 بعدها</div>
+                        <div>{{p.groups-1}} مجموعة × {{p.pitch}} مم + الأخيرة {{p.last_pitch}} مم = {{num(p.length)}} م</div>
+                        <div>الأخيرة {{p.last}} قطعة في {{p.last_rows}} صف · {{p.slots-row.qty}} موضع فارغ</div>
+                        <div>المسحوب <bdi>{{num(p.length)}} × {{num(p.roll/1000)}} = {{num(p.area)}}</bdi> م²</div>
+                        <div>صافي القطع {{num(p.net)}} م² · خارج القطع {{num(p.unused)}} م² · استغلال {{num(p.utilization)}}٪</div>
+                        <div>المتبقي النظري {{num(o.available-p.area)}} م² · تحقّق من طول اللفّة المتصل قبل الطباعة.</div>
+                        <div>مسار القص {{num(p.cut_m)}} م · عدد المجموعات {{p.groups}}</div>
+                      </template>
+                      <template v-for="c in [o.parts]">
+                        <dl>
+                          <dt>الخامة حسب تقييم المخزون</dt><dd>{{money(c.material)}}</dd>
+                          <dt>حبر {{num(c.ink_ml)}} مل × {{num(c.ink_rate)}} دج</dt><dd>{{money(c.ink)}}</dd>
+                          <dt>الطباعة {{num(c.print_hours)}} سا × 500 دج</dt><dd>{{money(c.printing)}}</dd>
+                          <dt>القص {{num(c.cut_hours)}} سا × 350 دج</dt><dd>{{money(c.cutting)}}</dd>
+                          <dt>أجور عاملين مع نصف ساعة تجهيز</dt><dd>{{money(c.labour)}}</dd>
+                          <dt>تشغيل {{c.overhead}}٪ من الخامة والحبر {{c.default_overhead?'(افتراضي)':''}}</dt><dd>{{money(c.operating)}}</dd>
+                          <dt>احتياطي 15٪</dt><dd>{{money(c.reserve)}}</dd>
+                          <dt v-if="o.extra">إضافات</dt><dd v-if="o.extra">{{money(o.extra)}}</dd>
+                          <dt>التكلفة الكاملة المقدّرة</dt><dd>{{money(o.cost)}}</dd>
+                        </dl>
+                        <small>فرضيات الحساب · حبر 6.6 مل/م² مسحوب · طباعة {{c.speed}} م²/سا · أجور 625 دج/سا · القص العادي 100 مم/ث + ثانية للقطعة ودقيقتان للمجموعة.</small>
+                        <div>سعر القطعة قبل التفاوض {{money(o.sale/row.qty)}} × {{row.qty}} = {{money(o.sale)}}</div>
+                        <div>هامش مستهدف {{row.margin??o.margin}}٪ من البيع · نقرّب سعر القطعة للأعلى إلى السنتيم ثم نضرب في العدد.</div>
+                        <b v-if="row.chosen===o.token && row.total">الربح المتوقع {{money(row.total-o.cost)}} · الهامش {{((1-o.cost/row.total)*100).toFixed(2)}}٪</b>
+                      </template>
+                    </details>
+                  </template>
+                </div>
+              </section>
+            </template>
             <button v-if="r.prompt && i===turns.length-1" class="cl-btn primary" @click="input=r.prompt;$refs.box.focus()">{{r.prompt.includes('باقي')?'إضافة باقي المصاريف':'إدخال التكلفة الكاملة'}}</button>
             <button class="cl-btn primary" v-if="r.total && !r.blocked && r===latestQuote && !busy && canOrder()" :disabled="applied===r" @click="transfer(r)">{{embedded?(applied===r?'تمت الإضافة':'إضافة البنود للنموذج'):'مراجعة الدوفي'}}</button>
             <small>{{r.model ? "فهم الطلب عبر "+r.model : "تحليل محلي"}} · {{r.usage ? (r.usage.total_tokens ?? "غير متاح") : 0}} توكن</small>

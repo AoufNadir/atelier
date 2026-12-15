@@ -401,3 +401,31 @@ class TestStudy(unittest.TestCase):
 			post.assert_not_called()
 			self.assertNotIn("total",chat(["تصميم بسيط + 500 بطاقة زيارة خارج الورشة"],d))
 			self.assertGreater(chat(["تصميم احترافي"],d)["total"],chat(["تصميم بسيط"],d)["total"])
+
+	def test_roll_comparison(self):
+		from atelier.quote_economy import chat
+		from unittest.mock import patch
+		base = dict(item_name="Autocollant mat",item_code="cheap",stock_uom="م²",available=52.5,rate=198,cfg=dict(width=1.06))
+		d=dict(margins={"Individual":40},services=[],materials=[
+			base,dict(base,item_code="premium",rate=480,item_name="Vinyle premium",cfg=dict(width=1.2)),
+			dict(base,item_code="empty",available=1)
+		]+[dict(item_name="encre",stock_uom="قارورة",rate=4000) for _ in range(4)])
+		s="18000 ملصق 39*48 مم مع قص"
+		with patch("requests.post") as post:
+			r=chat([s],d)
+			self.assertNotIn("total",r)
+			self.assertEqual(r["options"][2]["reason"],"الرصيد لا يكفي")
+			for index in (0,1):
+				o=r["options"][index]
+				line="اختيار الخامة "+o["token"]
+				u=chat([s,line],d,dict(model="mock"))
+				self.assertEqual(u["total"],o["sale"])
+				self.assertIn(o["name"],u["title"])
+				p=o["plan"]
+				self.assertEqual((p["groups"]-1)*p["size"]+p["last"],18000)
+				self.assertAlmostEqual(p["area"],p["net"]+p["unused"])
+				self.assertAlmostEqual(o["cost"],sum(o["parts"][k] for k in ("material","ink","printing","cutting","labour","operating","reserve")),delta=.011)
+				b=chat([s+" + تصميم بسيط","البند 1 "+line],d)
+				self.assertEqual(b["items"][0]["chosen"],o["token"])
+				self.assertEqual(b["total"],u["total"]+1437.5)
+			post.assert_not_called()

@@ -126,5 +126,7 @@ def recommend(messages, data, config=None):
 		note += " الهامش مبني على تكلفة تقديرية."
 	if details:
 		note += f" التكلفة {base:,.2f} دج، والربح المتوقع {total-base:,.2f} دج ({(total-base)*100/total:.1f}٪)."
+	for row,cost in zip(rows,costs):
+		row["costBasis"] = float(cost)
 	result.update(answer=note,blocked=False)
 	return result
