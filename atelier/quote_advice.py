@@ -84,7 +84,10 @@ def recommend(messages, data, config=None):
 		target = D(str(data["margins"]["Company" if row["customer"]=="شركة" else "Individual"]))
 		if not 0 < target <= 90:
 			return dict(answer="حدّد هامش ربح موجبًا في الحاسبة أولاً.")
-		floors.append((cost/(1-target/100)).quantize(D(".01"),rounding=ROUND_CEILING))
+		minimum_price = cost/(1-target/100)
+		if row.get("estimated"):
+			minimum_price = (minimum_price/row["qty"]).quantize(D(".01"),rounding=ROUND_CEILING)*row["qty"]
+		floors.append(minimum_price.quantize(D(".01"),rounding=ROUND_CEILING))
 	floor = sum(floors)
 	base = sum(costs)
 	requested = D(str(result["total"]))
@@ -110,12 +113,17 @@ def recommend(messages, data, config=None):
 	result["total"] = float(total)
 	if minimum:
 		note = "هذا أقل سعر يحافظ على الهامش المحدد."
-	elif total > requested:
+	elif total > requested and (bid or any("خصم" in s or "تخفيض" in s for s in lines)):
 		note = ("المبلغ أقل من التكلفة." if requested<base else "المبلغ ينزل عن الهامش المحدد.")+" رفعت الاقتراح إلى الحد الذي يحافظ على الهامش."
 	elif bid:
 		note = "عرض الزبون يغطي التكاليف المدخلة والهامش المحدد."
 	else:
 		note = "السعر يغطي التكاليف المدخلة والهامش المحدد."
+	if any(row.get("estimated") for row in rows):
+		result["estimated"] = True
+		if not minimum and not bid and not any("خصم" in s or "تخفيض" in s for s in lines):
+			note = "يشمل تقدير التشغيل واحتياطي المصاريف."
+		note += " الهامش مبني على تكلفة تقديرية."
 	if details:
 		note += f" التكلفة {base:,.2f} دج، والربح المتوقع {total-base:,.2f} دج ({(total-base)*100/total:.1f}٪)."
 	result.update(answer=note,blocked=False)

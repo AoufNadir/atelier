@@ -1862,7 +1862,9 @@ def quote_chat(messages, online=0, context=""):
 		result = briefing(messages[-1],keys,company,nowdate(),currency,None if routed else online_config)
 		result.update(routed or {})
 		return result
+	from atelier.calculator import overhead
 	data = calc_data()
+	data["overhead"] = overhead()
 	warehouse = store_for(_company())
 	if warehouse:
 		stock = dict(frappe.db.sql("""

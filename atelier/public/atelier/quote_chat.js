@@ -62,7 +62,7 @@ export function makeQuoteChat(api, draft, back, canOrder) {
               <small v-if="r.localOrder">تعذر ترتيب النموذج. عُرض الترتيب المحلي.</small>
             </template>
             <template v-if="r.total">
-              <small>{{r.blocked?"تقدير يحتاج تكلفة كاملة":"سعر البيع المقترح"}} · {{r.customer}}</small>
+              <small>{{r.blocked?"تقدير يحتاج تكلفة كاملة":r.estimated?"سعر البيع المقترح · تقديري":"سعر البيع المقترح"}} · {{r.customer}}</small>
               <strong>{{money(r.total)}}</strong>
               <div v-if="!r.items">{{r.title}} · العدد {{r.qty}} <span v-if="r.qty>1">· حوالي {{money(r.unit)}} للواحدة</span></div>
             </template>

@@ -6,14 +6,27 @@ from atelier.study import layout
 from atelier.study_text import extract
 
 
-def roll_area(qty, width, height, roll):
+def roll_plan(qty, width, height, roll):
 	plans = []
 	for w, h in [(width, height), (height, width)]:
 		cols = int((roll - 80 + 3) // (w + 3))
 		if cols:
 			plans.append(layout(dict(width=w, height=h, qty=qty, roll=roll, cols=cols,
-				rows=max(1, int(583 // (h + 3))), gap=3, extra=80, side=40, short=True))["area"])
-	return min(plans) if plans else None
+				rows=max(1, int(583 // (h + 3))), gap=3, extra=80, side=40, short=True)))
+	return min(plans,key=lambda p:p["area"]) if plans else None
+
+
+def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
+	"""Provisional rates in DZD. Estimate motion, handling and setup separately."""
+	hourly = D(2*50000)/160
+	print_hours = plan["area"]/speed
+	# Effective travel 100 mm/s, one second per contour and two minutes per batch.
+	cut_hours = (plan["cut_m"]*10+qty+120*plan["groups"])/3600 if cut else D(0)
+	stock = plan["area"]*(material+ink)
+	labour = hourly*(print_hours+cut_hours+D("0.5"))
+	machines = print_hours*500+cut_hours*350
+	operating = stock*D(str(20 if overhead is None else overhead))/100
+	return ((stock+labour+machines+operating)*D("1.15")).quantize(D(".01"),rounding=ROUND_CEILING)
 
 
 def estimate(lines, data):
@@ -81,6 +94,7 @@ def estimate(lines, data):
 	note = ""
 	amount = None
 	usage = {}
+	estimated = False
 	needs_cost = "أعطني التكلفة الكاملة بما فيها خدمة المناول إن وجدت. اكتب مثلاً «تكلفة 6000 دج» أو «تكلفة 25 دج للقطعة» أو حدّد «بيع 9000 دج»."
 	if manual:
 		value, selling, per = manual
@@ -134,20 +148,23 @@ def estimate(lines, data):
 			match = re.search(r"(\d+[.,]\d+)\s*[*×x]\s*\d+\s*m", m["item_name"], re.I)
 			if not match or m["stock_uom"] not in ("م²", "m²"):
 				return dict(ask="cost",answer=needs_cost)
-			area = roll_area(qty, width, height, float(match[1].replace(",", "."))*1000)
+			plan = roll_plan(qty, width, height, float(match[1].replace(",", "."))*1000)
+			area = plan["area"] if plan else None
 			if not area or area > D(str(m.get("available", 0))):
 				return dict(ask="cost",answer="اللفّة المتاحة لا تكفي لهذا الطلب. " + needs_cost)
 			if m.get("item_code"):
 				usage[m["item_code"]] = area
 			speed = 10 if "عالية" in full else 20 if "اقتصادية" in full else 14
 			ink = sum(inks)/len(inks) * D("0.0066")
-			amount = area * (D(str(m["rate"])) + ink + D(100000)/160/speed)
 			title = "ملصقات لاصقة لامعة"
-			if extra is None and (cut or re.search("تغليف|تركيب|توصيل|لامين|pelliculage|قص خاص",full)):
-				description = f"{qty:,} ملصق بمقاس {width:g} × {height:g} مم"
-				finish = "القص" if cut else "التشطيب"
-				return dict(ask="extra",qty=qty,title=title,answer=f"فهمت طلبك، {description}، طباعة مع {finish}. كم تكلفة {finish} وباقي المصاريف معًا للطلب كاملًا بالدينار؟")
-			note = "تقدير للخامة والحبر وأجور الطباعة فقط. القص والتشطيب والمصاريف الأخرى غير مشمولة."
+			other = re.search("تغليف|تركيب|توصيل|لامين|pelliculage|قص خاص|قص معقد|تفريغ|قص دقيق|قص كونتور معقد",full)
+			if other and extra is None:
+				return dict(ask="extra",qty=qty,title=title,answer=f"كم تكلفة {other[0]} للطلب كاملًا؟")
+			amount = workshop_cost(plan,qty,speed,cut and not (other and other[0].startswith("قص")),D(str(m["rate"])),ink,data.get("overhead"))
+			estimated = True
+			if cut:
+				title += " مع القص"
+			note = "شامل تقدير الطباعة والتشغيل والقص المطلوب."
 	if amount is None:
 		return dict(ask="cost",answer="لم أجد تعريفة لهذه الخدمة. " + needs_cost)
 	if extra is not None:
@@ -155,7 +172,7 @@ def estimate(lines, data):
 			return dict(answer="عند وجود سعر بيع محدد، اكتب المبلغ النهائي شامل الإضافات مثل «بيع 9000 دج».")
 		amount += extra
 		if title.startswith("ملصقات لاصقة"):
-			title += " مع القص" if cut else " مع الإضافات"
+			title += " مع الإضافات"
 		note = "يشمل التكلفة المقدّرة والإضافات التي حدّدتها."
 	if remaining is not None and not selling:
 		amount += remaining
@@ -163,7 +180,11 @@ def estimate(lines, data):
 	if not selling:
 		if not 0 <= margin <= 90:
 			return dict(answer="راجع هامش البيع المحفوظ في الحاسبة.")
-		amount = (amount / (1 - margin/100) / 10).to_integral_value(rounding=ROUND_CEILING)*10
+		raw_sale = amount / (1 - margin/100)
+		if estimated:
+			amount = (raw_sale/qty).quantize(D(".01"),rounding=ROUND_CEILING)*qty
+		else:
+			amount = (raw_sale/10).to_integral_value(rounding=ROUND_CEILING)*10
 	if not D(".01") <= amount <= 999999999 or amount != amount.quantize(D(".01")) and manual:
 		return dict(answer="راجع المبلغ بالدينار واكتب رقمًا موجبًا بمنزلتين عشريتين كحد أقصى.")
 	amount = amount.quantize(D(".01"))
@@ -171,5 +192,5 @@ def estimate(lines, data):
 		return dict(answer="المبلغ أقل من سنتيم. راجع المقاس والتعريفة.")
 	if width and height:
 		title += f" · {width:g} × {height:g} مم"
-	return dict(_usage=usage, _cost=cost, complete=bool((manual or remaining is not None) and not selling), answer=note, margin=None if selling else float(margin), title=title, qty=qty, total=float(amount), unit=float((amount/qty).quantize(D(".01"))),
+	return dict(_usage=usage, _cost=cost, estimated=estimated, complete=bool((manual or estimated or remaining is not None) and not selling), answer=note, margin=None if selling else float(margin), title=title, qty=qty, total=float(amount), unit=float((amount/qty).quantize(D(".01"))),
 		customer="شركة" if company else "فرد")

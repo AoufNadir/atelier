@@ -49,10 +49,10 @@ def encode(text, services):
 	return " ".join(" ".join(tokens).split()), numbers, products
 
 
-def ask(config, safe, usage):
+def ask(config, safe, usage, prompt=PROMPT, limit=320):
 	import requests
 
-	body = dict(model=config["model"],store=False,input=safe,instructions=PROMPT,max_output_tokens=320)
+	body = dict(model=config["model"],store=False,input=safe,instructions=prompt,max_output_tokens=limit)
 	if config["model"].startswith(("gpt-5","gpt-6")):
 		body["reasoning"] = {"effort":"low"}
 	res = requests.post("https://api.openai.com/v1/responses",headers={"Authorization":"Bearer "+config["key"]},
@@ -105,14 +105,52 @@ def decode(answer, safe, numbers, products):
 
 def normalize_request(text):
 	text = text.lower().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789."))
-	text = re.sub(r"(?<![\d.,])(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:ألف|الف|آلاف|الاف)\b",
+	text = re.sub(r"(?<![\d.,])(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:ألف|الف|آلاف|الاف|k|mille)\b",
 		lambda m: str(int(Decimal(m[1].replace(",", "."))*1000)), text)
+	text = re.sub(r"(?<=\d)[ \u00a0](?=\d{3}\b)", "", text)
+	text = re.sub(r"\b(?:ستيكرز|ستيكرات|ستكرات|ستيكر|ستيكير|أوتوكولان|اوتوكولان|أوتوكولون|اتوكولون|étiquettes?|etiquettes?|stickers?|autocollants?)\b","ملصق",text)
+	text = re.sub(r"\b(?:بلا|بدون|sans)\s+(?:ديكوب|découpe|decoupe|قص|تقطيع)\b","بدون قص",text)
+	text = re.sub(r"\b(?:die[ -]?cut|ديكوباج|ديكوب|دكوب|découpés?|découpées?|decoupage|découpage|contour cut)\b","قص",text)
+	text = re.sub(r"\b(?:والقص|بالقص|مع القص|والتقطيع|بالديكوب|والديكوب)\b","قص",text)
+	text = re.sub(r"\b(?:مليمتر|ميليمتر|ملم)\b","مم",text)
+	text = re.sub(r"\b(?:سنتيمتر|سنتيم|سنتيمترات)\b","سم",text)
+	text = re.sub(r"(\d+(?:[.,]\d+)?)\s*(mm|cm|مم|سم)\s*(?:[x×*]|في|على|par)\s*(\d+(?:[.,]\d+)?)\s*\2\b",r"\1x\3 \2",text)
+	text = re.sub(r"\b(?:الكمية|quantité|quantite|qté|العدد|نحتاج منها|يحتاج منها|ديرلي|حبيت منهم|نحتاج منهم|نحب منهم|حاب منهم)\s*[:=]?\s*(?=\d+\b)","العدد ",text)
 	text = re.sub(r"\b(و?)(?:ديكوب|ديكوباج|ديكوبج|découpe|decoupe)\b",r"\1قص",text)
 	text = re.sub(r"\b[اأ]و?تو?كو?لو?ن\b","اوتوكولون",text)
 	# Line breaks between specifications and finishing belong to the preceding job.
-	text = re.sub(r"\s*\n\s*(?=(?:يحتاج|العدد|الكمية|المقاس|بمقاس|مقاس|طباعة\s+اوتوكولون|\d+\s*(?:قطعة|حبة)|\d+\s*[*×x]))"," ",text)
+	text = re.sub(r"\s*\n\s*(?=(?:يحتاج|العدد|الكمية|المقاس|بمقاس|مقاس|طباعة\s+(?:اوتوكولون|ملصق)|\d+\s*(?:قطعة|حبة)|\d+\s*[*×x]))"," ",text)
 	text = re.sub(r"\s*(?:\+|\n)\s*(?=(?:قص|تقطيع|تغليف)\b)"," ",text)
 	return text.strip()
+
+
+def infer_sticker(text,data,config,local):
+	"""Only request roles for three masked numbers, never accept generated quantities."""
+	safe, numbers, _ = mask([text],[])
+	if len(numbers)!=3 or len(safe)>340 or not re.search(r"\b(?:مم|سم|mm|cm)\b",text) or re.search("دج|تكلفة|توصيل|تركيب|تغليف|خصم|بيع|شركة|خارجي|مناول|قص خاص|معقد|%",text):
+		return local
+	usage = {}
+	try:
+		refs = ask(config,safe,usage,"Algerian label job. Return exactly quantity width height as 3 N IDs in order. If unclear output ?.",128).strip().split()
+		if len(refs)!=3 or set(refs)!=set(numbers):
+			raise ValueError("unclear")
+		q,w,h=[numbers[x] for x in refs]
+		units=set(re.findall(r"mm|cm|مم|سم",text))
+		if not q.isdigit() or len(units)!=1 or q.startswith("0"):
+			raise ValueError("units")
+		unit=units.pop()
+		line=f"{q} ملصق {w}x{h} {unit}"
+		if re.search("عالية|اقتصادية",text):
+			line += " عالية" if "عالية" in text else " اقتصادية"
+		if re.search("قص|تقطيع",text) and "بدون قص" not in text:
+			line+=" مع قص"
+		result=recommend([line],data)
+		if result.get("total"):
+			result.update(model=config["model"],normalized=line,usage=usage)
+			return result
+	except Exception:
+		pass
+	return dict(local,usage=usage,fallback=True)
 
 
 def chat(messages,data,config=None):
@@ -137,9 +175,18 @@ def chat(messages,data,config=None):
 		line = (f"البند {idx+1} " if last.get("items") else "")+f"خليها {qty}"
 		return dict(recommend(messages[:-1]+[line],data),normalized=line)
 	add = re.match(r"^(?:أضف|اضف|زيدلي|ضيف|ajoute)\s+",text)
+	if len(messages)>1 and re.fullmatch(r"\d+(?:[.,]\d+)?\s*(?:دج|da)",text):
+		last = recommend(messages[:-1],data)
+		if last.get("estimated") and not last.get("blocked"):
+			return dict(answer="هل هذا عرض الزبون أم مصاريف إضافية؟ اكتب «الزبون عرض» أو «إضافات» قبل المبلغ.",retry=True)
 	if not config or (len(messages)>1 and not add):
 		return recommend(messages,data)
 	raw = text[add.end():] if add else text
+	if len(messages)==1 and re.search("ملصق|اوتوكولون",raw) and not re.search(r"[+؛;]|بطاقة|تصميم|توصيل",raw):
+		local = recommend(messages,data)
+		if local.get("total") or local.get("ask") or local.get("items"):
+			return local
+		return infer_sticker(raw,data,config,local)
 	try:
 		safe, numbers, products = encode(raw,data["services"])
 	except ValueError:

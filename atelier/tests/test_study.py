@@ -145,7 +145,7 @@ class TestStudy(unittest.TestCase):
 		lines = ["1000 ملصق", "4 × 5"]
 		self.assertNotIn("total", estimate(lines, d))
 		self.assertGreater(estimate(lines + ["سم"], d)["total"], 0)
-		self.assertNotIn("total", estimate(lines + ["سم", "طباعة وقص"], d))
+		self.assertGreater(estimate(lines + ["سم", "طباعة وقص"], d)["total"],estimate(lines + ["سم"],d)["total"])
 		self.assertGreater(estimate(lines + ["سم", "طباعة وقص", "إضافات 1500"], d)["total"], 2500)
 		self.assertNotIn("total", estimate(["500 بطاقة", "تكلفة 6000", "خليها 1000"], d))
 		self.assertNotIn("total", estimate(lines + ["سم", "خليها 100000"], d))
@@ -353,10 +353,32 @@ class TestStudy(unittest.TestCase):
 		with patch("requests.post") as post:
 			for text in (s,s.replace("18 الف","١٨ ألف").replace("ديكوب","découpe")):
 				r=chat([text],d,dict(model="mock",key="fake"))
-				self.assertEqual((r["qty"],r["ask"]),(18000,"extra"))
+				self.assertEqual((r["qty"],r["estimated"]),(18000,True))
 				self.assertNotIn("items",r)
-				r=chat([text,"1500 دج"],d,dict(model="mock",key="fake"))
+				self.assertGreater(r["total"],0)
 				self.assertIn("مع القص · 39 × 48 مم",r["title"])
 				self.assertFalse(r["blocked"])
 			post.assert_not_called()
 			self.assertEqual(len(chat(["200 بطاقة زيارة تكلفة 900\n20 كوب تكلفة 600"],d)["items"]),2)
+
+	def test_cut_price_and_guard(self):
+		from atelier.quote_economy import chat
+		from unittest.mock import patch
+		d=dict(margins={"Individual":40},services=[],materials=[
+			dict(item_name="AUTO-ADHÉSIF 1.06*50M",stock_uom="م²",available=52.5,rate=198)
+		]+[dict(item_name="encre",stock_uom="قارورة",rate=4000) for _ in range(4)])
+		s="18k stickers 39x48 mm avec découpe"
+		with patch("requests.post") as post:
+			r=chat([s],d)
+			self.assertEqual(r["total"],chat(["العدد ١٨ ألف ملصق بالديكوب مقاس ٣٫٩ سم في ٤٫٨ سم"],d)["total"])
+			self.assertAlmostEqual(r["total"],r["unit"]*18000)
+			self.assertEqual(chat([s,"خصم 50%"],d)["total"],r["total"])
+			self.assertTrue(chat([s,"1500 دج"],d)["retry"])
+			self.assertEqual(chat([s+" خاص"],d)["ask"],"extra")
+			self.assertTrue(chat([s+" مع تغليف","5000 دج"],d)["estimated"])
+			self.assertGreater(chat([s],dict(d,overhead=35))["total"],r["total"])
+			post.assert_not_called()
+		with patch("atelier.quote_economy.ask",return_value="N2 N0 N1"):
+			r=chat(["ملصق العرض 39 مم والطول 48 مم ديكوب عدد 18000"],d,dict(model="mock"))
+			self.assertEqual(r["qty"],18000)
+			self.assertEqual(r["model"],"mock")
