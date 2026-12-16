@@ -1,4 +1,4 @@
-﻿// Run from the repository root with Playwright. All requests stay in the fixture.
+// Run from the repository root with Playwright. All requests stay in the fixture.
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -19,11 +19,37 @@ await p.goto('http://stock.test/');let a=p.frames()[1];await a.getByText("تقس
 await a.locator('.ns-quantity select').selectOption('3');
 for(const [s,x] of [['طول البلوك','200'],['فاصل أفقي','15']]){let t=a.getByLabel(s).first();await t.fill(x);await t.press("Tab");await p.waitForTimeout(450)}
 
-  const gap=a.getByLabel('فاصل الملصقات');
+  const gap=a.getByRole('textbox',{name:'فاصل الملصقات'});
   const summary=a.locator('.ns-roll-summary');
-  await summary.waitFor();
+  await summary.waitFor(); await p.waitForTimeout(900);
   assert.equal(await a.getByText('عدد ثابت في الورقة').count(),0);
+  async function move(name,vertical=false){
+    const el=a.locator('.ns-grip[aria-label="'+name+'"]');
+    const initial=Number(await el.getAttribute('aria-valuenow'));
+    const box=await el.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+    await p.mouse.move(x,y);
+    await p.mouse.down();
+    await p.mouse.move(x+(vertical?0:4),y+(vertical?4:0),{steps:4});
+    assert.equal(await a.locator('.ns-grip').first().locator('..').locator('line').count(),1);
+    await p.mouse.up();
+    await p.waitForTimeout(700);
+    assert.ok(Number(await el.getAttribute('aria-valuenow'))>initial,name);
+    const target=name==='الهامش الجانبي للّفة'?'فراغ إضافي':name==='الفاصل الأفقي'?'فاصل أفقي':name==='الفاصل الطولي'?'فاصل طولي':name;
+    if(name==='الهامش الجانبي للّفة')await a.getByText('تقسيم العرض وسحب اللفّة',{exact:true}).click();
+    if(name==='موضع علامات القص'||name==='هامش كل جانب'){
+      if(!await a.locator('#ns-registration[open]').count())await a.getByText('ضبط علامات القص').click();
+      await a.getByLabel(name==='هامش كل جانب'?'المسافة بين العلامة':'بُعدها عن الحافة').first().fill(name==='هامش كل جانب'?'0':'8');
+    }else await a.getByLabel(target).first().fill(String(initial));
+    await p.waitForTimeout(720);
+    assert.equal(Number(await el.getAttribute('aria-valuenow')),initial,name);
+  }
+  await move('الفاصل الأفقي');
+  await move('الفاصل الطولي',true);
+  await move('الهامش الجانبي للّفة');
   await a.getByText('معاينة بلوك واحد').click();
+  await move('فاصل الملصقات');
+  await move('هامش كل جانب');
+  await move('موضع علامات القص');
   const pathData=()=>a.locator('.ns-single-pieces').getAttribute('d');
   const original=await pathData();
   const sketch=mode=>a.locator('[data-sketch="'+mode+'"] svg').innerHTML();

@@ -201,7 +201,7 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
       el('rect',{x:inset,y:inset,width:b.w-2*inset,height:b.h-2*inset,fill:'white',stroke:'#d08932',strokeDasharray:'2 2',strokeWidth:.4}),
       el('path',{className:'ns-single-pieces',fill:'#d3eeea',stroke:'#186861',strokeWidth:.35,
         d:layoutPath(b,items)}),
-      marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(b,m,l)})
+      marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(b,m,l)}),el(Grips,{v,P,state,blocks,block:b,items,marks,patch,edited,zoom:scale,locked:computing||busy})
     ]})}),
     group('div',{className:'ns-panel',children:[
       group('div',{className:'ns-bottom-line',role:'status',children:[
@@ -210,7 +210,7 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
       ]}),
       group('div',{className:'ns-simple',children:[
         !fullScreen&&el('button',{type:'button',className:'ns-edit-marks',onClick:openMarks,children:'ضبط علامات القص'}),
-        el('small',{children:!marks?'العلامات مخفية في الرسم':cfg.hugInk?'العلامات حول الملصقات':'العلامات عند حدّ الطباعة'}),
+        el('small',{children:cfg.hugInk?'سحب علامة القص يوقف التقريب التلقائي لكل البلوكات':'اسحب الأسهم الزرقاء · Shift للدقة · التعديل لكل البلوكات'}),
         group('details',{className:'ns-compare',children:[
           el('summary',{children:'استهلاك اللفّة'}),
           el('small',{children:'نبحث عن طول أقل لنفس الكمية. لا يتغيّر المخطط حتى توافق.'}),
@@ -318,7 +318,7 @@ function outline(block,m,l){
 function layoutPath(b,items){
   return items.map(p=>'M'+(p.x-b.x)+' '+(p.y-b.y)+'h'+p.w+'v'+p.h+'h-'+p.w+'Z').join('');
 }
-export function RollRows({v,P,state,blocks,pieces,choose,row,go,width,height,marks,size,computing}){
+export function RollRows({v,P,state,patch,edited,blocks,pieces,choose,row,go,width,height,marks,size,computing}){
   const {jsx:e,jsxs:g}=v,cols=state.rollBlocks.columns||1;
   const total=Math.ceil(blocks.length/cols);
   const start=Math.max(0,Math.min(row,total-1));
@@ -359,10 +359,10 @@ export function RollRows({v,P,state,blocks,pieces,choose,row,go,width,height,mar
     ]}),
     g('div',{className:'ns-roll-caption',children:[
       e('strong',{children:start+1===end?'الصف '+end+' من '+total:'الصفوف من '+(start+1)+' إلى '+end+' من أصل '+total}),
-      e('span',{children:'اضغط على البلوك لفتحه. الأرقام لا تُطبع.'})]}),
+      e('span',{children:'اسحب الأسهم الزرقاء لضبط الفواصل أو اضغط على بلوك لفتحه.'})]}),
     g('svg',{dir:'ltr',className:'ns-paper',viewBox:'-2 -2 '+(width+4)+' '+(viewHeight+4),children:[
       e('rect',{width,height:viewHeight,fill:'white',stroke:'#92acb8',strokeWidth:1,vectorEffect:'non-scaling-stroke'}),
-      ...shown.map(cell)
+      ...shown.map(cell),e(Grips,{v,P,state,blocks,width,rows:viewHeight,patch,edited,locked:computing})
     ]}),
     g('div',{className:'ns-roll-foot',children:[
       g('div',{className:'ns-keys',children:[
@@ -446,6 +446,7 @@ const explanations=[
     ['الصف والبلوك','الصف يمتد من اليسار إلى اليمين عبر عرض الخامة. كل مستطيل مرقّم فيه بلوك له علامات قص خاصة به.'],
     ['اللفّة كاملة','يعرض المخطط من البداية إلى النهاية. كبّر بالأزرار واسحب الرسم لرؤية التفاصيل. انقر مرتين على بلوك لفتحه.'],
     ['تكبير الصفوف','يعرض جزءًا من اللفّة بمقاس واضح. انتقل إلى الأخير لمراجعة الباقي. الأرقام للإرشاد فقط.'],
+    ['الأسهم الزرقاء','اسحب السهم عند الزاوية لتحريك العلامات يدويًا وإيقاف التقريب التلقائي. السهم على حد الطباعة يضبط الهامش، وداخل الشبكة يغيّر تباعد الملصقات. أفلت لإعادة حساب اللفّة.'],
     ['تكبير البلوك','استخدم + أو انقر مرتين على الزاوية. اسحب لاستكشاف البلوك واضغط على النسبة لإظهاره كاملًا. التكبير لا يغيّر مقاس الطباعة.'],
     ['التعديل اليدوي','حرّك القطع أو دوّرها. تغيير إعدادات التوزيع قد يستبدل مواضعك اليدوية، لذا اضبط المقاسات أولًا.'],
     ['الاعتماد','يخصّ اللفّة كلها حتى لو كنت تراجع بلوكًا واحدًا. راجع الناتج وطول السحب قبل الاعتماد.']
@@ -651,4 +652,92 @@ export function sketch(v,mode,data){
   return g('figure',{className:'ns-sketch','data-sketch':mode,children:[
     e('svg',{viewBox:'0 0 280 '+h,dir:'ltr','aria-hidden':true,children:shapes}),
     e('figcaption',{children:caption})]});
+}
+
+// Keep pointer capture local. Only the released value enters the layout solver.
+function Grips({v,P,state,blocks,block,items,marks,patch,edited,zoom=1,width,rows,locked}){
+  const {jsx:e,jsxs:g}=v,c=state.rollBlocks;
+  const root=P.useRef(null),held=P.useRef(null);
+  const [px,size]=P.useState(1),[active,show]=P.useState(null);
+  P.useLayoutEffect(()=>{
+    const svg=root.current.ownerSVGElement;
+    const measure=()=>{const k=svg.getScreenCTM()?.a;if(k>0)size(1/k)};
+    const ro=new ResizeObserver(measure);ro.observe(svg);measure();
+    return ()=>ro.disconnect();
+  },[zoom,blocks,block,rows]);
+  P.useEffect(()=>{held.current=null;show(null)},[state,block,zoom]);
+  const grips=[],inset=c.markOffsetMm+c.paddingMm;
+  const add=(name,x,y,axis,value,min,max,write)=>{
+    if(max<=min)return;
+    const selected=active?.name===name;
+    const pos=selected?active.n-value:0;
+    const point=ev=>axis==='x'?ev.clientX:ev.clientY;
+    const apply=n=>{
+      if(n===value||locked)return;
+      if(edited&&!window.confirm('إعادة التوزيع تستبدل التحريك اليدوي. هل تريد المتابعة؟'))return;
+      patch(write(n));
+    };
+    const limit=n=>Math.min(max,Math.max(min,Math.round(n*10)/10));
+    const move=ev=>{
+      const h=held.current;
+      if(!h||h.id!==ev.pointerId||h.name!==name)return;
+      const delta=point(ev)-h.start;
+      if(Math.abs(delta)<2&&!h.changed)return;
+      h.changed=true;
+      h.n=limit(value+delta*h.rate);
+      show({name,n:h.n,x,y,axis,pos:h.n-value});
+    };
+    const cancel=()=>{held.current=null;show(null)};
+    grips.push(g('g',{className:'ns-grip',role:'slider',tabIndex:0,'aria-label':name,
+      'aria-orientation':axis==='x'?'horizontal':'vertical','aria-valuemin':min,'aria-valuemax':max,'aria-valuenow':selected?active.n:value,
+      style:{cursor:axis==='x'?'ew-resize':'ns-resize'},
+      transform:'translate('+(x+(axis==='x'?pos:0))+' '+(y+(axis==='y'?pos:0))+') scale('+px+')',
+      onPointerDown:ev=>{
+        ev.stopPropagation();if(locked||held.current||ev.button!==0)return;
+        ev.preventDefault();ev.currentTarget.setPointerCapture(ev.pointerId);
+        held.current={name,id:ev.pointerId,start:point(ev),rate:px*(ev.shiftKey ? .1 : 1),n:value};
+        show({name,n:value,x,y,axis,pos:0});
+      },onPointerMove:move,onPointerCancel:cancel,onLostPointerCapture:cancel,
+      onPointerUp:ev=>{if(held.current?.id!==ev.pointerId)return;move(ev);const n=held.current.n;cancel();apply(n)},
+      onClick:ev=>ev.stopPropagation(),onDoubleClick:ev=>ev.stopPropagation(),
+      onKeyDown:ev=>{if(ev.key==='Escape')cancel();if(!ev.key.startsWith('Arrow'))return;
+        ev.preventDefault();ev.stopPropagation();apply(limit(value+(/Right|Down/.test(ev.key)?1:-1)*(ev.shiftKey ? .1 : 1)))},
+      children:[e('title',{children:name+' · '+value+' مم'}),e('circle',{r:16,fill:'transparent'}),
+        e('circle',{r:10,fill:selected?'#ad4808':'#075d91',stroke:'white',strokeWidth:1.5}),
+        e('path',{transform:axis==='x'?'':'rotate(90)',stroke:'white',fill:'none',strokeWidth:1.5,d:'M-6 0H6 M-3 -3L-6 0L-3 3 M3 -3L6 0L3 3'})]},name));
+  };
+  const set=changes=>({rollBlocks:{...c,...changes}});
+  const first=block||blocks[0],w=block?block.w:width,h=block?block.h:rows;
+  const minDim=Math.min(first.h,...blocks.slice(0,c.columns||1).map(b=>b.w));
+  const largest=Math.max(...state.stickers.map(s=>Math.min(s.widthMm,s.heightMm)));
+  const room=Math.floor((minDim-largest)/2);
+  if(block){
+    const m=c.markOffsetMm,l=c.markLengthMm;
+    add('هامش كل جانب',inset,h*.54,'x',inset,m+l+(c.sky?2:0),Math.min(room,m+h/3),n=>set({paddingMm:+(n-m).toFixed(3)}));
+    if(marks){
+      const offset=m;
+      add('موضع علامات القص',m+(first.padX||0),m+(first.padY||0)+l/2,'x',offset,1,Math.max(m,room-c.paddingMm),
+        n=>set({hugInk:false,markOffsetMm:n}));
+    }
+    if(state.stickers.length===1&&items.length>1){
+      const s=state.stickers[0],p=items[0];
+      add('فاصل الملصقات',p.x-first.x+p.w,p.y-first.y+p.h/2,'x',s.intraGapMm||0,0,Math.max(30,s.intraGapMm||0),
+        n=>({stickers:[{...s,intraGapMm:n,bleedLayoutMode:n?'perPiece':s.bleedLayoutMode}]}));
+    }
+  }else{
+    const cols=c.columns||1,gap=c.acrossGap||0;
+    const available=w-state.margins.left-state.margins.right;
+    const side=c.widthMode==='custom'?Math.max(0,(available-c.widthMm-gap*(cols-1))/2):0;
+    const divisions=[0,...(c.edges?.length===cols-1?c.edges:Array.from({length:cols-1},(_,i)=>(i+1)/cols)),1];
+    const minW=(2*inset+largest)/Math.min(...divisions.slice(1).map((x,i)=>x-divisions[i]));
+    if(cols>1&&blocks.length>1)add('الفاصل الأفقي',blocks[1].x,first.h*.32,'x',gap,0,Math.floor((available-2*side-minW)/(cols-1)),
+      n=>set({acrossGap:n,...(c.widthMode==='custom'?{widthMm:available-2*side-n*(cols-1)}:{})}));
+    if(!c.independentFeeds&&blocks.length>cols)add('الفاصل الطولي',w*.42,Math.min(h-10*px,first.h+c.gapMm),'y',c.gapMm,0,500,n=>set({gapMm:n}));
+    add('الهامش الجانبي للّفة',Math.max(11*px,first.x),first.h*.68,'x',side,0,Math.floor((available-minW-gap*(cols-1))/2),
+      n=>set({widthMode:n?'custom':'machine',widthMm:available-2*n-gap*(cols-1)}));
+  }
+  const guide=active&&(active.axis==='x'?{x1:active.x+active.pos,x2:active.x+active.pos,y1:0,y2:h}:{x1:0,x2:w,y1:active.y+active.pos,y2:active.y+active.pos});
+  return g('g',{ref:root,children:[active&&e('line',{...guide,pointerEvents:'none',stroke:'#b84d09',strokeWidth:px*1.6,strokeDasharray:(4*px)+' '+(3*px)}),...grips,active&&g('g',{pointerEvents:'none',transform:'translate('+w/2+' '+(active.y>h/2?h*.25:h*.75)+') scale('+px+')',children:[
+    e('rect',{x:-108,y:-19,width:216,height:38,rx:8,fill:'#14394d'}),
+    e('text',{x:0,y:5,textAnchor:'middle',direction:'rtl',fontSize:14,fill:'white',children:active.name+' · '+ +active.n.toFixed(2)+' مم'})]})]});
 }
