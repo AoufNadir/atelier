@@ -15,16 +15,16 @@ export function grid(config,width){
   return {count,sizes,offsets:sizes.map((_,i)=>x+gap*i+sizes.slice(0,i).reduce((a,b)=>a+b,0))};
 }
 // Enlarged top-left corner. Dashed line is the printable limit.
-function corner(v,inset,offset,length,left=inset,top=inset){
+function corner(v,inset,offset,length,left=inset,top=inset,stroke=1){
   const {jsx:e,jsxs:g}=v;
   const scale=59/Math.max(12,inset);
   const m=offset*scale,l=length*scale,b=inset*scale;
   const dx=left*scale,dy=top*scale;
-  return g('svg',{'aria-label':'تكبير الزاوية العلوية اليسرى',viewBox:'-1 -1 165 106',className:'ns-corner',children:[
+  return g('svg',{'aria-label':'تكبير الزاوية العلوية اليسرى',viewBox:'-1 -1 165 106',overflow:'hidden',className:'ns-corner',children:[
     e('rect',{width:165,height:106,fill:'#fff5e4',stroke:'#94afc0'}),
     e('rect',{x:b,y:b,width:165,height:106,fill:'white'}),e('path',{d:'M165 '+b+'H'+b+'V106',stroke:'#178776',strokeDasharray:'3 2',fill:'none'}),
-    e('rect',{x:dx,y:dy,width:165,height:106,fill:'#c7ece6',stroke:'#147565'}),
-    e('path',{d:'M'+m+' '+(m+l)+'v-'+l+'h'+l,stroke:'#101f34',strokeWidth:2,fill:'none'}),
+    e('rect',{x:dx,y:dy,width:Math.max(0,165-dx),height:Math.max(0,106-dy),fill:'#c7ece6',stroke:'#147565'}),
+    e('path',{d:'M'+m+' '+(m+l)+'v-'+l+'h'+l,stroke:'#101f34',strokeWidth:Math.max(.65,stroke*scale),fill:'none'}),
     e('path',{d:'M'+(m+l)+' '+m+'H'+b+'M'+b+' '+(m-3)+'v6M'+(m+l)+' '+(m-3)+'v6',stroke:'#cf590b',strokeWidth:1.6,fill:'none'}),
     e('path',{d:'M'+b+' '+m+'V'+b,stroke:'#cf590b',strokeDasharray:'2 2',fill:'none'}),
     e('text',{x:b+5,y:Math.max(11,m+4),fill:'#a63900',fontSize:11,direction:'ltr',children:+(inset-offset-length).toFixed(2)+' mm'})
@@ -56,19 +56,14 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
   const section=(title,body)=>group('details',{name:'ns-roll-settings',children:[
     el('summary',{children:title}),el('div',{className:'ns-fields',children:body})]});
   const pair=(...children)=>el('div',{className:'ns-pair',children});
+  const restored=c.beforeSky||{paddingMm:12,markOffsetMm:8,markLengthMm:12,stroke:1};
   const previous={paddingMm:c.paddingMm,markOffsetMm:c.markOffsetMm,markLengthMm:c.markLengthMm,stroke:c.stroke||1};
-  // Move the corner along both axes within the existing reserved border.
-  // Keep padding + offset constant so the packing area stays unchanged.
+
   const inset=+(c.paddingMm+c.markOffsetMm).toFixed(4);
   const minClear=c.sky?2:0;
   const length=Math.min(c.markLengthMm,Math.max(1,inset-1));
   const offset=Math.max(1,Math.min(c.markOffsetMm,inset-length));
   const clear=Math.max(0,+(inset-length-offset).toFixed(3));
-  const maxClear=Math.max(minClear,+(inset-length-1).toFixed(3));
-  const moveMark=value=>{
-    const padding=+(length+value).toFixed(3);
-    update({paddingMm:padding,markOffsetMm:+(inset-padding).toFixed(3)});
-  };
   const markField=(title,value,min,change)=>el(Input,{label:title,value,min,onChange:x=>change(Math.max(min,x)),unitSuffix:'mm'});
   const border=Math.max(inset,length+minClear+1);
   const axis=(i,side,w)=>group('span',{children:[side+' '+(i+1),el('bdi',{children:fmt(w)+' '+unit})]});
@@ -126,34 +121,33 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
         (feed?'سحب مستقل لكل صف. بين الصفوف '+feedGap+' مم من هوامش الطابعة.':'سحب واحد. بين الصفوف '+c.gapMm+' مم.')+
         (rows>1?' عند الفصل '+rows+' سحبات'+(difference?'، والطول '+(difference>0?'يزيد ':'ينقص ')+Math.abs(difference)+' مم مقارنة بدفعة واحدة.':' بنفس الطول لأن الفاصل يساوي الهوامش.'):'')})
     ]),
-    section('علامات القص',[
-      group('div',{className:'ns-mark',children:[
-        el('b',{children:'المسافة بين العلامة والملصقات'}),
-        group('div',{className:'ns-mark-line',dir:'ltr',children:[
-          el('span',{children:'أقرب'}),el('strong',{dir:'rtl',children:clear+' مم'}),el('span',{children:'أبعد'})
+    group('details',{id:'ns-registration',name:'ns-roll-settings',children:[
+      el('summary',{children:'علامات القص'}),
+      group('div',{className:'ns-fields',children:[
+        check('استخدام إعداد Skycut التجريبي',!!c.sky,on=>update(on?
+          {beforeSky:previous,sky:true,paddingMm:22,markOffsetMm:10,markLengthMm:20}:
+          {sky:false,mid:false,paddingMm:restored.paddingMm,markOffsetMm:restored.markOffsetMm,markLengthMm:restored.markLengthMm,stroke:restored.stroke})),
+        group('div',{className:'ns-mark',children:[
+          markField('المسافة بين العلامة وحدّ الطباعة',clear,minClear,x=>update({paddingMm:+(length+x).toFixed(3)})),
+          corner(v,inset,offset,length,inset,inset,c.stroke||1),
+          el('small',{children:(clear<=minClear?'بلغت الحد الأدنى '+minClear+' مم. ':'')+'البرتقالي هو الفاصل. تقليله يوسّع مساحة الطباعة مع ثبات الزاوية.'})
         ]}),
-        el('input',{type:'range',dir:'ltr',min:minClear,max:maxClear,step:.1,value:clear,
-          'aria-label':'المسافة بين العلامة والملصقات',disabled:maxClear<=minClear,onChange:e=>moveMark(+e.target.value)}),
-        corner(v,inset,offset,length),el('small',{children:'تكبير الزاوية · الخط البرتقالي يقيس الفاصل حتى حدود الطباعة. لتغيير عدد القطع عدّل هامش كل جانب.'})
-      ]}),
-      el('small',{children:'بين زوايا العلامات المتقابلة'+
-        (count>1?' · أفقيًا '+ +(2*offset+gap).toFixed(3)+' مم':'')+
-        (!c.independentFeeds?' · طوليًا '+ +(2*offset+c.gapMm).toFixed(3)+' مم':' · حسب هوامش السحب')}),
-      el('small',{children:'لتباعد العلامات بين بلوكين، عدّل الفاصل الأفقي أو الطولي أعلى اللوحة.'}),
-      check('استخدام إعداد Skycut التجريبي',c.sky,on=>update(on?
-        {beforeSky:previous,sky:true,paddingMm:22,markOffsetMm:10,markLengthMm:20}:
-        {sky:false,mid:false,...c.beforeSky})),
-      group('details',{className:'ns-mark-shape',children:[el('summary',{children:'مساحة الطباعة ومقاس العلامة'}),
-      pair(markField('هامش كل جانب',border,length+minClear+1,x=>{
-        const o=Math.min(offset,x-length-minClear);
-        update({markOffsetMm:o,paddingMm:+(x-o).toFixed(3)});
-      }),markField('طول العلامة',length,1,x=>update({markLengthMm:x,paddingMm:+(x+clear).toFixed(3),markOffsetMm:offset}))),
-      markField('بُعد الزاوية عن حافة البلوك',offset,1,x=>update({markOffsetMm:x,paddingMm:+(length+clear).toFixed(3)})),
-      c.sky&&group('label',{children:['سماكة الخط · '+(c.stroke||1)+' مم',el('input',{type:'range',dir:'ltr',min:.5,max:2,step:.1,value:c.stroke||1,onChange:e=>update({stroke:+e.target.value})})]}),
-      el('small',{children:'قلّل هامش كل جانب لتوسيع مساحة الطباعة. يزيد العدد فقط إذا اتّسع صف أو عمود آخر.'})]}),
-      c.sky&&check('إضافة علامتين في المنتصف',c.mid,on=>update({mid:on})),
-      el('small',{children:'اختبر قراءة بلوك واحد في SignMaster قبل تكرار الطباعة.'})
-    ]),
+        pair(markField('طول العلامة',length,1,x=>update({markLengthMm:x,paddingMm:+(x+clear).toFixed(3)})),
+          markField('بُعدها عن الحافة',offset,1,x=>update({markOffsetMm:x}))),
+        group('div',{className:'ns-effect',role:'status',children:[
+          el('b',{children:'هامش كل جانب '+border+' مم'}),
+          el('small',{children:'الحافة '+offset+' + العلامة '+length+' + الفاصل '+clear+' مم'}),
+          !plan.error&&el('small',{children:'مساحة الطباعة في أول بلوك · عرض '+ +(plan.sizes[0]-2*border).toFixed(2)+' مم وطول '+ +(c.lengthMm-2*border).toFixed(2)+' مم'}),
+          el('small',{children:'حرّك الزاوية السوداء بتغيير بُعدها عن الحافة. لا يزيد العدد إلا إذا اتّسع صف أو عمود آخر.'})
+        ]}),
+        c.sky&&group('details',{className:'ns-mark-shape',children:[
+          el('summary',{children:'سماكة الخط وعلامات المنتصف'}),
+          group('label',{children:['سماكة الخط · '+(c.stroke||1)+' مم',el('input',{type:'range',dir:'ltr',min:.5,max:2,step:.1,value:c.stroke||1,onChange:e=>update({stroke:+e.target.value})})]}),
+          check('إضافة علامة في منتصف كل جانب',!!c.mid,on=>update({mid:on}))
+        ]}),
+        el('small',{children:'جرّب قراءة بلوك واحد في SignMaster قبل تكرار الطباعة.'})
+      ]})
+    ]}),
     section('تعديل بعبارة قصيرة',[el(QuickEdit,{v,P,c,width,side,update})]),
   ]});
 }
@@ -165,13 +159,12 @@ export function limit(groups,c){
   return g.quantity<=capacity?groups:[{...g,quantity:capacity}];
 }
 
-export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,machine,patch,edited,computing,full}){
+export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,machine,patch,edited,computing,full,fullScreen}){
   const cfg=state.rollBlocks;
   const [proposal,setProposal]=P.useState(null);
-  const [draft,setDraft]=P.useState(null);
   const [busy,setBusy]=P.useState(false);
   const worker=P.useRef(null);
-  P.useEffect(()=>{setDraft(null);setProposal(null);setBusy(false);return ()=>worker.current?.terminate()},[blocks]);
+  P.useEffect(()=>{setProposal(null);setBusy(false);return ()=>worker.current?.terminate()},[blocks]);
   const trial=()=>{
     setBusy(true);setProposal(null);
     const w=worker.current=new Worker(new URL('./montage.worker-CDPqAYZS.js?space=1',import.meta.url),{type:'module'});
@@ -182,7 +175,7 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
   };
   const apply=config=>{
     if(edited&&!window.confirm('إعادة التوزيع تستبدل التحريك اليدوي. هل تريد المتابعة؟'))return;
-    setProposal(null);setDraft(null);patch({rollBlocks:config});
+    setProposal(null);patch({rollBlocks:config});
   };
   const {jsx:el,jsxs:group}=v;
   const i=Math.min(chosen,blocks.length-1), b=blocks[i];
@@ -190,9 +183,9 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
   const items=partsIn(b,pieces);
   const inset=Math.min(b.innerX-b.x,b.innerY-b.y);
   const base=Math.max(1,Math.min(b.markOffsetMm,inset-1)),l=Math.max(1,Math.min(b.markLengthMm,inset-base));
-  const m=draft??base;
+  const m=base;
   const clearance=+(inset-l-m).toFixed(2);
-  const max=+Math.max(1,inset-l-(cfg.sky?2:0)).toFixed(3);
+
   const edges=[b.w,b.w,b.h,b.h];
   for(const p of items){
     const dx=p.x-b.x,dy=p.y-b.y;
@@ -231,26 +224,15 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
       ]}),
       group('div',{className:'ns-inblock',children:[
       group('div',{className:'ns-space',children:[
-        group('div',{className:'ns-label',children:[el('b',{children:'علامات القص'}),marks&&el('strong',{children:clearance+' مم'})]}),
-        marks?group('label',{dir:'ltr',children:[
-          el('span',{children:'أقرب'}),el('input',{type:'range',dir:'ltr',min:0,max:+(max-1).toFixed(3),step:.1,value:+(max-m).toFixed(3),
-            disabled:computing||busy||max<=1,'aria-label':'تقريب أو إبعاد العلامات',onChange:e=>{setDraft(+(max-e.target.value).toFixed(3));setProposal(null)}}),el('span',{children:'أبعد'})
-        ]}):el('small',{children:'فعّل إظهار علامات القص من شريط الرسم.'}),
-        marks&&group('div',{className:'ns-lens',children:[corner(v,inset,m,l,edges[0],edges[2]),el('small',{children:clearance<=(cfg.sky?2:0)?'بلغت أقرب موضع لحدّ الطباعة. البياض بعد الخط ناتج عن توسيط القطع.':'الخط البرتقالي يبيّن البعد عن حدّ الطباعة. عدد القطع ثابت.'})]}),
-        draft!==null&&group('div',{children:[
-          el('button',{type:'button',onClick:()=>apply({...cfg,markOffsetMm:m,paddingMm:+(inset-m).toFixed(3)}),children:'تطبيق على كل البلوكات'}),
-          el('button',{type:'button',onClick:()=>setDraft(null),children:'إلغاء'})]})
+        group('div',{className:'ns-label',children:[el('b',{children:'فاصل العلامة'}),marks&&el('strong',{children:clearance+' مم'})]}),
+        el('small',{children:marks?'الفاصل حتى منطقة الطباعة. أي بياض إضافي سببه توزيع الملصقات.':'العلامات مخفية. اضغط على العين لإظهارها.'}),
+        !fullScreen&&el('button',{className:'ns-edit-marks',type:'button',onClick:openMarks,children:'ضبط علامات القص'})
       ]}),
       group('div',{className:'ns-space',children:[
-        el('b',{children:'هامش كل جانب'}),
-        group('div',{className:'ns-adjust',children:[
-          el('button',{type:'button',disabled:computing||busy||draft!==null||base<2,onClick:()=>apply({...cfg,markOffsetMm:base-1}),'aria-label':'تقليل ١ مم',children:'−'}),
-          el('bdi',{children:+inset.toFixed(2)+' مم'}),
-          el('button',{type:'button',disabled:computing||busy||draft!==null||2*(inset+1)>=Math.min(b.w,b.h),onClick:()=>apply({...cfg,markOffsetMm:base+1}),'aria-label':'زيادة ١ مم',children:'+'})
-        ]}),
-        !proposal&&el('small',{children:'قلّل الهامش لتوسيع مساحة الطباعة في كل البلوكات.'}),
+        el('b',{children:'الفراغ حول الملصقات'}),
+        el('bdi',{children:'الهامش '+ +inset.toFixed(2)+' مم'}),
         !proposal&&el('small',{className:'ns-remaining',children:'الفراغ (مم) · أعلى '+extra[2]+' · أسفل '+extra[3]+' · يمين '+extra[1]+' · يسار '+extra[0]}),
-        !proposal&&el('button',{type:'button',disabled:computing||busy||draft!==null,onClick:trial,children:busy?'جارٍ حساب البدائل…':'جرّب استغلال الفراغ'}),
+        !proposal&&el('button',{type:'button',disabled:computing||busy,onClick:trial,children:busy?'جارٍ حساب البدائل…':'جرّب استغلال الفراغ'}),
         proposal&&group('div',{className:'ns-saving',role:'status',children:[
           proposal.config&&el('strong',{children:'توفير '+proposal.saved+' مم من اللفّة'}),
           el('small',{children:proposal.message})]}),
@@ -474,7 +456,7 @@ const explanations=[
     ['الفاصل الأفقي ↔','بين بلوكين في الصف نفسه. لا يشمل هامش القص داخل كل بلوك.'],
     ['الفاصل الطولي ↕','بين نهاية صف وبداية الصف التالي عند الطباعة دفعة واحدة.'],
     ['تباعد الملصقات','داخل قسم التصاميم، غيّر تباعد القطع. احتفظ بمساحة كافية للقص واللون الممتد خارج حدود الملصق.'],
-    ['هامش كل جانب','المنطقة الرملية المحجوزة للعلامات. تقليلها يوسّع المساحة البيضاء. لا تزيد الكمية إلا إذا اتّسع صف أو عمود آخر.'],
+    ['هامش كل جانب','المنطقة الرملية المحجوزة للعلامات. لتقليلها افتح علامات القص وقلّل الفاصل أو بُعد العلامة عن الحافة. لا تزيد الكمية إلا إذا اتّسع صف أو عمود آخر.'],
     ['الفراغ الأبيض','ما بقي بعد التوزيع. يتوزّع حول الملصقات تلقائيًا، مع مراعاة امتداد الطباعة خارج حوافها.']
   ]],
   ['كيف أضبط عرض الخامة والسحب؟',[
@@ -486,7 +468,7 @@ const explanations=[
   ]],
   ['ما وظيفة علامات القص؟',[
     ['علامات الزوايا','تساعد آلة القص على تحديد موضع الطباعة. زر العين يظهرها أو يخفيها في المعاينة.'],
-    ['أقرب وأبعد','يحرّك العلامة داخل الهامش. الخط البرتقالي يوضّح المسافة حتى بداية منطقة الطباعة، وقد يبقى بياض بعدها.'],
+    ['الفاصل','الخط البرتقالي يوضح المسافة حتى حدّ الطباعة. الهامش يساوي بُعد الحافة وطول العلامة والفاصل معًا.'],
     ['طول العلامة','طول كل ذراع من الزاوية السوداء. زيادته قد تتطلب هامشًا أكبر.'],
     ['بُعد الزاوية عن الحافة','المسافة من حافة البلوك إلى الزاوية السوداء. زيادتها توسّع الهامش المحجوز عند ثبات طول العلامة والفاصل.'],
     ['إعداد Skycut','قيم تجريبية تتيح ضبط سماكة الخط وإضافة علامتين وسطيتين. اختبر قراءة بلوك واحد في SignMaster وتجنّب تكرار العلامات.']
@@ -550,4 +532,17 @@ function useBlockZoom(P,key){
     onLostPointerCapture:()=>{drag.current=null}
   };
   return {events,scale,zoom};
+}
+
+function openMarks(){
+  const head=document.querySelector('.ns-roll-options > button');
+  if(head?.getAttribute('aria-expanded')==='false')head.click();
+  requestAnimationFrame(()=>{
+    const panel=document.getElementById('ns-registration');
+    if(!panel)return;
+    panel.open=true;
+    panel.querySelector('summary').focus({preventScroll:true});
+    panel.scrollIntoView({block:'center'});
+    if(head)setTimeout(()=>{if(panel.open)panel.scrollIntoView({block:'center'})},260);
+  });
 }

@@ -218,3 +218,9 @@
  #root .ns-block .ns-bar select{grid-column:2/4}
  #root .ns-block .ns-bar>button{font-size:12px;padding-inline:5px}
 }
+
+.ns-effect{display:grid;gap:4px;padding:10px 12px;background:#f0f6fa;border-radius:8px;color:#164961}
+#root .ns-space .ns-edit-marks{background:#eef7f6;border:1px solid #9ecdc4;color:#07695f;justify-self:stretch}
+#root .ns-mark .ns-corner{margin-top:8px}
+.ns-space+.ns-space>bdi{font-size:13px;color:#365974}
+.ns-space .ns-label strong{white-space:nowrap}
