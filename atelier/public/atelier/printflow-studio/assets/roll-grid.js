@@ -46,6 +46,35 @@ export function controls(v,c,update,width,Input,unit){
     el('summary',{children:title}),el('div',{className:'ns-fields',children:body})]});
   const pair=(...children)=>el('div',{className:'ns-pair',children});
   const previous={paddingMm:c.paddingMm,markOffsetMm:c.markOffsetMm,markLengthMm:c.markLengthMm,stroke:c.stroke||1};
+  // Move the corner along both axes within the existing reserved border.
+  // Keep padding + offset constant so the packing area stays unchanged.
+  const inset=+(c.paddingMm+c.markOffsetMm).toFixed(4);
+  const minClear=c.sky?2:0;
+  const length=Math.min(c.markLengthMm,Math.max(1,inset-1));
+  const offset=Math.max(1,Math.min(c.markOffsetMm,inset-length));
+  const clear=Math.max(0,+(inset-length-offset).toFixed(3));
+  const maxClear=Math.max(minClear,+(inset-length-1).toFixed(3));
+  const moveMark=value=>{
+    const padding=+(length+value).toFixed(3);
+    update({paddingMm:padding,markOffsetMm:+(inset-padding).toFixed(3)});
+  };
+  const markField=(title,value,min,change)=>el(Input,{label:title,value,min,onChange:x=>change(Math.max(min,x)),unitSuffix:'mm'});
+  const border=Math.max(inset,length+minClear+1);
+  const axis=(i,side,w)=>group('span',{children:[side+' '+(i+1),el('bdi',{children:fmt(w)+' '+unit})]});
+  const line=(i,x)=>{
+    const lo=edges[i-1]||0,hi=edges[i+1]||1;
+    const minWidth=space>0?Math.max(.005,(2*inset+1)/space):1;
+    // Keep a printable strip on each side of the divider.
+    return group('div',{className:'ns-split',children:[
+      group('div',{dir:'ltr',children:[axis(i,'بلوك',space*(x-lo)),axis(i+1,'بلوك',space*(hi-x))]}),
+      el('input',{type:'range',dir:'ltr',step:.001,min:lo,max:hi,value:x,
+        'aria-label':'تغيير عرض البلوكين '+(i+1)+' و'+(i+2),disabled:hi-lo<=2*minWidth,
+        onChange:e=>{
+          const pos=Math.max(lo+minWidth,Math.min(hi-minWidth,+e.target.value));
+          update({edges:edges.map((a,j)=>i===j?pos:a)});
+        }})
+    ]},i);
+  };
   const widths=plan.error?[]:plan.sizes.map(fmt);
   return group('section',{className:'nasaq-grid',children:[
     pair(group('label',{className:'ns-quantity',children:['بلوكات في الصف',
@@ -60,25 +89,41 @@ export function controls(v,c,update,width,Input,unit){
     (count>1||!c.independentFeeds)&&pair(count>1&&dim('فاصل أفقي ↔','acrossGap'),
        !c.independentFeeds&&dim('فاصل طولي ↕','gapMm')),
     el('small',{children:c.independentFeeds?'يبدأ كل صف بسحب جديد. تُستخدم هوامش الماكينة.':'الفواصل بين البلوكات فقط. اضبط تباعد الملصقات في «التصاميم».'}),
-    section('عرض البلوكات وطريقة السحب',[
-      check('استخدام جزء من عرض اللفّة',c.widthMode==='custom',on=>update({widthMode:on?'custom':'machine',widthMm:width-gap*(count-1)})),
-      c.widthMode==='custom'&&dim('العرض دون الفواصل','widthMm',1),
-      count>1&&el('small',{children:'حرّك الفاصل لتوسيع بلوك وتضييق البلوك المجاور.'}),
-      ...edges.map((x,i)=>group('label',{children:[
-        'الفاصل '+(i+1)+' من اليسار · '+fmt(space*x+i*gap)+' '+unit,
-        el('input',{type:'range',dir:'ltr',step:.001,min:(edges[i-1]||0)+.005,max:(edges[i+1]||1)-.005,value:x,
-          onChange:e=>update({edges:edges.map((a,j)=>i===j?+e.target.value:a)})})]},i)),
-      !!c.edges?.length&&button('مساواة العروض',()=>select(count)),
-      check('بدء سحب جديد لكل صف',c.independentFeeds,on=>update({independentFeeds:on}))
+    section('تقسيم العرض وسحب اللفّة',[
+      count>1&&el('small',{children:'اسحب نحو اليمين لتوسيع البلوك الأيسر وتضييق الأيمن. يبقى الفراغ بينهما ثابتًا.'}),
+      ...edges.map((x,i)=>line(i,x)),
+      !!c.edges?.length&&button('تقسيم بالتساوي',()=>select(count)),
+      check('ترك مساحة فارغة على جانبي اللفّة',c.widthMode==='custom',on=>update({widthMode:on?'custom':'machine',widthMm:width-gap*(count-1)})),
+      c.widthMode==='custom'&&dim('العرض المخصّص للبلوكات دون الفواصل','widthMm',1),
+      c.widthMode==='custom'&&!plan.error&&el('small',{children:'يُترك على كل جانب '+fmt((width-space-gap*(count-1))/2)+' '+unit}),
+      check('سحب كل صفّ على حدة',c.independentFeeds,on=>update({independentFeeds:on})),
+      el('small',{children:c.independentFeeds?'تُضاف هوامش الماكينة في بداية كل صف ونهايته.':'تُسحب اللفّة مرة واحدة، ويُطبّق الفاصل الطولي بين الصفوف.'})
     ]),
-    section('علامات القص · Skycut',[
+    section('علامات القص',[
+      group('div',{className:'ns-mark',children:[
+        el('b',{children:'المسافة بين العلامة والملصقات'}),
+        group('div',{className:'ns-mark-line',dir:'ltr',children:[
+          el('span',{children:'أقرب'}),el('strong',{dir:'rtl',children:clear+' مم'}),el('span',{children:'أبعد'})
+        ]}),
+        el('input',{type:'range',dir:'ltr',min:minClear,max:maxClear,step:.1,value:clear,
+          'aria-label':'المسافة بين العلامة والملصقات',disabled:maxClear<=minClear,onChange:e=>moveMark(+e.target.value)}),
+        el('small',{children:'الفراغ من طرف العلامة إلى حدود منطقة الملصقات. قد يزيد إذا لم تملأ القطع البلوك.'})
+      ]}),
+      el('small',{children:'بين زوايا العلامات المتقابلة'+
+        (count>1?' · أفقيًا '+ +(2*offset+gap).toFixed(3)+' مم':'')+
+        (!c.independentFeeds?' · طوليًا '+ +(2*offset+c.gapMm).toFixed(3)+' مم':' · حسب هوامش السحب')}),
+      el('small',{children:'لتباعد العلامات بين بلوكين، عدّل الفاصل الأفقي أو الطولي أعلى اللوحة.'}),
       check('استخدام إعداد Skycut التجريبي',c.sky,on=>update(on?
         {beforeSky:previous,sky:true,paddingMm:22,markOffsetMm:10,markLengthMm:20}:
         {sky:false,mid:false,...c.beforeSky})),
-      el('small',{children:'الهامش يترك فراغًا حول الملصقات. تُقاس بداية العلامة من طرف البلوك.'}),
-      dim('الهامش الداخلي','paddingMm'),
-      pair(dim('بُعد العلامة عن الحافة','markOffsetMm'),dim('طول العلامة','markLengthMm',1)),
+      group('details',{className:'ns-mark-shape',children:[el('summary',{children:'مقاس العلامة والهامش'}),
+      pair(markField('الهامش المحجوز',border,length+minClear+1,x=>{
+        const o=Math.min(offset,x-length-minClear);
+        update({markOffsetMm:o,paddingMm:+(x-o).toFixed(3)});
+      }),markField('طول العلامة',length,1,x=>update({markLengthMm:x,paddingMm:+(x+clear).toFixed(3),markOffsetMm:offset}))),
+      markField('بُعد الزاوية عن حافة البلوك',offset,1,x=>update({markOffsetMm:x,paddingMm:+(length+clear).toFixed(3)})),
       c.sky&&group('label',{children:['سماكة الخط · '+(c.stroke||1)+' مم',el('input',{type:'range',dir:'ltr',min:.5,max:2,step:.1,value:c.stroke||1,onChange:e=>update({stroke:+e.target.value})})]}),
+      el('small',{children:'تغيير المقاس أو الهامش قد يغيّر عدد الملصقات في البلوك.'})]}),
       c.sky&&check('إضافة علامتين في المنتصف',c.mid,on=>update({mid:on})),
       el('small',{children:'اختبر قراءة بلوك واحد في SignMaster قبل تكرار الطباعة.'})
     ]),

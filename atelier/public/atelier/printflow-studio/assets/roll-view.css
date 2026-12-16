@@ -16,7 +16,7 @@
 .nasaq-grid details{border-top:1px solid #dae4eb}
 .nasaq-grid summary{display:flex;align-items:center;justify-content:space-between;padding:10px 0 0;cursor:pointer;font-weight:600;color:#1a4e67}
 .nasaq-grid summary::after{content:'＋';font-size:16px}
-.nasaq-grid details[open] summary::after{content:'−'}
+.nasaq-grid details[open]>summary::after{content:'−'}
 .ns-fields{padding:12px 0 2px}
 .ns-bar select,.ns-bar button,.ns-inspect,.nasaq-grid form button{background:white;border:1px solid #bdd1df;border-radius:7px;padding:6px 12px;color:#104e6b;cursor:pointer}
 .ns-inspect,.ns-bar button:first-child{color:white;background:#066c61;border-color:#066c61;white-space:nowrap;font-size:12px}
@@ -27,3 +27,15 @@
 .ns-block small{color:#44677f}
 
 .ns-pair input{min-width:0}
+
+.ns-mark,.ns-split{border-radius:10px;padding:12px;background:#eff7f6;color:#164659}
+.ns-mark-line,.ns-split>div{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ns-mark-line{margin-top:8px}
+.ns-mark-line strong,.ns-split bdi{font-size:15px;font-weight:700;color:#076552}
+.ns-split span{display:grid;direction:rtl;text-align:center}
+.ns-mark input,.ns-split input{cursor:pointer}
+.ns-mark small{display:block;margin-top:8px}
+
+.nasaq-grid .ns-mark-shape{border:0}
+.ns-mark-shape[open]>*+*{display:block;margin-top:10px}
+.ns-mark-shape[open]>.ns-pair{display:grid}
