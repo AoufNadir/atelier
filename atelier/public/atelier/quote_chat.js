@@ -1,4 +1,4 @@
-const {BlockExport,marks}=await import(`./skycut.js${new URL(import.meta.url).search}`);
+const {BlockExport,marks,frameError}=await import(`./skycut.js${new URL(import.meta.url).search}`);
 export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
   return {
     components:{BlockExport},
@@ -23,6 +23,9 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
       },
       reset(){this.machine={mode:"auto",limit:0,printer:""};this.turns=[];this.input="";this.error="";this.$refs.box.focus();},
       scroll(){this.$nextTick(()=>{const log=this.$refs.log;if(log)log.scrollTop=log.scrollHeight;});},
+      paperLayout(row,anchor){
+        openMontage({kind:"sheet",label:row.title,back:"العودة إلى الدردشة",target:"sheet-preview",input:{qty:row.qty,kind:"digital",width_mm:row.sheet_mm?.[0],height_mm:row.sheet_mm?.[1]}},anchor);
+      },
       openLayout(reply,index,anchor){
         const messages=this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text);
         openMontage({target:"quote-layout",consult:signals=>api("advise_workshop",{signals},true),reply,index,machine:{...this.machine},
@@ -105,27 +108,27 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
               <strong>{{money(r.total)}}</strong>
               <div v-if="!r.items">{{r.title}} · العدد {{r.qty}} <span v-if="r.qty>1">· حوالي {{money(r.unit)}} للواحدة</span></div>
             </template>
-            <div v-if="r.items" class="qc-items">
-              <div v-for="(item,j) in r.items" :key="j">
-                <span>{{j+1}}. {{item.title}} <small v-if="item.qty">العدد {{item.qty}}</small></span>
-                <b>{{item.total ? money(item.total) : "بانتظار الرد"}}</b>
-                <button v-if="i===turns.length-1 && !busy" class="cl-btn" @click="input='البند '+(j+1)+' ';$refs.box.focus()">تعديل</button>
+            <section v-for="(row,j) in (r.items||[r])" :key="j" class="qc-job" v-show="r.items||row.production||row.options?.length||row.costBasis">
+              <div class="qc-job-line">
+                <b v-if="r.items">{{j+1}}. {{row.title}}</b>
+                <small v-if="row.production">{{({sheet:'طباعة ورقية',roll:'طباعة رولو',service:'خدمة'})[row.production]}}</small>
+                <span v-if="r.items&&row.qty">العدد {{num(row.qty)}}</span>
+                <strong v-if="r.items">{{row.total?money(row.total):'بانتظار الرد'}}</strong>
+                <button v-if="r.items&&i===turns.length-1&&!busy" class="cl-btn" @click="input='البند '+(j+1)+' ';$refs.box.focus()">تعديل</button>
               </div>
-            </div>
-            <p v-if="!r.sections">{{r.answer}}</p>
-            <template v-for="(row,j) in (r.items||[r])" :key="j">
+              <button v-if="row.production==='sheet'&&i===turns.length-1&&row.qty" class="cl-btn" @click="paperLayout(row,$event.currentTarget)">معاينة مونتاج الورق</button>
               <details v-if="row.costBasis && !row.options?.length" class="qc-audit">
                 <summary>مراجعة حساب {{row.title}}</summary>
                 <div>التكلفة {{money(row.costBasis)}} · العدد {{row.qty}} · السعر {{money(row.total)}}</div>
                 <div>الربح المتوقع {{money(row.total-row.costBasis)}} · الهامش {{((1-row.costBasis/row.total)*100).toFixed(2)}}٪</div>
                 <small v-if="row.estimated && row.title.startsWith('تصميم')">تقدير لكل تصميم · {{row.title.includes('بسيط')?2:6}} سا × 312.50 دج مع التشغيل واحتياطي 15٪</small>
               </details>
-              <section v-if="row.options?.length" class="qc-summary">
+              <section v-if="row.production!=='sheet'&&row.options?.length" class="qc-summary">
                 <template v-for="o in row.options.filter(x=>x.token===row.chosen)">
                   <svg :viewBox="'0 0 '+o.plan.roll+' '+o.plan.patterns[0].pitch" aria-label="معاينة البلوك الأول">
                     <rect :width="o.plan.roll" :height="o.plan.patterns[0].pitch" fill="#e0ecf3"/>
                     <g v-for="(b,z) in o.plan.patterns[0].blocks" :transform="'translate('+b.x+' '+b.y+')'">
-                      <defs><pattern :id="['mini',i,j,z].join('-')" patternUnits="userSpaceOnUse" :width="b.w+(o.plan.gap||3)" :height="b.h+(o.plan.gap||3)"><rect :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>
+                      <defs><pattern :id="['mini',i,j,z].join('-')" patternUnits="userSpaceOnUse" :width="b.w+(o.plan.gap||3)" :height="b.h+(o.plan.gapY||o.plan.gap||3)"><rect :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>
                       <rect :width="b.across" :height="b.along" :fill="'url(#mini-'+i+'-'+j+'-'+z+')'"/>
                     </g>
                   </svg>
@@ -134,7 +137,8 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
                 </template>
                 <button v-if="latestQuote===r" type="button" class="cl-btn primary" :disabled="busy" @click="openLayout(r,j,$event.currentTarget)">{{row.chosen?'فتح المونتاج':'اختيار الخامة والمونتاج'}}</button>
               </section>
-            </template>
+            </section>
+            <p v-if="!r.sections">{{r.answer}}</p>
             <button v-if="r.prompt && i===turns.length-1" class="cl-btn primary" @click="input=r.prompt;$refs.box.focus()">{{r.prompt.includes('باقي')?'إضافة باقي المصاريف':'إدخال التكلفة الكاملة'}}</button>
             <button class="cl-btn primary" v-if="r.total && !r.blocked && r===latestQuote && !busy && canOrder()" :disabled="applied===r" @click="transfer(r)">{{embedded?(applied===r?'تمت الإضافة':'إضافة البنود للنموذج'):'مراجعة الدوفي'}}</button>
             <small>{{r.model ? "فهم الطلب عبر "+r.model : "تحليل محلي"}} · {{r.usage ? (r.usage.total_tokens ?? "غير متاح") : 0}} توكن</small>
@@ -184,13 +188,13 @@ function markProfile(){
 function previewGrid(plan,grid,size,qty,widths){
   const {cols,rows,gap,rotate,capacity=cols*rows,gapY=gap}=grid;
   const w=rotate?size.h:size.w,h=rotate?size.w:size.h;
-  const blocks=[],pitch=80+rows*(h+gapY)-gapY;
+  const my=plan.marginY||40,blocks=[],pitch=2*my+rows*(h+gapY)-gapY;
   let offset=0;
   for(const span of widths){
     const x=offset+(span-cols*(w+gap)+gap)/2;
     const full=Math.floor(capacity/cols),tail=capacity%cols;
-    if(full)blocks.push({x,y:40,cols,rows:full,w,h,across:cols*(w+gap)-gap,along:full*(h+gapY)-gapY});
-    if(tail)blocks.push({x,y:40+full*(h+gapY),cols:tail,rows:1,w,h,across:tail*(w+gap)-gap,along:h});
+    if(full)blocks.push({x,y:my,cols,rows:full,w,h,across:cols*(w+gap)-gap,along:full*(h+gapY)-gapY});
+    if(tail)blocks.push({x,y:my+full*(h+gapY),cols:tail,rows:1,w,h,across:tail*(w+gap)-gap,along:h});
     offset+=span;
   }
   const count=capacity*widths.length,groups=Math.ceil(qty/count),length=pitch*groups/1000,area=length*plan.roll/1000;
@@ -203,12 +207,14 @@ export const QuoteMontage={
   data(){return {r:this.context.reply,machine:{...this.context.machine},index:0,zoom:1,busy:false,error:"",command:null,
     lane:0,dragLane:null,moveAll:false,advanced:false,designId:0,artRatio:0,assistantText:"",revision:0,pending:false,instant:null,history:[],future:[],stable:null,
     settings:{...defaultMarks(),...(this.context.machine.registration||markProfile())},
-    runLength:null,locked:false,size:{w:0,h:0},timer:null,grid:{cols:19,rows:9,gap:3,rotate:false,...this.context.machine.grid},advice:"",thinking:false,view:"roll",confirmed:false,redoStack:[],file:null,preview:"",landscape:false,fileError:"",editMode:false,picked:-1,drag:null,notice:"",undoStack:[],shift:0,uid:"block"+Math.random().toString(36).slice(2)};},
+    gapDraft:{},runLength:null,locked:false,size:{w:0,h:0},timer:null,grid:{cols:19,rows:9,gap:3,rotate:false,...this.context.machine.grid},advice:"",thinking:false,view:"roll",confirmed:false,redoStack:[],file:null,preview:"",landscape:false,fileError:"",editMode:false,picked:-1,drag:null,notice:"",undoStack:[],shift:0,uid:"block"+Math.random().toString(36).slice(2)};},
   computed:{
     row(){return this.r.items?.[this.context.index]||this.r;},
     options(){return this.row.options||[];},
     o(){return this.options.find(v=>v.token===this.row.chosen);},
     p(){return this.instant||this.o?.plan;},
+    mx(){return this.p?.marginX||40;},
+    my(){return this.p?.marginY||40;},
     widths(){return this.p?.widths||Array(this.p?.lanes||1).fill((this.p?.roll||0)/(this.p?.lanes||1));},
     breaks(){let sum=0;return this.widths.slice(0,-1).map(v=>sum+=v);},
     laneQty(){return this.g?.size/this.widths.length;},
@@ -239,8 +245,8 @@ export const QuoteMontage={
       const [w,h]=this.o.piece,limit=this.o.limit||660;
       const options=[false,true].map(rotate=>{
         const x=rotate?h:w,y=rotate?w:h;
-        const cols=Math.floor((Math.min(...this.widths)-78)/(x+2)),rows=Math.floor((limit-78)/(y+2));
-        const area=Math.ceil(this.row.qty/(this.widths.length*cols*rows))*(rows*(y+2)+78)*this.p.roll/1e6;
+        const cols=Math.floor((Math.min(...this.widths)-2*this.mx+2)/(x+2)),rows=Math.floor((limit-2*this.my+2)/(y+2));
+        const area=Math.ceil(this.row.qty/(this.widths.length*cols*rows))*(rows*(y+2)+2*this.my-2)*this.p.roll/1e6;
         return {cols,rows,rotate,area};
       });
       return options.filter(v=>v.cols>0&&v.rows>0&&v.cols*v.rows<=300&&v.area<this.p.area&&v.area<=this.o.available).sort((a,b)=>a.area-b.area)[0];
@@ -248,7 +254,7 @@ export const QuoteMontage={
     limits(){
       const {w,h}=this.size,{rotate,gap}=this.grid;
       const width=Math.min(...this.widths),gy=this.grid.gapY??gap;
-      return {cols:Math.floor((width-80+gap)/((rotate?h:w)+gap)),rows:Math.floor(((this.machine.limit||this.o?.limit||660)-80+gy)/((rotate?w:h)+gy))};
+      return {cols:Math.floor((width-2*this.mx+gap)/((rotate?h:w)+gap)),rows:Math.floor(((this.machine.limit||this.o?.limit||660)-2*this.my+gy)/((rotate?w:h)+gy))};
     },
     gap(){return this.p?.gap||3;},
     choices(){
@@ -284,16 +290,18 @@ export const QuoteMontage={
       });
     },
     artError(){
-      if(!this.file||!this.g)return "";
+      if(!this.g)return "";
+      if(this.o.limit&&frameError(this.p,this.settings))return frameError(this.p,this.settings);
       const {w,h}=this.g.blocks[0],bleed=this.settings.bleed||0;
       if(2*bleed>Math.min(this.gap,this.gapY))return "النزف يتجاوز الفاصل بين القطع.";
+      if(!this.file)return "";
       const ratio=(w+2*bleed)/(h+2*bleed);
       return Math.min(Math.abs(this.artRatio/ratio-1),Math.abs(this.artRatio*ratio-1))>.005?"نسبة الصورة لا تطابق المقاس مع النزف. راجع التصميم في تبويب القطعة.":"";
     },
     valid(){
       return !this.artError && this.p && this.p.area<=this.o.available && this.p.patterns.reduce((n,g)=>n+g.count*g.size,0)===this.p.slots &&
         this.p.slots>=this.row.qty && this.p.patterns.every(g=>g.pitch<=(this.o.limit||660)+.001 &&
-          g.blocks.every(b=>b.x>=39.999 && b.y>=39.999 && b.x+b.across<=this.p.roll-39.999 && b.y+b.along<=g.pitch-39.999));
+          g.blocks.every(b=>b.x>=this.mx-.001 && b.y>=this.my-.001 && b.x+b.across<=this.p.roll-this.mx+.001 && b.y+b.along<=g.pitch-this.my+.001));
     }
   },
   methods:{
@@ -380,12 +388,12 @@ export const QuoteMontage={
       const [w,h]=this.o.piece,span=this.widths[this.lane],gap=this.gap,gy=this.gapY;
       const fits=[];
       for(const rot of [0,1]){
-        const a=rot?h:w,b=rot?w:h,cols=Math.floor((span-80+gap)/(a+gap));
+        const a=rot?h:w,b=rot?w:h,cols=Math.floor((span-2*this.mx+gap)/(a+gap));
         if(!cols)continue;
-        const rows=Math.ceil(value/cols),pitch=80+rows*(b+gy)-gy;
+        const rows=Math.ceil(value/cols),pitch=2*this.my+rows*(b+gy)-gy;
         if(pitch>this.laneLimit)continue;
         const x=(span-cols*(a+gap)+gap)/2;
-        fits.push({pitch,cells:Array.from({length:value},(_,i)=>[x+i%cols*(a+gap),40+Math.floor(i/cols)*(b+gy),rot])});
+        fits.push({pitch,cells:Array.from({length:value},(_,i)=>[x+i%cols*(a+gap),this.my+Math.floor(i/cols)*(b+gy),rot])});
       }
       const best=fits.sort((a,b)=>a.pitch-b.pitch)[0];
       if(!best){this.notice="لا توجد شبكة تتسع للعدد المطلوب ضمن الهوامش.";return;}
@@ -404,8 +412,8 @@ export const QuoteMontage={
       const l=Math.min(...cells.map(c=>c.x)),top=Math.min(...cells.map(c=>c.y));
       const right=Math.max(...cells.map(c=>c.x+c.w)),bottom=Math.max(...cells.map(c=>c.y+c.h));
       const x=(this.widths[this.lane]-(bottom-top))/2;
-      if(x<39.99999||right-l+80>this.laneLimit+.00001){this.notice="بعد التدوير تتجاوز المجموعة حدود البلوك. قلّل العدد أو دوّر قطعة واحدة.";return;}
-      this.updateLanes({[this.lane]:cells.map(c=>[x+bottom-c.y-c.h,40+c.x-l,1-c.rot])});
+      if(x<this.mx-.00001||right-l+2*this.my>this.laneLimit+.00001){this.notice="بعد التدوير تتجاوز المجموعة حدود البلوك. قلّل العدد أو دوّر قطعة واحدة.";return;}
+      this.updateLanes({[this.lane]:cells.map(c=>[x+bottom-c.y-c.h,this.my+c.x-l,1-c.rot])});
     },
     async commitRuns(runs,index=this.index,undo=false){
       if(this.busy||this.pending||this.error)return;
@@ -449,9 +457,9 @@ export const QuoteMontage={
       this.commitRuns(runs,runs.slice(0,to).reduce((a,b)=>a+b.count,0));
     },
     place(cell){
-      const side=this.p.lanes?40:Math.max(40,(this.p.roll-1200)/2);
+      const side=this.p.lanes?this.mx:Math.max(this.mx,(this.p.roll-1200)/2);
       const {x,y,w,h}=cell;
-      if(x<this.laneStart+side-1e-5||y<40||x+w>this.laneStart+this.widths[this.lane]-side+1e-5||y+h>this.laneLimit-40+1e-5){
+      if(x<this.laneStart+side-1e-5||y<this.my||x+w>this.laneStart+this.widths[this.lane]-side+1e-5||y+h>this.laneLimit-this.my+1e-5){
         this.notice="تجاوزت الهامش. حرّك القطعة للداخل أو زد طول البلوك.";return;
       }
       const gap=this.gap;
@@ -499,7 +507,7 @@ export const QuoteMontage={
       if(!b||(!dx&&!dy))return;
       if(this.p.lanes&&this.moveAll){
         const next=this.cells.map(c=>({...c,x:c.x+dx,y:c.y+dy}));
-        if(next.some(c=>c.x<this.laneStart+39.99999||c.x+c.w>this.laneStart+this.widths[this.lane]-39.99999||c.y<40||c.y+c.h>this.laneLimit-39.99999)){
+        if(next.some(c=>c.x<this.laneStart+this.mx-.00001||c.x+c.w>this.laneStart+this.widths[this.lane]-this.mx+.00001||c.y<this.my||c.y+c.h>this.laneLimit-this.my+.00001)){
           this.notice="لا تتسع الهوامش لنقل المجموعة إلى هنا.";return;
         }
         return this.updateLanes({[this.lane]:this.packLane(next)});
@@ -551,7 +559,7 @@ export const QuoteMontage={
       this.lane=state.lane||0;this.moveAll=false;this.r=state.r;this.command=state.command;this.machine=cloneLayout(state.machine);
       this.settings={...state.settings};this.undoStack=[];this.redoStack=[];this.index=Math.min(state.index,(this.p?.groups||1)-1);
       this.stable=state;this.error="";this.confirmed=false;this.picked=-1;this.notice="";this.editMode=this.view==="block"&&!!this.p?.lanes;
-      this.syncGrid();
+      this.gapDraft={};this.syncGrid();
     },
     travel(back){
       if(this.busy)return;
@@ -574,7 +582,7 @@ export const QuoteMontage={
       let hint="";
       if(this.locked&&original?.index===this.context.index&&this.p){
         const step=original.rotate?this.size.h:this.size.w;
-        const max=Math.floor((this.p.roll/n-80+original.gap)/(step+original.gap));
+        const max=Math.floor((this.p.roll/n-2*this.mx+original.gap)/(step+original.gap));
         if(max<1){this.error="عرض القسم لا يكفي للملصق والهوامش. قلّل التقسيم أو غيّر الاتجاه.";return;}
         const preferred=original.preferredCols||original.cols;
         const cols=Math.min(preferred,max);
@@ -615,16 +623,31 @@ export const QuoteMontage={
       let best=null;
       for(const rotate of [false,true]){
         const w=rotate?this.size.h:this.size.w,h=rotate?this.size.w:this.size.h;
-        const max=Math.floor((Math.min(...this.widths)-80+gap)/(w+gap));
+        const max=Math.floor((Math.min(...this.widths)-2*this.mx+gap)/(w+gap));
         for(let cols=1;cols<=Math.min(max,target);cols++){
-          const rows=Math.ceil(target/cols),pitch=80+rows*(h+gy)-gy;
+          const rows=Math.ceil(target/cols),pitch=2*this.my+rows*(h+gy)-gy;
           if(pitch>(this.o.limit||660)||cols*rows>600)continue;
           if(!best||pitch<best.pitch||pitch===best.pitch&&cols*rows<best.cols*best.rows)
             best={pitch,rows,cols,rotate};
         }
       }
       if(!best){this.error="لا يتسع البلوك لهذا العدد. قلّل العدد أو زد طول البلوك.";return;}
-      this.grid={...best,gap,gapY:gy,capacity:Math.min(target,Math.ceil(qty/lanes)),feeds:byRows?value:undefined};this.schedule("capacity");
+      this.grid={...best,gap,gapY:this.grid.gapY,capacity:Math.min(target,Math.ceil(qty/lanes)),feeds:byRows?value:undefined};this.schedule("capacity");
+    },
+    changeFrame(x,y){
+      this.machine.frame={index:this.context.index,x,y};
+      this.refresh();
+    },
+    changeGap(key,input){
+      this.gapDraft[key]=String(input);
+      const v=Number(String(input).trim().replace(/[,٫]/g,"."));
+      if(!Number.isFinite(v)||v<.1||v>20){
+        clearTimeout(this.timer);this.revision++;this.pending=false;this.instant=null;
+        this.error="أدخل فاصلاً من 0.1 إلى 20 مم.";return;
+      }
+      this.grid[key]=Math.round(v*100)/100;
+      if(typeof input==="number")delete this.gapDraft[key];
+      this.schedule("grid");
     },
     schedule(kind){
       clearTimeout(this.timer);this.revision++;this.pending=false;this.instant=null;this.confirmed=false;this.error="";
@@ -636,8 +659,8 @@ export const QuoteMontage={
       }else if(kind==="grid"||kind==="capacity"){
         if(kind==="grid"){delete this.grid.capacity;delete this.grid.feeds;delete this.grid.preferredCols;}
         const {cols,rows,gap,gapY=gap}=this.grid;
-        if(!Number.isInteger(cols)||!Number.isInteger(rows)||cols<1||rows<1||cols>this.limits.cols||rows>this.limits.rows||cols*rows>600||![gap,gapY].every(v=>v>=1&&v<=20)){
-          this.error="راجع الشبكة. الحد "+this.limits.cols+" عمود × "+this.limits.rows+" صف، حتى 600 قطعة والفاصل 1 إلى 20 مم.";return;
+        if(!Number.isInteger(cols)||!Number.isInteger(rows)||cols<1||rows<1||cols>this.limits.cols||rows>this.limits.rows||cols*rows>600||![gap,gapY].every(v=>v>=.1&&v<=20)){
+          this.error="راجع الشبكة. الحد "+this.limits.cols+" عمود × "+this.limits.rows+" صف، حتى 600 قطعة والفاصل 0.1 إلى 20 مم.";return;
         }
         this.machine.grid={...this.grid,index:this.context.index};
         if(!this.grid.feeds)this.instant=previewGrid(this.o.plan,this.grid,this.size,this.row.qty,this.widths);this.index=0;
@@ -717,13 +740,16 @@ export const QuoteMontage={
     </header>
     <p v-if="context.saved" class="qm-note">نسخة محفوظة · الأسعار والرصيد وقت الاعتماد. تعديل الرسم يحفظ نسخة جديدة دون تغيير قيمة الطلب.</p>
     <p v-if="notice && view==='review'" class="qm-note">{{notice}}</p>
+          <nav v-if="p&&view!=='review'" class="qm-tabs" aria-label="مراحل المونتاج">
+            <button v-for="v in [['piece','القطعة'],['roll','اللفّة'],['block','البلوك'],...(o.limit?[['marks','علامات القص']]:[])]" :aria-pressed="view===v[0]" @click="switchView(v[0])">{{v[1]}}</button>
+          </nav>
     <div class="qm-body">
       <aside>
-        <div v-if="p" class="qm-total"><small>سعر البيع المقترح</small><strong>{{pending?"جارٍ الحساب…":money(row.total)}}</strong>
+        <div v-if="p" class="qm-total"><small>سعر البيع المقترح</small><strong>{{error?"راجع القيم":pending?"جارٍ الحساب…":money(row.total)}}</strong>
           <b>{{num(row.qty)}} قطعة · {{p.groups}} {{p.lanes?"صف على اللفّة":"بلوك"}}</b>
-          <span>{{num(p.length)}} م من اللفّة · {{num(p.area)}} م²</span>
-          <small v-if="!pending">التكلفة التقديرية {{money(o.cost)}}</small>
-          <small v-if="!pending && r.items && r.total">إجمالي الدوفي {{money(r.total)}}</small></div>
+          <span v-if="!error">{{num(p.length)}} م من اللفّة · {{num(p.area)}} م²</span>
+          <small v-if="!pending&&!error">التكلفة التقديرية {{money(o.cost)}}</small>
+          <small v-if="!pending && !error && r.items && r.total">إجمالي الدوفي {{money(r.total)}}</small></div>
         <p v-if="!pending && p && g && !o.reason && o.available-p.area<p.roll*g.pitch/1e6" role="status">الرصيد المتبقي لا يكفي لصف تجريبي إضافي. احسب التجربة الناجحة ضمن الطلب.</p>
         <p v-if="artError" role="alert">{{artError}}</p>
         <p v-if="!pending&&o?.reason" role="alert">{{o.reason}} · ينقص {{num(o.area-o.available)}} م² · معاينة فقط</p>
@@ -735,6 +761,13 @@ export const QuoteMontage={
         </button>
         </template>
         <fieldset v-if="view==='marks'"><legend>علامات Skycut V48</legend>
+          <div class="qm-frame">
+            <b>هامش كل بلوك</b>
+            <label>يمين ويسار · {{mx}} مم<input type="range" min="25" max="60" :value="mx" @change="changeFrame(+$event.target.value,my)"></label>
+            <label>أعلى وأسفل · {{my}} مم<input type="range" min="25" max="60" :value="my" @change="changeFrame(mx,+$event.target.value)"></label>
+            <small>بين صفّين {{2*my}} مم على الأقل<span v-if="p.lanes"> · بين قسمين {{2*mx}} مم على الأقل</span>. قد يزيد الفراغ عند توسيط القطع.</small>
+            <button @click="changeFrame(40,40)">استرجاع 40 مم</button>
+          </div>
           <label><input type="checkbox" v-model="settings.hidden"> إضافة العلامات في SignMaster فقط</label>
           <template v-if="!settings.hidden">
             <label>مقاس الزاوية<select v-model.number="settings.size" @change="['left','right','top','bottom'].forEach(k=>settings[k]=Math.min(settings[k],38-settings.size))"><option :value="20">L · 20 مم</option><option :value="9">L · 9 مم</option></select></label>
@@ -816,11 +849,18 @@ export const QuoteMontage={
             <button v-if="choices.length>1" type="button" @click="consult" :disabled="thinking">استشارة النموذج · قد تطبّق رسوم</button><p>{{advice}}</p>
           </details>
           </template>
-          <details v-if="view==='block'" :open="advanced" @input="schedule('grid')"><summary>تحديد الصفوف والأعمدة</summary>
-            <small>لكل بلوك حتى {{limits.cols}} عمود و{{limits.rows}} صف مع الهوامش</small>
-            <div class="qm-grid"><label>أعمدة<input type="number" min="1" v-model.number="grid.cols"></label><label>صفوف<input type="number" min="1" v-model.number="grid.rows"></label><label>فاصل مم<input type="number" min="1" max="20" step="0.5" v-model.number="grid.gap"></label></div>
-            <label v-if="advanced">فاصل الصفوف بالملم<input type="number" min="1" max="20" step=".5" :placeholder="String(grid.gap)" :value="grid.gapY" @input="grid.gapY=$event.target.value?+$event.target.value:undefined"></label>
-            <label><input type="checkbox" v-model="grid.rotate"> تدوير الشبكة</label>
+          <details v-if="view==='block'" :open="advanced"><summary>الصفوف والأعمدة والفواصل</summary>
+            <small>تعديل القيم يطبّق شبكة منتظمة بدل التوزيع المختلط. حتى {{limits.cols}} عمود و{{limits.rows}} صف.</small>
+            <div class="qm-grid">
+              <label>أعمدة<input type="number" min="1" v-model.number="grid.cols" @input="schedule('grid')"></label>
+              <label>صفوف<input type="number" min="1" v-model.number="grid.rows" @input="schedule('grid')"></label>
+              <label>فاصل مم<input inputmode="decimal" dir="ltr" :value="gapDraft.gap??grid.gap" @blur="delete gapDraft.gap" @input="changeGap('gap',$event.target.value)" @keydown.enter.prevent="$event.target.blur()" @keydown.esc.stop="restore(stable);$event.target.value=grid.gap"></label>
+            </div>
+            <div class="qm-actions"><button v-for="d in [-.1,.1]" @click="changeGap('gap',+(grid.gap+d).toFixed(2))" dir="ltr">{{d>0?'+0.1':'−0.1'}}</button>
+            <button @click="changeGap('gap',3)">استرجاع 3 مم</button></div>
+            <label><input type="checkbox" :checked="grid.gapY==null" @change="grid.gapY=$event.target.checked?undefined:grid.gap;schedule('grid')"> نفس الفاصل للصفوف والأعمدة</label>
+            <label v-if="grid.gapY!=null">فاصل الصفوف بالملم<input inputmode="decimal" dir="ltr" :value="gapDraft.gapY??grid.gapY" @blur="delete gapDraft.gapY" @input="changeGap('gapY',$event.target.value)"></label>
+            <label><input type="checkbox" v-model="grid.rotate" @change="schedule('grid')"> تدوير الشبكة</label>
             <button @click="grid.cols=limits.cols;grid.rows=Math.min(limits.rows,Math.floor(600/limits.cols));schedule('grid')">ملء المساحة المتاحة</button>
             <button @click="machine.grid=null;refresh()">توزيع تلقائي</button>
             <small>حتى 600 موضع. اختر متوازن للرجوع للتوزيع التلقائي.</small>
@@ -845,7 +885,7 @@ export const QuoteMontage={
           <p>{{valid?'✓ العدد والهوامش والرصيد متوافقة':'راجع الأبعاد والرصيد قبل الاعتماد'}}</p>
           <p v-if="o.open_length!=null">المفتوح {{num(o.open_length)}} م · {{p.length<=o.open_length?'يكفي الطلب':'تحتاج لفّة أخرى'}}</p>
           <p>المسحوب {{num(p.area)}} م² من {{num(o.available)}} م²</p>
-          <p v-if="g">الفاصل {{gap}} مم · {{p.patterns.length}} قالب</p>
+          <p v-if="g">الفاصل {{gap}} × {{gapY}} مم · {{p.patterns.length}} قالب</p>
           <p v-if="!machine.printer">تحقّق من عرض تغذية الطابعة.</p>
           <p v-if="!preview">المعاينة بلا تصميم الزبون. التصدير للمعايرة.</p>
           <p v-if="o.limit">جرّب قراءة العلامات على بلوك واحد قبل التكرار.</p>
@@ -858,13 +898,11 @@ export const QuoteMontage={
 
         <div v-if="!p"><h2>{{options.some(x=>!x.reason)?'اختر خامة لمعاينة المونتاج':'تعذّر تنفيذ التوزيع الحالي'}}</h2>
           <p>{{options[0]?.reason||r.answer}}</p><p v-if="options[0]?.area">المطلوب {{num(options[0].area)}} م² · المتاح {{num(options[0].available)}} م²</p>
-          <button class="cl-btn" @click="machine.grid=null;machine.limit=0;machine.mode='auto';machine.split=null;machine.piece=null;machine.printer='';refresh()">العودة للإعدادات التلقائية</button>
+          <button class="cl-btn" @click="machine.grid=null;machine.frame=null;machine.limit=0;machine.mode='auto';machine.split=null;machine.piece=null;machine.printer='';refresh()">العودة للإعدادات التلقائية</button>
         </div>
         <template v-else>
-          <nav v-if="view!=='review'" class="qm-tabs">
-            <button v-for="v in [['roll','اللفّة'],['block','البلوك'],['piece','القطعة'],...(o.limit?[['marks','علامات القص']]:[])]" :aria-pressed="view===v[0]" @click="switchView(v[0])">{{v[1]}}</button>
-          </nav>
-          <h2 v-else>المونتاج النهائي على خامة عرضها {{num(p.roll/1000)}} م</h2>
+
+          <h2 v-if="view==='review'">المونتاج النهائي على خامة عرضها {{num(p.roll/1000)}} م</h2>
           <section v-if="view==='roll'" class="qm-smart">
             <div class="qm-command">
               <b>المونتاج الذكي</b>
@@ -1001,7 +1039,7 @@ export const QuoteMontage={
                         </div>
 </details>
           <details v-if="advanced&&!pending" class="qc-option"><summary>تفاصيل التكلفة والهدر</summary>
-            <div>تقييم الخامة {{num(o.rate)}} دج/م² · الفاصل {{gap}} مم · الهوامش 40 مم على الأقل</div>
+            <div>تقييم الخامة {{num(o.rate)}} دج/م² · الفاصل {{gap}} × {{gapY}} مم · هامش الجانب {{mx}} مم والطرف {{my}} مم</div>
             <template v-for="p in [o.plan]">
           <div>المجموع {{p.slots}} موضع · {{p.slots===row.qty?'كل المواضع مستخدمة':'اترك '+(p.slots-row.qty)+' فارغًا في آخر مجموعة'}}</div>
                         <div>المسحوب <bdi>{{num(p.length)}} × {{num(p.roll/1000)}} = {{num(p.area)}}</bdi> م²</div>

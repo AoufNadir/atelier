@@ -47,12 +47,40 @@ def adjust(rows, discount):
 	return total/100
 
 
+def routed(job,data,config=None):
+	text=job[0].lower()
+	paper=re.search(r"بطاق(?:ة|ات) زيارة|كارت فيزيت|cart(?:es?)? (?:de )?visites?|فلاير|flyers?|مطوي|بروشور|دعوة|دعوات|ورق لاصق",text)
+	if not paper:
+		row=conversation(job,data,config)
+		if row.get("options"):
+			row["production"]="roll"
+		elif re.search("تصميم|شعار|لوغو|توصيل",text):
+			row["production"]="service"
+		return row
+	# Never allow an inferred sticker job to replace a known sheet job.
+	row=conversation(job,data,config)
+	if row.get("options"):
+		row=dict(answer="حدّد تكلفة الطباعة الورقية لهذا البند.",ask="cost")
+	row["production"]="sheet"
+	size=re.search(r"(\d+(?:[.,]\d+)?)\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|مم|سم)",text)
+	if size:
+		scale=10 if size[3] in ("cm","سم") else 1
+		dims=[round(float(v.replace(",","."))*scale,3) for v in size.group(1,2)]
+		if all(0<v<=10000 for v in dims):
+			row["sheet_mm"]=dims
+	row.setdefault("title",paper[0])
+	count=re.search(r"(?<![\d.,])(\d+)\s*(?:قطعة\s*)?(?:بطاق|كارت|cart|فلاير|flyer|مطوي|بروشور|دعوة|دعوات|ملصق)",text)
+	if count and not row.get("qty"):
+		row["qty"]=int(count[1])
+	return row
+
+
 def evaluate(jobs,data,plans=None,config=None):
 	stock = [dict(m) for m in data["materials"]]
 	for i,job in enumerate(jobs):
 		key = "job"+str(i)
 		cfg = dict(config,plan=plans[key]) if config and isinstance(plans,dict) and key in plans else None
-		row = conversation(job,dict(data,materials=stock,job_index=i),cfg)
+		row = routed(job,dict(data,materials=stock,job_index=i),cfg)
 		for code,qty in row.pop("_usage",{}).items():
 			for m in stock:
 				if m.get("item_code")==code:
@@ -158,7 +186,7 @@ def quote(messages, data, config=None):
 	if not jobs:
 		return dict(answer="ما الخدمة التي تريد تسعيرها؟")
 	if not multi:
-		result = conversation(jobs[0], data, config)
+		result = routed(jobs[0], data, config)
 		result.pop("_usage",None)
 		return result
 	if any("شركة" in j[0] for j in jobs):

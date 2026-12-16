@@ -183,6 +183,8 @@ def preview_layout(kind,name,ident,revision,machine):
 		machine["split"]=index
 	if machine.get("piece"):
 		machine["piece"]=dict(machine["piece"],index=index)
+	if isinstance(machine.get("frame"),dict) and machine["frame"].get("index") in (0,index):
+		machine["frame"]=dict(machine["frame"],index=index)
 	if machine.get("grid"):
 		if machine["grid"].get("index") not in (0,index):
 			machine.pop("grid")

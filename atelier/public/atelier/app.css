@@ -7575,3 +7575,34 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .qm-across i{background:#8daabd;border-radius:1px;flex:1}
 .qm-across [aria-pressed=true] i{background:#087867}
 .qm .qm-across button[aria-pressed=true]{background:#def5ed;border:2px solid #087867}
+
+/* Keep the material and preview attached to their own quote item. */
+.qc-job{padding-block:12px;min-width:0;overflow-wrap:anywhere}
+.qc-job+.qc-job{border-top:1px solid #cfdfea}
+.qc-job-line{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.qc-job-line b{flex:1 1 160px;min-width:0}
+.qc-job-line small{background:#e6f5f1;color:#075e50;border-radius:6px;padding:3px 9px}
+.qc-job-line strong{color:#006451}
+.qc-job .qc-summary{margin:6px 0 0;border:0;background:#f3f8fb;padding:10px;border-radius:8px}
+.qm>.qm-tabs{margin:14px auto 0;gap:6px;direction:rtl}
+.qm>.qm-tabs button{flex:1 1 110px;max-width:180px}
+.qm-frame{padding:12px;background:#f1f7fb;border-radius:8px;margin-block:10px}
+.qm .qm-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.qm .qm-grid input{direction:ltr;text-align:center;cursor:text;padding-inline:3px}
+.qm .qm-actions{gap:5px;flex-wrap:wrap}
+.qm aside .qm-actions button{flex:1 1 auto;margin:6px 0}
+.qm header button,.qm fieldset button,.qm-stage button,.qc-job button{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:700px){
+ .qm>.qm-tabs button{min-width:0;flex:1 1 40%;max-width:none}
+ .qm header .qm-actions{width:100%;justify-content:center}
+ .qm header>.cl-btn{flex:1 1 120px}
+ .qm-stage,.qc-job .qc-summary{padding:8px}
+ .qc-job-line b{flex-basis:100%}
+ .qm .qm-slide input[type=range]{min-width:0;max-width:100%}
+}
+
+@media(max-width:1000px){
+ main .btn-row,.od-new-actions,.stock-montage-actions,.printflow-studio-context{flex-wrap:wrap;row-gap:8px}
+ main .btn-row>.cl-btn,.od-new-actions .od-chat-btn,.table-toolbar .cl-btn{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+ main .btn-row>*,.table-toolbar>*{min-width:0;max-width:100%}
+}

@@ -27,6 +27,16 @@ def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 		changes=changes if cut else 0,print_hours=print_hours,cut_hours=cut_hours,speed=speed,ink_ml=plan["area"]*D("6.6"),ink_rate=ink/D("6.6"))
 
 
+def real_edges(plan,lane,mx,my):
+	"""Map the optimizer's 40 mm frame to the physical stock, leaving cached layouts intact."""
+	patterns=[]
+	for g in plan["patterns"]:
+		blocks=[dict(b,x=b["x"]+mx-40,y=b["y"]+my-40) for b in g["blocks"]]
+		patterns.append(dict(g,blocks=blocks,side=g["side"]+mx-40,pitch=round(g["pitch"]+2*my-80,5)))
+	length=sum(D(str(g["pitch"]))*g["count"] for g in patterns)/1000
+	return dict(plan,roll=lane,patterns=patterns,length=length,area=length*D(str(lane))/1000,marginX=mx,marginY=my)
+
+
 def paired(plan,qty,width,height,roll,widths=None):
 	widths=widths or [roll/2]*2
 	lanes=len(widths)
@@ -77,15 +87,29 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 		if lanes==2 and type(divider) in (float,int) and 0.1<=divider<=0.9:
 			widths=[mm*divider,mm*(1-divider)]
 		n,lane=(qty+lanes-1)//lanes,min(widths)
+		frame=machine.get("frame")
+		mx=my=40
+		if cut and isinstance(frame,dict) and frame.get("index")==job_index:
+			mx,my=frame.get("x"),frame.get("y")
+			if any(type(v)!=int or not 25<=v<=60 for v in (mx,my)):
+				row["reason"]="هامش البلوك من 25 إلى 60 مم"
+				continue
+		virtual=lane+80-2*mx
+		max_pitch=limit+80-2*my if cut else 660
+		if virtual<=80:
+			row["reason"]="عرض القسم لا يكفي للهوامش"
+			continue
 		grid=machine.get("grid")
 		if isinstance(grid,dict) and grid.get("index")==job_index:
-			custom=grid_plan(n,width,height,lane,limit if cut else 660,grid,cut)
+			custom=grid_plan(n,width,height,virtual,max_pitch,grid,cut)
 			if not custom:
 				row["reason"]="الشبكة لا تتسع. قلّل الصفوف أو الأعمدة أو الفاصل."
 				continue
 			choices=[("شبكة مخصصة",custom)]
 		else:
-			choices=camera_options(n,width,height,lane,limit) if cut else alternatives(n,width,height,lane)
+			choices=camera_options(n,width,height,virtual,max_pitch) if cut else alternatives(n,width,height,lane)
+		if (mx,my)!=(40,40):
+			choices=[(k,real_edges(p,lane,mx,my)) for k,p in choices]
 		if split:
 			choices=[(k,paired(p,qty,width,height,mm,widths)) for k,p in choices]
 		if not choices:

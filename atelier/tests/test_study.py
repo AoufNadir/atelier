@@ -655,3 +655,34 @@ class TestStudy(unittest.TestCase):
 							x=b["x"]%(width/lanes)
 							self.assertGreaterEqual(x,39.999)
 							self.assertLessEqual(x+b["across"],width/lanes-39.999)
+
+	def test_sheet_roll_service_routing(self):
+		from atelier.quote_economy import chat
+		d=dict(machine={},margins={"Individual":40},services=[],materials=[
+			dict(item_code="A",item_name="AUTO-ADHÉSIF BRILLANT 1.06*50M",stock_uom="م²",available=52.5,rate=198.11)
+		]+[dict(item_name="encre",stock_uom="قارورة",rate=4000) for _ in range(4)])
+		for title in ("بطاقة زيارة","cart visite","carte de visite"):
+			sheet=chat(["500 "+title+" 9×5 سم"],d)
+			self.assertEqual(sheet.get("sheet_mm"),[90,50])
+			self.assertEqual((sheet["production"],sheet["qty"]),("sheet",500))
+			rows=chat(["1000 ملصق 4 × 5 سم و500 "+title+" + تصميم"],d)["items"]
+			self.assertEqual([(r["production"],r["qty"],bool(r.get("options"))) for r in rows],
+				[("roll",1000,True),("sheet",500,False),("service",1,False)])
+
+	def test_edges_and_decimal_spacing(self):
+		from atelier.quote_chat import material_options
+		from decimal import Decimal as D
+		for width in (1060,1270):
+			def calc(machine):
+				return material_options([dict(item_name="AUTO-ADHÉSIF",item_code="R",cfg=dict(width=width/1000),
+					stock_uom="م²",rate=198.113142857,available=200)],18000,39,48,True,14,D("26.4"),20,D("40"),0,machine)[0]
+			base=calc({})["plan"]
+			reduced=calc(dict(frame=dict(index=0,x=40,y=35)))["plan"]
+			self.assertLess(reduced["area"],base["area"])
+			self.assertEqual(calc({})["plan"],base)
+			m=dict(frame=dict(index=0,x=35,y=35),split=0,lanes=3,grid=dict(index=0,cols=5,rows=6,gap=.5,gapY=1.2))
+			p=calc(m)["plan"]
+			self.assertEqual((p["slots"],p["patterns"][0]["pitch"]),(18000,364))
+			self.assertAlmostEqual(p["patterns"][0]["blocks"][0]["across"],197)
+			m["grid"]["gap"]=0
+			self.assertFalse(calc(m).get("plan"))

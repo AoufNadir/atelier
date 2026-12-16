@@ -3,19 +3,27 @@ const num=x=>String(+x.toFixed(6));
 const encoder=new TextEncoder();
 function positions(plan,group,qty){
   const limit=Math.min(qty,group.size);
-  if(limit>10000 || limit<1 || group.pitch<80 || plan.roll>1350)throw Error("راجع أبعاد البلوك وعدد القطع.");
+  if(limit>10000 || limit<1 || group.pitch<2*(plan.marginY||40) || plan.roll>1350)throw Error("راجع أبعاد البلوك وعدد القطع.");
   const cells=[];
   for(const b of group.blocks){
     for(let j=0;j<b.rows;j++)for(let i=0;i<b.cols;i++){
       if(cells.length===limit)return cells;
       const x=b.x+i*(b.w+(group.gap||3)),y=b.y+j*(b.h+(group.gapY||group.gap||3));
-      if(Math.min(x,y,plan.roll-x-b.w,group.pitch-y-b.h)<39.999 || Math.min(b.w,b.h)<5)
+      if(Math.min(x,plan.roll-x-b.w)<(plan.marginX||40)-.001 || Math.min(y,group.pitch-y-b.h)<(plan.marginY||40)-.001 || Math.min(b.w,b.h)<5)
         throw Error("مساحة العلامات أو المقاس غير مناسب لهذه التجربة.");
       cells.push({x,y,w:b.w,h:b.h});
     }
   }
   if(cells.length!==limit)throw Error("عدد المواضع لا يطابق البلوك.");
   return cells;
+}
+
+export function frameError(plan,c={}){
+  if(c.hidden)return "";
+  const size=c.size===9?9:20;
+  const reserve=k=>Math.min(38-size,Math.max(5,Number(c[k])||10))+size+(Number(c.bleed)||0)+2;
+  return Math.max(reserve("left"),reserve("right"))>(plan.marginX||40)||Math.max(reserve("top"),reserve("bottom"))>(plan.marginY||40)
+    ?"كبّر هامش البلوك أو صغّر العلامات واترك 2 مم بعد النزف.":"";
 }
 
 export function marks(W,H,lanes=1,config={},widths){
@@ -104,6 +112,7 @@ function pdf(W,H,cells,image,mode,plan){
 }
 
 export async function blockFile(plan,group,qty,file,mode){
+  if(mode!=='cut'&&frameError(plan,plan.registration))throw Error(frameError(plan,plan.registration));
   const cells=positions(plan,group,qty),W=plan.roll,H=group.pitch;
   if(mode==="svg"){
     const paths=cells.map(({x,y,w,h})=>'<path d="M'+[x,y].map(num).join(" ")+'h'+num(w)+'v'+num(h)+'h-'+num(w)+'Z"/>');

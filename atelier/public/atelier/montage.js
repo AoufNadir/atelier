@@ -574,7 +574,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
             <template v-else-if="result.prices"> · سعر الشراء غير متوفر</template>
           </p>
         </div>
-        <div v-if="boot.can.order && !context?.readOnly" class="btn-row">
+        <p v-if="context?.target==='sheet-preview'">معاينة ورقية فقط. ارجع إلى الدردشة لإكمال التسعير.</p>
+        <div v-else-if="boot.can.order && !context?.readOnly" class="btn-row">
           <button type="button" class="cl-btn primary" @click="useResult(false)">استخدام في طلب جديد</button>
           <button v-if="canOffer" type="button" class="cl-btn" @click="useResult(true)">استخدام في عرض سعر</button>
         </div>

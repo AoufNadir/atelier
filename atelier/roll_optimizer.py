@@ -271,19 +271,20 @@ def manual_plan(plan,edit,limit,qty):
 			gap=D(str(g.get("gap",3)))
 			boxes=[]
 			blocks=[]
-			side=max(D(40),(D(str(plan["roll"]))-1200)/2)
+			my=plan.get("marginY",40)
+			side=max(D(plan.get("marginX",40)),(D(str(plan["roll"]))-1200)/2)
 			for cell in cells:
 				if not isinstance(cell,list) or len(cell)!=3 or any(type(x) not in (float,int) for x in cell) or cell[2] not in (0,1):
 					raise ValueError("invalid point")
 				x,y=(D(str(v)) for v in cell[:2])
 				a,b=(h,w) if cell[2] else (w,h)
-				if x<side or y<40 or x+a>D(str(plan["roll"]))-side or y+b>limit-40:
+				if x<side or y<my or x+a>D(str(plan["roll"]))-side or y+b>limit-my:
 					raise ValueError("margin")
 				if any(not (x>=r+gap or y>=bottom+gap or x+a+gap<=l or y+b+gap<=top) for l,top,r,bottom in boxes):
 					raise ValueError("collision")
 				boxes.append((x,y,x+a,y+b))
 				blocks.append(dict(cols=1,rows=1,x=float(x),y=float(y),w=float(a),h=float(b),across=float(a),along=float(b)))
-			g.update(baseWidth=float(w),blocks=blocks,pitch=float(max(b[3] for b in boxes)+40),manual=True,
+			g.update(baseWidth=float(w),blocks=blocks,pitch=float(max(b[3] for b in boxes)+my),manual=True,
 				mode="يدوي",side=float(min(min(b[0],D(str(plan["roll"]))-b[2]) for b in boxes)))
 		feed+=D(str(g["pitch"]))*n
 		out.append(g)
@@ -298,12 +299,12 @@ def grid_plan(qty,width,height,roll,limit,grid,cut):
 	if not isinstance(grid,dict):
 		return None
 	cols,rows,gap=(grid.get(k) for k in ("cols","rows","gap"))
-	if any(type(n)!=int or n<1 or n>600 for n in (cols,rows)) or cols*rows>600 or type(gap) not in (float,int) or not 1<=gap<=20:
+	if any(type(n)!=int or n<1 or n>600 for n in (cols,rows)) or cols*rows>600 or type(gap) not in (float,int) or not .1<=gap<=20:
 		return None
 	w,h=(height,width) if grid.get("rotate") else (width,height)
 	across=round(cols*w+(cols-1)*gap,5)
 	gy=grid.get("gapY",gap)
-	if type(gy) not in (int,float) or not 1<=gy<=20:
+	if type(gy) not in (int,float) or not .1<=gy<=20:
 		return None
 	along=round(rows*h+(rows-1)*gy,5)
 	if across>roll-80 or (cut and across>1200) or along+80>limit:
@@ -382,12 +383,13 @@ def edit_lanes(plan, edits, qty, limit, width, height):
 					raise ValueError("راجع موضع الملصق")
 				x,y,r=c
 				w,h=(height,width) if r else (width,height)
-				if min(x,y,span-x-w,limit-y-h)<39.99999:
+				mx,my=plan.get("marginX",40),plan.get("marginY",40)
+				if min(x,span-x-w)<mx-.00001 or min(y,limit-y-h)<my-.00001:
 					raise ValueError("الملصق يتجاوز هامش البلوك")
 				if any(x+w+gap>l+1e-5 and x<right+gap-1e-5 and y+h+gy>t+1e-5 and y<bottom+gy-1e-5 for l,t,right,bottom in boxes):
 					raise ValueError("اترك الفاصل المطلوب بين الملصقات")
 				boxes.append((x,y,x+w,y+h))
-				pitch=max(pitch,round(y+h+40,5))
+				pitch=max(pitch,round(y+h+my,5))
 				# Merge consecutive grid cells so a count change does not store
 				# hundreds of independent rectangles in the archived proof.
 				prev=blocks[-1] if blocks else None

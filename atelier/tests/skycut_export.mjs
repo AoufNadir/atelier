@@ -30,3 +30,8 @@ const paths=await (await blockFile({roll:200},grid,4,null,"svg")).text();
 assert.match(paths,/M82 94h40/);
 const disabled=await (await blockFile({roll:200,registration:{hidden:true}},grid,4,null,"print")).text();
 assert.equal(disabled.includes(" h f"),false);
+
+const narrow={roll:212,marginX:25,marginY:25,registration:{size:9}};
+const small={pitch:98,size:2,gap:.5,blocks:[{cols:2,rows:1,w:39,h:48,x:25,y:25}]};
+assert.ok((await blockFile(narrow,small,2,null,"print")).size);
+await assert.rejects(blockFile({...narrow,registration:{size:20}},small,2,null,"print"),/هامش/);

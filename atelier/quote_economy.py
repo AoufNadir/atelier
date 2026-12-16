@@ -134,7 +134,7 @@ def normalize_request(text):
 	text = re.sub(r"\b(?:création|creation|design|conception)\s+(?:simple|basique)\b","تصميم بسيط",text)
 	text = re.sub(r"\b(?:design|conception)\s+(?:pro|professionnel|professionnelle)\b","تصميم احترافي",text)
 	text = re.sub(r"\b(?:frais de livraison|livraison)\b","توصيل",text)
-	text = re.sub(r"\b(?:cartes? de visite)\b","بطاقة زيارة",text)
+	text = re.sub(r"\b(?:cart(?:es?)?\s+(?:de\s+)?visites?|كارت فيزيت|كارت زيارة)\b","بطاقة زيارة",text)
 	text = re.sub(r"\b(?:تكلفني|المناول يحسبلي|تجيني|يخرجلي|يكلفني|كلفتني|coût|cout|revient à)\s*ب?\s*(?=\d)","تكلفة ",text)
 	text = re.sub(r"\b(?:par pièce|par unité|chaque|la pièce|للحبة)\b","للقطعة",text)
 	text = re.sub(r"\b(?:ومعاها|ومعاه|وزيدلي|وزيد|بالإضافة إلى)\s+"," + ",text)
