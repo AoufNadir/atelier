@@ -30,7 +30,7 @@ function corner(v,inset,offset,length,left=inset,top=inset,stroke=1){
     e('text',{x:b+5,y:Math.max(11,m+4),fill:'#a63900',fontSize:11,direction:'ltr',children:+(inset-offset-length).toFixed(2)+' mm'})
   ]});
 }
-export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,total,setSticker){
+export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,total,setSticker,pieces){
   const {jsx:el,jsxs:group}=v;
   const count=c.columns||1, gap=c.acrossGap||0;
   const space=c.widthMode==="custom"?c.widthMm:width-gap*(count-1);
@@ -56,9 +56,6 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
   const section=(title,body)=>group('details',{name:'ns-roll-settings',children:[
     el('summary',{children:title}),el('div',{className:'ns-fields',children:body})]});
   const pair=(...children)=>el('div',{className:'ns-pair',children});
-  const restored=c.beforeSky||{paddingMm:12,markOffsetMm:8,markLengthMm:12,stroke:1};
-  const previous={paddingMm:c.paddingMm,markOffsetMm:c.markOffsetMm,markLengthMm:c.markLengthMm,stroke:c.stroke||1};
-
   const inset=+(c.paddingMm+c.markOffsetMm).toFixed(4);
   const minClear=c.sky?2:0;
   const length=Math.min(c.markLengthMm,Math.max(1,inset-1));
@@ -87,22 +84,20 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
       el('select',{value:count,onChange:e=>select(+e.target.value),
         children:Array.from({length:20},(_,i)=>el('option',{value:i+1,children:i+1},i))})]}),
       dim('طول البلوك','lengthMm',50)),
-    el('small',{children:'العدد عبر عرض اللفّة. الطول باتجاه السحب ويشمل الهوامش.'}),
-    plan.error?el('small',{role:'alert',children:plan.error}):group('div',{className:'ns-diagram',role:'status',children:[
-      el('div',{className:'ns-lanes',dir:'ltr',children:plan.sizes.map((w,i)=>el('span',{style:{flexGrow:w},
-        children:count<6?widths[i]:''},i))}),
+    plan.error?el('small',{role:'alert',children:plan.error}):group('div',{className:'ns-diagram',children:[
+      sketch(v,'lanes',{plan,c,side,feedGap}),
       el('small',{children:widths.every(x=>x===widths[0])?'عرض كل بلوك '+widths[0]+' '+unit:'العروض من اليسار ('+unit+') '+widths.join(' / ')})
     ]}),
     stickers.length===1&&group('div',{className:'ns-yield',children:[
       check('ملء آخر صف بملصقات إضافية',!!c.fillLast,fillLast=>update({fillLast})),
       !!blocks?.length&&el('b',{role:'status',children:outputText(stickers,total)}),
-      el('small',{children:c.fillLast?'نستعمل ما يتّسع له الصف دون زيادة السحب. أزل التحديد لطباعة المطلوب فقط.':'نطبع الكمية المطلوبة فقط، وقد يبقى جزء من الصف فارغًا.'})
+      sketch(v,'last',{blocks,pieces,width,origin:margins.left,cols:count,requested:stickers[0].quantity})
     ]}),
     stickers.length===1&&el(Input,{label:'فاصل الملصقات (مم)',unitSuffix:'mm',min:0,value:stickers[0].intraGapMm??0,onChange:x=>setSticker(stickers[0].id,{intraGapMm:x,bleedLayoutMode:x>0?'perPiece':stickers[0].bleedLayoutMode})}),
+    stickers.length===1&&sketch(v,"piece",stickers[0]),
     (count>1||!c.independentFeeds)&&pair(count>1&&dim('فاصل أفقي ↔','acrossGap'),
        !c.independentFeeds&&dim('فاصل طولي ↕','gapMm')),
     el('small',{children:c.independentFeeds?'يبدأ كل صف بسحب جديد. تُستخدم هوامش الماكينة.':rows===1?'صف واحد فقط. يظهر تأثير الفاصل الطولي عند وجود صف ثانٍ.':'الأفقي بين بلوكين في الصف نفسه. الطولي بين صفّين.'}),
-    count>1&&el('small',{className:'ns-reserve',children:'بين الملصقات في بلوكين متجاورين '+ +(gap+2*inset).toFixed(2)+' مم على الأقل. منها '+gap+' مم للفاصل و'+inset+' مم لكل هامش.'}),
     section('تقسيم العرض وسحب اللفّة',[
       count>1&&el('small',{children:'اسحب نحو اليمين لتوسيع البلوك الأيسر وتضييق الأيمن. يبقى الفراغ بينهما ثابتًا.'}),
       ...edges.map((x,i)=>line(i,x)),
@@ -125,14 +120,11 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
     group('details',{id:'ns-registration',name:'ns-roll-settings',children:[
       el('summary',{children:'علامات القص'}),
       group('div',{className:'ns-fields',children:[
-        c.hugInk&&el('small',{children:'التقريب مفعّل من معاينة البلوك. تتحرّك العلامات حسب الفراغ الفعلي.'}),
-        check('استخدام إعداد Skycut التجريبي',!!c.sky,on=>update(on?
-          {beforeSky:previous,sky:true,paddingMm:22,markOffsetMm:10,markLengthMm:20}:
-          {sky:false,mid:false,paddingMm:restored.paddingMm,markOffsetMm:restored.markOffsetMm,markLengthMm:restored.markLengthMm,stroke:restored.stroke})),
+        check('قرّب العلامات من الملصقات',!!c.hugInk,hugInk=>update({hugInk})),
         group('div',{className:'ns-mark',children:[
           markField(c.hugInk?'الفاصل عن الطباعة الفعلية':'المسافة بين العلامة وحدّ الطباعة',clear,minClear,x=>update({paddingMm:+(length+x).toFixed(3)})),
-          corner(v,inset,offset,length,inset,inset,c.stroke||1),
-          el('small',{children:(clear<=minClear?'بلغت الحد الأدنى '+minClear+' مم. ':'')+'البرتقالي هو الفاصل. تقليله يوسّع مساحة الطباعة.'})
+          corner(v,inset,offset,length,inset+(c.hugInk?0:Math.min(inset*.45,7)),inset+(c.hugInk?0:Math.min(inset*.32,5)),c.stroke||1),
+          el('small',{children:(clear<=minClear?'بلغت الحد الأدنى '+minClear+' مم. ':'')+(c.hugInk?'العلامة تتبع حافة الطباعة.':'مثال توضيحي · الأبيض فراغ التوسيط. فعّل التقريب لتجاوزه.')})
         ]}),
         pair(markField('طول العلامة',length,1,x=>update({markLengthMm:x,paddingMm:+(x+clear).toFixed(3)})),
           markField('بُعدها عن الحافة',offset,1,x=>update({markOffsetMm:x}))),
@@ -142,15 +134,15 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
           !plan.error&&el('small',{children:'مساحة الطباعة في أول بلوك · عرض '+ +(plan.sizes[0]-2*border).toFixed(2)+' مم وطول '+ +(c.lengthMm-2*border).toFixed(2)+' مم'}),
           el('small',{children:'حرّك الزاوية السوداء بتغيير بُعدها عن الحافة. لا يزيد العدد إلا إذا اتّسع صف أو عمود آخر.'})
         ]}),
-        c.sky&&group('details',{className:'ns-mark-shape',children:[
+        group('details',{className:'ns-mark-shape',children:[
           el('summary',{children:'سماكة الخط وعلامات المنتصف'}),
           group('label',{children:['سماكة الخط · '+(c.stroke||1)+' مم',el('input',{type:'range',dir:'ltr',min:.5,max:2,step:.1,value:c.stroke||1,onChange:e=>update({stroke:+e.target.value})})]}),
-          check('إضافة علامة في منتصف كل جانب',!!c.mid,on=>update({mid:on}))
+          check('إضافة علامة في منتصف كل جانب',!!c.mid,on=>update({mid:on})),sketch(v,'marks',c)
         ]}),
         el('small',{children:'جرّب قراءة بلوك واحد في SignMaster قبل تكرار الطباعة.'})
       ]})
     ]}),
-    section('تعديل بعبارة قصيرة',[el(QuickEdit,{v,P,c,width,side,update})]),
+    section('تعديل بعبارة قصيرة',[el(QuickEdit,{v,P,c,width,side,update,feedGap})]),
   ]});
 }
 
@@ -186,15 +178,6 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
   const inset=Math.min(b.innerX-b.x,b.innerY-b.y);
   const base=Math.max(1,Math.min(b.markOffsetMm,inset-1)),l=Math.max(1,Math.min(b.markLengthMm,inset-base));
   const m=base;
-  const clearance=+(inset-l-m).toFixed(2);
-
-  const edges=[b.w,b.w,b.h,b.h];
-  for(const p of items){
-    const dx=p.x-b.x,dy=p.y-b.y;
-    edges[0]=Math.min(edges[0],dx);edges[1]=Math.min(edges[1],b.w-dx-p.w);
-    edges[2]=Math.min(edges[2],dy);edges[3]=Math.min(edges[3],b.h-dy-p.h);
-  }
-  const extra=edges.map(n=>Math.max(0,+(n-inset).toFixed(2)));
   const fmt=n=>+(n/({mm:1,cm:10,m:1000}[unit]||1)).toFixed(unit==='mm'?2:4);
   const btn=(children,step)=>el('button',{type:'button',disabled:i+step<0||i+step>=blocks.length,onClick:()=>choose(i+step),children});
   return group('section',{className:'ns-block',dir:'rtl',children:[
@@ -225,24 +208,13 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
         el('b',{children:computing?'جارٍ التحديث…':outputText(state.stickers,pieces.length)}),
         el('span',{children:edited?'توزيع يدوي':blocks.length+' بلوك · '+ +((blocks.at(-1).y+blocks.at(-1).h+state.margins.bottom)/1000).toFixed(3)+' م سحب'})
       ]}),
-      group('div',{className:'ns-inblock',children:[
-      group('div',{className:'ns-space',children:[
-        group('div',{className:'ns-label',children:[el('b',{children:cfg.hugInk?'الفاصل عن الطباعة':'الفاصل عن الخط المتقطّع'}),marks&&el('strong',{children:clearance+' مم'})]}),
-        marks?group('label',{className:'ns-hug',children:[
-          el('input',{type:'checkbox',checked:!!cfg.hugInk,disabled:computing||busy,onChange:ev=>apply({...cfg,hugInk:ev.target.checked})}),
-          'قرّب العلامات من الملصقات في كل البلوكات'
-        ]}):el('small',{children:'العلامات مخفية. اضغط على العين لإظهارها.'}),
-        marks&&group('div',{className:'ns-measure',children:[
-          corner(v,inset,base,l,edges[0]-(b.padX||0),edges[2]-(b.padY||0),b.stroke||1),
-          el('small',{children:'إلى حافة الملصقات · يسار '+Math.max(0,+(edges[0]-base-l-(b.padX||0)).toFixed(2))+' مم · أعلى '+Math.max(0,+(edges[2]-base-l-(b.padY||0)).toFixed(2))+' مم'})]}),
-        !fullScreen&&el('button',{className:'ns-edit-marks',type:'button',onClick:openMarks,children:'ضبط علامات القص'})
-      ]}),
-      group('div',{className:'ns-space',children:[
-        el('b',{children:'الفراغ حول الملصقات'}),
-        el('bdi',{children:'الهامش '+ +inset.toFixed(2)+' مم'}),
-        !proposal&&el('small',{className:'ns-remaining',children:'الفراغ (مم) · أعلى '+extra[2]+' · أسفل '+extra[3]+' · يمين '+extra[1]+' · يسار '+extra[0]}),
-        !proposal&&el('small',{children:'نقارن أطوال البلوك والفواصل لنفس الكمية. يمكنك مراجعة التوفير قبل التطبيق.'}),
-        !proposal&&el('button',{type:'button',disabled:computing||busy,onClick:trial,children:busy?'جارٍ حساب البدائل…':'هل يمكن تقصير اللفّة؟'}),
+      group('div',{className:'ns-simple',children:[
+        !fullScreen&&el('button',{type:'button',className:'ns-edit-marks',onClick:openMarks,children:'ضبط علامات القص'}),
+        el('small',{children:!marks?'العلامات مخفية في الرسم':cfg.hugInk?'العلامات حول الملصقات':'العلامات عند حدّ الطباعة'}),
+        group('details',{className:'ns-compare',children:[
+          el('summary',{children:'استهلاك اللفّة'}),
+          el('small',{children:'نبحث عن طول أقل لنفس الكمية. لا يتغيّر المخطط حتى توافق.'}),
+        !proposal&&el('button',{type:'button',disabled:computing||busy,onClick:trial,children:busy?'جارٍ حساب البدائل…':'قارن الأطوال'}),
         proposal&&group('div',{className:'ns-saving',role:'status',children:[
           proposal.config&&el('strong',{children:'توفير '+proposal.saved+' مم من اللفّة'}),
           proposal.config&&group('div',{className:'ns-lengths',children:[
@@ -304,7 +276,7 @@ export function parseRoll(text,c,width,side){
      (changes.paddingMm??c.paddingMm)>next.lengthMm/3)throw Error('راجع طول البلوك والهامش والفواصل.');
   return {changes,summary:labels.join(' · ')+' · عرض أول بلوك '+ +plan.sizes[0].toFixed(2)+' مم'};
 }
-function QuickEdit({v,P,c,width,side,update}){
+function QuickEdit({v,P,c,width,side,update,feedGap}){
   const [text,set]=P.useState('');
   const {jsx:e,jsxs:g}=v;
   const [receipt,report]=P.useState(null);
@@ -323,7 +295,7 @@ function QuickEdit({v,P,c,width,side,update}){
     e('textarea',{id:'ns-command',rows:2,name:'request','aria-label':'أمر التوزيع',placeholder:'اكتب هنا…',value:text,onChange:event=>change(event.target.value),
       onKeyDown:event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing)submit(event)}}),
     !text.trim()&&e('button',{type:'button',className:'ns-example',onClick:()=>change(example),children:'استخدم المثال · '+example}),
-    parsed&&e('div',{className:'ns-lanes',dir:'ltr',children:plan.sizes.map((w,i)=>e('span',{style:{flexGrow:w},children:plan.count<7?i+1:''},i))}),
+    parsed&&sketch(v,'lanes',{plan,c:{...c,...parsed.changes},side:plan.offsets[0],feedGap}),
     text.trim()&&e('output',{className:'ns-reserve','aria-live':'polite',children:error||parsed.summary}),
     parsed&&e('button',{type:'submit',className:'ns-submit',children:'تطبيق على الرسم'}),
     receipt&&e('output',{role:'status',className:'ns-reserve',children:'الإعدادات المطلوبة · '+receipt.summary}),
@@ -482,7 +454,7 @@ const explanations=[
     ['بلوكات في الصف','اختر 2 لتقسيم العرض إلى بلوكين متجاورين. زيادة العدد تصغّر عرض كل بلوك وتكرّر هوامش القص.'],
     ['طول البلوك','هو المقاس في اتجاه السحب، ويشمل الهوامش. تقصيره يسهّل تجربة جزء صغير وقد يزيد عدد الصفوف.'],
     ['ملء آخر صف','للتصميم الواحد فقط. يكمل آخر بلوك والبلوكات المتاحة بجواره بقطع إضافية دون سحب صف جديد. قد يزداد استهلاك الحبر ووقت القص.'],
-    ['هل يمكن تقصير اللفّة؟','يقارن أطوالًا وفواصل مختلفة ويعرض اقتراحًا إذا قلّ السحب. راجع المسافات قبل تطبيقه على اللفّة.'],
+    ['استهلاك اللفّة','يقارن أطوالًا وفواصل مختلفة ويعرض اقتراحًا إذا قلّ السحب. راجع المسافات قبل تطبيقه على اللفّة.'],
     ['تعديل بعبارة قصيرة','جرّب كتابة «قسم على 3 بطول 48 سم وفاصل عرضي 6 مم». تأكد مما فهمه التطبيق قبل الضغط على تطبيق.']
   ]],
   ['كيف أقلّل الفراغ؟',[
@@ -500,12 +472,12 @@ const explanations=[
     ['دفعة واحدة أو كل صف منفصل','في الدفعة الواحدة يُطبّق الفاصل الطولي. عند الفصل تتكرّر هوامش بداية السحب ونهايته لكل صف.']
   ]],
   ['ما وظيفة علامات القص؟',[
-    ['تقريب العلامات','يستبعد البياض الزائد حول الملصقات ويحافظ على امتداد اللون والفاصل. تتقارب العلامات دون تغيير عدد الملصقات. جرّب بلوكًا قبل التكرار.'],
+    ['تقريب العلامات','من ضبط علامات القص، فعّل التقريب. يستبعد البياض الزائد حول الملصقات ويحافظ على امتداد اللون والفاصل. تتقارب العلامات دون تغيير عدد الملصقات. جرّب بلوكًا قبل التكرار.'],
     ['علامات الزوايا','تساعد آلة القص على تحديد موضع الطباعة. زر العين يظهرها أو يخفيها في المعاينة.'],
     ['الفاصل','الخط البرتقالي يوضح المسافة حتى حدّ الطباعة. الهامش يساوي بُعد الحافة وطول العلامة والفاصل معًا.'],
     ['طول العلامة','طول كل ذراع من الزاوية السوداء. زيادته قد تتطلب هامشًا أكبر.'],
     ['بُعد الزاوية عن الحافة','المسافة من حافة البلوك إلى الزاوية السوداء. زيادتها توسّع الهامش المحجوز عند ثبات طول العلامة والفاصل.'],
-    ['إعداد Skycut','قيم تجريبية تتيح ضبط سماكة الخط وإضافة علامتين وسطيتين. اختبر قراءة بلوك واحد في SignMaster وتجنّب تكرار العلامات.']
+    ['سماكة الخط وعلامات المنتصف','يمكنك ضبط سماكة الخط وإضافة علامتين وسطيتين. اختبر قراءة بلوك واحد في SignMaster وتجنّب تكرار العلامات.']
   ]]
 ];
 export function Help({v,P,block}){
@@ -603,4 +575,80 @@ export function fitMarks(state,result,pieces){
   for(const b of next)for(const key of ['padX','padY'])
     b[key]=Number.isFinite(b[key])?Math.max(0,Math.floor(b[key]*1000)/1000):0;
   return {...result,rollBlocks:next};
+}
+
+// Dimension sketches show the effect of small gaps at a readable scale.
+// The production preview uses the actual placed coordinates.
+export function sketch(v,mode,data){
+  const {jsx:e,jsxs:g}=v, shapes=[];
+  const ink='#b7e7de',edge='#197765',sand='#ffe9c1',orange='#bc580d';
+  const add=(type,p)=>shapes.push(e(type,p,shapes.length));
+  const box=(x,y,width,height,fill=ink,stroke=edge)=>add('rect',{x,y,width:Math.max(0,width),height:Math.max(0,height),fill,stroke,strokeWidth:.9});
+  const line=(x1,y1,x2,y2,color=orange)=>add('path',{d:'M'+x1+' '+y1+'L'+x2+' '+y2,stroke:color,strokeWidth:1.5});
+  const scale=n=>n>0?Math.min(19,2+Math.sqrt(n)*2):0;
+  const round=n=>+Number(n||0).toFixed(2);
+  let caption='',h=78;
+  if(mode==='lanes'){
+    const {plan,c,side,feedGap}=data;
+    const between=c.independentFeeds?feedGap:c.gapMm;
+    const xGap=Math.min(scale(c.acrossGap||0),78/plan.count),yGap=scale(between);
+    const margin=scale(side),avail=260-margin*2-xGap*(plan.count-1);
+    const sum=plan.sizes.reduce((a,b)=>a+b,0);
+    const rowH=11+36*c.lengthMm/(c.lengthMm+350);
+    h=rowH*2+yGap+10;
+    box(10,4,260,h-8,sand,'#d8bd92');
+    let x=10+margin;
+    for(const w of plan.sizes){
+      const dx=avail*w/sum;
+      for(const y of [5,5+rowH+yGap]){
+        box(x,y,dx,rowH,'white','#548277');
+        const inset=Math.min(dx*.3,rowH*.32,2+(c.paddingMm+c.markOffsetMm)/6);
+        box(x+inset,y+inset,dx-2*inset,rowH-2*inset);
+      }
+      x+=dx+xGap;
+    }
+    if(c.independentFeeds)line(7,h/2,273,h/2);
+    caption='مثال صفّين · '+(c.independentFeeds?'سحب منفصل':'سحب متصل')+' · الفاصل '+round(between)+' مم';
+  }else if(mode==='piece'){
+    const {widthMm:w,heightMm:t,orientation:o,intraGapMm:gap=0}=data;
+    const flip=o==='horizontal'?t>w:o==='vertical'?w>t:false;
+    const dw=flip?t:w,dh=flip?w:t;
+    const d=scale(gap),k=Math.min(68/Math.max(dw,1),53/Math.max(dh,1));
+    const W=dw*k,H=dh*k;
+    for(const i of [-1,0,1])box(140-W/2+i*(W+d),33-H/2,W,H);
+    if(d)line(140+W/2,33,140+W/2+d,33);
+    h=66;caption='فاصل '+gap+' مم · '+(o==='horizontal'?'أفقي':o==='vertical'?'عمودي':'الاتجاه تلقائي');
+  }else if(mode==='marks'){
+    const {stroke=1,mid}=data;
+    const b={w:150,h:68,mid};
+    box(65,0,150,68,'#fff','#d4dfeb');box(85,16,110,36);
+    add('path',{d:outline(b,6,9),transform:'translate(65 0)',stroke:'#15253d',strokeWidth:stroke*1.7,fill:'none'});
+    h=69;caption=mid?'أربع زوايا وعلامتان في المنتصف':'أربع زوايا';
+  }else if(mode==='last'){
+    const {blocks,pieces,width,origin,cols,requested}=data;
+    if(!blocks?.length||!pieces?.length)return null;
+    const first=Math.floor((blocks.length-1)/cols)*cols;
+    const last=blocks.slice(first),k=Math.min(274/width,72/last[0].h);
+    const ox=(280-width*k)/2,oy=4;
+    h=8+last[0].h*k;
+    box(ox,oy,width*k,h-8,'#fff','#94acba');
+    for(const b of last)box(ox+(b.x-origin)*k,oy,b.w*k,b.h*k,'#fff6e6','#bca577');
+    const paths=['',''];let qty=0;
+    pieces.forEach((p,i)=>{
+      if(p.y+p.h/2<last[0].y)return;
+      qty++;
+      paths[+(i>=requested)]+='M'+(p.x-origin)+' '+(p.y-last[0].y)+'h'+p.w+'v'+p.h+'h-'+p.w+'Z';
+    });
+    paths.forEach((d,i)=>add('path',{d,transform:'translate('+ox+' '+oy+') scale('+k+')',stroke:i?orange:edge,strokeWidth:.55,vectorEffect:'non-scaling-stroke',fill:i?'#ffbd64':ink}));
+    caption='آخر صف · '+qty+' قطعة'+(paths[1]?' · البرتقالي إضافي':'');
+  }else{
+    const {left=0,right=0,top=0,bottom=0}=data||{};
+    const a=scale(left),b=scale(right),c=scale(top),d=scale(bottom);
+    box(40,3,200,70,sand,'#c78035');
+    box(40+a,3+c,200-a-b,70-c-d);
+    caption=mode==='bleed'?(a+b+c+d?'البرتقالي لون زائد يُقصّ':'لا يوجد امتداد للّون'):(a+b+c+d?'البرتقالي هامش الطابعة':'الطباعة حتى الحواف');
+  }
+  return g('figure',{className:'ns-sketch','data-sketch':mode,children:[
+    e('svg',{viewBox:'0 0 280 '+h,dir:'ltr','aria-hidden':true,children:shapes}),
+    e('figcaption',{children:caption})]});
 }

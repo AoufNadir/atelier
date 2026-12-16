@@ -1,4 +1,4 @@
-// Run from the repository root with Playwright. All requests stay in the fixture.
+﻿// Run from the repository root with Playwright. All requests stay in the fixture.
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -26,15 +26,21 @@ for(const [s,x] of [['طول البلوك','200'],['فاصل أفقي','15']]){l
   await a.getByText('معاينة بلوك واحد').click();
   const pathData=()=>a.locator('.ns-single-pieces').getAttribute('d');
   const original=await pathData();
+  const sketch=mode=>a.locator('[data-sketch="'+mode+'"] svg').innerHTML();
+  const flat=await sketch('piece');
+  assert.ok((await sketch('last')).includes('path'));
+  assert.equal(await a.getByText('استخدام إعداد Skycut التجريبي').count(),0);
   await gap.fill('3');
   await a.locator('.ns-physical').filter({hasText:'الفاصل 3 مم'}).waitFor();
   assert.notEqual(await pathData(),original);
+  assert.notEqual(await sketch('piece'),flat);
   await gap.fill('1.5');
   await gap.fill('3');
   await a.locator('.ns-physical').filter({hasText:'الفاصل 3 مم'}).waitFor();
   await gap.fill('0');
   await a.locator('.ns-physical').filter({hasText:'الفاصل 0 مم'}).waitFor();
   assert.equal(await pathData(),original);
+  assert.equal(await sketch('piece'),flat);
   await a.getByText('العودة إلى الصفوف').click();
   await a.getByText('الأخير',{exact:true}).click();
   await a.locator('.ns-tile').last().click();
