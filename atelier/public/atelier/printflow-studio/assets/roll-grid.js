@@ -40,39 +40,52 @@ export function controls(v,c,update,width,Input,unit){
     }
     update({...(num?{columns:n,edges:[],widthMode:'machine'}:{}),...(length?{lengthMm:mm(length)}:{}),...(gap?{acrossGap:mm(gap)}:{})});
   };
+  const check=(label,checked,change)=>group('label',{className:'ns-check',children:[
+    el('input',{type:'checkbox',checked:!!checked,onChange:e=>change(e.target.checked)}),label]});
+  const section=(title,body)=>group('details',{name:'ns-roll-settings',children:[
+    el('summary',{children:title}),el('div',{className:'ns-fields',children:body})]});
+  const pair=(...children)=>el('div',{className:'ns-pair',children});
+  const previous={paddingMm:c.paddingMm,markOffsetMm:c.markOffsetMm,markLengthMm:c.markLengthMm,stroke:c.stroke||1};
+  const widths=plan.error?[]:plan.sizes.map(fmt);
   return group('section',{className:'nasaq-grid',children:[
-    el('b',{children:'عدد البلوكات في عرض اللفّة'}),
-    el('div',{className:'ns-count',dir:'ltr',children:[1,2,3,4,5,6].map(n=>button(n,()=>select(n),count===n))}),
-    el('small',{role:plan.error?'alert':'status',children:plan.error||
-      (edges.length&&c.edges?.length?'العروض من اليسار · '+plan.sizes.map(fmt).join(' / '):'عرض كل بلوك '+fmt(plan.sizes[0]))+' '+unit}),
-    dim('طول البلوك','lengthMm',50),
-    group('div',{className:'ns-pair',children:[
-      count>1&&dim('بين الأعمدة','acrossGap'),
-      !c.independentFeeds&&dim('بين الصفوف','gapMm')]}),
-    group('details',{children:[el('summary',{children:'تخصيص العرض وعدد البلوكات'}),
-      group('label',{children:['عدد البلوكات من 1 إلى 20',el('select',{value:count,onChange:e=>select(+e.target.value),
+    pair(group('label',{className:'ns-quantity',children:['بلوكات في الصف',
+      el('select',{value:count,onChange:e=>select(+e.target.value),
         children:Array.from({length:20},(_,i)=>el('option',{value:i+1,children:i+1},i))})]}),
-      group('label',{children:[el('input',{type:'checkbox',checked:c.widthMode==='custom',onChange:e=>update({
-        widthMode:e.target.checked?'custom':'machine',widthMm:width-gap*(count-1)})}),' تخصيص العرض دون الفواصل']}),
-      c.widthMode==='custom'&&dim('إجمالي عرض البلوكات','widthMm',1),
-      group('label',{children:[el('input',{type:'checkbox',checked:!!c.independentFeeds,onChange:e=>update({independentFeeds:e.target.checked})}),' سحب كل صف على حدة باستخدام هوامش الماكينة']})
+      dim('طول البلوك','lengthMm',50)),
+    plan.error?el('small',{role:'alert',children:plan.error}):group('div',{className:'ns-diagram',role:'status',children:[
+      el('div',{className:'ns-lanes',dir:'ltr',children:plan.sizes.map((w,i)=>el('span',{style:{flexGrow:w},
+        children:count<6?widths[i]:''},i))}),
+      el('small',{children:widths.every(x=>x===widths[0])?'عرض كل بلوك '+widths[0]+' '+unit:'العروض من اليسار ('+unit+') '+widths.join(' / ')})
     ]}),
-    count>1&&group('details',{children:[el('summary',{children:'تعديل عرض كل بلوك بالسحب'}),
-      ...edges.map((x,i)=>group('label',{style:{display:'block'},children:[
+    (count>1||!c.independentFeeds)&&pair(count>1&&dim('فاصل أفقي ↔','acrossGap'),
+       !c.independentFeeds&&dim('فاصل طولي ↕','gapMm')),
+    el('small',{children:c.independentFeeds?'يبدأ كل صف بسحب جديد. تُستخدم هوامش الماكينة.':'الفواصل بين البلوكات فقط. اضبط تباعد الملصقات في «التصاميم».'}),
+    section('عرض البلوكات وطريقة السحب',[
+      check('استخدام جزء من عرض اللفّة',c.widthMode==='custom',on=>update({widthMode:on?'custom':'machine',widthMm:width-gap*(count-1)})),
+      c.widthMode==='custom'&&dim('العرض دون الفواصل','widthMm',1),
+      count>1&&el('small',{children:'حرّك الفاصل لتوسيع بلوك وتضييق البلوك المجاور.'}),
+      ...edges.map((x,i)=>group('label',{children:[
         'الفاصل '+(i+1)+' من اليسار · '+fmt(space*x+i*gap)+' '+unit,
-        el('input',{type:'range',dir:'ltr',style:{width:'100%'},step:.001,min:(edges[i-1]||0)+.005,max:(edges[i+1]||1)-.005,value:x,
+        el('input',{type:'range',dir:'ltr',step:.001,min:(edges[i-1]||0)+.005,max:(edges[i+1]||1)-.005,value:x,
           onChange:e=>update({edges:edges.map((a,j)=>i===j?+e.target.value:a)})})]},i)),
-      button('توزيع متساوٍ',()=>select(count))]}),
-    group('details',{children:[el('summary',{children:'علامات القص · Skycut'}),
-    dim('الهامش الداخلي','paddingMm'),dim('بُعد العلامة عن الحافة','markOffsetMm'),dim('طول العلامة','markLengthMm',1),
-    button(c.sky?'Skycut · العودة للإعدادات السابقة':'Skycut · ضبط علامات تجريبية',()=>update(c.sky?{sky:false,mid:false,...c.beforeSky}:{beforeSky:{paddingMm:c.paddingMm,markOffsetMm:c.markOffsetMm,markLengthMm:c.markLengthMm,stroke:c.stroke||1},sky:true,paddingMm:22,markOffsetMm:10,markLengthMm:20}),c.sky),
-    c.sky&&group('label',{children:['سماكة العلامة · '+(c.stroke||1)+' مم',el('input',{type:'range',min:.5,max:2,step:.1,dir:'ltr',style:{width:'100%'},value:c.stroke||1,onChange:e=>update({stroke:+e.target.value})})]}),
-    c.sky&&button('علامتان إضافيتان في المنتصف',()=>update({mid:!c.mid}),c.mid),
-    c.sky&&el('small',{children:'جرّب القراءة في SignMaster قبل الإنتاج. لا تضف علامات مرتين.'})]}),
-    group('details',{children:[el('summary',{children:'أمر سريع للتوزيع'}),group('form',{onSubmit:quick,children:[
-      el('input',{name:'request',placeholder:'قسم على 3 بطول 48 سم وفاصل عرضي 6 مم',onInput:e=>e.target.setCustomValidity(''),style:{width:'100%',padding:8}}),
-      el('button',{type:'submit',children:'تطبيق على الرسم'})]})]}),
-
+      !!c.edges?.length&&button('مساواة العروض',()=>select(count)),
+      check('بدء سحب جديد لكل صف',c.independentFeeds,on=>update({independentFeeds:on}))
+    ]),
+    section('علامات القص · Skycut',[
+      check('استخدام إعداد Skycut التجريبي',c.sky,on=>update(on?
+        {beforeSky:previous,sky:true,paddingMm:22,markOffsetMm:10,markLengthMm:20}:
+        {sky:false,mid:false,...c.beforeSky})),
+      el('small',{children:'الهامش يترك فراغًا حول الملصقات. تُقاس بداية العلامة من طرف البلوك.'}),
+      dim('الهامش الداخلي','paddingMm'),
+      pair(dim('بُعد العلامة عن الحافة','markOffsetMm'),dim('طول العلامة','markLengthMm',1)),
+      c.sky&&group('label',{children:['سماكة الخط · '+(c.stroke||1)+' مم',el('input',{type:'range',dir:'ltr',min:.5,max:2,step:.1,value:c.stroke||1,onChange:e=>update({stroke:+e.target.value})})]}),
+      c.sky&&check('إضافة علامتين في المنتصف',c.mid,on=>update({mid:on})),
+      el('small',{children:'اختبر قراءة بلوك واحد في SignMaster قبل تكرار الطباعة.'})
+    ]),
+    section('تعديل بعبارة قصيرة',[group('form',{onSubmit:quick,children:[
+      el('label',{children:'مثال  قسم على 3 بطول 48 سم وفاصل عرضي 6 مم'}),
+      el('input',{name:'request','aria-label':'أمر التوزيع',placeholder:'اكتب التعديل هنا',onInput:e=>e.target.setCustomValidity('')}),
+      el('button',{type:'submit',children:'تطبيق'})]})]),
   ]});
 }
 

@@ -1,24 +1,29 @@
 
-.nasaq-grid{display:grid;gap:12px;padding:12px 0;color:#183b55}
-.ns-count,.ns-pair{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
-.ns-pair{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.nasaq-grid small{color:#086951;font-size:13px;overflow-wrap:anywhere}
-.nasaq-grid [role=alert]{color:#a14009}
-.nasaq-grid details{border-top:1px solid #dae4eb;padding-top:10px}
-.nasaq-grid summary{font-weight:600;cursor:pointer}
-.nasaq-grid details[open]{display:grid;gap:9px}
-.nasaq-grid details[open]>*+*{display:block;margin-top:9px}
-.nasaq-grid select,.ns-bar select,.ns-bar button,.ns-view button,.nasaq-grid form button{background:white;border:1px solid #bdd1df;border-radius:7px;padding:6px 12px;color:#104e6b;cursor:pointer}
-.nasaq-grid select{margin-inline-start:8px}
-.ns-view{padding:6px 12px;background:#fff}
-.ns-view button,.ns-bar button:first-child{color:white;background:#066c61;border-color:#066c61}
+.nasaq-grid,.ns-fields,.nasaq-grid form{display:grid;gap:12px;min-width:0;color:#193c52}
+.nasaq-grid{padding:6px 0;font-size:13px}
+.nasaq-grid small{font-size:12px;line-height:1.7;color:#526979}
+.nasaq-grid [role=alert]{color:#944310;background:#fff6de;padding:8px}
+.ns-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:10px}
+.ns-pair>*{min-width:0}
+.nasaq-grid label{display:block;font-size:13px;font-weight:500}
+.ns-quantity select,.nasaq-grid form input{display:block;width:100%;border:1px solid #bfced9;background:white;border-radius:9px;height:44px;padding-inline:12px;margin-top:6px;font-size:15px}
+.nasaq-grid input[type=range]{display:block;width:100%;accent-color:#08765d;margin-top:8px}
+.nasaq-grid .ns-check{display:flex;align-items:center;gap:8px;cursor:pointer}
+.ns-check input{accent-color:#08765d;width:16px;height:16px}
+.ns-diagram{padding:10px;background:#edf7f5;border-radius:9px;text-align:center}
+.ns-lanes{display:flex;gap:4px;margin-bottom:4px}
+.ns-lanes span{flex-basis:0;background:#bce5dc;border:1px solid #58a896;border-radius:4px;color:#095f51;min-height:28px;line-height:26px;overflow:hidden}
+.nasaq-grid details{border-top:1px solid #dae4eb}
+.nasaq-grid summary{display:flex;align-items:center;justify-content:space-between;padding:10px 0 0;cursor:pointer;font-weight:600;color:#1a4e67}
+.nasaq-grid summary::after{content:'＋';font-size:16px}
+.nasaq-grid details[open] summary::after{content:'−'}
+.ns-fields{padding:12px 0 2px}
+.ns-bar select,.ns-bar button,.ns-inspect,.nasaq-grid form button{background:white;border:1px solid #bdd1df;border-radius:7px;padding:6px 12px;color:#104e6b;cursor:pointer}
+.ns-inspect,.ns-bar button:first-child{color:white;background:#066c61;border-color:#066c61;white-space:nowrap;font-size:12px}
 .ns-block{position:absolute;inset:0;z-index:30;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:12px;background:#eef4f7;padding:16px;text-align:center;cursor:default;overflow:auto}
 .ns-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
 .ns-bar button:disabled{opacity:.45}
 .ns-block svg{width:100%;height:100%;min-height:0}
 .ns-block small{color:#44677f}
 
-.ns-view>div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.ns-view small{color:#4f667b}
-.ns-pair>*{min-width:0}
 .ns-pair input{min-width:0}
