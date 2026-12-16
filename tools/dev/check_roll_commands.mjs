@@ -1,7 +1,7 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const file=new URL("../../atelier/public/atelier/printflow-studio/assets/roll-grid.js",import.meta.url);
-const {parseRoll,grid}=await import("data:text/javascript;base64,"+(await readFile(file)).toString("base64"));
+const {parseRoll,grid,centerBlocks,fillTail}=await import("data:text/javascript;base64,"+(await readFile(file)).toString("base64"));
 const c={lengthMm:200,gapMm:20,markOffsetMm:8,paddingMm:12,markLengthMm:12};
 const change=parseRoll("قسم على ٣ بطول 48 سم وفاصل عرضي 6 مم",c,1060,0);
 const plan={...c,...change.changes};
@@ -15,3 +15,25 @@ for(const text of ["قسم على 3 واحذف شيئا","فاصل طولي 3 م
   assert.throws(()=>parseRoll(text,plan,1060,0),text);
 }
 console.log("Roll commands OK");
+
+// The first row has room for another label and another block, not another feed.
+const block=(i,x,y,c)=>({index:i,x,y,h:100,w:c.widthMm,innerX:x+10,innerY:y+10,innerW:c.widthMm-20,innerH:80});
+const config={columns:2,lengthMm:100,paddingMm:8,markOffsetMm:2,acrossGap:5,widthMm:100,fillLast:true};
+const groups=[{id:'label',quantity:1,widthMm:35,heightMm:70}];
+const cells=[block(1,0,0,config)];
+const pieces=[{x:10,y:20,w:35,h:70}];
+const solve=()=>({placed:[{x:10,y:20,w:35,h:70},{x:45,y:20,w:35,h:70}]});
+const run=(designs,settings)=>fillTail(designs,settings,grid(settings,205),0,cells,pieces,block,solve);
+run(groups,{...config,fillLast:false});
+run([...groups,...groups],config);
+assert.equal(pieces.length,1);
+run(groups,config);
+assert.equal(groups[0].quantity,1);
+assert.equal(cells.length,2);
+assert.equal(pieces.length,4);
+centerBlocks(cells,pieces);
+assert.deepEqual(pieces.map(p=>[p.x,p.y]),[[15,15],[50,15],[120,15],[155,15]]);
+const edge=[{x:20,y:10,w:70,h:70,bleed:{left:10}}];
+centerBlocks(cells,edge);
+assert.deepEqual([edge[0].x,edge[0].y],[20,15]);
+console.log("Same-row fill, centering and bleed OK");

@@ -7643,3 +7643,13 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
  .pf-start .pf-switch{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
  .qm>.qm-tabs button{flex:1 1 38%;max-width:none}
 }
+
+/* Match the physical controls in the embedded PrintFlow studio. */
+.printflow-studio { --pf-control:44px; }
+.printflow-studio :is(button, select, .input, .pf-actions a):not(.pf-press-choice) {
+  box-sizing:border-box; min-block-size:var(--pf-control); block-size:auto;
+  padding-block:0; border-radius:8px; line-height:1.4;
+}
+.printflow-studio .pf-units { padding:0; border:0; gap:0; box-shadow:inset 0 0 0 1px var(--line); }
+.printflow-studio .pf-units button { min-inline-size:var(--pf-control); }
+.printflow-studio .pf-press-choice.cl-btn { min-block-size:var(--pf-control); }

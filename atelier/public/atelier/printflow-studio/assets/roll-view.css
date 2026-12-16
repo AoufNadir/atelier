@@ -47,12 +47,12 @@
 .ns-block .ns-bar button:first-child{margin-inline-end:auto;font-size:14px}
 .ns-sheet-info,.ns-key,.ns-label,.ns-adjust,.ns-lens,.ns-space label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .ns-sheet-info{font-size:14px}
-.ns-sheet-info bdi{margin-left:auto}
+.ns-sheet-info .ns-dimension{margin-left:auto}
 .ns-key:before{content:"";width:14px;height:14px;border:1px solid #e1be83;background:#fff5e4}
 .ns-free:before{background:white;border-color:#b9cbd9}
 .ns-inblock{display:grid;grid-template-columns:1fr 1fr;background:white;text-align:start;font-size:15px;border:1px solid #d0e0e8;border-radius:10px}
 .ns-space{display:grid;padding:14px 18px;gap:8px;min-width:0;align-content:start}
-.ns-space+.ns-space{border-inline-start:1px solid #d0e0e8;grid-template-columns:auto auto;align-items:center}
+.ns-space+.ns-space{border-inline-start:1px solid #d0e0e8;grid-template-columns:1fr auto;align-items:center}
 .ns-space+.ns-space>:nth-child(n+3){grid-column:1/-1}
 .ns-label{justify-content:space-between}
 .ns-label strong,.ns-saving strong{color:#07675e;font-size:16px}
@@ -78,3 +78,123 @@
 .ns-rail b{flex:1;padding:5px;min-width:0}
 .nasaq-grid textarea{border:1px solid #9bb7c8;border-radius:6px;padding:10px;resize:vertical;font:inherit;width:100%}
 .nasaq-grid form button:disabled{opacity:.5;cursor:default}
+
+.ns-rows,.ns-block{--ns-ink:#17344a;--ns-green:#07695f;--ns-line:#cadce4;--ns-base:#eef4f7;--ns-border:#fff3dc;--ns-paper:#fff;font-variant-numeric:tabular-nums;color:var(--ns-ink);font-family:inherit}
+.ns-rows{position:absolute;inset:0;background:var(--ns-base);display:grid;grid-template-rows:auto auto minmax(172px,1fr) auto;overflow:auto;cursor:auto;container-type:inline-size}
+.ns-roll-summary,.ns-roll-caption,.ns-keys,.ns-row-nav{display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;justify-content:center}
+.ns-roll-summary{background:white;border-bottom:1px solid var(--ns-line);font-size:14px;padding:10px 16px;color:#345365}
+.ns-roll-summary b{margin-inline-end:auto;color:var(--ns-green);font-size:16px}
+.ns-roll-caption{padding:10px 14px;font-size:14px}
+.ns-roll-caption span{color:#426071;font-size:13px}
+.ns-paper{width:100%;height:100%;min-height:0;padding:1px 20px}
+.ns-tile{cursor:pointer}
+.ns-tile:focus-visible .ns-frame,.ns-tile:hover .ns-frame{stroke:#07695f;stroke-width:3;fill:#0a8b8014}
+.ns-roll-foot{display:grid;gap:10px;padding:12px 16px}
+.ns-keys{font-size:13px}
+.ns-key.ns-ink:before{background:#c8ece5;border-color:#267b71}
+.ns-row-nav{padding:9px 10px;gap:6px;background:white;border:1px solid var(--ns-line);border-radius:9px}
+.ns-row-nav input{flex:1;min-width:72px;accent-color:var(--ns-green);margin:0 6px;cursor:pointer}
+.ns-mode,.ns-row-nav button{background:white;color:#164961;font-size:13px;cursor:pointer;border-radius:6px;border:1px solid #c2d4df;padding:5px 10px;min-height:34px}
+.ns-row-nav button:disabled{opacity:.45;cursor:default}
+.ns-mode:hover,.ns-row-nav button:enabled:hover,.ns-bar button:enabled:hover{box-shadow:inset 0 0 0 2px #50b3a4}
+:is(.ns-rows,.ns-block,.nasaq-grid) :is(button,summary,select,input,textarea):focus-visible{outline:2px solid #067ab3;outline-offset:2px}
+@container(max-width:520px){
+ .ns-row-nav input{order:5;flex-basis:100%;height:28px}
+ .ns-roll-summary,.ns-roll-caption{gap:4px 12px;font-size:13px}
+ .ns-roll-summary b{width:100%;text-align:center;font-size:14px}
+ .ns-keys{gap:5px 12px;font-size:12px}
+ .ns-row-nav button{padding:4px 7px}
+}
+
+.ns-help,.ns-guide button{font-size:13px;color:#105473;cursor:pointer;padding:5px 9px;border-radius:6px}
+.ns-help{margin-inline-end:auto}
+.ns-help::before{content:'؟';border-radius:50%;border:1px solid currentColor;font-weight:700;padding-inline:5px;margin-inline-end:5px}
+.ns-help:hover,.ns-guide button:hover{background:#edf7fb}
+.ns-guide{position:fixed;inset:0;margin:auto;padding:0;max-height:82dvh;width:min(94%,550px);border:1px solid #c7d8e2;border-radius:14px;background:white;color:#17344a;text-align:right;line-height:1.7;font-size:14px;overscroll-behavior:contain}
+.ns-guide::backdrop{background:#102c40aa}
+.ns-guide header{background:#ecf5f7;display:flex;align-items:center;justify-content:space-between;padding:12px 18px;position:sticky;top:0;font-size:17px}
+.ns-guide button{background:white;border:1px solid #b8cbd6}
+.ns-guide details{padding:0 20px;border-bottom:1px solid #d8e6ed}
+.ns-guide summary{cursor:pointer;font-size:15px;font-weight:700;color:#07695f;padding:13px 0}
+.ns-guide dl{margin:0 0 16px}
+.ns-guide dt{font-weight:700}
+.ns-guide dd{color:#3e5a6e;margin:2px 0 10px}
+.ns-yield{display:grid;gap:4px;border-right:3px solid #0c7864;background:#eff8f6;padding:9px 11px}
+.ns-yield .ns-check{font-weight:700}
+.ns-yield b,.ns-bottom-line b{color:#07695f;font-size:14px}
+.ns-bottom-line{display:flex;justify-content:space-between;align-items:center;gap:4px 10px;flex-wrap:wrap;margin:0 2px 8px;font-size:13px}
+.ns-block .ns-space .ns-remaining{color:#164864;background:#f0f6f9;padding:5px 8px;border-radius:5px}
+.ns-block .ns-space{gap:6px;padding:12px 14px}
+.ns-sheet-info,.ns-adjust{gap:7px}
+.ns-sheet-info b{color:var(--ns-green)}
+.ns-sheet-info .ns-dimension{font-size:13px}
+.ns-space+.ns-space>b{font-size:14px}
+.ns-rows .ns-paper{direction:ltr}
+@container(max-width:520px){
+ .ns-sheet-info,.ns-bottom-line{font-size:12px}
+ .ns-panel .ns-space{padding:10px}
+ .ns-adjust{gap:5px}
+ .ns-adjust button{width:32px}
+}
+
+/* One control height across the studio. Composite fields include their border. */
+#root{--ns-control:44px;--ns-radius:8px}
+#root :where(.studio-advanced-controls,.studio-canvas-slot,.studio-result-slot,.studio-page-actions,.ns-guide) :is(button,select,input:not([type=range],[type=checkbox],[type=radio],[type=file],[type=hidden]),summary){
+  box-sizing:border-box;min-height:var(--ns-control);height:auto;padding-block:0;border-radius:var(--ns-radius);line-height:1.45
+}
+#root :where(.studio-advanced-controls,.studio-canvas-slot) :is(button,select,input):not(:disabled){transition:background-color .14s,border-color .14s}
+#root :where(.studio-advanced-controls,.studio-canvas-slot) :is(button,select):not(:disabled){cursor:pointer}
+#root .studio-advanced-controls .items-stretch:has(>input:not([type=range],[type=checkbox])){height:var(--ns-control);border-radius:var(--ns-radius)}
+#root .studio-advanced-controls .items-stretch:has(>input) > :is(input,button){border-radius:0;height:100%;min-height:0}
+#root .studio-advanced-controls .items-stretch:has(>input) > button{min-width:42px}
+#root .studio-advanced-controls .items-stretch:has(>input) input{padding-inline:10px}
+#root .studio-advanced-controls .items-stretch:has(>input):focus-within{border-color:#077665;box-shadow:0 0 0 2px #07766520}
+#root .studio-advanced-controls .ns-quantity select{margin-top:6px}
+#root .studio-advanced-controls .nasaq-grid summary{padding:0 3px;font-size:14px}
+#root .studio-advanced-controls .nasaq-grid>details{margin-block:-4px}
+#root .studio-advanced-controls .nasaq-grid details[open]>summary{color:#06695e}
+#root .studio-advanced-controls .ns-check{min-height:36px}
+#root .studio-advanced-controls .nasaq-grid .ns-pair button{font-weight:600}
+#root .studio-advanced-controls button.min-h-11:has(.text-start),#root .studio-advanced-controls button.min-h-11.text-start{padding:6px 10px}
+#root .studio-advanced-controls button.min-h-11.text-start .leading-5{display:none}
+#root :where(.studio-advanced-controls,.studio-canvas-slot) :is(button.w-7,button.w-8,button.w-9,.ns-adjust button){min-width:var(--ns-control)}
+#root .studio-canvas-slot .ns-bar select{padding-inline:10px}
+#root .studio-canvas-slot .ns-bar :is(select,button),#root .studio-canvas-slot .ns-inspect{font-size:14px}
+#root .ns-guide summary{padding-block:11px}
+#root .ns-guide button{padding-inline:16px}
+#root .ns-space button{padding-inline:10px}
+#root .ns-space .ns-adjust button{padding:0}
+#root .ns-space .ns-adjust{flex-wrap:nowrap}
+#root .ns-space .ns-adjust bdi{white-space:nowrap}
+#root .ns-guide header{padding:7px 18px}
+#root .ns-row-nav{padding:6px}
+#root .ns-row-nav button{font-size:14px}
+#root .studio-canvas-slot .ns-help{font-size:14px}
+#root .ns-panel{min-width:0}
+@media(max-width:1450px){
+ #root .studio-canvas-slot :is(.ns-help,.ns-inspect,.ns-mode,.ns-row-nav button){font-size:13px;padding-inline:7px}
+}
+@media(prefers-reduced-motion:reduce){
+ #root :where(.studio-advanced-controls,.studio-canvas-slot) :is(button,select,input):not(:disabled){transition:none}
+}
+
+#root .studio-advanced-controls .ns-bleed-grid button{display:flex;align-items:center;justify-content:center;text-align:center}
+#root .ns-bleed-grid button span{font-size:13px}
+#root .ns-bleed-grid small{grid-column:1/-1;color:#426071;line-height:1.55;font-size:13px}
+#root .studio-canvas-slot :is(.h-8,.h-7):has(>button){height:auto}
+#root .ns-panel .ns-space .ns-remaining{font-size:12px}
+#root .ns-space+.ns-space>b{white-space:normal}
+#root .ns-help:focus-visible,#root .ns-mode:focus-visible{outline:2px solid #106ea4}
+
+@media(max-width:700px){
+ #root .studio-canvas-slot:has(.ns-rows){height:680px}
+ #root .studio-canvas-slot:has(.ns-block){height:900px}
+}
+@container(max-width:460px){
+ #root .ns-block .ns-bar{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+ #root .ns-block .ns-bar button:first-child{grid-column:1/-1;width:100%}
+ #root .ns-block .ns-bar select{min-width:0;width:100%;text-align:center;padding-inline:2px}
+ #root .ns-block .ns-sheet-info{justify-content:center}
+ #root .ns-block .ns-sheet-info .ns-dimension{margin-left:0}
+ #root .ns-panel .ns-bottom-line{justify-content:center}
+}
