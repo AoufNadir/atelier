@@ -18,7 +18,8 @@ function positions(plan,group,qty){
   return cells;
 }
 
-export function marks(W,H){
+export function marks(W,H,lanes=1){
+  if(lanes===2)return [...marks(W/2,H),...marks(W/2,H).map(poly=>poly.map(([x,y])=>[x+W/2,y]))];
   // Inset 10 mm from each page edge. Outer L span 20 mm, arm width 1 mm.
   return [[10,10,1,1],[W-10,10,-1,1],[10,H-10,1,-1],[W-10,H-10,-1,-1]].map(([x,y,s,t])=>
     [[0,0],[20,0],[20,1],[1,1],[1,20],[0,20]].map(([a,b])=>[x+s*a,y+t*b]));
@@ -43,13 +44,13 @@ async function artwork(file,c){
   }finally{img.close();}
 }
 
-function pdf(W,H,cells,image,mode){
+function pdf(W,H,cells,image,mode,lanes){
   const scale=72/25.4;
   const content=[num(scale)+" 0 0 -"+num(scale)+" 0 "+num(H*scale)+" cm"];
   const rect=(x,y,w,h)=>[x,y,w,h].map(num).join(" ")+" re";
   if(mode==="print"){
     content.push("0 0 0 1 k");
-    for(const pts of marks(W,H))content.push(pts.map(([x,y],i)=>x+" "+y+(i?" l":" m")).join(" ")+" h f");
+    for(const pts of marks(W,H,lanes))content.push(pts.map(([x,y],i)=>x+" "+y+(i?" l":" m")).join(" ")+" h f");
   }
   if(mode!=="cut"){
     for(const {x,y,w,h} of cells){
@@ -99,25 +100,39 @@ export async function blockFile(plan,group,qty,file,mode){
     const paths=cells.map(({x,y,w,h})=>'<path d="M'+[x,y].map(num).join(" ")+'h'+num(w)+'v'+num(h)+'h-'+num(w)+'Z"/>');
     return new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'mm" height="'+H+'mm" viewBox="0 0 '+W+' '+H+'"><g id="CutContour" fill="none" stroke="#ff00ff" stroke-width="0.035">',paths.join(""),'</g></svg>'],{type:"image/svg+xml"});
   }
-  return pdf(W,H,cells,mode==="cut"?null:await artwork(file,cells[0]),mode);
+  return pdf(W,H,cells,mode==="cut"?null:await artwork(file,cells[0]),mode,plan.lanes);
 }
 
 export const BlockExport={
   props:["plan","group","qty","index","design"],
-  data:()=>({error:"",busy:false}),
+  data:()=>({error:"",busy:false,half:0}),
   computed:{file(){return this.design||null;}},
   methods:{
     async save(mode){
       this.error="";this.busy=true;
       try{
-        const blob=await blockFile(this.plan,this.group,this.qty,this.file,mode);
+        let {plan,group,qty}=this;
+        const half=plan.lanes===2?this.half:0;
+        if(half){
+          const roll=plan.roll/2,offset=half===2?roll:0;
+          const blocks=group.blocks.filter(b=>b.x>=offset&&b.x<offset+roll).map(b=>({...b,x:b.x-offset}));
+          plan={...plan,roll,lanes:1};
+          group={...group,blocks,size:group.size/2};
+          qty=Math.min(group.size,qty-(half-1)*group.size);
+        }
+        const blob=await blockFile(plan,group,qty,this.file,mode);
         const a=document.createElement("a"),url=URL.createObjectURL(blob);
-        a.href=url;a.download="NASAQ-"+(this.file?"ART":"TEST")+"-B"+(this.index+1)+"-"+mode+(mode==="svg"?".svg":".pdf");
+        a.href=url;a.download="NASAQ-"+(this.file?"ART":"TEST")+"-B"+(this.index+1)+(half?"-half"+half:"")+"-"+mode+(mode==="svg"?".svg":".pdf");
         a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
       }catch(e){this.error=e.message;}finally{this.busy=false;}
     }
   },
   template:`<details class="qc-export"><summary>تصدير بلوك تجريبي واحد · {{Math.min(qty,group.size)}} قطعة</summary>
+  <label v-if="plan.lanes===2">تصدير
+    <select v-model.number="half"><option :value="0">الصف كاملًا</option>
+      <option :value="1">البلوك الأيسر · {{Math.min(qty,group.size/2)}} قطعة</option>
+      <option :value="2" :disabled="qty<=group.size/2">البلوك الأيمن · {{Math.max(0,qty-group.size/2)}} قطعة</option>
+    </select></label>
   <p>بدون صورة تحصل على إطارات معايرة. اختر صورة واحدة بالمقاس النهائي للطباعة على خلفية بيضاء دون نزف. المعالجة محلية.</p>
   <b>{{file?'سيُطبع التصميم المختار':'وضع المعايرة · إطارات فقط'}}</b>
   <p>للقص بالكاميرا افتح الملف الموحّد، حدّد CutContour فقط للقص وأضف العلامات في SignMaster ثم اطبع منه بنسبة 100٪. لا تضف العلامات مرتين.</p>

@@ -1910,10 +1910,10 @@ const BoardPanel = {
       archiveBusy.value=true;
       try{
         const proof=await call("layout_library",meta,true);
-        openMontage({target:"quote-layout",consult:signals=>call("advise_workshop",{signals},true),saved:true,reply:proof.row,index:0,machine:{...proof.machine,grid:proof.machine.grid?.index===proof.index?{...proof.machine.grid,index:0}:null},image:proof.image,
+        openMontage({target:"quote-layout",consult:signals=>call("advise_workshop",{signals},true),saved:true,reply:proof.row,index:0,machine:{...proof.machine,split:proof.machine.split===proof.index?0:null,piece:proof.machine.piece?.index===proof.index?{...proof.machine.piece,index:0}:null,grid:proof.machine.grid?.index===proof.index?{...proof.machine.grid,index:0}:null},image:proof.image,
           calculate:machine=>call("preview_layout",{...meta,machine},true),
           accept:async(row,machine,command,image)=>{
-            await call("revise_layout",{...meta,revision:head.revision,proof:{...proof,row,machine:{...machine,grid:machine.grid?{...machine.grid,index:proof.index}:null},image}},true);
+            await call("revise_layout",{...meta,revision:head.revision,proof:{...proof,row,machine:{...machine,split:machine.split===0?proof.index:null,piece:machine.piece?{...machine.piece,index:proof.index}:null,grid:machine.grid?{...machine.grid,index:proof.index}:null},image}},true);
             await loadArchive();toast("حُفظت نسخة المونتاج دون تغيير سعر المستند");
           }
         },anchor);

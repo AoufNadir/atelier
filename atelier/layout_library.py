@@ -179,6 +179,10 @@ def preview_layout(kind,name,ident,revision,machine):
 	if machine.get("printer") and type(machine["printer"]) not in (float,int):
 		frappe.throw("راجع عرض الطابعة")
 	index=proof.get("index",0)
+	if machine.get("split")==0:
+		machine["split"]=index
+	if machine.get("piece"):
+		machine["piece"]=dict(machine["piece"],index=index)
 	if machine.get("grid"):
 		if machine["grid"].get("index") not in (0,index):
 			machine.pop("grid")

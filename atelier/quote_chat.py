@@ -14,7 +14,7 @@ def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 	# Effective travel 100 mm/s, one second per contour and two minutes per batch.
 	patterns=plan["patterns"]
 	changes=sum(a["blocks"]!=b["blocks"] or a["pitch"]!=b["pitch"] for a,b in zip(patterns,patterns[1:]))+int(plan["slots"]>qty and plan["groups"]>1)
-	cut_hours = (plan["cut_m"]*10+qty+120*plan["groups"]+300*changes)/3600 if cut else D(0)
+	cut_hours = (plan["cut_m"]*10+qty+120*plan["groups"]*plan.get("lanes",1)+300*changes)/3600 if cut else D(0)
 	stock = plan["area"]*(material+ink)
 	labour = hourly*(print_hours+cut_hours+D("0.5"))
 	machines = print_hours*500+cut_hours*350
@@ -25,6 +25,17 @@ def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 		printing=print_hours*500,cutting=cut_hours*350,operating=operating,reserve=total-base,
 		overhead=20 if overhead is None else overhead,default_overhead=overhead is None,
 		changes=changes if cut else 0,print_hours=print_hours,cut_hours=cut_hours,speed=speed,ink_ml=plan["area"]*D("6.6"),ink_rate=ink/D("6.6"))
+
+
+def paired(plan,qty,width,height,roll):
+	"""One feed row holds two independently registered half-width repeats."""
+	patterns=[]
+	for g in plan["patterns"]:
+		left=g["blocks"]
+		right=[dict(b,x=b["x"]+roll/2) for b in left]
+		patterns.append(dict(g,blocks=left+right,size=g["size"]*2))
+	return dict(plan,patterns=patterns,lanes=2,roll=roll,slots=plan["slots"]*2,
+		area=plan["area"]*2,cut_m=2*(D(str(width))+D(str(height)))*qty/1000)
 
 
 def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,machine=None,job_index=0):
@@ -53,7 +64,11 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 			row["reason"]="أعرض من تغذية Skycut V48"
 			continue
 		limit=machine.get("limit") or (480 if min(width,height)<=50 else 660)
-		choices=camera_options(qty,width,height,mm,limit) if cut else alternatives(qty,width,height,mm)
+		split=machine.get("split")==job_index
+		n,lane=((qty+1)//2,mm/2) if split else (qty,mm)
+		choices=camera_options(n,width,height,lane,limit) if cut else alternatives(n,width,height,lane)
+		if split:
+			choices=[(k,paired(p,qty,width,height,mm)) for k,p in choices]
 		if not choices:
 			row["reason"]="المقاس لا يناسب عرض اللفّة أو طول المجموعة"
 			continue
@@ -72,10 +87,12 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 			row.update(limit=limit,printer=machine.get("printer"),policy=mode)
 		grid=machine.get("grid")
 		if isinstance(grid,dict) and grid.get("index")==job_index:
-			custom=grid_plan(qty,width,height,mm,limit if cut else 660,grid,cut)
+			custom=grid_plan(n,width,height,lane,limit if cut else 660,grid,cut)
 			if not custom:
 				row["reason"]="الشبكة لا تتسع. قلّل الصفوف أو الأعمدة أو الفاصل."
 				continue
+			if split:
+				custom=paired(custom,qty,width,height,mm)
 			selected="شبكة مخصصة"
 			choices=[*choices,(selected,custom)]
 		row["selected"]=selected
@@ -83,14 +100,16 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 		signature=hashlib.sha256(str((job_index,token,qty,width,height,mm,cut,limit,selected,plan.get("gap"),plan["patterns"][0]["blocks"][0])).encode()).hexdigest()[:20]
 		row["signature"]=signature
 		edits=machine.get("edits") or {}
-		if isinstance(edits,dict) and signature in edits:
+		if not split and isinstance(edits,dict) and signature in edits:
 			plan=manual_plan(plan,edits[signature],limit if cut else 660,qty)
 			row["selected"]="يدوي"
 			choices=[*choices,("يدوي",plan)]
 		area=plan["area"]
 		row.update(area=float(area),length=float(plan["length"]))
-		if available<area or not m.get("rate") or m["rate"]<=0:
-			row["reason"]="الرصيد لا يكفي" if available<area else "سعر الخامة غير متاح"
+		if available<area:
+			row["reason"]="الرصيد لا يكفي"
+		if not m.get("rate") or m["rate"]<=0:
+			row["reason"]="سعر الخامة غير متاح"
 			continue
 		total,parts=workshop_cost(plan,qty,speed,cut,D(str(m["rate"])),ink,overhead)
 		total+=extra or 0
@@ -244,6 +263,11 @@ def estimate(lines, data):
 			other = re.search("تغليف|تركيب|توصيل|لامين|pelliculage|قص خاص|قص معقد|تفريغ|قص دقيق|قص كونتور معقد",full)
 			if other and extra is None:
 				return dict(ask="extra",qty=qty,title=title,answer=f"كم تكلفة {other[0]} للطلب كاملًا؟")
+			piece=(data.get("machine") or {}).get("piece")
+			if isinstance(piece,dict) and piece.get("index")==data.get("job_index",0):
+				width,height=piece.get("w"),piece.get("h")
+				if not all(type(x) in (int,float) and 5<=x<=10000 for x in (width,height)):
+					return dict(answer="راجع مقاس الملصق")
 			options=material_options(mats,qty,width,height,cut and not (other and other[0].startswith("قص")),speed,ink,data.get("overhead"),margin,extra,data.get("machine"),data.get("job_index",0))
 			valid=[x for x in options if not x.get("reason")]
 			picks=re.findall(r"اختيار الخامة ([a-f0-9]{16})",full)

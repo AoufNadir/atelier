@@ -529,3 +529,19 @@ class TestStudy(unittest.TestCase):
 		g["count"]=99
 		with self.assertRaises(ValueError):
 			validate(proof)
+
+	def test_two_registered_halves(self):
+		from atelier.quote_chat import paired
+		from atelier.roll_optimizer import grid_plan
+		g=dict(cols=10,rows=7,gap=3)
+		plan=grid_plan(9000,39,48,530,480,g,True)
+		full=paired(plan,17999,39,48,1060)
+		self.assertEqual(full["area"],full["length"]*D("1.06"))
+		first=full["patterns"][0]
+		self.assertEqual(first["size"],140)
+		left,right=first["blocks"]
+		self.assertEqual(right["x"]-left["x"],530)
+		self.assertLessEqual(left["x"]+left["across"],490)
+		self.assertGreaterEqual(right["x"],570)
+		self.assertLess(full["slots"]-17999,140)
+		self.assertIsNone(grid_plan(18000,39,48,1060,480,dict(g,cols=23,rows=9),True))
