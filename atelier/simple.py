@@ -270,6 +270,9 @@ def quick_order(data):
 		from atelier.projects import take_archive
 
 		take_archive(d["from_archive"], so)
+	if d.get("proofs"):
+		from atelier.layout_library import initial
+		initial("Sales Order",so,d["proofs"])
 	return res
 
 

@@ -25,9 +25,20 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
       scroll(){this.$nextTick(()=>{const log=this.$refs.log;if(log)log.scrollTop=log.scrollHeight;});},
       openLayout(reply,index,anchor){
         const messages=this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text);
-        openMontage({target:"quote-layout",reply,index,machine:{...this.machine},
+        openMontage({target:"quote-layout",consult:signals=>api("advise_workshop",{signals},true),reply,index,machine:{...this.machine},
           calculate:(machine,command)=>api("quote_chat",{messages:command?[...messages,command]:messages,online:0,machine},true),
-          accept:(updated,machine,command)=>{
+          image:(reply.items?.[index]||reply).approvedArt,
+          accept:(updated,machine,command,image)=>{
+            const rows=updated.items||[updated];
+            rows.forEach((row,k)=>{
+              const prior=reply.items?.[k]||reply;
+              if(k===index){
+                row.approvedArt=image;
+                row.approvedMachine=JSON.parse(JSON.stringify(machine));
+              }else if(prior.approvedMachine && row.chosen===prior.chosen && row.qty===prior.qty && JSON.stringify(row.options)===JSON.stringify(prior.options)){
+                row.approvedMachine=prior.approvedMachine;row.approvedArt=prior.approvedArt;
+              }
+            });
             this.machine={...machine};
             if(updated!==reply){
               this.turns.push({text:"اعتماد المونتاج",command,review:!command,reply:updated});
@@ -45,6 +56,17 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
         this.turns.push({text,command:label?command:null});this.scroll();
         try{
           const r=await api("quote_chat",{context:this.turns.at(-2)?.reply?.context||"",machine:this.machine,messages:this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text),online:Number(this.online)},true);
+          const previous=this.turns.slice(0,-1).filter(t=>!t.reply?.sections&&!t.reply?.retry).at(-1)?.reply;
+          if(previous && !r.sections){
+            const old=previous.items||[previous];
+            (r.items||[r]).forEach((row,i)=>{
+              const prior=old[i];
+              if(prior?.approvedMachine && row.chosen && row.chosen===prior.chosen && row.title===prior.title && row.qty===prior.qty &&
+                JSON.stringify(row.options?.find(v=>v.token===row.chosen)?.plan)===JSON.stringify(prior.options?.find(v=>v.token===row.chosen)?.plan)){
+                row.approvedArt=prior.approvedArt;row.approvedMachine=prior.approvedMachine;
+              }
+            });
+          }
           this.turns.at(-1).reply=r;
           if(r.fallback)this.error="تعذّر تأكيد فهم النموذج. راجع البنود قبل المتابعة.";
         }catch(e){this.turns.pop();this.input=text;this.error=e.message;}
@@ -154,13 +176,17 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
 export const QuoteMontage={
   props:["context"],emits:["close"],components:{BlockExport},
   data(){return {r:this.context.reply,machine:{...this.context.machine},index:0,zoom:1,busy:false,error:"",command:null,
-    grid:{cols:19,rows:9,gap:3,rotate:false,...this.context.machine.grid},view:"roll",confirmed:false,redoStack:[],file:null,preview:"",landscape:false,fileError:"",editMode:false,picked:-1,drag:null,notice:"",undoStack:[],shift:0,uid:"block"+Math.random().toString(36).slice(2)};},
+    grid:{cols:19,rows:9,gap:3,rotate:false,...this.context.machine.grid},advice:"",thinking:false,view:"roll",confirmed:false,redoStack:[],file:null,preview:"",landscape:false,fileError:"",editMode:false,picked:-1,drag:null,notice:"",undoStack:[],shift:0,uid:"block"+Math.random().toString(36).slice(2)};},
   computed:{
     row(){return this.r.items?.[this.context.index]||this.r;},
     options(){return this.row.options||[];},
     o(){return this.options.find(v=>v.token===this.row.chosen);},
     p(){return this.o?.plan;},
     gap(){return this.p?.gap||3;},
+    choices(){
+      const labels={"قالب واحد":"repeat","مختلط":"economical","قصير · 420":"short"};
+      return (this.o?.comparisons||[]).filter(v=>v.fits&&labels[v.mode]).map(v=>({...v,key:labels[v.mode]})).sort((a,b)=>a.cost-b.cost);
+    },
     spans(){
       let count=0;
       return (this.p?.patterns||[]).map(g=>{const start=count;count+=g.count;return {start,end:count,g};});
@@ -194,6 +220,22 @@ export const QuoteMontage={
     }
   },
   methods:{
+    async consult(){
+      const list=this.choices;
+      const min=k=>Math.min(...list.map(v=>v[k]));
+      const signals=list.flatMap(v=>[v.key,v.cost===min("cost")?"cheapest":v.max_pitch===min("max_pitch")?"less_drift":"easy",v.area===min("area")?"less_waste":v.hours===min("hours")?"fastest":"easy"]);
+      this.thinking=true;
+      try{
+        const result=await this.context.consult(signals);
+        const choice=list.find(v=>v.key===result.choice);
+        if(this.choices===list)this.advice=choice?"اقتراح النموذج · "+choice.mode+" · "+(result.tokens??"")+" توكن":"اعتمد المقارنة المحلية.";
+      }catch(e){this.advice=e.message;}finally{this.thinking=false;}
+    },
+    useChoice(v){
+      this.machine.grid=null;this.machine.mode=v.key==="economical"?"mixed":"fixed";
+      if(v.key==="short")this.machine.limit=420;
+      this.refresh();
+    },
     switchView(v){this.view=v;this.picked=-1;this.editMode=false;this.confirmed=false;this.zoom=1;this.$nextTick(()=>this.$el.scrollIntoView({block:"start"}));},
     tiles(group,n){
       const gap=group.gap||3,out=[];
@@ -327,7 +369,7 @@ export const QuoteMontage={
     async refresh(option){
       if(this.busy)return;
       this.busy=true;this.error="";
-      this.switchView("roll");this.redoStack=[];this.undoStack=[];this.picked=-1;this.notice="";this.drag=null;this.machine.edits={};
+      this.advice="";this.switchView("roll");this.redoStack=[];this.undoStack=[];this.picked=-1;this.notice="";this.drag=null;this.machine.edits={};
       if(option)this.command=(this.r.items?"البند "+(this.context.index+1)+" ":"")+"اختيار الخامة "+option.token;
       try{
         this.r=await this.context.calculate({...this.machine},this.command);
@@ -335,13 +377,30 @@ export const QuoteMontage={
       }catch(e){this.error=e.message||"تعذر تحديث المونتاج";}
       finally{this.busy=false;}
     },
-    apply(){
+    async apply(){
       if(this.busy||this.error||!this.valid||!this.confirmed||this.view!=="review")return;
-      this.context.accept(this.r,this.machine,this.command);
-      this.$emit("close");
+      this.busy=true;
+      try{
+        const image=this.file?await new Promise((resolve,reject)=>{
+          const reader=new FileReader();
+          reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("تعذّر قراءة التصميم"));reader.readAsDataURL(this.file);
+        }):null;
+        await this.context.accept(this.r,this.machine,this.command,image);
+        this.$emit("close");
+      }catch(e){this.notice=e.message||"تعذّر حفظ النسخة";this.confirmed=false;}
+      finally{this.busy=false;}
     }
   },
-  mounted(){
+  async mounted(){
+    if(this.context.image){
+      this.busy=true;
+      try{
+        const blob=await (await fetch(this.context.image)).blob();
+        this.file=new File([blob],"design."+ (blob.type==="image/png"?"png":"jpg"),{type:blob.type});
+        this.preview=URL.createObjectURL(this.file);
+        const im=await createImageBitmap(this.file);this.landscape=im.width>im.height;im.close();
+      }catch{this.error="تعذّر فتح الصورة المحفوظة";}finally{this.busy=false;}
+    }
     if(this.g&&!this.machine.grid){
       const b=this.g.blocks[0];
       this.grid.cols=b.cols;this.grid.rows=b.rows;
@@ -355,6 +414,8 @@ export const QuoteMontage={
       <button v-if="view!=='review'" class="cl-btn primary" :disabled="busy||!!error||!p" @click="switchView('review')">مراجعة قبل الاعتماد</button>
       <button v-else class="cl-btn" @click="switchView('roll')">تعديل المونتاج</button>
     </header>
+    <p v-if="context.saved" class="qm-note">نسخة محفوظة · الأسعار والرصيد وقت الاعتماد. تعديل الرسم يحفظ نسخة جديدة دون تغيير قيمة الطلب.</p>
+    <p v-if="notice && view==='review'" class="qm-note">{{notice}}</p>
     <div class="qm-body">
       <aside>
         <div v-if="p && !busy && !error" class="qm-total"><small>سعر البيع المقترح</small><strong>{{money(row.total)}}</strong>
@@ -369,13 +430,18 @@ export const QuoteMontage={
         <div v-if="g && !busy && view!=='review'" class="qm-art">
           <label class="cl-btn">معاينة تصميمك<input type="file" accept="image/png,image/jpeg" @change="loadDesign" hidden></label>
           <button v-if="file" @click="clearDesign">إزالة</button>
-          <small>{{fileError||file?.name||'اختر صورة بمقاس القطعة. تبقى على جهازك.'}}</small>
+          <small>{{fileError||file?.name||'اختر صورة بمقاس القطعة. تُحفظ مع المستند عند الاعتماد والحفظ.'}}</small>
         </div>
         <fieldset v-if="view!=='review'" :disabled="busy"><legend>اختر التوزيع</legend>
           <div class="qm-presets">
             <button v-for="v in [{name:'بلوك قصير',limit:420,mode:'fixed',n:4},{name:'متوازن',limit:0,mode:'auto',n:3},{name:'توفير الخامة',limit:0,mode:'mixed',n:2}]" :aria-pressed="!machine.grid&&machine.limit===v.limit&&machine.mode===v.mode" @click="machine.grid=null;machine.limit=v.limit;machine.mode=v.mode;refresh()">
               <span class="qm-symbol"><i v-for="i in v.n"></i></span>{{v.name}}</button>
           </div>
+          <details v-if="choices.length" class="ns-advice"><summary>اقتراحات نسق · {{choices[0].mode}} الأقل تكلفة</summary>
+            <p>مقارنة البدائل التي يكفيها المخزون</p>
+            <button v-for="v in choices" type="button" @click="useChoice(v)">{{v.mode}} · {{money(v.cost)}} · {{duration(v.hours)}} · {{num(v.area)}} م²</button>
+            <button v-if="choices.length>1" type="button" @click="consult" :disabled="thinking">استشارة النموذج · قد تطبّق رسوم</button><p>{{advice}}</p>
+          </details>
           <details><summary>تحديد الصفوف والأعمدة</summary>
             <div class="qm-grid"><label>أعمدة<input type="number" min="1" v-model.number="grid.cols"></label><label>صفوف<input type="number" min="1" v-model.number="grid.rows"></label><label>فاصل مم<input type="number" min="1" max="20" step="0.5" v-model.number="grid.gap"></label></div>
             <label><input type="checkbox" v-model="grid.rotate"> تدوير الشبكة</label>
@@ -404,7 +470,7 @@ export const QuoteMontage={
           <p v-if="!preview">المعاينة بلا تصميم الزبون. التصدير للمعايرة.</p>
           <p v-if="o.limit">جرّب قراءة العلامات على بلوك واحد قبل التكرار.</p>
           <label><input type="checkbox" v-model="confirmed"> راجعت الخامة وتوزيع البلوكات</label>
-          <button class="cl-btn primary" :disabled="!confirmed||!valid||busy||!!error" @click="apply">اعتماد والعودة</button>
+          <button class="cl-btn primary" :disabled="!confirmed||!valid||busy||!!error" @click="apply">{{context.saved?'حفظ نسخة جديدة':'اعتماد والعودة'}}</button>
         </div>
       </aside>
       <div class="qm-stage">

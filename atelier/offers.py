@@ -140,6 +140,9 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 	if cost["margin"] is not None and not 0 <= cost["margin"] < 100:
 		frappe.throw(_("أدخل هامش ربح من صفر إلى أقل من 100%."))
 	doc.db_set("atelier_offer_cost", json.dumps({"current": cost, "previous": prior}), update_modified=False)
+	if data.get("proofs"):
+		from atelier.layout_library import initial
+		initial("Quotation",doc.name,data["proofs"])
 	return _state(doc)
 
 
@@ -324,6 +327,8 @@ def convert_sales_offer(name, modified):
 	so = frappe.get_doc("Sales Order", order)
 	if abs(so.grand_total - doc.grand_total) > 0.005 or abs(so.net_total - doc.net_total) > 0.005:
 		frappe.throw(_("تغيّر الرسم أو مجموع البيع. راجع العرض واحفظه قبل التحويل."))
+	from atelier.layout_library import carry
+	carry(doc,order)
 	doc.db_set("atelier_order", order)
 	return order
 

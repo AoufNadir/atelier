@@ -1770,6 +1770,7 @@ from atelier.simple import add_card, add_comment, board, board2, card, delete_fi
 from atelier.simple import money as money_simple  # noqa: E402, F401
 from atelier.folders import pull_files, save_settings as save_folders, sync_all as sync_folders  # noqa: E402, F401
 from atelier.montage import calculate_montage, montage_data, save_montage_machine  # noqa: E402, F401
+from atelier.layout_library import layout_library, revise_layout, preview_layout, advise_workshop  # noqa: E402, F401
 from atelier.study_settings import ai_models, ai_status, save_ai_settings, test_ai_connection  # noqa: E402, F401
 from atelier.calculator import roll_versions, save_roll_version, study_dimensions, study_text, study_roll, overhead_history, save_overhead, calc_data, calc_order, delete_calc, get_calc, save_calc, save_margins  # noqa: E402, F401
 from atelier.simple import card_templates, save_card_template, delete_card_template  # noqa: E402, F401

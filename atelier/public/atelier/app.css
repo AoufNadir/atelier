@@ -7530,3 +7530,8 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .qm-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .qm-grid input{min-width:0}
 .qm fieldset input[type=checkbox]{display:inline;width:auto}
+.ns-advice{border:1px solid #b5d9d0;background:#f0faf6;padding:12px;margin:10px 0;color:#10473d;line-height:1.7}
+.ns-advice summary{font-weight:bold;cursor:pointer}
+.ns-advice .btn-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.ns-advice .input{width:auto;max-width:100%}
+.ns-advice p{margin:6px 0}

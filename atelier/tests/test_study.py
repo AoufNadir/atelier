@@ -514,3 +514,18 @@ class TestStudy(unittest.TestCase):
 		cells[1][0]-=1
 		with self.assertRaises(ValueError):
 			manual_plan(p,edit,480,18000)
+
+	def test_saved_layout_bounds_and_quantity(self):
+		from atelier.layout_library import validate
+		b=dict(cols=20,rows=9,w=39,h=48,x=50,y=10,across=837,along=456)
+		g=dict(size=180,count=100,pitch=476,blocks=[b])
+		plan=dict(patterns=[g],roll=1060,slots=18000)
+		proof=dict(version=1,row=dict(qty=18000,chosen="a",options=[dict(token="a",plan=plan)]))
+		self.assertIs(validate(proof),proof)
+		b["x"]=300
+		with self.assertRaises(ValueError):
+			validate(proof)
+		b["x"]=50
+		g["count"]=99
+		with self.assertRaises(ValueError):
+			validate(proof)

@@ -41,7 +41,7 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 		size=re.search(r"(\d+(?:[.,]\d+)?)\s*[*×x]\s*\d+\s*m", name,re.I)
 		mm=round((cfg.get("width") or (float(size[1].replace(",",".")) if size else 0))*1000,4)
 		available=D(str(m.get("available") or 0))
-		row=dict(open_length=m.get("open_length"),name=name,grade=grade,code=code,token=token,available=float(available),rate=m.get("rate"),width=mm,source="المخزون" if cfg.get("width") else "اسم الخامة")
+		row=dict(piece=[width,height],open_length=m.get("open_length"),name=name,grade=grade,code=code,token=token,available=float(available),rate=m.get("rate"),width=mm,source="المخزون" if cfg.get("width") else "اسم الخامة")
 		options.append(row)
 		if not mm or m["stock_uom"] not in ("م²","m²"):
 			row["reason"]="راجع العرض ووحدة المساحة"
