@@ -337,3 +337,135 @@ def grid_plan(qty,width,height,roll,limit,grid,cut):
 	pattern=dict(mode="شبكة مخصصة",size=cap,count=n,blocks=blocks,pitch=pitch,side=side,gap=gap,gapY=gy)
 	return dict(groups=n,slots=n*cap,length=length,roll=roll,area=length*D(str(roll))/1000,
 		cut_m=2*(D(str(width))+D(str(height)))*qty/1000,patterns=[pattern],gap=gap,gapY=gy)
+
+
+def edit_lanes(plan, edits, qty, limit, width, height):
+	"""Overlay independent lane cells on compressed repetitions. Rebalance from the tail."""
+	from math import isfinite
+	widths=plan["widths"]
+	lanes=len(widths)
+	if not isinstance(edits,list) or not 1<=len(edits)<=512:
+		raise ValueError("راجع عدد البلوكات المعدلة")
+	changes={}
+	total=0
+	for item in edits:
+		if not isinstance(item,dict):
+			raise ValueError("تعديل غير صالح")
+		i,k,cells=item.get("row"),item.get("lane"),item.get("cells")
+		if type(i)!=int or type(k)!=int or not 0<=i<qty or not 0<=k<lanes or k in changes.get(i,{}):
+			raise ValueError("راجع رقم البلوك")
+		if not isinstance(cells,list) or len(cells)>600:
+			raise ValueError("الحد 600 ملصق للتحرير اليدوي في البلوك")
+		total+=len(cells)
+		if total>30000:
+			raise ValueError("تجاوزت حد المواضع اليدوية")
+		changes.setdefault(i,{})[k]=cells
+
+	def replace(group,index):
+		gap=group.get("gap",3)
+		gy=group.get("gapY",gap)
+		blocks=[]
+		counts=[]
+		pitch=group["pitch"]
+		for k,span in enumerate(widths):
+			start=sum(widths[:k])
+			cells=changes[index].get(k)
+			if cells is None:
+				part=[b for b in group["blocks"] if start<=b["x"]<start+span]
+				blocks.extend(part)
+				counts.append(sum(b["cols"]*b["rows"] for b in part))
+				continue
+			counts.append(len(cells))
+			boxes=[]
+			for c in cells:
+				if not isinstance(c,list) or len(c)!=3 or any(type(z) not in (int,float) or not isfinite(z) for z in c) or c[2] not in (0,1):
+					raise ValueError("راجع موضع الملصق")
+				x,y,r=c
+				w,h=(height,width) if r else (width,height)
+				if min(x,y,span-x-w,limit-y-h)<39.99999:
+					raise ValueError("الملصق يتجاوز هامش البلوك")
+				if any(x+w+gap>l+1e-5 and x<right+gap-1e-5 and y+h+gy>t+1e-5 and y<bottom+gy-1e-5 for l,t,right,bottom in boxes):
+					raise ValueError("اترك الفاصل المطلوب بين الملصقات")
+				boxes.append((x,y,x+w,y+h))
+				pitch=max(pitch,round(y+h+40,5))
+				# Merge consecutive grid cells so a count change does not store
+				# hundreds of independent rectangles in the archived proof.
+				prev=blocks[-1] if blocks else None
+				if (prev and prev["x"]>=start and prev["rows"]==1 and prev["w"]==w and prev["h"]==h
+					and prev["y"]==y and abs(prev["x"]+prev["across"]+gap-start-x)<1e-6):
+					prev["cols"]+=1
+					prev["across"]+=w+gap
+				else:
+					blocks.append(dict(x=start+x,y=y,w=w,h=h,cols=1,rows=1,across=w,along=h))
+		if not blocks or sum(counts)>10000:
+			raise ValueError("راجع عدد القطع في الصف")
+		return dict(group,count=1,blocks=blocks,size=sum(counts),laneCounts=counts,edited=sorted(changes[index]),pitch=pitch)
+
+	source=plan["patterns"]
+	# Split only at edited rows, even when the roll contains thousands of repeats.
+	out=[]
+	pos=0
+	for g in source:
+		end=pos+g["count"]
+		for i in sorted(j for j in changes if pos<=j<end):
+			if i>pos:
+				out.append(dict(g,count=i-pos))
+			out.append(replace(g,i))
+			pos=i+1
+		if end>pos:
+			out.append(dict(g,count=end-pos))
+		pos=end
+	for i in sorted(j for j in changes if j>=pos):
+		if i>pos:
+			out.append(dict(source[0],count=i-pos))
+		out.append(replace(source[0],i))
+		pos=i+1
+	slots=sum(g["count"]*g["size"] for g in out)
+	if slots<qty:
+		g=source[0]
+		extra=(qty-slots+g["size"]-1)//g["size"]
+		out.append(dict(g,count=extra))
+		slots+=extra*g["size"]
+	# Never drop or silently truncate a pinned block.
+	while slots>qty:
+		g=out[-1]
+		excess=slots-qty
+		if g.get("edited"):
+			# Consume spare capacity in untouched lanes, rightmost first.
+			counts=g["laneCounts"][:]
+			for k in reversed(range(lanes)):
+				if k not in g["edited"]:
+					take=min(counts[k],excess)
+					counts[k]-=take
+					excess-=take
+			if excess:
+				raise ValueError("العدد أكبر من المتبقي. قلّل بلوكًا سابقًا أولًا")
+			left=counts[:]
+			blocks=[]
+			for b in g["blocks"]:
+				k=sum(b["x"]>=sum(widths[:j]) for j in range(1,lanes))
+				take=min(left[k],b["cols"]*b["rows"])
+				left[k]-=take
+				rows,tail=divmod(take,b["cols"])
+				gx=g.get("gap",3)
+				gy=g.get("gapY",gx)
+				if rows:
+					blocks.append(dict(b,rows=rows,along=rows*(b["h"]+gy)-gy))
+				if tail:
+					blocks.append(dict(b,cols=tail,rows=1,y=b["y"]+rows*(b["h"]+gy),along=b["h"],across=tail*(b["w"]+gx)-gx))
+			if not blocks:
+				raise ValueError("لا يمكن إفراغ الصف الأخير")
+			g.update(laneCounts=counts,blocks=blocks,size=sum(counts))
+			slots=qty
+			break
+		drop=min(g["count"],excess//g["size"])
+		if not drop:
+			break
+		slots-=drop*g["size"]
+		if drop==g["count"]:
+			out.pop()
+		else:
+			out[-1]=dict(g,count=g["count"]-drop)
+	length=sum(D(str(g["pitch"]))*g["count"] for g in out)/1000
+	return dict(plan,patterns=out,groups=sum(g["count"] for g in out),slots=slots,
+		length=length,area=length*D(str(plan["roll"]))/1000)

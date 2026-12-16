@@ -116,9 +116,19 @@ export async function blockFile(plan,group,qty,file,mode){
 }
 
 export const BlockExport={
-  props:["plan","group","qty","index","design"],
-  data:()=>({error:"",busy:false,half:0}),
-  computed:{file(){return this.design||null;}},
+  props:["plan","group","qty","index","design","selected"],
+  data(){return {error:"",busy:false,half:this.selected||0};},
+  watch:{selected(v){this.half=v||0;}},
+  computed:{
+    file(){return this.design||null;},
+    counts(){
+      let left=this.qty;
+      const n=this.plan.lanes||1;
+      return (this.group.laneCounts||Array(n).fill(this.group.size/n)).map(size=>{
+        const used=Math.min(left,size);left-=used;return used;
+      });
+    }
+  },
   methods:{
     async save(mode){
       this.error="";this.busy=true;
@@ -129,9 +139,9 @@ export const BlockExport={
           const widths=plan.widths||Array(plan.lanes).fill(plan.roll/plan.lanes);
           const roll=widths[half-1],offset=widths.slice(0,half-1).reduce((a,b)=>a+b,0);
           const blocks=group.blocks.filter(b=>b.x>=offset&&b.x<offset+roll).map(b=>({...b,x:b.x-offset}));
-          group={...group,blocks,size:group.size/plan.lanes};
+          group={...group,blocks,size:this.counts[half-1]};
           plan={...plan,roll,lanes:1,widths:[roll]};
-          qty=Math.min(group.size,qty-(half-1)*group.size);
+          qty=group.size;
         }
         const blob=await blockFile(plan,group,qty,this.file,mode);
         const a=document.createElement("a"),url=URL.createObjectURL(blob);
@@ -140,10 +150,10 @@ export const BlockExport={
       }catch(e){this.error=e.message;}finally{this.busy=false;}
     }
   },
-  template:`<details class="qc-export"><summary>تصدير بلوك تجريبي واحد · {{Math.min(qty,group.size)}} قطعة</summary>
+  template:`<details class="qc-export"><summary>تصدير {{half?"بلوك "+half:"الصف"}} · {{half?counts[half-1]:Math.min(qty,group.size)}} قطعة</summary>
   <label v-if="plan.lanes>1">تصدير
     <select v-model.number="half"><option :value="0">الصف كاملًا</option>
-      <option v-for="i in plan.lanes" :value="i" :disabled="qty<=(i-1)*group.size/plan.lanes">بلوك {{i}} من اليسار · {{Math.max(0,Math.min(group.size/plan.lanes,qty-(i-1)*group.size/plan.lanes))}} قطعة</option>
+      <option v-for="i in plan.lanes" :value="i" :disabled="!counts[i-1]">بلوك {{i}} من اليسار · {{counts[i-1]}} قطعة</option>
     </select></label>
   <p>بدون صورة تحصل على إطارات معايرة. اختر صورة واحدة بمقاس الطباعة مع النزف المحدد. المعالجة محلية.</p>
   <b>{{file?'سيُطبع التصميم المختار':'وضع المعايرة · إطارات فقط'}}</b>

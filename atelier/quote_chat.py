@@ -3,7 +3,7 @@ import re
 import hashlib
 from decimal import Decimal as D, ROUND_CEILING
 
-from atelier.roll_optimizer import alternatives, camera_options, manual_plan, grid_plan
+from atelier.roll_optimizer import alternatives, camera_options, manual_plan, grid_plan, edit_lanes
 from atelier.study_text import extract
 
 
@@ -104,8 +104,19 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 		row["selected"]=selected
 		plan=dict(choices)[selected].copy()
 		signature=hashlib.sha256(str((job_index,token,qty,width,height,mm,cut,limit,selected,plan.get("gap"),plan["patterns"][0]["blocks"][0])).encode()).hexdigest()[:20]
+		if split:
+			signature=hashlib.sha256(str((signature,widths,plan["groups"],plan["slots"],plan.get("gapY"))).encode()).hexdigest()[:20]
 		row["signature"]=signature
 		edits=machine.get("edits") or {}
+		if split and isinstance(edits,dict) and signature in edits:
+			try:
+				plan=edit_lanes(plan,edits[signature].get("lanes") if isinstance(edits[signature],dict) else None,
+					qty,limit if cut else 660,width,height)
+			except ValueError as exc:
+				row["reason"]=str(exc)
+				continue
+			row["selected"]="يدوي"
+			choices=[*choices,("يدوي",plan)]
 		if not split and plan.get("gapY")==plan.get("gap") and isinstance(edits,dict) and signature in edits:
 			plan=manual_plan(plan,edits[signature],limit if cut else 660,qty)
 			row["selected"]="يدوي"

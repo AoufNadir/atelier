@@ -47,11 +47,11 @@ def validate(proof):
 	row=proof["row"]
 	option=next(o for o in row["options"] if o["token"]==row["chosen"])
 	plan=option["plan"]
-	if not 1<=len(plan["patterns"])<=32 or not 0<plan["roll"]<=10000 or not 0<row["qty"]<=1000000:
+	if not 1<=len(plan["patterns"])<=1100 or not 0<plan["roll"]<=10000 or not 0<row["qty"]<=1000000:
 		raise ValueError("plan")
 	count=0
 	for g in plan["patterns"]:
-		if type(g["count"]) is not int or not 1<=len(g["blocks"])<=600 or not 0<g["pitch"]<=660 or not 0<g["count"]<=1000000:
+		if type(g["count"]) is not int or not 1<=len(g["blocks"])<=2000 or not 0<g["pitch"]<=660 or not 0<g["count"]<=1000000:
 			raise ValueError("group")
 		n=0
 		for b in g["blocks"]:

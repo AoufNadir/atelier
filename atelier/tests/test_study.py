@@ -590,3 +590,50 @@ class TestStudy(unittest.TestCase):
 		with patch("atelier.quote_chat.camera_options",side_effect=AssertionError):
 			r=material_options([mat],18000,39,48,True,14,D("26.4"),20,D(40),0,dict(grid=dict(index=0,cols=23,rows=7,gap=3)))[0]
 			self.assertAlmostEqual(r["area"],51.52448)
+
+	def test_independent_split_blocks(self):
+		from atelier.quote_chat import paired
+		from atelier.roll_optimizer import edit_lanes, grid_plan
+		from copy import deepcopy
+		for width,cols in ((1060,11),(1270,13)):
+			with self.subTest(width=width):
+				base=grid_plan(9000,39,48,width/2,480,dict(cols=cols,rows=8,gap=2),True)
+				plan=paired(base,18000,39,48,width)
+				before=deepcopy(plan)
+				cells=[[40+x*41,40+y*50,0] for y in range(8) for x in range(cols)]
+				left=cells[:7*cols]
+				left[6*cols]=[40,390,1]
+				changes=[dict(row=0,lane=0,cells=left),dict(row=0,lane=1,cells=cells[:-2])]
+				result=edit_lanes(plan,changes,18000,480,39,48)
+				first,rest=result["patterns"]
+				self.assertEqual(first["laneCounts"],[cols*7,cols*8-2])
+				self.assertEqual(first["count"],1)
+				self.assertTrue(any(b["w"]==48 and b["y"]==390 for b in first["blocks"]))
+				self.assertEqual(rest["blocks"],plan["patterns"][0]["blocks"])
+				self.assertEqual(plan,before)
+				self.assertEqual(result["groups"],plan["groups"])
+				self.assertEqual(result["area"],plan["area"])
+				self.assertEqual(rest["size"]-(result["slots"]-18000),61 if cols==11 else 127)
+				self.assertEqual(sum(g["count"]*sum(b["cols"]*b["rows"] for b in g["blocks"]) for g in result["patterns"]),result["slots"])
+
+	def test_lane_guards_and_reflow(self):
+		from atelier.quote_chat import paired
+		from atelier.roll_optimizer import edit_lanes,grid_plan
+		grid=grid_plan(12,39,48,400,480,dict(cols=3,rows=2,gap=2,gapY=4),True)
+		plan=paired(grid,36,39,48,1270,[400,430,440])
+		def apply(cells,row=0):
+			return edit_lanes(plan,[dict(row=row,lane=1,cells=cells)],36,480,39,48)
+		for cells in ([[39,40,0]],[[352,40,0]],[[40,40,0],[40,91,0]],[[40,40,0],[80,40,0]],[[40,40,2]],[[40,400,0]]):
+			with self.assertRaises(ValueError):
+				apply(cells)
+		result=apply([[40,40,0],[40,92,0]])
+		self.assertEqual(result["groups"],3)
+		self.assertEqual(result["patterns"][0]["laneCounts"],[6,2,6])
+		self.assertEqual(result["patterns"][0]["blocks"][1]["x"],440)
+		self.assertEqual(result["slots"]-36,14)
+		self.assertGreater(result["area"],plan["area"])
+		longer=apply([[40,390,0]])
+		self.assertEqual(longer["patterns"][0]["pitch"],478)
+		full=apply([[40+x*41,40,0] for x in range(7)],1)
+		self.assertEqual(full["patterns"][-1]["laneCounts"],[6,7,5])
+		self.assertEqual(full["slots"],36)

@@ -7560,3 +7560,10 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .qm aside,.qm-stage{border-radius:10px}
 .qm .qm-total,.qm-paper{border-radius:8px}
 @media(max-width:700px){.qm .qm-choices{display:flex;overflow:auto}.qm .qm-choices button{min-width:165px}.qm .qm-tabs{gap:3px}.qm .qm-tabs button{padding:6px 3px;font-size:14px}}
+
+.qm .qm-one{display:grid;gap:6px;padding:12px;border:1px solid #aedccd;background:#f0faf7;border-radius:8px}
+.qm .qm-one label{margin:0}
+.qm .qm-one .qm-count{font-size:20px;text-align:center;cursor:text}
+.qm .qm-lane-labels button[draggable=true]{cursor:grab}
+.qm .qm-lane-labels button{min-width:0;padding:8px 2px}
+.qm .qm-lane-labels small{margin-top:2px}
