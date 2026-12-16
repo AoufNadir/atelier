@@ -10278,14 +10278,7 @@ const PurchaseRequestsPage = {
     </div>`,
 };
 
-const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage, openMontage,
-  offerRoll(row){
-    if(state.sheet||!state.boot.can.order||row.blocked)throw Error("راجع صلاحية الطلب والسعر");
-    const lines=quoteLinesFor(row);
-    if(!lines?.length)throw Error("راجع وحدة البيع");
-    state.sheet={type:"order",offerMode:true,fill:{montage:lines[0],quoteLines:lines}};
-  }
-});
+const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });
 const App = {
   components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {

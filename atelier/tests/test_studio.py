@@ -6,6 +6,18 @@ import frappe
 from atelier import api, materials, montage, simple, studio, studio_production
 
 
+class TestRollGrid(unittest.TestCase):
+	def test_partial_row_and_reserved_gap(self):
+		config = dict(enabled=True, columns=2, lengthMm=480, gapMm=20, acrossGap=6, paddingMm=22, markOffsetMm=10)
+		raw = dict(kind="roll", roll_feed_version=1, block_count=3, designs=[[40,50,3]], runs=1,
+			state=dict(margins=dict(left=0,right=0,top=0,bottom=0), rollBlocks=config),
+			pieces=[[0,x,y,40,50,0,0,False] for x,y in [(32,32),(565,32),(32,532)]])
+		self.assertEqual(studio._roll_feed(raw,1060,980)[1:], (980,1))
+		raw["pieces"][1][1]=529
+		with patch.object(studio,"_invalid",side_effect=ValueError), self.assertRaises(ValueError):
+			studio._roll_feed(raw,1060,980)
+
+
 class TestStudioConsumption(unittest.TestCase):
 	def test_stock_sales_and_finishing_follow_quote_without_ink_or_sheet_waste(self):
 		from atelier import ink

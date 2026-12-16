@@ -90,7 +90,7 @@ def _check_trims(rectangles):
 def _geometry(raw, width, height, bands=()):
 	groups = raw.get("designs")
 	pieces = raw.get("pieces")
-	if not isinstance(groups, list) or not 1 <= len(groups) <= 10 or not isinstance(pieces, list) or not 1 <= len(pieces) <= 10000:
+	if not isinstance(groups, list) or not 1 <= len(groups) <= 10 or not isinstance(pieces, list) or not 1 <= len(pieces) <= (30000 if raw.get("kind")=="roll" else 10000):
 		_invalid()
 	designs = {}
 	for group in groups:
@@ -131,6 +131,27 @@ def _geometry(raw, width, height, bands=()):
 			gutter = _amount(state.get("gutterMm", 10), 0, 1000)
 	band_starts = [first for first, _last in bands]
 	used_bands = set()
+	cells = set()
+	cfg = state.get("rollBlocks") or {}
+	if bands and isinstance(cfg,dict) and cfg.get("enabled") and "columns" in cfg:
+		cols = _amount(cfg["columns"],1,20,integer=True)
+		gap = _amount(cfg.get("acrossGap",0),0,500)
+		span = width-left_margin-right_margin-gap*(cols-1)
+		total = _amount(cfg.get("widthMm"),1,span) if cfg.get("widthMode")=="custom" else span
+		edges = cfg.get("edges") or [i/cols for i in range(1,cols)]
+		if not isinstance(edges,list) or len(edges)!=cols-1:
+			_invalid()
+		for x in edges:
+			_amount(x,0,1)
+		edges = [0]+[float(x) for x in edges]+[1]
+		inset = _amount(cfg.get("paddingMm",0))+_amount(cfg.get("markOffsetMm",0))
+		origin = left_margin+(span-total)/2
+		starts = [origin+edges[k]*total+k*gap+inset for k in range(cols)]
+		for k in range(cols):
+			if total*(edges[k+1]-edges[k])<=2*inset:
+				_invalid()
+	else:
+		cols = 0
 
 	for piece in pieces:
 		if not isinstance(piece, list) or len(piece) not in (8, 10):
@@ -149,6 +170,12 @@ def _geometry(raw, width, height, bands=()):
 			index = bisect_right(band_starts, y - top + 0.004) - 1
 			if index < 0 or y + h + tail > bands[index][1] + 0.004:
 				_invalid()
+			if cols:
+				col = bisect_right(starts,x-left+0.004)-1
+				if (col<0 or x+w+right>origin+edges[col+1]*total+col*gap-inset+0.004
+					or y-top<bands[index][0]+inset-0.004 or y+h+tail>bands[index][1]-inset+0.004):
+					_invalid()
+				cells.add(index*cols+col)
 			used_bands.add(index)
 		if axis:
 			start, end, mid = (x - left, x + w + right, width / 2) if axis == "width" else (y - top, y + h + tail, height / 2)
@@ -157,6 +184,8 @@ def _geometry(raw, width, height, bands=()):
 		bottom = max(bottom, y + h + tail)
 		counts[group] += 1
 		trims.append((y, y + h, x, x + w))
+	if cols and cells!=set(range(raw["block_count"])):
+		_invalid()
 	_check_trims(trims)
 	runs = _amount(raw.get("runs"), 1, integer=True)
 	if (bands and len(used_bands) != len(bands)) or any(counts[i] * runs < shape[2] for i, shape in designs.items()):
@@ -188,9 +217,11 @@ def _roll_feed(raw, width, height):
 		separate = config.get("independentFeeds") is True
 		gap = lead + trail if separate else _amount(config.get("gapMm"))
 		pitch = length + gap
-		bands = [(lead + i * pitch, lead + i * pitch + length) for i in range(n_blocks)]
+		columns = _amount(config.get("columns",1),1,20,integer=True)
+		rows = (n_blocks+columns-1)//columns
+		bands = [(lead+i*pitch,lead+i*pitch+length) for i in range(rows)]
 		consumed = bands[-1][1] + trail
-		feeds = n_blocks if separate else 1
+		feeds = rows if separate else 1
 	else:
 		bands = [(lead, height - trail)]
 	primary, copies, last_piece = _geometry(raw, width, height, bands)
@@ -230,7 +261,7 @@ def _booklet(raw, width, height, item, cover):
 
 def plan(raw, company):
 	"""Validate the shop's media and derive consumption from the saved production geometry."""
-	if not isinstance(raw, dict) or raw.get("studio") != VERSION or len(json.dumps(raw)) > 2_000_000:
+	if not isinstance(raw, dict) or raw.get("studio") != VERSION or len(json.dumps(raw)) > (4_000_000 if raw.get("kind")=="roll" else 2_000_000):
 		_invalid()
 	kind, code = raw.get("kind"), raw.get("item_code")
 	cover_code = raw.get("cover_code")

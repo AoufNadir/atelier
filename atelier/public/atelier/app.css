@@ -7643,9 +7643,3 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
  .pf-start .pf-switch{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
  .qm>.qm-tabs button{flex:1 1 38%;max-width:none}
 }
-
-.pf-roll-entry{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#edf8f6;padding:10px 14px;border-radius:10px;margin-block:8px}
-.pf-roll-entry small{display:block;color:#415874}
-.pf-roll-entry [role=alert]{color:#944310;flex-basis:100%}
-.qm-gutters{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.qm-gutters label{min-width:0}
