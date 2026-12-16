@@ -152,6 +152,49 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
   ]});
 }
 
+// Overrides are sparse and indexed by production order, not by template.
+function settingsFor(c,index){
+  const entry=c.byBlock?.[index]||{};
+  const local={};
+  for(const key of ['paddingMm','markOffsetMm','intraGapMm']){
+    if(Number.isFinite(entry[key])&&entry[key]>=(key==='markOffsetMm'?1:0))local[key]=entry[key];
+  }
+  return local;
+}
+export function localPlan(c,index,groups,machine){
+  const local=settingsFor(c,index);
+  if(!Object.keys(local).length)return {groups,config:c,machine,key:''};
+  const config={...c,...local};
+  const inset=config.paddingMm+config.markOffsetMm;
+  if(groups.length===1&&local.intraGapMm!=null){
+    groups=[{...groups[0],intraGapMm:local.intraGapMm,
+      bleedLayoutMode:local.intraGapMm?'perPiece':groups[0].bleedLayoutMode}];
+  }
+  return {config,groups,key:JSON.stringify(local),
+    machine:{...machine,margins:{top:inset,left:inset,right:inset,bottom:inset}}};
+}
+function scopedChange(state,index,one,key,value){
+  const c=state.rollBlocks,byBlock={...c.byBlock};
+  const base=key==='intraGapMm'?state.stickers[0].intraGapMm||0:c[key];
+  for(const id of one?[index]:Object.keys(byBlock)){
+    const entry={...byBlock[id]};
+    if(one&&value!==base)entry[key]=value;
+    else delete entry[key];
+    if(Object.keys(entry).length)byBlock[id]=entry;
+    else delete byBlock[id];
+  }
+  const rollBlocks={...c,byBlock};
+  if(!one){
+    if(key==='intraGapMm'){
+      const s=state.stickers[0];
+      return {rollBlocks,stickers:[{...s,intraGapMm:value,bleedLayoutMode:value?'perPiece':s.bleedLayoutMode}]};
+    }
+    rollBlocks[key]=value;
+    if(key==='markOffsetMm')rollBlocks.hugInk=false;
+  }
+  return {rollBlocks};
+}
+
 export function limit(groups,c){
   if(groups.length!==1)return groups;
   const [g]=groups;
@@ -165,7 +208,7 @@ export function dragResult(state,result,index){
   const {rollBlocks,placed,sheetHeightMm}=result;
   const at=Math.min(index,rollBlocks.length-1);
   const block=fitMarks(state,result,placed).rollBlocks[at];
-  return {block,at,gap:state.stickers[0]?.intraGapMm||0,items:partsIn(block,placed),total:placed.length,count:rollBlocks.length,height:sheetHeightMm};
+  return {block,at,gap:settingsFor(state.rollBlocks,at).intraGapMm??state.stickers[0]?.intraGapMm??0,items:partsIn(block,placed),total:placed.length,count:rollBlocks.length,height:sheetHeightMm};
 }
 
 function useDragPlan(P,state,machine,index,blocks){
@@ -177,7 +220,7 @@ function useDragPlan(P,state,machine,index,blocks){
     const send=()=>{
       if(waiting||!pending)return;
       if(!worker){
-        worker=new Worker(new URL('./montage.worker-CDPqAYZS.js?drag=15',import.meta.url),{type:'module'});
+        worker=new Worker(new URL('./montage.worker-CDPqAYZS.js?drag=16',import.meta.url),{type:'module'});
         worker.onmessage=({data})=>{
           waiting=false;
           if(data.id>cancelled&&(data.preview||data.id===version))setDraft(data.preview||{error:true});
@@ -199,7 +242,7 @@ function useDragPlan(P,state,machine,index,blocks){
   return [draft,changes=>queue.current?.(changes)];
 }
 
-export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,machine,patch,edited,computing,full,fullScreen}){
+export function BlockView({v,P,one,setOne,blocks,pieces,chosen,choose,unit,marks,state,machine,patch,edited,computing,full,fullScreen}){
   const cfg=state.rollBlocks;
   const [proposal,setProposal]=P.useState(null);
   const [busy,setBusy]=P.useState(false);
@@ -207,7 +250,7 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
   P.useEffect(()=>{setProposal(null);setBusy(false);return ()=>worker.current?.terminate()},[blocks]);
   const trial=()=>{
     setBusy(true);setProposal(null);
-    const w=worker.current=new Worker(new URL('./montage.worker-CDPqAYZS.js?space=2',import.meta.url),{type:'module'});
+    const w=worker.current=new Worker(new URL('./montage.worker-CDPqAYZS.js?space=16',import.meta.url),{type:'module'});
     const finish=result=>{w.terminate();setProposal(result);setBusy(false)};
     w.onerror=()=>finish({message:"تعذرت المقارنة. بقي المخطط كما هو."});
     w.onmessage=event=>finish(event.data);
@@ -220,12 +263,14 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
   const {jsx:el,jsxs:group}=v;
   const i=Math.min(chosen,blocks.length-1), b=blocks[i];
   const {events,scale,zoom}=useBlockZoom(P,[i,b.w,b.h].join('/'));
+
+  const local=settingsFor(cfg,i);
   const [draft,preview]=useDragPlan(P,state,machine,i,blocks);
   const live=draft?.block?draft:null;
   const actual=live?.block||b;
   const original=P.useMemo(()=>partsIn(b,pieces),[b,pieces]);
   const items=live?.items||original;
-  const liveGap=live?.gap??state.stickers[0]?.intraGapMm??0;
+  const liveGap=live?.gap??local.intraGapMm??state.stickers[0]?.intraGapMm??0;
   const inset=Math.min(actual.innerX-actual.x,actual.innerY-actual.y);
   const base=Math.max(1,Math.min(actual.markOffsetMm,inset-1)),l=Math.max(1,Math.min(actual.markLengthMm,inset-base));
   const m=base;
@@ -246,18 +291,27 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
       el('span',{className:'ns-dimension',children:'العرض '+fmt(actual.w)+' · الطول '+fmt(actual.h)+' '+({mm:'مم',cm:'سم',m:'م'}[unit]||unit)}),
       state.stickers.length===1&&items[0]&&el('span',{className:'ns-physical',children:'القطعة '+items[0].w+' × '+items[0].h+' مم · الفاصل '+ +liveGap.toFixed(3)+' مم'}),
       el('span',{className:'ns-key',children:'الهامش '+ +inset.toFixed(2)+' مم'})]}),
-    group('div',{className:'ns-drag-key',children:[
+    group('div',{className:'ns-tools',children:[
+      group('div',{className:'ns-scope',role:'group','aria-label':'تطبيق السحب على',children:[
+        el('strong',{children:'طبّق السحب على'}),
+        ...[true,false].map(single=>el('button',{type:'button','aria-pressed':one===single,
+          onClick:()=>setOne(single),children:single?'هذا البلوك فقط':'جميع البلوكات'},String(single))),
+        !!Object.keys(local).length&&el('button',{type:'button',className:'ns-restore',onClick:()=>{
+          const byBlock={...cfg.byBlock};delete byBlock[i];apply({...cfg,byBlock});
+        },children:'إعادة البلوك للإعدادات العامة'})
+      ]}),
+      group('div',{className:'ns-drag-key',children:[
       marks&&el('span',{className:'ns-key-mark',children:'بُعد العلامة عن الحافة '+ +m.toFixed(2)+' مم'}),
       el('span',{className:'ns-key-margin',children:'هامش البلوك'}),
       state.stickers.length===1&&original.length>1&&el('span',{children:'بين الملصقات'})
-    ]}),
+      ]})]}),
     el('div',{...events,title:scale>1?'اسحب للتنقّل واضغط على النسبة للعودة':'انقر مرتين لتكبير أي جزء',children:group('svg',{viewBox:'0 0 '+actual.w+' '+actual.h,children:[
       group('g',{children:[
       el('rect',{width:actual.w,height:b.h,fill:'#fff5e4'}),
       el('rect',{x:inset,y:inset,width:actual.w-2*inset,height:b.h-2*inset,fill:'white',stroke:'#d08932',strokeDasharray:'2 2',strokeWidth:.4}),
       el('path',{className:'ns-single-pieces',fill:'#d3eeea',stroke:'#186861',strokeWidth:.35,
         d:layoutPath(actual,items)}),
-      marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(actual,m,l)})]}),el(Grips,{v,P,state,blocks,block:b,items:original,preview,marks,patch,edited,zoom:scale,locked:computing||busy})
+      marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(actual,m,l)})]}),el(Grips,{v,P,state,blocks,block:b,items:original,preview,one,index:i,marks,patch,edited,zoom:scale,locked:computing||busy})
     ]})}),
     group('div',{className:'ns-panel',children:[
       group('div',{className:'ns-bottom-line',role:'status','data-live':!!live,children:[
@@ -266,7 +320,7 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
       ]}),
       group('div',{className:'ns-simple',children:[
         !fullScreen&&el('button',{type:'button',className:'ns-edit-marks',onClick:openMarks,children:'ضبط علامات القص'}),
-        el('small',{children:cfg.hugInk?'سحب علامة القص يوقف التقريب التلقائي لكل البلوكات':'اسحب السهم لمعاينة النتيجة · أفلت لتطبيقها على كل البلوكات · Esc للإلغاء'}),
+        el('small',{children:(one?'يتغيّر البلوك '+(i+1)+' فقط ويُعاد توزيع الباقي.':'يتغيّر الإعداد المسحوب في جميع البلوكات.')+' Esc للإلغاء'}),
         group('details',{className:'ns-compare',children:[
           el('summary',{children:'استهلاك اللفّة'}),
           el('small',{children:'نبحث عن طول أقل لنفس الكمية. لا يتغيّر المخطط حتى توافق.'}),
@@ -450,12 +504,14 @@ export function fillTail(groups,config,grid,left,blocks,placed,makeBlock,solve){
     const capacity=Math.min(30000,Math.ceil(w*config.lengthMm/(group.widthMm*group.heightMm)));
     const start=i===from?cut:placed.length;
     if(capacity<=placed.length-start)continue;
-    if(!cache.has(w))cache.set(w,solve(w,[{...group,quantity:capacity}])?.placed||[]);
-    const copies=cache.get(w);
+    const local=localPlan(config,i,[{...group,quantity:capacity}],null);
+    const key=w+'|'+local.key;
+    if(!cache.has(key))cache.set(key,solve(w,local.groups,local.machine)?.placed||[]);
+    const copies=cache.get(key);
     if(!copies.length)break;
     const n=Math.min(copies.length,30000-start);
     if(n<=placed.length-start)continue;
-    if(i!==from)blocks.push(makeBlock(i+1,x,y,{...config,widthMm:w}));
+    if(i!==from)blocks.push(makeBlock(i+1,x,y,{...local.config,widthMm:w}));
     placed.length=start;
     for(let k=0;k<n;k++){
       const p=copies[k];
@@ -623,6 +679,7 @@ export function fitMarks(state,result,pieces){
     const bleed=p.bleed||{};
     for(let i=row*cols;i<(row+1)*cols;i++){
       const b=next[i];
+      if(state.rollBlocks.byBlock?.[i]?.markOffsetMm!=null)continue;
       if(!b||p.x+p.w/2<b.x||p.x+p.w/2>=b.x+b.w)continue;
       b.padX=Math.min(b.padX,p.x-b.innerX-(bleed.left||0),b.innerX+b.innerW-p.x-p.w-(bleed.right||0));
       b.padY=Math.min(b.padY,p.y-b.innerY-(bleed.top||0),b.innerY+b.innerH-p.y-p.h-(bleed.bottom||0));
@@ -728,8 +785,9 @@ export function sketch(v,mode,data){
 }
 
 // Capture on the original geometry so a layout change cannot interrupt a drag.
-function Grips({v,P,state,blocks,block,items,preview,marks,patch,edited,zoom=1,width,rows,locked}){
-  const {jsx:e,jsxs:g}=v,c=state.rollBlocks;
+function Grips({v,P,state,blocks,block,items,preview,one,index,marks,patch,edited,zoom=1,width,rows,locked}){
+  const local=block?settingsFor(state.rollBlocks,index):{};
+  const {jsx:e,jsxs:g}=v,c={...state.rollBlocks,...local};
   const root=P.useRef(null),held=P.useRef(null);
   const [px,size]=P.useState(1),[active,show]=P.useState(null);
   P.useLayoutEffect(()=>{
@@ -788,17 +846,18 @@ function Grips({v,P,state,blocks,block,items,preview,marks,patch,edited,zoom=1,w
   const largest=Math.max(...state.stickers.map(s=>Math.min(s.widthMm,s.heightMm)));
   const room=Math.floor((minDim-largest)/2);
   if(block){
+    const change=(key,value)=>scopedChange(state,index,one,key,value);
     const m=c.markOffsetMm,l=c.markLengthMm;
-    add('هامش كل جانب',inset,h*.54,'x',inset,m+l+(c.sky?2:0),Math.min(room,m+h/3),n=>set({paddingMm:+(n-m).toFixed(3)}));
+    add('هامش كل جانب',inset,h*.54,'x',inset,m+l+(c.sky?2:0),Math.min(room,m+h/3),n=>change('paddingMm',+(n-m).toFixed(3)));
     if(marks){
       const offset=m;
       add('موضع علامات القص',m+(first.padX||0),m+(first.padY||0)+l/2,'x',offset,1,Math.max(m,room-c.paddingMm),
-        n=>set({hugInk:false,markOffsetMm:n}));
+        n=>change('markOffsetMm',n));
     }
     if(state.stickers.length===1&&items.length>1){
       const s=state.stickers[0],p=items[0];
-      add('فاصل الملصقات',p.x-first.x+p.w,p.y-first.y+p.h/2,'x',s.intraGapMm||0,0,Math.max(30,s.intraGapMm||0),
-        n=>({stickers:[{...s,intraGapMm:n,bleedLayoutMode:n?'perPiece':s.bleedLayoutMode}]}));
+      add('فاصل الملصقات',p.x-first.x+p.w,p.y-first.y+p.h/2,'x',local.intraGapMm??s.intraGapMm??0,0,Math.max(30,local.intraGapMm??s.intraGapMm??0),
+        n=>change('intraGapMm',n));
     }
   }else{
     const cols=c.columns||1,gap=c.acrossGap||0;

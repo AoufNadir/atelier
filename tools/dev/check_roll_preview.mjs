@@ -23,7 +23,7 @@ for(const [s,x] of [['طول البلوك','200'],['فاصل أفقي','15']]){l
   const summary=a.locator('.ns-roll-summary');
   await summary.waitFor(); await p.waitForTimeout(900);
   assert.equal(await a.getByText('عدد ثابت في الورقة').count(),0);
-  async function move(name,vertical=false){
+  async function move(name,vertical=false,local=false){
     const el=a.locator('.ns-grip[aria-label="'+name+'"]');
     const initial=Number(await el.getAttribute('aria-valuenow'));
     const box=await el.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
@@ -39,6 +39,7 @@ for(const [s,x] of [['طول البلوك','200'],['فاصل أفقي','15']]){l
     await p.waitForTimeout(700);
     assert.ok(Number(await el.getAttribute('aria-valuenow'))>initial,name);
     if(name.startsWith('الفاصل '))assert.notEqual(await spacing(),originalSpacing);
+    if(local)return;
     const target=name==='الهامش الجانبي للّفة'?'فراغ إضافي':name==='الفاصل الأفقي'?'فاصل أفقي':name==='الفاصل الطولي'?'فاصل طولي':name;
     if(name==='الهامش الجانبي للّفة')await a.getByText('تقسيم العرض وسحب اللفّة',{exact:true}).click();
     if(name==='موضع علامات القص'||name==='هامش كل جانب'){
@@ -56,6 +57,22 @@ for(const [s,x] of [['طول البلوك','200'],['فاصل أفقي','15']]){l
   assert.equal(await spacing(),originalSpacing);
   await move('الهامش الجانبي للّفة');
   await a.getByText('معاينة بلوك واحد').click();
+  const selectBlock=a.locator('.ns-block .ns-bar select');
+  const gripValue=name=>a.locator('.ns-grip[aria-label="'+name+'"]').getAttribute('aria-valuenow');
+  await a.getByText('هذا البلوك فقط',{exact:true}).click();
+  for(const key of ['فاصل الملصقات','هامش كل جانب','موضع علامات القص']){
+    const old=await gripValue(key);
+    await move(key,false,true);
+    const changed=await gripValue(key);
+    await selectBlock.selectOption('1');
+    assert.equal(await gripValue(key),old);
+    await selectBlock.selectOption('0');
+    assert.equal(await gripValue(key),changed);
+  }
+  await a.getByText('إعادة البلوك للإعدادات العامة').click();
+  await p.waitForTimeout(850);
+  assert.equal(await gripValue('فاصل الملصقات'),'0');
+  await a.getByText('جميع البلوكات',{exact:true}).click();
   await move('فاصل الملصقات');
   await move('هامش كل جانب');
   await move('موضع علامات القص');

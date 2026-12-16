@@ -283,3 +283,9 @@
 
 .ns-block{grid-template-rows:auto auto auto minmax(170px,1fr) auto}
 .ns-block .ns-grip:focus:not(:focus-visible){outline:none}
+
+.ns-tools,.ns-scope{display:flex;align-items:center;justify-content:center;gap:6px 12px;flex-wrap:wrap}
+.ns-scope{font-size:13px;gap:5px}
+#root .ns-scope button{color:#194465;background:white;border:1px solid #bfd3df;min-height:42px;border-radius:8px;padding:5px 12px;cursor:pointer}
+#root .ns-scope button[aria-pressed=true]{color:white;background:#07695f;border-color:#07695f}
+#root .ns-scope .ns-restore{color:#844915;border-color:#dbbd94}
