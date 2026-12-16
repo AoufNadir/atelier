@@ -637,3 +637,21 @@ class TestStudy(unittest.TestCase):
 		full=apply([[40+x*41,40,0] for x in range(7)],1)
 		self.assertEqual(full["patterns"][-1]["laneCounts"],[6,7,5])
 		self.assertEqual(full["slots"],36)
+
+	def test_across_three_to_five(self):
+		from atelier.quote_chat import material_options
+		for width in (1060,1270):
+			mat=dict(item_name="Autocollant",item_code="test",stock_uom="م²",available=52.5,rate=198,cfg=dict(width=width/1000))
+			for lanes in (3,4,5):
+				grid=dict(index=0,cols=int((width/lanes-77)//42),rows=6,gap=3)
+				for custom in (None,grid):
+					o=material_options([mat],18000,39,48,True,14,D("26.4"),20,D(40),0,dict(grid=custom,split=0,lanes=lanes))[0]
+					p=o["plan"]
+					self.assertEqual(p["lanes"],lanes)
+					self.assertAlmostEqual(sum(p["widths"]),width)
+					self.assertTrue(0<=p["slots"]-18000<p["patterns"][-1]["size"])
+					for g in p["patterns"]:
+						for b in g["blocks"]:
+							x=b["x"]%(width/lanes)
+							self.assertGreaterEqual(x,39.999)
+							self.assertLessEqual(x+b["across"],width/lanes-39.999)

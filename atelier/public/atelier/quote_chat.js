@@ -569,14 +569,29 @@ export const QuoteMontage={
       try{localStorage.setItem("nasaq.v48",JSON.stringify(this.settings));this.notice="حُفظت إعدادات العلامات على هذا الجهاز";}
       catch{this.notice="تعذّر حفظ الإعدادات على الجهاز";}
     },
-    setLanes(n){
-      if(!this.locked)this.machine.grid=null;this.machine.lanes=n;this.machine.split=n>1?this.context.index:null;
+    async setLanes(n){
+      const original=this.machine.grid;
+      let hint="";
+      if(this.locked&&original?.index===this.context.index&&this.p){
+        const step=original.rotate?this.size.h:this.size.w;
+        const max=Math.floor((this.p.roll/n-80+original.gap)/(step+original.gap));
+        if(max<1){this.error="عرض القسم لا يكفي للملصق والهوامش. قلّل التقسيم أو غيّر الاتجاه.";return;}
+        const preferred=original.preferredCols||original.cols;
+        const cols=Math.min(preferred,max);
+        if(original.cols!==cols){
+          this.machine.grid={...original,preferredCols:preferred,cols};
+          delete this.machine.grid.capacity;delete this.machine.grid.feeds;
+          hint="تغيّر عدد الأعمدة من "+original.cols+" إلى "+cols+" لكل بلوك مع إبقاء الصفوف والفاصل.";
+        }
+      }else this.machine.grid=null;
+      this.machine.lanes=n;this.machine.split=n>1?this.context.index:null;
       this.machine.divider=.5;
-      this.refresh();
+      await this.refresh();
+      if(!this.error&&!this.pending&&this.widths.length===n)this.notice=hint;
     },
     smartRequest(){
       const q=this.assistantText.trim().replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c));
-      const split=q.match(/(?:على|تقسيم|قسم|عرض) *([123]|اثنين|إثنين|ثلاثة)/);
+      const split=q.match(/(?:على|تقسيم|قسم|عرض) *([1-5](?![0-9])|اثنين|إثنين|ثلاثة|أربعة|اربعة|خمسة)/);
       const limit=q.match(/(\d+) *سم/);
       const number=q.match(/(\d+) *(?:ملصق|قطعة)/);
       if(number&&!split&&!limit){this.switchView("block");this.fitCount(+number[1]);return;}
@@ -587,7 +602,7 @@ export const QuoteMontage={
       this.machine.limit=limit?+limit[1]*10:q.includes("قصير")?420:0;
       this.machine.mode=/وفر|وفّر|توفير/.test(q)?"mixed":q.includes("ثابت")?"fixed":"auto";
       this.locked=false;this.machine.grid=null;
-      this.setLanes(split?(+split[1]||(split[1]==="ثلاثة"?3:2)):this.widths.length);
+      this.setLanes(split?(+split[1]||(({ثلاثة:3,أربعة:4,اربعة:4,خمسة:5}[split[1]]||2))):this.widths.length);
     },
     fitCount(value,byRows=false){
       clearTimeout(this.timer);this.revision++;this.pending=false;this.instant=null;
@@ -619,7 +634,7 @@ export const QuoteMontage={
         this.machine.piece={...this.size,index:this.context.index};
         if(!this.locked)this.machine.grid=null;
       }else if(kind==="grid"||kind==="capacity"){
-        if(kind==="grid"){delete this.grid.capacity;delete this.grid.feeds;}
+        if(kind==="grid"){delete this.grid.capacity;delete this.grid.feeds;delete this.grid.preferredCols;}
         const {cols,rows,gap,gapY=gap}=this.grid;
         if(!Number.isInteger(cols)||!Number.isInteger(rows)||cols<1||rows<1||cols>this.limits.cols||rows>this.limits.rows||cols*rows>600||![gap,gapY].every(v=>v>=1&&v<=20)){
           this.error="راجع الشبكة. الحد "+this.limits.cols+" عمود × "+this.limits.rows+" صف، حتى 600 قطعة والفاصل 1 إلى 20 مم.";return;
@@ -747,9 +762,17 @@ export const QuoteMontage={
           <small>{{fileError||file?.name||'اختر صورة بمقاس القطعة. تُحفظ مع المستند عند الاعتماد والحفظ.'}}</small>
         </div>
         <fieldset v-if="view==='block'||view==='roll'" :disabled="busy">
+          <div class="qm-across" v-if="p">
+            <b>تقسيم عرض اللفّة · {{num(p.roll/10)}} سم</b>
+            <div dir="ltr" role="group" aria-label="عدد البلوكات عبر عرض اللفة">
+              <button v-for="n in [1,2,3,4,5]" type="button" :aria-label="'تقسيم العرض إلى '+n" :aria-pressed="widths.length===n" @click="setLanes(n)">
+                <span aria-hidden="true"><i v-for="k in n"></i></span>{{n}}
+              </button>
+            </div>
+            <small>{{widths.length===1?'بلوك واحد بعرض اللفة':widths.length+' بلوكات جنبًا إلى جنب في كل صف'}}</small>
+            <small v-if="notice&&view==='roll'" role="status">{{notice}}</small>
+          </div>
           <template v-if="view==='roll'">
-            <b>عدد البلوكات جنبًا إلى جنب</b>
-            <div class="qm-actions"><button v-for="n in [1,2,3]" :aria-pressed="widths.length===n" @click="setLanes(n)">{{['عرض كامل','بلوكان متجاوران','ثلاثة'][n-1]}}</button></div>
             <label v-if="widths.length===2&&advanced">الفاصل من اليسار · {{num((machine.divider||.5)*p.roll/10)}} سم
               <input type="range" dir="ltr" min=".15" max=".85" step=".005" :value="machine.divider||.5" @input="machine.divider=+$event.target.value;schedule('divider')">
               <small>قالب موحّد يتسع للجانب الأضيق</small>
@@ -757,7 +780,7 @@ export const QuoteMontage={
             <label v-if="p">طول متاح للتجربة بالمتر<input type="number" min="0" step=".1" placeholder="اختياري" v-model.number="runLength"></label>
             <p v-if="batch">{{batch.n}} صف · {{num(batch.pieces)}} قطعة من الطلب</p>
           </template>
-          <p v-if="p&&g">العرض {{widths.map(w=>num(w/10)).join(' + ')}} سم · الطول {{num(g.pitch/10)}} سم</p>
+          <p v-if="p&&g">عرض البلوك {{widths.every(w=>w===widths[0])?num(widths[0]/10):widths.map(w=>num(w/10)).join(' + ')}} سم · الطول {{num(g.pitch/10)}} سم</p>
           <template v-if="view==='block'&&g">
             <section v-if="p.lanes&&!pending&&!error" class="qm-one">
               <b>الصف {{index+1}} · بلوك {{lane+1}} من اليسار</b>

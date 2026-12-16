@@ -7567,3 +7567,11 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .qm .qm-lane-labels button[draggable=true]{cursor:grab}
 .qm .qm-lane-labels button{min-width:0;padding:8px 2px}
 .qm .qm-lane-labels small{margin-top:2px}
+
+.qm .qm-across{padding:12px;background:#f1f6fb;border-radius:9px}
+.qm-across>div{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:8px}
+.qm .qm-across button{margin:0;font-weight:700;padding:6px 4px!important}
+.qm-across button span{display:flex;gap:2px;height:22px;margin-bottom:4px}
+.qm-across i{background:#8daabd;border-radius:1px;flex:1}
+.qm-across [aria-pressed=true] i{background:#087867}
+.qm .qm-across button[aria-pressed=true]{background:#def5ed;border:2px solid #087867}

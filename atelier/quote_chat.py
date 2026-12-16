@@ -68,7 +68,10 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 			continue
 		limit=machine.get("limit") or (480 if min(width,height)<=50 else 660)
 		split=machine.get("split")==job_index
-		lanes=3 if split and machine.get("lanes")==3 else 2 if split else 1
+		lanes=machine.get("lanes",2) if split else 1
+		if type(lanes)!=int or lanes not in (1,2,3,4,5) or split and lanes==1:
+			row["reason"]="اختر من بلوك واحد حتى خمسة عبر العرض"
+			continue
 		widths=[mm/lanes]*lanes
 		divider=machine.get("divider")
 		if lanes==2 and type(divider) in (float,int) and 0.1<=divider<=0.9:
