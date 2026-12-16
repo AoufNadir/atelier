@@ -31,6 +31,10 @@ for(const [s,x] of [['طول البلوك','200'],['فاصل أفقي','15']]){l
     await p.mouse.down();
     await p.mouse.move(x+(vertical?0:4),y+(vertical?4:0),{steps:4});
     assert.equal(await a.locator('.ns-grip').first().locator('..').locator('line').count(),1);
+    if(await a.locator('.ns-block .ns-grip').count()){
+      await a.locator('.ns-bottom-line[data-live=true]').waitFor({timeout:4000});
+      assert.match(await a.locator('.ns-bottom-line').innerText(),/م سحب/);
+    }
     await p.mouse.up();
     await p.waitForTimeout(700);
     assert.ok(Number(await el.getAttribute('aria-valuenow'))>initial,name);

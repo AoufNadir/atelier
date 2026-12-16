@@ -272,3 +272,14 @@
 .ns-strips.split{gap:5px;border-color:transparent}
 .ns-strips i{background:currentColor;opacity:.78}
 .ns-rail span{flex-shrink:0}
+
+.ns-drag-key{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:#193b52}
+.ns-drag-key span{display:inline-flex;align-items:center;gap:6px}
+.ns-drag-key span:before{content:'↔';display:grid;place-items:center;background:#075d91;color:white;border-radius:50%;width:19px;height:19px}
+
+.ns-drag-key .ns-key-mark:before{background:#172f49}
+.ns-drag-key .ns-key-margin:before{background:#a75509}
+.ns-bottom-line[data-live=true]{background:#dcf6ec;color:#075941}
+
+.ns-block{grid-template-rows:auto auto auto minmax(170px,1fr) auto}
+.ns-block .ns-grip:focus:not(:focus-visible){outline:none}

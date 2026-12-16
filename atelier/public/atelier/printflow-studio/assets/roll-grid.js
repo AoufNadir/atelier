@@ -159,6 +159,46 @@ export function limit(groups,c){
   return g.quantity<=capacity?groups:[{...g,quantity:capacity}];
 }
 
+// Keep full-roll geometry in the worker. Only send the visible block back.
+export function dragResult(state,result,index){
+  if(!result?.rollBlocks?.length)return null;
+  const {rollBlocks,placed,sheetHeightMm}=result;
+  const at=Math.min(index,rollBlocks.length-1);
+  const block=fitMarks(state,result,placed).rollBlocks[at];
+  return {block,at,gap:state.stickers[0]?.intraGapMm||0,items:partsIn(block,placed),total:placed.length,count:rollBlocks.length,height:sheetHeightMm};
+}
+
+function useDragPlan(P,state,machine,index,blocks){
+  const [draft,setDraft]=P.useState(null);
+  const queue=P.useRef(null);
+  P.useLayoutEffect(()=>{
+    let worker=null,waiting=false,pending=null,version=0,cancelled=0;
+    setDraft(null);
+    const send=()=>{
+      if(waiting||!pending)return;
+      if(!worker){
+        worker=new Worker(new URL('./montage.worker-CDPqAYZS.js?drag=15',import.meta.url),{type:'module'});
+        worker.onmessage=({data})=>{
+          waiting=false;
+          if(data.id>cancelled&&(data.preview||data.id===version))setDraft(data.preview||{error:true});
+          send();
+        };
+        worker.onerror=()=>{waiting=false;if(version>cancelled)setDraft({error:true})};
+      }
+      waiting=true;
+      worker.postMessage({id:version,drag:index,state:{...state,...pending},machines:[machine]});
+      pending=null;
+    };
+    queue.current=changes=>{
+      version++;pending=changes;
+      if(!changes){cancelled=version;setDraft(null);}
+      else send();
+    };
+    return ()=>{worker?.terminate();queue.current=null};
+  },[state,machine,index,blocks]);
+  return [draft,changes=>queue.current?.(changes)];
+}
+
 export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,machine,patch,edited,computing,full,fullScreen}){
   const cfg=state.rollBlocks;
   const [proposal,setProposal]=P.useState(null);
@@ -180,12 +220,17 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
   const {jsx:el,jsxs:group}=v;
   const i=Math.min(chosen,blocks.length-1), b=blocks[i];
   const {events,scale,zoom}=useBlockZoom(P,[i,b.w,b.h].join('/'));
-  const items=partsIn(b,pieces);
-  const inset=Math.min(b.innerX-b.x,b.innerY-b.y);
-  const base=Math.max(1,Math.min(b.markOffsetMm,inset-1)),l=Math.max(1,Math.min(b.markLengthMm,inset-base));
+  const [draft,preview]=useDragPlan(P,state,machine,i,blocks);
+  const live=draft?.block?draft:null;
+  const actual=live?.block||b;
+  const original=P.useMemo(()=>partsIn(b,pieces),[b,pieces]);
+  const items=live?.items||original;
+  const liveGap=live?.gap??state.stickers[0]?.intraGapMm??0;
+  const inset=Math.min(actual.innerX-actual.x,actual.innerY-actual.y);
+  const base=Math.max(1,Math.min(actual.markOffsetMm,inset-1)),l=Math.max(1,Math.min(actual.markLengthMm,inset-base));
   const m=base;
   const fmt=n=>+(n/({mm:1,cm:10,m:1000}[unit]||1)).toFixed(unit==='mm'?2:4);
-  const btn=(children,step)=>el('button',{type:'button',disabled:i+step<0||i+step>=blocks.length,onClick:()=>choose(i+step),children});
+  const btn=(children,step)=>el('button',{type:'button',disabled:!!live||i+step<0||i+step>=blocks.length,onClick:()=>choose(i+step),children});
   return group('section',{className:'ns-block',dir:'rtl',children:[
     group('div',{className:'ns-bar',children:[
       el('button',{type:'button',onClick:()=>choose(null),children:full?'عرض اللفّة كاملة':'العودة إلى الصفوف'}),
@@ -194,29 +239,34 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
         el('button',{type:'button','aria-label':'إظهار البلوك كاملًا',title:'إظهار البلوك كاملًا',onClick:()=>zoom(0),children:Math.round(scale*100)+'%'}),
         el('button',{type:'button','aria-label':'تكبير البلوك',disabled:scale>=32,onClick:()=>zoom(2),children:'+'})
       ]}),
-      btn('السابق',-1),el('select',{'aria-label':'رقم البلوك',value:i,onChange:e=>choose(+e.target.value),
-        children:blocks.map((_,j)=>el('option',{value:j,children:'بلوك '+(j+1)+' من '+blocks.length},j))}),btn('التالي',1)]}),
+      btn('السابق',-1),el('select',{'aria-label':'رقم البلوك',disabled:!!live,value:i,onChange:e=>choose(+e.target.value),
+        children:live?[el('option',{value:i,children:'معاينة '+(live.at+1)+' من '+live.count},i)]:blocks.map((_,j)=>el('option',{value:j,children:'بلوك '+(j+1)+' من '+blocks.length},j))}),btn('التالي',1)]}),
     group('div',{className:'ns-sheet-info',children:[
-      el('b',{children:items.length+' قطعة في البلوك'}),
-      el('span',{className:'ns-dimension',children:'العرض '+fmt(b.w)+' · الطول '+fmt(b.h)+' '+({mm:'مم',cm:'سم',m:'م'}[unit]||unit)}),
-      state.stickers.length===1&&items[0]&&el('span',{className:'ns-physical',children:'القطعة '+items[0].w+' × '+items[0].h+' مم · الفاصل '+ +(state.stickers[0].intraGapMm||0).toFixed(3)+' مم'}),
-      el('span',{className:'ns-key',children:'هامش القص'}),
-      el('span',{className:'ns-key ns-free',children:'فراغ'})]}),
-    el('div',{...events,title:scale>1?'اسحب للتنقّل واضغط على النسبة للعودة':'انقر مرتين لتكبير أي جزء',children:group('svg',{viewBox:'0 0 '+b.w+' '+b.h,children:[
-      el('rect',{width:b.w,height:b.h,fill:'#fff5e4'}),
-      el('rect',{x:inset,y:inset,width:b.w-2*inset,height:b.h-2*inset,fill:'white',stroke:'#d08932',strokeDasharray:'2 2',strokeWidth:.4}),
+      el('b',{children:items.length+' قطعة في البلوك '+((live?.at??i)+1)}),
+      el('span',{className:'ns-dimension',children:'العرض '+fmt(actual.w)+' · الطول '+fmt(actual.h)+' '+({mm:'مم',cm:'سم',m:'م'}[unit]||unit)}),
+      state.stickers.length===1&&items[0]&&el('span',{className:'ns-physical',children:'القطعة '+items[0].w+' × '+items[0].h+' مم · الفاصل '+ +liveGap.toFixed(3)+' مم'}),
+      el('span',{className:'ns-key',children:'الهامش '+ +inset.toFixed(2)+' مم'})]}),
+    group('div',{className:'ns-drag-key',children:[
+      marks&&el('span',{className:'ns-key-mark',children:'بُعد العلامة عن الحافة '+ +m.toFixed(2)+' مم'}),
+      el('span',{className:'ns-key-margin',children:'هامش البلوك'}),
+      state.stickers.length===1&&original.length>1&&el('span',{children:'بين الملصقات'})
+    ]}),
+    el('div',{...events,title:scale>1?'اسحب للتنقّل واضغط على النسبة للعودة':'انقر مرتين لتكبير أي جزء',children:group('svg',{viewBox:'0 0 '+actual.w+' '+actual.h,children:[
+      group('g',{children:[
+      el('rect',{width:actual.w,height:b.h,fill:'#fff5e4'}),
+      el('rect',{x:inset,y:inset,width:actual.w-2*inset,height:b.h-2*inset,fill:'white',stroke:'#d08932',strokeDasharray:'2 2',strokeWidth:.4}),
       el('path',{className:'ns-single-pieces',fill:'#d3eeea',stroke:'#186861',strokeWidth:.35,
-        d:layoutPath(b,items)}),
-      marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(b,m,l)}),el(Grips,{v,P,state,blocks,block:b,items,marks,patch,edited,zoom:scale,locked:computing||busy})
+        d:layoutPath(actual,items)}),
+      marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(actual,m,l)})]}),el(Grips,{v,P,state,blocks,block:b,items:original,preview,marks,patch,edited,zoom:scale,locked:computing||busy})
     ]})}),
     group('div',{className:'ns-panel',children:[
-      group('div',{className:'ns-bottom-line',role:'status',children:[
-        el('b',{children:computing?'جارٍ التحديث…':outputText(state.stickers,pieces.length)}),
-        el('span',{children:edited?'توزيع يدوي':blocks.length+' بلوك · '+ +((blocks.at(-1).y+blocks.at(-1).h+state.margins.bottom)/1000).toFixed(3)+' م سحب'})
+      group('div',{className:'ns-bottom-line',role:'status','data-live':!!live,children:[
+        el('b',{children:draft?.error?'لم يتّسع التوزيع. قلّل القيمة أو اضغط Esc.':computing?'جارٍ التحديث…':(live?'معاينة · ':'')+outputText(state.stickers,live?.total??pieces.length)}),
+        el('span',{children:live?live.count+' بلوك · '+ +(live.height/1000).toFixed(3)+' م سحب':edited?'توزيع يدوي':blocks.length+' بلوك · '+ +((blocks.at(-1).y+blocks.at(-1).h+state.margins.bottom)/1000).toFixed(3)+' م سحب'})
       ]}),
       group('div',{className:'ns-simple',children:[
         !fullScreen&&el('button',{type:'button',className:'ns-edit-marks',onClick:openMarks,children:'ضبط علامات القص'}),
-        el('small',{children:cfg.hugInk?'سحب علامة القص يوقف التقريب التلقائي لكل البلوكات':'اسحب الأسهم الزرقاء · Shift للدقة · التعديل لكل البلوكات'}),
+        el('small',{children:cfg.hugInk?'سحب علامة القص يوقف التقريب التلقائي لكل البلوكات':'اسحب السهم لمعاينة النتيجة · أفلت لتطبيقها على كل البلوكات · Esc للإلغاء'}),
         group('details',{className:'ns-compare',children:[
           el('summary',{children:'استهلاك اللفّة'}),
           el('small',{children:'نبحث عن طول أقل لنفس الكمية. لا يتغيّر المخطط حتى توافق.'}),
@@ -677,8 +727,8 @@ export function sketch(v,mode,data){
     e('figcaption',{children:caption})]});
 }
 
-// Keep pointer capture local. Only the released value enters the layout solver.
-function Grips({v,P,state,blocks,block,items,marks,patch,edited,zoom=1,width,rows,locked}){
+// Capture on the original geometry so a layout change cannot interrupt a drag.
+function Grips({v,P,state,blocks,block,items,preview,marks,patch,edited,zoom=1,width,rows,locked}){
   const {jsx:e,jsxs:g}=v,c=state.rollBlocks;
   const root=P.useRef(null),held=P.useRef(null);
   const [px,size]=P.useState(1),[active,show]=P.useState(null);
@@ -707,17 +757,20 @@ function Grips({v,P,state,blocks,block,items,marks,patch,edited,zoom=1,width,row
       const delta=point(ev)-h.start;
       if(Math.abs(delta)<2&&!h.changed)return;
       h.changed=true;
-      h.n=limit(value+delta*h.rate);
+      const next=limit(value+delta*h.rate);
+      if(next===h.n)return;
+      h.n=next;
+      preview?.(next===value?null:write(next));
       show({name,n:h.n,x,y,axis,pos:h.n-value});
     };
-    const cancel=()=>{held.current=null;show(null)};
+    const cancel=()=>{if(!held.current)return;held.current=null;show(null);preview?.(null)};
     grips.push(g('g',{className:'ns-grip',role:'slider',tabIndex:0,'aria-label':name,
       'aria-orientation':axis==='x'?'horizontal':'vertical','aria-valuemin':min,'aria-valuemax':max,'aria-valuenow':selected?active.n:value,
       style:{cursor:axis==='x'?'ew-resize':'ns-resize'},
       transform:'translate('+(x+(axis==='x'?pos:0))+' '+(y+(axis==='y'?pos:0))+') scale('+px+')',
       onPointerDown:ev=>{
         ev.stopPropagation();if(locked||held.current||ev.button!==0)return;
-        ev.preventDefault();ev.currentTarget.setPointerCapture(ev.pointerId);
+        ev.preventDefault();ev.currentTarget.focus({preventScroll:true});ev.currentTarget.setPointerCapture(ev.pointerId);
         held.current={name,id:ev.pointerId,start:point(ev),rate:px*(ev.shiftKey ? .1 : 1),n:value};
         show({name,n:value,x,y,axis,pos:0});
       },onPointerMove:move,onPointerCancel:cancel,onLostPointerCapture:cancel,
@@ -726,7 +779,7 @@ function Grips({v,P,state,blocks,block,items,marks,patch,edited,zoom=1,width,row
       onKeyDown:ev=>{if(ev.key==='Escape')cancel();if(!ev.key.startsWith('Arrow'))return;
         ev.preventDefault();ev.stopPropagation();apply(limit(value+(/Right|Down/.test(ev.key)?1:-1)*(ev.shiftKey ? .1 : 1)))},
       children:[e('title',{children:name+' · '+value+' مم'}),e('circle',{r:16,fill:'transparent'}),
-        e('circle',{r:10,fill:selected?'#ad4808':'#075d91',stroke:'white',strokeWidth:1.5}),
+        e('circle',{r:10,fill:selected?'#ad4808':name==='موضع علامات القص'?'#172f49':name==='هامش كل جانب'?'#a75509':'#075d91',stroke:'white',strokeWidth:1.5}),
         e('path',{transform:axis==='x'?'':'rotate(90)',stroke:'white',fill:'none',strokeWidth:1.5,d:'M-6 0H6 M-3 -3L-6 0L-3 3 M3 -3L6 0L3 3'})]},name));
   };
   const set=changes=>({rollBlocks:{...c,...changes}});
