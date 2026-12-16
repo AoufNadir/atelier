@@ -1,7 +1,7 @@
 ﻿import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const file=new URL("../../atelier/public/atelier/printflow-studio/assets/roll-grid.js",import.meta.url);
-const {parseRoll,grid,centerBlocks,fillTail}=await import("data:text/javascript;base64,"+(await readFile(file)).toString("base64"));
+const {parseRoll,grid,centerBlocks,fillTail,fitMarks}=await import("data:text/javascript;base64,"+(await readFile(file)).toString("base64"));
 const c={lengthMm:200,gapMm:20,markOffsetMm:8,paddingMm:12,markLengthMm:12};
 const change=parseRoll("قسم على ٣ بطول 48 سم وفاصل عرضي 6 مم",c,1060,0);
 const plan={...c,...change.changes};
@@ -37,3 +37,14 @@ const edge=[{x:20,y:10,w:70,h:70,bleed:{left:10}}];
 centerBlocks(cells,edge);
 assert.deepEqual([edge[0].x,edge[0].y],[20,15]);
 console.log("Same-row fill, centering and bleed OK");
+
+const original={rollBlocks:[{x:0,y:0,w:200,h:150,innerX:19,innerY:19,innerW:162,innerH:112}]};
+const ink=[{x:34.5,y:27.5,w:131,h:95}];
+const fitted=fitMarks({rollBlocks:{hugInk:true}},original,ink);
+assert.equal(fitted.rollBlocks[0].padX,15.5);
+assert.equal(fitted.rollBlocks[0].padY,8.5);
+assert.equal(original.rollBlocks[0].padX,undefined);
+ink[0].bleed={left:2,bottom:1};
+const protectedBox=fitMarks({rollBlocks:{hugInk:true}},original,ink).rollBlocks[0];
+assert.equal(protectedBox.padX,13.5);
+assert.equal(protectedBox.padY,7.5);

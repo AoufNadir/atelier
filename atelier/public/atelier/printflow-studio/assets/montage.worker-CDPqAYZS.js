@@ -32,11 +32,11 @@ function compareSpace(state){
   }
   if(best===base)return {message:'لم يقل طول اللفّة عند تجربة فواصل وبلوكات أقصر مع حفظ الهوامش والكمية.'};
   const first=r=>r.placed.filter(p=>p.y+p.h/2<r.rollBlocks[0].y+r.rollBlocks[0].h).length;
-  return {config,saved:+(base.sheetHeightMm-best.sheetHeightMm).toFixed(2),message:[
+  return {config,before:base.sheetHeightMm,after:best.sheetHeightMm,saved:+(base.sheetHeightMm-best.sheetHeightMm).toFixed(2),message:[
     config.acrossGap!==gap?'الفاصل الأفقي '+config.acrossGap+' مم (تحقّق من ملاءمته للقص)':'',
     config.edges!==c.edges?'عروض متساوية':'',
     config.lengthMm!==c.lengthMm?'طول البلوك '+config.lengthMm+' مم':'',
     first(best)!==first(base)&&'الصف الأول من '+first(base)+' إلى '+first(best)+' قطعة',
-    'السحب من '+ +(base.sheetHeightMm/1000).toFixed(4)+' إلى '+ +(best.sheetHeightMm/1000).toFixed(4)+' م لنفس الكمية'
+    'نفس كمية الإنتاج'
   ].filter(Boolean).join(' · ')};
 }

@@ -125,13 +125,14 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
     group('details',{id:'ns-registration',name:'ns-roll-settings',children:[
       el('summary',{children:'علامات القص'}),
       group('div',{className:'ns-fields',children:[
+        c.hugInk&&el('small',{children:'التقريب مفعّل من معاينة البلوك. تتحرّك العلامات حسب الفراغ الفعلي.'}),
         check('استخدام إعداد Skycut التجريبي',!!c.sky,on=>update(on?
           {beforeSky:previous,sky:true,paddingMm:22,markOffsetMm:10,markLengthMm:20}:
           {sky:false,mid:false,paddingMm:restored.paddingMm,markOffsetMm:restored.markOffsetMm,markLengthMm:restored.markLengthMm,stroke:restored.stroke})),
         group('div',{className:'ns-mark',children:[
-          markField('المسافة بين العلامة وحدّ الطباعة',clear,minClear,x=>update({paddingMm:+(length+x).toFixed(3)})),
+          markField(c.hugInk?'الفاصل عن الطباعة الفعلية':'المسافة بين العلامة وحدّ الطباعة',clear,minClear,x=>update({paddingMm:+(length+x).toFixed(3)})),
           corner(v,inset,offset,length,inset,inset,c.stroke||1),
-          el('small',{children:(clear<=minClear?'بلغت الحد الأدنى '+minClear+' مم. ':'')+'البرتقالي هو الفاصل. تقليله يوسّع مساحة الطباعة مع ثبات الزاوية.'})
+          el('small',{children:(clear<=minClear?'بلغت الحد الأدنى '+minClear+' مم. ':'')+'البرتقالي هو الفاصل. تقليله يوسّع مساحة الطباعة.'})
         ]}),
         pair(markField('طول العلامة',length,1,x=>update({markLengthMm:x,paddingMm:+(x+clear).toFixed(3)})),
           markField('بُعدها عن الحافة',offset,1,x=>update({markOffsetMm:x}))),
@@ -168,7 +169,7 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
   P.useEffect(()=>{setProposal(null);setBusy(false);return ()=>worker.current?.terminate()},[blocks]);
   const trial=()=>{
     setBusy(true);setProposal(null);
-    const w=worker.current=new Worker(new URL('./montage.worker-CDPqAYZS.js?space=1',import.meta.url),{type:'module'});
+    const w=worker.current=new Worker(new URL('./montage.worker-CDPqAYZS.js?space=2',import.meta.url),{type:'module'});
     const finish=result=>{w.terminate();setProposal(result);setBusy(false)};
     w.onerror=()=>finish({message:"تعذرت المقارنة. بقي المخطط كما هو."});
     w.onmessage=event=>finish(event.data);
@@ -226,18 +227,33 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
       ]}),
       group('div',{className:'ns-inblock',children:[
       group('div',{className:'ns-space',children:[
-        group('div',{className:'ns-label',children:[el('b',{children:'فاصل العلامة'}),marks&&el('strong',{children:clearance+' مم'})]}),
-        el('small',{children:marks?'الفاصل حتى منطقة الطباعة. أي بياض إضافي سببه توزيع الملصقات.':'العلامات مخفية. اضغط على العين لإظهارها.'}),
+        group('div',{className:'ns-label',children:[el('b',{children:cfg.hugInk?'الفاصل عن الطباعة':'الفاصل عن الخط المتقطّع'}),marks&&el('strong',{children:clearance+' مم'})]}),
+        marks?group('label',{className:'ns-hug',children:[
+          el('input',{type:'checkbox',checked:!!cfg.hugInk,disabled:computing||busy,onChange:ev=>apply({...cfg,hugInk:ev.target.checked})}),
+          'قرّب العلامات من الملصقات في كل البلوكات'
+        ]}):el('small',{children:'العلامات مخفية. اضغط على العين لإظهارها.'}),
+        marks&&group('div',{className:'ns-measure',children:[
+          corner(v,inset,base,l,edges[0]-(b.padX||0),edges[2]-(b.padY||0),b.stroke||1),
+          el('small',{children:'إلى حافة الملصقات · يسار '+Math.max(0,+(edges[0]-base-l-(b.padX||0)).toFixed(2))+' مم · أعلى '+Math.max(0,+(edges[2]-base-l-(b.padY||0)).toFixed(2))+' مم'})]}),
         !fullScreen&&el('button',{className:'ns-edit-marks',type:'button',onClick:openMarks,children:'ضبط علامات القص'})
       ]}),
       group('div',{className:'ns-space',children:[
         el('b',{children:'الفراغ حول الملصقات'}),
         el('bdi',{children:'الهامش '+ +inset.toFixed(2)+' مم'}),
         !proposal&&el('small',{className:'ns-remaining',children:'الفراغ (مم) · أعلى '+extra[2]+' · أسفل '+extra[3]+' · يمين '+extra[1]+' · يسار '+extra[0]}),
-        !proposal&&el('button',{type:'button',disabled:computing||busy,onClick:trial,children:busy?'جارٍ حساب البدائل…':'جرّب استغلال الفراغ'}),
+        !proposal&&el('small',{children:'نقارن أطوال البلوك والفواصل لنفس الكمية. يمكنك مراجعة التوفير قبل التطبيق.'}),
+        !proposal&&el('button',{type:'button',disabled:computing||busy,onClick:trial,children:busy?'جارٍ حساب البدائل…':'هل يمكن تقصير اللفّة؟'}),
         proposal&&group('div',{className:'ns-saving',role:'status',children:[
           proposal.config&&el('strong',{children:'توفير '+proposal.saved+' مم من اللفّة'}),
+          proposal.config&&group('div',{className:'ns-lengths',children:[
+            ...[proposal.before,proposal.after].map((n,k)=>group('div',{children:[
+              el('span',{children:k?'بعد':'قبل'}),
+              el('div',{children:el('i',{style:{width:100*n/proposal.before+'%'}})}),
+              el('bdi',{children:+(n/1000).toFixed(4)+' م'})
+            ]},k))
+          ]}),
           el('small',{children:proposal.message})]}),
+        proposal&&!proposal.config&&el('button',{type:'button',onClick:()=>setProposal(null),children:'عودة'}),
         proposal?.config&&group('div',{children:[el('button',{type:'button',onClick:()=>apply(proposal.config),children:'تطبيق على اللفّة'}),el('button',{type:'button',onClick:()=>setProposal(null),children:'إلغاء'})]})
       ]})
     ]})]})
@@ -291,14 +307,28 @@ export function parseRoll(text,c,width,side){
 function QuickEdit({v,P,c,width,side,update}){
   const [text,set]=P.useState('');
   const {jsx:e,jsxs:g}=v;
+  const [receipt,report]=P.useState(null);
+  const example='قسم على 3 بطول 48 سم وفاصل عرضي 6 مم';
+  const change=value=>{set(value);report(null)};
   let parsed,error;
   if(text.trim())try{parsed=parseRoll(text,c,width,side)}catch(ex){error=ex.message}
-  return g('form',{onSubmit:event=>{event.preventDefault();if(parsed){update(parsed.changes);set('')}},children:[
-    e('label',{children:'اكتب تغييرًا أو عدة تغييرات للّفة'}),
-    e('textarea',{rows:2,name:'request','aria-label':'أمر التوزيع',placeholder:'قسم على 3 بطول 48 سم وفاصل عرضي 6 مم',value:text,onChange:event=>set(event.target.value)}),
-    e('small',{children:'يمكنك أيضًا كتابة فاصل طولي 5 مم، فراغ جانبي 1 سم، هامش القص 20 مم أو كل صف منفصل.'}),
+  const submit=event=>{
+    event.preventDefault();
+    if(!parsed)return;
+    update(parsed.changes);report(parsed);set('');
+  };
+  const plan=parsed&&grid({...c,...parsed.changes},width);
+  return g('form',{onSubmit:submit,children:[
+    e('label',{htmlFor:'ns-command',children:'اكتب التعديل أو استخدم المثال'}),
+    e('textarea',{id:'ns-command',rows:2,name:'request','aria-label':'أمر التوزيع',placeholder:'اكتب هنا…',value:text,onChange:event=>change(event.target.value),
+      onKeyDown:event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing)submit(event)}}),
+    !text.trim()&&e('button',{type:'button',className:'ns-example',onClick:()=>change(example),children:'استخدم المثال · '+example}),
+    parsed&&e('div',{className:'ns-lanes',dir:'ltr',children:plan.sizes.map((w,i)=>e('span',{style:{flexGrow:w},children:plan.count<7?i+1:''},i))}),
     text.trim()&&e('output',{className:'ns-reserve','aria-live':'polite',children:error||parsed.summary}),
-    e('button',{type:'submit',disabled:!parsed,children:'تطبيق على الرسم'})]});
+    parsed&&e('button',{type:'submit',className:'ns-submit',children:'تطبيق على الرسم'}),
+    receipt&&e('output',{role:'status',className:'ns-reserve',children:'الإعدادات المطلوبة · '+receipt.summary}),
+    e('small',{children:'اكتب مم أو سم مع المقاسات. مثال آخر «فاصل طولي 5 مم وفراغ جانبي 1 سم».'})
+  ]});
 }
 
 // Match positions to the physical row, including an incomplete final row.
@@ -307,10 +337,11 @@ function partsIn(block,pieces){
     p.y+p.h/2>=block.y&&p.y+p.h/2<block.y+block.h);
 }
 function outline(block,m,l){
-  const x=block.w-m,y=block.h-m;
-  return 'M'+m+' '+(m+l)+'v-'+l+'h'+l+'M'+x+' '+(m+l)+'v-'+l+'h-'+l+
-    'M'+m+' '+(y-l)+'v'+l+'h'+l+'M'+x+' '+(y-l)+'v'+l+'h-'+l+
-    (block.mid?'M'+m+' '+block.h/2+'h'+l+'M'+x+' '+block.h/2+'h-'+l:'');
+  const left=m+(block.padX||0),top=m+(block.padY||0);
+  const x=block.w-left,y=block.h-top;
+  return 'M'+left+' '+(top+l)+'v-'+l+'h'+l+'M'+x+' '+(top+l)+'v-'+l+'h-'+l+
+    'M'+left+' '+(y-l)+'v'+l+'h'+l+'M'+x+' '+(y-l)+'v'+l+'h-'+l+
+    (block.mid?'M'+left+' '+block.h/2+'h'+l+'M'+x+' '+block.h/2+'h-'+l:'');
 }
 function layoutPath(b,items){
   return items.map(p=>'M'+(p.x-b.x)+' '+(p.y-b.y)+'h'+p.w+'v'+p.h+'h-'+p.w+'Z').join('');
@@ -451,7 +482,7 @@ const explanations=[
     ['بلوكات في الصف','اختر 2 لتقسيم العرض إلى بلوكين متجاورين. زيادة العدد تصغّر عرض كل بلوك وتكرّر هوامش القص.'],
     ['طول البلوك','هو المقاس في اتجاه السحب، ويشمل الهوامش. تقصيره يسهّل تجربة جزء صغير وقد يزيد عدد الصفوف.'],
     ['ملء آخر صف','للتصميم الواحد فقط. يكمل آخر بلوك والبلوكات المتاحة بجواره بقطع إضافية دون سحب صف جديد. قد يزداد استهلاك الحبر ووقت القص.'],
-    ['جرّب استغلال الفراغ','يقارن أطوالًا وفواصل مختلفة ويعرض اقتراحًا إذا قلّ السحب. راجع المسافات قبل تطبيقه على اللفّة.'],
+    ['هل يمكن تقصير اللفّة؟','يقارن أطوالًا وفواصل مختلفة ويعرض اقتراحًا إذا قلّ السحب. راجع المسافات قبل تطبيقه على اللفّة.'],
     ['تعديل بعبارة قصيرة','جرّب كتابة «قسم على 3 بطول 48 سم وفاصل عرضي 6 مم». تأكد مما فهمه التطبيق قبل الضغط على تطبيق.']
   ]],
   ['كيف أقلّل الفراغ؟',[
@@ -469,6 +500,7 @@ const explanations=[
     ['دفعة واحدة أو كل صف منفصل','في الدفعة الواحدة يُطبّق الفاصل الطولي. عند الفصل تتكرّر هوامش بداية السحب ونهايته لكل صف.']
   ]],
   ['ما وظيفة علامات القص؟',[
+    ['تقريب العلامات','يستبعد البياض الزائد حول الملصقات ويحافظ على امتداد اللون والفاصل. تتقارب العلامات دون تغيير عدد الملصقات. جرّب بلوكًا قبل التكرار.'],
     ['علامات الزوايا','تساعد آلة القص على تحديد موضع الطباعة. زر العين يظهرها أو يخفيها في المعاينة.'],
     ['الفاصل','الخط البرتقالي يوضح المسافة حتى حدّ الطباعة. الهامش يساوي بُعد الحافة وطول العلامة والفاصل معًا.'],
     ['طول العلامة','طول كل ذراع من الزاوية السوداء. زيادته قد تتطلب هامشًا أكبر.'],
@@ -547,4 +579,28 @@ function openMarks(){
     panel.scrollIntoView({block:'center'});
     if(head)setTimeout(()=>{if(panel.open)panel.scrollIntoView({block:'center'})},260);
   });
+}
+
+// Move only registration marks, never trim or bleed. Keep opposite offsets
+// symmetric and leave the requested clearance around the full ink envelope.
+export function fitMarks(state,result,pieces){
+  const blocks=result?.rollBlocks;
+  if(!state.rollBlocks?.hugInk||!blocks?.length)return result;
+  const cols=state.rollBlocks.columns||1;
+  const pitch=blocks[cols]?blocks[cols].y-blocks[0].y:blocks[0].h;
+  const next=blocks.map(b=>({...b,padX:Infinity,padY:Infinity}));
+  for(const p of pieces){
+    const row=Math.floor((p.y+p.h/2-blocks[0].y)/pitch);
+    const bleed=p.bleed||{};
+    for(let i=row*cols;i<(row+1)*cols;i++){
+      const b=next[i];
+      if(!b||p.x+p.w/2<b.x||p.x+p.w/2>=b.x+b.w)continue;
+      b.padX=Math.min(b.padX,p.x-b.innerX-(bleed.left||0),b.innerX+b.innerW-p.x-p.w-(bleed.right||0));
+      b.padY=Math.min(b.padY,p.y-b.innerY-(bleed.top||0),b.innerY+b.innerH-p.y-p.h-(bleed.bottom||0));
+      break;
+    }
+  }
+  for(const b of next)for(const key of ['padX','padY'])
+    b[key]=Number.isFinite(b[key])?Math.max(0,Math.floor(b[key]*1000)/1000):0;
+  return {...result,rollBlocks:next};
 }

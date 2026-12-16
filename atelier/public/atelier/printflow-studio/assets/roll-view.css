@@ -226,3 +226,16 @@
 .ns-space .ns-label strong{white-space:nowrap}
 
 .ns-physical{font-size:12px;color:#125c54;background:#e0f2ed;padding:3px 8px;border-radius:5px}
+
+.ns-measure{display:flex;gap:8px;align-items:center}
+.ns-block .ns-measure .ns-corner{width:104px;height:65px;flex:none}
+.ns-block .ns-hug{display:flex;flex-wrap:nowrap;font-size:13px;cursor:pointer}
+.ns-block .ns-hug input{flex:none;width:18px;height:18px}
+.nasaq-grid form .ns-submit{background:#07695f;color:white}
+.nasaq-grid form .ns-example{background:#edf7f6;white-space:normal;text-align:start}
+
+.ns-lengths>div{display:grid;grid-template-columns:34px 1fr auto;gap:8px;align-items:center;font-size:13px}
+.ns-lengths i{display:block;height:8px;background:#7891a3;border-radius:2px}
+.ns-lengths>div+div i{background:#087563}
+.ns-lengths>div>div{background:#e4edf2}
+.ns-lengths bdi{min-width:72px}
