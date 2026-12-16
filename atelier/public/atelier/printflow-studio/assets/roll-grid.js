@@ -186,6 +186,7 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
   };
   const {jsx:el,jsxs:group}=v;
   const i=Math.min(chosen,blocks.length-1), b=blocks[i];
+  const {events,scale,zoom}=useBlockZoom(P,[i,b.w,b.h].join('/'));
   const items=partsIn(b,pieces);
   const inset=Math.min(b.innerX-b.x,b.innerY-b.y);
   const base=Math.max(1,Math.min(b.markOffsetMm,inset-1)),l=Math.max(1,Math.min(b.markLengthMm,inset-base));
@@ -204,6 +205,11 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
   return group('section',{className:'ns-block',dir:'rtl',children:[
     group('div',{className:'ns-bar',children:[
       el('button',{type:'button',onClick:()=>choose(null),children:full?'عرض اللفّة كاملة':'العودة إلى الصفوف'}),
+      group('div',{className:'ns-zoom',dir:'ltr',role:'group','aria-label':'تكبير المعاينة فقط',children:[
+        el('button',{type:'button','aria-label':'تصغير البلوك',disabled:scale<=1,onClick:()=>zoom(.5),children:'−'}),
+        el('button',{type:'button','aria-label':'إظهار البلوك كاملًا',title:'إظهار البلوك كاملًا',onClick:()=>zoom(0),children:Math.round(scale*100)+'%'}),
+        el('button',{type:'button','aria-label':'تكبير البلوك',disabled:scale>=32,onClick:()=>zoom(2),children:'+'})
+      ]}),
       btn('السابق',-1),el('select',{'aria-label':'رقم البلوك',value:i,onChange:e=>choose(+e.target.value),
         children:blocks.map((_,j)=>el('option',{value:j,children:'بلوك '+(j+1)+' من '+blocks.length},j))}),btn('التالي',1)]}),
     group('div',{className:'ns-sheet-info',children:[
@@ -211,17 +217,17 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
       el('span',{className:'ns-dimension',children:'العرض '+fmt(b.w)+' · الطول '+fmt(b.h)+' '+({mm:'مم',cm:'سم',m:'م'}[unit]||unit)}),
       el('span',{className:'ns-key',children:'هامش القص'}),
       el('span',{className:'ns-key ns-free',children:'فراغ'})]}),
-    group('svg',{viewBox:'0 0 '+b.w+' '+b.h,children:[
+    el('div',{...events,children:group('svg',{viewBox:'0 0 '+b.w+' '+b.h,children:[
       el('rect',{width:b.w,height:b.h,fill:'#fff5e4'}),
       el('rect',{x:inset,y:inset,width:b.w-2*inset,height:b.h-2*inset,fill:'white',stroke:'#d08932',strokeDasharray:'2 2',strokeWidth:.4}),
       el('path',{className:'ns-single-pieces',fill:'#d3eeea',stroke:'#186861',strokeWidth:.5,
         d:layoutPath(b,items)}),
       marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(b,m,l)})
-    ]}),
+    ]})}),
     group('div',{className:'ns-panel',children:[
       group('div',{className:'ns-bottom-line',role:'status',children:[
         el('b',{children:computing?'جارٍ التحديث…':outputText(state.stickers,pieces.length)}),
-        el('span',{children:edited?'توزيع يدوي':'توسيط تلقائي داخل كل بلوك'})
+        el('span',{children:scale>1?'اسحب للتنقّل واضغط على النسبة للعودة':edited?'توزيع يدوي':'انقر مرتين لتكبير أي جزء'})
       ]}),
       group('div',{className:'ns-inblock',children:[
       group('div',{className:'ns-space',children:[
@@ -230,7 +236,7 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
           el('span',{children:'أقرب'}),el('input',{type:'range',dir:'ltr',min:0,max:+(max-1).toFixed(3),step:.1,value:+(max-m).toFixed(3),
             disabled:computing||busy||max<=1,'aria-label':'تقريب أو إبعاد العلامات',onChange:e=>{setDraft(+(max-e.target.value).toFixed(3));setProposal(null)}}),el('span',{children:'أبعد'})
         ]}):el('small',{children:'فعّل إظهار علامات القص من شريط الرسم.'}),
-        marks&&group('div',{className:'ns-lens',children:[corner(v,inset,m,l,edges[0],edges[2]),el('small',{children:'الخط البرتقالي يبيّن البعد عن حدّ الطباعة. عدد القطع ثابت.'})]}),
+        marks&&group('div',{className:'ns-lens',children:[corner(v,inset,m,l,edges[0],edges[2]),el('small',{children:clearance<=(cfg.sky?2:0)?'بلغت أقرب موضع لحدّ الطباعة. البياض بعد الخط ناتج عن توسيط القطع.':'الخط البرتقالي يبيّن البعد عن حدّ الطباعة. عدد القطع ثابت.'})]}),
         draft!==null&&group('div',{children:[
           el('button',{type:'button',onClick:()=>apply({...cfg,markOffsetMm:m,paddingMm:+(inset-m).toFixed(3)}),children:'تطبيق على كل البلوكات'}),
           el('button',{type:'button',onClick:()=>setDraft(null),children:'إلغاء'})]})
@@ -453,6 +459,7 @@ const explanations=[
     ['الصف والبلوك','الصف يمتد من اليسار إلى اليمين عبر عرض الخامة. كل مستطيل مرقّم فيه بلوك له علامات قص خاصة به.'],
     ['اللفّة كاملة','يعرض المخطط من البداية إلى النهاية. كبّر بالأزرار واسحب الرسم لرؤية التفاصيل. انقر مرتين على بلوك لفتحه.'],
     ['تكبير الصفوف','يعرض جزءًا من اللفّة بمقاس واضح. انتقل إلى الأخير لمراجعة الباقي. الأرقام للإرشاد فقط.'],
+    ['تكبير البلوك','استخدم + أو انقر مرتين على الزاوية. اسحب لاستكشاف البلوك واضغط على النسبة لإظهاره كاملًا. التكبير لا يغيّر مقاس الطباعة.'],
     ['التعديل اليدوي','حرّك القطع أو دوّرها. تغيير إعدادات التوزيع قد يستبدل مواضعك اليدوية، لذا اضبط المقاسات أولًا.'],
     ['الاعتماد','يخصّ اللفّة كلها حتى لو كنت تراجع بلوكًا واحدًا. راجع الناتج وطول السحب قبل الاعتماد.']
   ]],
@@ -495,4 +502,52 @@ export function Help({v,P,block}){
         e('summary',{children:title}),e('dl',{children:lines.map(([name,body])=>g('div',{children:[e('dt',{children:name}),e('dd',{children:body})]},name))})]},i))})
     ]})
   ]});
+}
+// Screen-only zoom. Scale the fitted SVG around the point under the pointer.
+function useBlockZoom(P,key){
+  const ref=P.useRef(null),drag=P.useRef(null);
+  const [scale,setScale]=P.useState(1);
+  const position=P.useRef({x:0,y:0,k:1});
+  const move=(k,x,y)=>{
+    const box=ref.current;
+    if(!box)return;
+    const bound=(v,n)=>Math.max(n*(1-k),Math.min(0,v));
+    x=bound(x,box.clientWidth);y=bound(y,box.clientHeight);
+    position.current={x,y,k};
+    box.firstElementChild.style.transform='translate('+x+'px,'+y+'px) scale('+k+')';
+    setScale(k);
+  };
+  const zoom=(factor,ev)=>{
+    const {x,y,k}=position.current;
+    const box=ref.current.getBoundingClientRect();
+    const cx=ev?ev.clientX-box.left:box.width/2,cy=ev?ev.clientY-box.top:box.height/2;
+    const next=Math.min(32,Math.max(1,k*factor));
+    move(next,cx-(cx-x)*next/k,cy-(cy-y)*next/k);
+  };
+  P.useLayoutEffect(()=>{
+    move(1,0,0);drag.current=null;
+    const el=ref.current;
+    const wheel=e=>{
+      if(!e.deltaY||(!e.ctrlKey&&!e.metaKey&&position.current.k===1))return;
+      e.preventDefault();e.stopPropagation();
+      zoom(e.deltaY<0?1.25:.8,e);
+    };
+    el.addEventListener('wheel',wheel,{passive:false});
+    return ()=>el.removeEventListener('wheel',wheel);
+  },[key]);
+  const events={
+    ref,dir:'ltr',className:'ns-zoom-area'+(scale>1?' ns-panning':''),
+    onDoubleClick:e=>zoom(position.current.k>1?0:4,e),
+    onPointerDown:e=>{
+      if(scale<=1||e.button!==0||!e.isPrimary)return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current={id:e.pointerId,x:e.clientX-position.current.x,y:e.clientY-position.current.y};
+    },
+    onPointerMove:e=>{
+      const p=drag.current;
+      if(p&&p.id===e.pointerId)move(position.current.k,e.clientX-p.x,e.clientY-p.y);
+    },
+    onLostPointerCapture:()=>{drag.current=null}
+  };
+  return {events,scale,zoom};
 }
