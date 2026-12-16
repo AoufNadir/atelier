@@ -37,7 +37,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       const suppliers = ref([]), supplier = ref(prior.supplier || ""), basis = ref(prior.basis || ""), rate = ref(prior.rate ?? "");
       const dim = reactive({ width: prior.media_width || input.sheet_width || "", height: prior.media_height || input.sheet_height || "" });
       const job = reactive({ width: input.width_mm || input.designs?.[0]?.[0] || "", height: input.height_mm || input.designs?.[0]?.[1] || "", qty: input.qty || input.designs?.[0]?.[2] || 1 });
-      const u = ref(localStorage.getItem("raqmi-studio-display-unit") || "mm");
+      const u = ref(props.context?.target==="sheet-preview" ? "mm" : localStorage.getItem("raqmi-studio-display-unit") || "mm");
       const scale = computed(() => ({ mm: 1, cm: 10, m: 1000 })[u.value] || 1);
       const display = (n) => n ? +(n / scale.value).toFixed(6) : "";
       function setUnit(v) { u.value = v; localStorage.setItem("raqmi-studio-display-unit", v); reply("raqmi-unit", {unit:v}); }
@@ -62,6 +62,12 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       const medium = computed(() => savedMedium.value || (vendorMedia.value ? (+dim.width > 0 && +dim.height > 0 ? {
         item_code: "", item_name: "خامة المورد", kind: tech.value === "roll" ? "roll" : "sheet",
         width_mm: +dim.width, height_mm: +dim.height } : null) : choices.value.find(i=>i.item_code===selected.value)));
+      const sheetMismatch = computed(()=>{
+        const m=medium.value;
+        if(m?.kind!=="sheet"||!m.width_mm||!m.height_mm)return false;
+        return Math.min(job.width,job.height)>Math.min(m.width_mm,m.height_mm) ||
+          Math.max(job.width,job.height)>Math.max(m.width_mm,m.height_mm);
+      });
       const ready = computed(() => !!savedMedium.value || !!medium.value && !!tech.value && (mode.value === "inside" ? !!press.value :
         mode.value === "outside" && !!source.value && !!supplier.value && !!basis.value && (+rate.value > 0 || (prior.rate === undefined && !props.boot.can.finance && !!input.studio))));
       const running = ref(false), comparison = ref(null), comparing = ref(false), compareError = ref("");
@@ -351,7 +357,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         frame, data, selected, cover, covers, medium, choices, listed, src, error, busy, booklet, result, canOffer,
         expanded, visiblePresses, search, materialSearch, templateRate, manage, load, mode, chooseMode, tech, pressId, presses, press, source, supplier, suppliers, basis, rate, dim, job,
         calculator, presets, pressImage, choosePress, applyPressPreset,
-        u, scale, display, setUnit, vendorMedia, ready, running, comparison, comparing, compareError,
+        u, scale, display, setUnit, vendorMedia, sheetMismatch, ready, running, comparison, comparing, compareError,
         compareOptions, chooseMedium, editPress, machineEdit, saveMachine, useResult, num, money, date,
         mediaSlot, mediaTitle, showMedia, plannedMedia, stockRows, suggested, picked, dimensions, sizeLimit,
         scheduleComparison,
@@ -383,6 +389,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                 <label><span>الكمية</span><input class="input" type="number" min="1" step="1" v-model.number="job.qty" :aria-invalid="!(job.qty>0 && Number.isInteger(job.qty))"></label>
               </div>
           <small v-if="!(job.qty>0 && Number.isInteger(job.qty))" role="alert" class="bad">أدخل عددًا صحيحًا من القطع يبدأ من 1.</small>
+          <p v-if="u==='cm' && context?.target==='sheet-preview'" class="muted">الوحدة سنتيمتر. مثال لبطاقة زيارة 9 × 5 سم، أي 90 × 50 مم.</p>
           <h2>إعداد الطباعة</h2>
         </template>
         <div v-if="running" class="pf-summary">
@@ -541,7 +548,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   </label>
                 </div>
               </details>
-              <button v-if="!running && vendorMedia" class="pf-media-button" type="button" :disabled="!ready || busy" @click="running=true">معاينة المونتاج</button>
+              <p v-if="!running && sheetMismatch" class="pf-size-warning" role="alert">القطعة أكبر من الورقة حتى بعد التدوير. راجع المقاس والوحدة أو اختر ورقة أكبر.</p>
+              <button v-if="!running && vendorMedia" class="pf-media-button" type="button" :disabled="!ready || busy || sheetMismatch || !(job.width>0 && job.height>0 && job.qty>0 && Number.isInteger(job.qty))" @click="running=true">معاينة المونتاج</button>
               <button v-else-if="running && vendorMedia && !booklet" class="pf-media-link" type="button" :disabled="busy" @click="running=false; mediaSlot=null; result=null">تعديل مقاس المورد</button>
             </div>
           </section>
@@ -549,7 +557,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       </div>
       </div>
       <aside v-if="data && !running && !context?.readOnly" class="pf-proof">
-        <h2>معاينة القطعة</h2>
+        <h2>معاينة القطعة</h2><small v-if="context?.label">{{context.label}}</small>
         <div class="pf-paper">
           <div v-if="job.width>0 && job.height>0" class="pf-cut" :style="{width:78*job.width/Math.max(job.width,job.height)+'%',height:78*job.height/Math.max(job.width,job.height)+'%'}"></div>
           <svg v-else width="136" height="154" viewBox="0 0 136 154" fill="none" stroke="#5085a8" stroke-width="1.5" aria-hidden="true">

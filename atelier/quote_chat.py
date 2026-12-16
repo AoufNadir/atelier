@@ -312,6 +312,9 @@ def estimate(lines, data):
 				width,height=piece.get("w"),piece.get("h")
 				if not all(type(x) in (int,float) and 5<=x<=10000 for x in (width,height)):
 					return dict(answer="راجع مقاس الملصق")
+			cuts=(data.get("machine") or {}).get("cuts")
+			if isinstance(cuts,dict) and type(cuts.get(str(data.get("job_index",0)))) is bool:
+				cut=cuts[str(data.get("job_index",0))]
 			options=material_options(mats,qty,width,height,cut and not (other and other[0].startswith("قص")),speed,ink,data.get("overhead"),margin,extra,data.get("machine"),data.get("job_index",0))
 			valid=[x for x in options if not x.get("reason")]
 			picks=re.findall(r"اختيار الخامة ([a-f0-9]{16})",full)

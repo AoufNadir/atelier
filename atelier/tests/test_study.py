@@ -669,6 +669,14 @@ class TestStudy(unittest.TestCase):
 			self.assertEqual([(r["production"],r["qty"],bool(r.get("options"))) for r in rows],
 				[("roll",1000,True),("sheet",500,False),("service",1,False)])
 
+		d["machine"]={"cuts":{"0":True}}
+		changed=chat(["1000 ملصق 4 × 5 سم و500 بطاقة زيارة + تصميم"],d)["items"]
+		self.assertTrue(changed[0]["options"][0]["limit"])
+		self.assertGreater(changed[0]["total"],rows[0]["total"])
+		self.assertEqual(changed[1]["production"],"sheet")
+		d["machine"]["cuts"]["0"]=False
+		self.assertEqual(chat(["1000 ملصق 4 × 5 سم و500 بطاقة زيارة + تصميم"],d)["items"][0]["total"],rows[0]["total"])
+
 	def test_edges_and_decimal_spacing(self):
 		from atelier.quote_chat import material_options
 		from decimal import Decimal as D

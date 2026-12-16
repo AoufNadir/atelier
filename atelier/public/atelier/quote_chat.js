@@ -205,7 +205,7 @@ function previewGrid(plan,grid,size,qty,widths){
 export const QuoteMontage={
   props:["context"],emits:["close"],components:{BlockExport},
   data(){return {r:this.context.reply,machine:{...this.context.machine},index:0,zoom:1,busy:false,error:"",command:null,
-    lane:0,dragLane:null,moveAll:false,advanced:false,designId:0,artRatio:0,assistantText:"",revision:0,pending:false,instant:null,history:[],future:[],stable:null,
+    lane:0,dragLane:null,moveAll:false,designId:0,artRatio:0,assistantText:"",revision:0,pending:false,instant:null,history:[],future:[],stable:null,
     settings:{...defaultMarks(),...(this.context.machine.registration||markProfile())},
     gapDraft:{},runLength:null,locked:false,size:{w:0,h:0},timer:null,grid:{cols:19,rows:9,gap:3,rotate:false,...this.context.machine.grid},advice:"",thinking:false,view:"roll",confirmed:false,redoStack:[],file:null,preview:"",landscape:false,fileError:"",editMode:false,picked:-1,drag:null,notice:"",undoStack:[],shift:0,uid:"block"+Math.random().toString(36).slice(2)};},
   computed:{
@@ -634,6 +634,11 @@ export const QuoteMontage={
       if(!best){this.error="لا يتسع البلوك لهذا العدد. قلّل العدد أو زد طول البلوك.";return;}
       this.grid={...best,gap,gapY:this.grid.gapY,capacity:Math.min(target,Math.ceil(qty/lanes)),feeds:byRows?value:undefined};this.schedule("capacity");
     },
+    async setCut(enabled){
+      this.machine.cuts={...this.machine.cuts,[this.context.index]:enabled};
+      await this.refresh();
+      if(!this.error&&enabled&&!this.o?.limit)this.notice="راجع تكلفة القص المسجّلة منفصلة في الطلب.";
+    },
     changeFrame(x,y){
       this.machine.frame={index:this.context.index,x,y};
       this.refresh();
@@ -733,7 +738,6 @@ export const QuoteMontage={
       <div class="qm-actions" v-if="view!=='review'">
         <button :disabled="busy||(!history.length&&!undoStack.length&&!error&&!pending)" @click="travel(true)">تراجع</button>
         <button :disabled="busy||(!future.length&&!redoStack.length)" @click="travel(false)">إعادة</button>
-        <button :aria-pressed="advanced" @click="advanced=!advanced">{{advanced?'وضع العامل':'متقدم'}}</button>
       </div>
       <button v-if="view!=='review'" class="cl-btn primary" :disabled="busy||pending||!!error||!p" @click="switchView('review')">مراجعة قبل الاعتماد</button>
       <button v-else class="cl-btn" @click="switchView('roll')">تعديل المونتاج</button>
@@ -741,7 +745,7 @@ export const QuoteMontage={
     <p v-if="context.saved" class="qm-note">نسخة محفوظة · الأسعار والرصيد وقت الاعتماد. تعديل الرسم يحفظ نسخة جديدة دون تغيير قيمة الطلب.</p>
     <p v-if="notice && view==='review'" class="qm-note">{{notice}}</p>
           <nav v-if="p&&view!=='review'" class="qm-tabs" aria-label="مراحل المونتاج">
-            <button v-for="v in [['piece','القطعة'],['roll','اللفّة'],['block','البلوك'],...(o.limit?[['marks','علامات القص']]:[])]" :aria-pressed="view===v[0]" @click="switchView(v[0])">{{v[1]}}</button>
+            <button v-for="v in [['piece','القطعة'],['roll','اللفّة'],['block','البلوك'],['marks','علامات القص']]" :aria-pressed="view===v[0]" @click="switchView(v[0])">{{v[1]}}</button>
           </nav>
     <div class="qm-body">
       <aside>
@@ -760,7 +764,15 @@ export const QuoteMontage={
           <small v-if="v.reason||options.length>1">{{v.reason||money(v.sale)}}</small>
         </button>
         </template>
-        <fieldset v-if="view==='marks'"><legend>علامات Skycut V48</legend>
+        <fieldset v-if="view==='marks'" :disabled="busy||pending"><legend>علامات القص · Skycut V48</legend>
+          <div v-if="!o.limit" class="qm-frame">
+            <b>طباعة فقط</b>
+            <p>أضف الديكوب لإظهار العلامات على البلوك وحساب تكلفة القص.</p>
+            <button class="cl-btn primary" @click="setCut(true)">إضافة الديكوب وحساب السعر</button>
+            <small>{{notice}}</small>
+          </div>
+          <template v-else>
+          <button @click="setCut(false)">إزالة الديكوب من هذا البند</button>
           <div class="qm-frame">
             <b>هامش كل بلوك</b>
             <label>يمين ويسار · {{mx}} مم<input type="range" min="25" max="60" :value="mx" @change="changeFrame(+$event.target.value,my)"></label>
@@ -768,25 +780,26 @@ export const QuoteMontage={
             <small>بين صفّين {{2*my}} مم على الأقل<span v-if="p.lanes"> · بين قسمين {{2*mx}} مم على الأقل</span>. قد يزيد الفراغ عند توسيط القطع.</small>
             <button @click="changeFrame(40,40)">استرجاع 40 مم</button>
           </div>
-          <label><input type="checkbox" v-model="settings.hidden"> إضافة العلامات في SignMaster فقط</label>
+          <label><input type="checkbox" v-model="settings.hidden"> إخفاء العلامات لإضافتها في SignMaster</label>
           <template v-if="!settings.hidden">
             <label>مقاس الزاوية<select v-model.number="settings.size" @change="['left','right','top','bottom'].forEach(k=>settings[k]=Math.min(settings[k],38-settings.size))"><option :value="20">L · 20 مم</option><option :value="9">L · 9 مم</option></select></label>
             <label>السماكة {{settings.stroke}} مم<input type="range" min=".5" max="2" step=".1" v-model.number="settings.stroke"></label>
             <b>المسافة من حافة كل بلوك</b>
             <label v-for="(label,k) in {left:'يسار',right:'يمين',top:'أعلى',bottom:'أسفل'}">{{label}} · {{settings[k]}} مم<input type="range" min="5" :max="38-settings.size" v-model.number="settings[k]"></label>
           </template>
-          <button @click="saveMarks">حفظ على الجهاز</button><button @click="settings=defaults()">إعادة الضبط</button>
+          <button @click="saveMarks">حفظ على الجهاز</button><button @click="settings=defaults()">استرجاع العلامات</button>
           <p>{{notice}}</p><small>اختبر قراءة الزوايا قبل تكرار الطباعة. الملف الموحّد يُصدّر بلا علامات.</small>
+          </template>
         </fieldset>
         <fieldset v-if="view==='piece'" :disabled="busy"><legend>مقاس الملصق بالملليمتر</legend>
           <label>العرض<input type="number" min="1" v-model.number="size.w" @input="schedule('piece')"></label>
           <label>الطول<input type="number" min="1" v-model.number="size.h" @input="schedule('piece')"></label>
           <button @click="grid.rotate=!grid.rotate;grid.cols=limits.cols;grid.rows=Math.min(limits.rows,Math.floor(600/limits.cols));schedule('grid')">تدوير الشبكة 90° وملء المساحة</button>
-          <template v-if="advanced">
+          <details><summary>نزف التصميم وهامش الأمان</summary>
             <label>نزف التصميم لكل جانب بالملم<select v-model.number="settings.bleed"><option v-for="v in [0,.5,1,1.5,2]" :value="v">{{v}}</option></select></label>
             <label>هامش الأمان داخل القص بالملم<input type="number" min="0" max="10" v-model.number="settings.safe"></label>
             <small>ارفع صورة تشمل النزف. الخط الداخلي للمعاينة فقط.</small>
-          </template>
+          </details>
           <small>يتغيّر مقاس كل الملصقات في البند. راجع تناسب التصميم قبل الاعتماد.</small>
         </fieldset>
         <div v-if="g && !busy && view==='piece'" class="qm-art">
@@ -806,7 +819,7 @@ export const QuoteMontage={
             <small v-if="notice&&view==='roll'" role="status">{{notice}}</small>
           </div>
           <template v-if="view==='roll'">
-            <label v-if="widths.length===2&&advanced">الفاصل من اليسار · {{num((machine.divider||.5)*p.roll/10)}} سم
+            <label v-if="widths.length===2">الفاصل من اليسار · {{num((machine.divider||.5)*p.roll/10)}} سم
               <input type="range" dir="ltr" min=".15" max=".85" step=".005" :value="machine.divider||.5" @input="machine.divider=+$event.target.value;schedule('divider')">
               <small>قالب موحّد يتسع للجانب الأضيق</small>
             </label>
@@ -827,7 +840,7 @@ export const QuoteMontage={
               <small v-if="pinned.length">{{pinned.length}} بلوك مخصّص · اختر صفًا للرجوع إليه</small>
               <button v-for="v in pinned" @click="index=v.row;chooseLane(v.lane)">صف {{v.row+1}} · بلوك {{v.lane+1}}</button>
             </section>
-            <details :open="!p.lanes"><summary>تعديل الكمية للّفّة كاملة</summary>
+            <details :open="!p.lanes"><summary>عدد القطع والبلوكات</summary>
             <div class="qm-pair" :key="revision">
               <label>قطع في البلوك<input type="number" min="1" :value="laneQty" @change="fitCount(+$event.target.value)"></label>
               <label>{{p.lanes?'صفوف اللفّة':'عدد البلوكات'}}<input type="number" min="1" :value="p.groups" @change="fitCount(+$event.target.value,true)"></label>
@@ -837,19 +850,19 @@ export const QuoteMontage={
           </template>
           <button v-if="compactGrid&&!locked" @click="tryCompact">جرّب فاصل 2 مم · {{compactGrid.cols}} عمود × {{compactGrid.rows}} صف · {{num(compactGrid.area)}} م²</button>
           <template v-if="view==='roll'">
-          <details v-if="advanced"><summary>خيارات التوزيع</summary>
+          <details><summary>خيارات التوزيع</summary>
           <div class="qm-presets">
             <button v-for="v in [{name:'بلوك قصير',limit:420,mode:'fixed',n:4},{name:'متوازن',limit:0,mode:'auto',n:3},{name:'توفير الخامة',limit:0,mode:'mixed',n:2}]" :aria-pressed="!machine.grid&&machine.limit===v.limit&&machine.mode===v.mode" @click="machine.grid=null;machine.limit=v.limit;machine.mode=v.mode;refresh()">
               <span class="qm-symbol"><i v-for="i in v.n"></i></span>{{v.name}}</button>
           </div>
           </details>
-          <details v-if="advanced&&choices.length" class="ns-advice"><summary>اقتراحات نسق · {{choices[0].mode}} الأقل تكلفة</summary>
+          <details v-if="choices.length" class="ns-advice"><summary>اقتراحات نسق · {{choices[0].mode}} الأقل تكلفة</summary>
             <p>مقارنة البدائل التي يكفيها المخزون</p>
             <button v-for="v in choices" type="button" @click="useChoice(v)">{{v.mode}} · {{money(v.cost)}} · {{duration(v.hours)}} · {{num(v.area)}} م²</button>
             <button v-if="choices.length>1" type="button" @click="consult" :disabled="thinking">استشارة النموذج · قد تطبّق رسوم</button><p>{{advice}}</p>
           </details>
           </template>
-          <details v-if="view==='block'" :open="advanced"><summary>الصفوف والأعمدة والفواصل</summary>
+          <details v-if="view==='block'"><summary>الصفوف والأعمدة والفواصل</summary>
             <small>تعديل القيم يطبّق شبكة منتظمة بدل التوزيع المختلط. حتى {{limits.cols}} عمود و{{limits.rows}} صف.</small>
             <div class="qm-grid">
               <label>أعمدة<input type="number" min="1" v-model.number="grid.cols" @input="schedule('grid')"></label>
@@ -865,7 +878,7 @@ export const QuoteMontage={
             <button @click="machine.grid=null;refresh()">توزيع تلقائي</button>
             <small>حتى 600 موضع. اختر متوازن للرجوع للتوزيع التلقائي.</small>
           </details>
-          <details v-if="view==='block'"><summary>ضبط طول البلوك</summary>
+          <details v-if="view==='block'"><summary>طول البلوك</summary>
           <button v-for="v in [['auto','تلقائي'],['fixed','قالب ثابت'],['mixed','أقل سحب']]" :aria-pressed="machine.mode===v[0]" @click="machine.mode=v[0];machine.grid=null;refresh()">{{v[1]}}</button>
           <small v-if="o?.limit">الحد الحالي {{o.limit/10}} سم مع الهوامش</small>
           <small v-if="o?.selected==='يدوي'">تغيير الخامة أو إعدادات التوزيع يعيد التخطيط التلقائي.</small>
@@ -952,7 +965,7 @@ export const QuoteMontage={
             <p>الخط المتقطع يبيّن محيط القص.</p>
           </div>
           <template v-if="view!=='piece'">
-          <div v-if="view==='block'">
+          <div v-if="view==='block'" class="qm-edit-bar">
           <div class="qm-tools">
             <button v-if="(p.lanes||gap===gapY)&&!pending&&!error" class="cl-btn" :aria-pressed="editMode" @click="editMode=!editMode;picked=-1">{{editMode?'إنهاء التحرير':'تحريك وتدوير'}}</button>
             <button v-if="p.lanes&&editMode" :aria-pressed="moveAll" @click="moveAll=!moveAll;picked=-1">{{moveAll?'العودة لسحب قطعة':'سحب المجموعة'}}</button>
@@ -969,12 +982,12 @@ export const QuoteMontage={
           <small v-if="p.lanes">اختر بلوكًا من الرسم واسحب الملصق داخله. اسحب عنوان البلوك فوق عنوان آخر لتبديل المحتوى.</small>
           <small v-else-if="editMode">اسحب القطعة أو اخترها للتدوير. التعديل يشمل {{g.count}} بلوك. افصل بلوكًا لتجربته وحده. اسحب مجموعات الشريط لتبديل ترتيبها.</small>
           </div>
-          <div v-if="spans.length>1" class="qm-strip" dir="ltr">
+          <div v-if="editMode&&spans.length>1" class="qm-strip" dir="ltr">
             <button v-for="(s,k) in spans" :draggable="editMode&&!p.lanes" @dragstart="shift=k" @dragover.prevent @drop.prevent="editMode && !p.lanes && moveRun(shift,k)" :style="{flexGrow:s.g.count*s.g.pitch,'--step':(100/s.g.count)+'%'}" :aria-pressed="index>=s.start && index<s.end" @click="pickBlock($event,s)" :title="'البلوكات '+(s.start+1)+' – '+s.end">
-              {{s.start+1}}<span v-if="s.end>s.start"> – {{s.end}}</span>
+              {{s.start+1}}<span v-if="s.end>s.start+1"> – {{s.end}}</span>
             </button>
           </div>
-          <label class="qm-slide">{{p.lanes?"اختيار الصف":"اختيار البلوك"}}<input type="range" dir="ltr" min="0" :max="p.groups-1" v-model.number="index" :disabled="busy||pending" @input="picked=-1;drag=null;notice=''"> <bdi>{{index+1}} / {{p.groups}}</bdi></label>
+          <label v-if="p.groups>1" class="qm-slide">{{p.lanes?"اختيار الصف":"اختيار البلوك"}}<input type="range" dir="ltr" min="0" :max="p.groups-1" v-model.number="index" :disabled="busy||pending" @input="picked=-1;drag=null;notice=''"> <bdi>{{index+1}} / {{p.groups}}</bdi></label>
           <template v-if="view==='block'||view==='marks'">
           <header>
             <h2>{{p.lanes?"الصف":"البلوك"}} {{index+1}} · {{used}} قطعة</h2>
@@ -991,7 +1004,7 @@ export const QuoteMontage={
               <small>{{num(w/10)}} × {{num(g.pitch/10)}} سم {{g.edited?.includes(i)?' · مخصّص':''}}</small>
             </button>
           </div>
-          <p>عرض اللفة {{num(p.roll/10)}} سم × الطول {{num(g.pitch/10)}} سم مع الهوامش · {{g.count}} تكرار لهذا القالب</p>
+          <p>عرض اللفة {{num(p.roll/10)}} سم × الطول {{num(g.pitch/10)}} سم مع الهوامش<span v-if="g.count>1"> · يتكرر {{g.count}} مرة</span></p>
           <div class="qm-view" dir="ltr">
             <svg :viewBox="'0 0 '+p.roll+' '+g.pitch" :style="{width:(zoom*100)+'%'}" role="img" aria-label="مواضع الملصقات وعلامات التسجيل">
               <rect :width="p.roll" :height="g.pitch" fill="white"/><line v-for="cutX in breaks" :x1="cutX" :x2="cutX" y1="0" :y2="g.pitch" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4"/>
@@ -1022,12 +1035,12 @@ export const QuoteMontage={
           </div>
           <small v-if="editMode && !cells.length && used && (!p.lanes||laneCounts[lane])">تحرير القطع متاح حتى 600 قطعة في القالب.</small>
           <p class="qm-note" v-if="notice&&!p.lanes" role="status">{{notice}}</p>
-          <div v-if="advanced&&!g.manual" class="qm-legend"><span v-for="b in blocks" :style="{borderColor:b.w>b.h?'#126599':'#0f806d'}">{{b.cols}} عمود × {{b.rows}} صف · <bdi>{{b.w}} × {{b.h}}</bdi> مم</span></div>
+          <details v-if="!g.manual"><summary>توزيع القطع داخل البلوك</summary><div class="qm-legend"><span v-for="b in blocks" :style="{borderColor:b.w>b.h?'#126599':'#0f806d'}">{{b.cols}} عمود × {{b.rows}} صف · <bdi>{{b.w}} × {{b.h}}</bdi> مم</span></div></details>
           <p v-if="o.limit&&!settings.hidden">الزوايا السوداء علامات تجريبية. اختبر بلوكًا واحدًا قبل تكرار الطباعة.</p>
           </template>
           <BlockExport :selected="view==='block'&&p.lanes&&laneCounts[lane]?lane+1:0" :design="file" v-if="o.limit&&!pending&&!error&&!artError" :key="(p.lanes||1)+o.token+'-'+index+'-'+used" :plan="outputPlan" :group="g" :qty="used" :index="index"/>
           </template>
-          <details v-if="advanced&&!pending"><summary>مقارنة التوزيعات والوقت</summary>
+          <details v-if="!pending"><summary>مقارنة التوزيعات والوقت</summary>
           <div class="qc-compare">
                           <table><caption>مقارنة قبل التفاوض · المظلّل هو المختار</caption>
                             <thead><tr><th>التوزيع</th><th>أطول بلوك مم</th><th>البلوكات</th><th>تبديلات</th><th>الوقت</th><th>سحب م²</th><th>خارج القطع م²</th><th>التكلفة دج</th><th>البيع دج</th></tr></thead>
@@ -1038,7 +1051,7 @@ export const QuoteMontage={
                           </table>
                         </div>
 </details>
-          <details v-if="advanced&&!pending" class="qc-option"><summary>تفاصيل التكلفة والهدر</summary>
+          <details v-if="!pending" class="qc-option"><summary>تفاصيل التكلفة والهدر</summary>
             <div>تقييم الخامة {{num(o.rate)}} دج/م² · الفاصل {{gap}} × {{gapY}} مم · هامش الجانب {{mx}} مم والطرف {{my}} مم</div>
             <template v-for="p in [o.plan]">
           <div>المجموع {{p.slots}} موضع · {{p.slots===row.qty?'كل المواضع مستخدمة':'اترك '+(p.slots-row.qty)+' فارغًا في آخر مجموعة'}}</div>

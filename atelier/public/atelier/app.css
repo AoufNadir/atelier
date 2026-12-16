@@ -7606,3 +7606,40 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
  main .btn-row>.cl-btn,.od-new-actions .od-chat-btn,.table-toolbar .cl-btn{white-space:normal;max-width:100%;overflow-wrap:anywhere}
  main .btn-row>*,.table-toolbar>*{min-width:0;max-width:100%}
 }
+
+/* Sheet setup and roll workspace */
+.pf-start .pf-desk{border-radius:16px;overflow:clip;box-shadow:0 6px 22px #153e5909;margin-block:18px}
+.pf-start .pf-proof{align-self:start;position:sticky;top:12px;border:0;border-radius:12px;margin:16px;background:#f0f6fa;gap:8px}
+.pf-start .pf-paper{width:min(100%,285px);border-radius:10px;background-color:white}
+.pf-start .pf-proof strong{font-size:1.15rem;color:#075d66}
+.pf-start .pf-fields{gap:14px;align-items:center}
+.pf-start .pf-fields>.cl-fgroup{flex:1 1 65%;display:grid;gap:6px}
+.pf-start .pf-fields .cl-fgroup .input{width:100%;min-width:0}
+.pf-start .pf-fields>small{flex-basis:100%;color:#506879}
+.pf-start .pf-line{display:grid;grid-template-columns:108px minmax(0,1fr);align-items:center;gap:12px;padding:0}
+.pf-start .pf-line strong{min-width:0}
+.pf-start .pf-switch{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#eff4f8;border:0;padding:4px;border-radius:10px;gap:4px}
+.pf-start .pf-switch button{border:none;border-radius:7px;background:transparent;padding:8px 4px;line-height:1.45;min-width:0}
+.pf-start .pf-switch button[aria-pressed=true]{background:white;color:#06685b;box-shadow:0 1px 4px #17364b24,inset 0 0 0 1px #8ac9bb}
+.pf-start .pf-size-warning{grid-column:1/-1;padding:10px;background:#fff4de;color:#84440a;border-radius:8px}
+.qm>header{gap:12px;padding-block:8px}
+.qm>header .qm-actions button{flex:none;white-space:nowrap;min-width:68px}
+.qm>.qm-tabs{max-width:740px;background:#e6edf2;padding:5px;border-radius:12px;margin:8px auto 16px}
+.qm>.qm-tabs button{background:transparent;border:0;border-radius:8px;white-space:nowrap;min-height:40px}
+.qm>.qm-tabs button[aria-pressed=true]{background:white;color:#056455;border:0;box-shadow:0 1px 5px #183e5624}
+.qm aside .qm-total{display:grid;grid-template-columns:1fr auto;align-items:center;text-align:start;gap:6px 10px;border:0;border-radius:10px}
+.qm .qm-total strong{font-size:1.4rem;white-space:nowrap}
+.qm .qm-total>:nth-child(n+3){grid-column:1/-1}
+.qm aside fieldset{margin:10px 0;padding:6px 0}
+.qm aside details{padding:12px 0}
+.qm aside summary{font-weight:600;cursor:pointer}
+.qm .qm-slide{background:#f3f7fa;padding:10px 14px;border-radius:9px;margin-block:8px 14px}
+.qm .qm-tools{margin:0 0 10px;align-items:center}
+.qm-stage>header{margin-block:12px}
+.qm-stage .qm-legend{font-size:.9rem}
+@media(max-width:860px){
+ .pf-start .pf-line{grid-template-columns:1fr;gap:5px}
+ .pf-start .pf-proof{position:static;margin:10px}
+ .pf-start .pf-switch{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .qm>.qm-tabs button{flex:1 1 38%;max-width:none}
+}
