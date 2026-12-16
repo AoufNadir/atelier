@@ -224,3 +224,5 @@
 #root .ns-mark .ns-corner{margin-top:8px}
 .ns-space+.ns-space>bdi{font-size:13px;color:#365974}
 .ns-space .ns-label strong{white-space:nowrap}
+
+.ns-physical{font-size:12px;color:#125c54;background:#e0f2ed;padding:3px 8px;border-radius:5px}

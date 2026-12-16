@@ -30,7 +30,7 @@ function corner(v,inset,offset,length,left=inset,top=inset,stroke=1){
     e('text',{x:b+5,y:Math.max(11,m+4),fill:'#a63900',fontSize:11,direction:'ltr',children:+(inset-offset-length).toFixed(2)+' mm'})
   ]});
 }
-export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,total){
+export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,total,setSticker){
   const {jsx:el,jsxs:group}=v;
   const count=c.columns||1, gap=c.acrossGap||0;
   const space=c.widthMode==="custom"?c.widthMm:width-gap*(count-1);
@@ -87,7 +87,7 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
       el('select',{value:count,onChange:e=>select(+e.target.value),
         children:Array.from({length:20},(_,i)=>el('option',{value:i+1,children:i+1},i))})]}),
       dim('طول البلوك','lengthMm',50)),
-    el('small',{children:'العدد يحدّد التقسيم عبر العرض. الطول في اتجاه السحب ويشمل الهوامش.'}),
+    el('small',{children:'العدد عبر عرض اللفّة. الطول باتجاه السحب ويشمل الهوامش.'}),
     plan.error?el('small',{role:'alert',children:plan.error}):group('div',{className:'ns-diagram',role:'status',children:[
       el('div',{className:'ns-lanes',dir:'ltr',children:plan.sizes.map((w,i)=>el('span',{style:{flexGrow:w},
         children:count<6?widths[i]:''},i))}),
@@ -98,9 +98,10 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
       !!blocks?.length&&el('b',{role:'status',children:outputText(stickers,total)}),
       el('small',{children:c.fillLast?'نستعمل ما يتّسع له الصف دون زيادة السحب. أزل التحديد لطباعة المطلوب فقط.':'نطبع الكمية المطلوبة فقط، وقد يبقى جزء من الصف فارغًا.'})
     ]}),
+    stickers.length===1&&el(Input,{label:'فاصل الملصقات (مم)',unitSuffix:'mm',min:0,value:stickers[0].intraGapMm??0,onChange:x=>setSticker(stickers[0].id,{intraGapMm:x,bleedLayoutMode:x>0?'perPiece':stickers[0].bleedLayoutMode})}),
     (count>1||!c.independentFeeds)&&pair(count>1&&dim('فاصل أفقي ↔','acrossGap'),
        !c.independentFeeds&&dim('فاصل طولي ↕','gapMm')),
-    el('small',{children:c.independentFeeds?'يبدأ كل صف بسحب جديد. تُستخدم هوامش الماكينة.':'الأفقي بين بلوكين، والطولي بين صفّين. لتباعد الملصقات افتح «التصاميم».'}),
+    el('small',{children:c.independentFeeds?'يبدأ كل صف بسحب جديد. تُستخدم هوامش الماكينة.':rows===1?'صف واحد فقط. يظهر تأثير الفاصل الطولي عند وجود صف ثانٍ.':'الأفقي بين بلوكين في الصف نفسه. الطولي بين صفّين.'}),
     count>1&&el('small',{className:'ns-reserve',children:'بين الملصقات في بلوكين متجاورين '+ +(gap+2*inset).toFixed(2)+' مم على الأقل. منها '+gap+' مم للفاصل و'+inset+' مم لكل هامش.'}),
     section('تقسيم العرض وسحب اللفّة',[
       count>1&&el('small',{children:'اسحب نحو اليمين لتوسيع البلوك الأيسر وتضييق الأيمن. يبقى الفراغ بينهما ثابتًا.'}),
@@ -208,19 +209,20 @@ export function BlockView({v,P,blocks,pieces,chosen,choose,unit,marks,state,mach
     group('div',{className:'ns-sheet-info',children:[
       el('b',{children:items.length+' قطعة في البلوك'}),
       el('span',{className:'ns-dimension',children:'العرض '+fmt(b.w)+' · الطول '+fmt(b.h)+' '+({mm:'مم',cm:'سم',m:'م'}[unit]||unit)}),
+      state.stickers.length===1&&items[0]&&el('span',{className:'ns-physical',children:'القطعة '+items[0].w+' × '+items[0].h+' مم · الفاصل '+ +(state.stickers[0].intraGapMm||0).toFixed(3)+' مم'}),
       el('span',{className:'ns-key',children:'هامش القص'}),
       el('span',{className:'ns-key ns-free',children:'فراغ'})]}),
-    el('div',{...events,children:group('svg',{viewBox:'0 0 '+b.w+' '+b.h,children:[
+    el('div',{...events,title:scale>1?'اسحب للتنقّل واضغط على النسبة للعودة':'انقر مرتين لتكبير أي جزء',children:group('svg',{viewBox:'0 0 '+b.w+' '+b.h,children:[
       el('rect',{width:b.w,height:b.h,fill:'#fff5e4'}),
       el('rect',{x:inset,y:inset,width:b.w-2*inset,height:b.h-2*inset,fill:'white',stroke:'#d08932',strokeDasharray:'2 2',strokeWidth:.4}),
-      el('path',{className:'ns-single-pieces',fill:'#d3eeea',stroke:'#186861',strokeWidth:.5,
+      el('path',{className:'ns-single-pieces',fill:'#d3eeea',stroke:'#186861',strokeWidth:.35,
         d:layoutPath(b,items)}),
       marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(b,m,l)})
     ]})}),
     group('div',{className:'ns-panel',children:[
       group('div',{className:'ns-bottom-line',role:'status',children:[
         el('b',{children:computing?'جارٍ التحديث…':outputText(state.stickers,pieces.length)}),
-        el('span',{children:scale>1?'اسحب للتنقّل واضغط على النسبة للعودة':edited?'توزيع يدوي':'انقر مرتين لتكبير أي جزء'})
+        el('span',{children:edited?'توزيع يدوي':blocks.length+' بلوك · '+ +((blocks.at(-1).y+blocks.at(-1).h+state.margins.bottom)/1000).toFixed(3)+' م سحب'})
       ]}),
       group('div',{className:'ns-inblock',children:[
       group('div',{className:'ns-space',children:[
@@ -337,7 +339,7 @@ export function RollRows({v,P,state,blocks,pieces,choose,row,go,width,height,mar
       e('title',{children:'افتح '+label}),
       e('rect',{width:b.w,height:b.h,fill:'#fff3dc'}),
       e('rect',{x:inset,y:inset,width:b.innerW,height:b.innerH,fill:'#fff'}),
-      e('path',{d:layoutPath(b,items),fill:'#c8ece5',stroke:'#267b71',strokeWidth:.85}),
+      e('path',{d:layoutPath(b,items),fill:'#c8ece5',stroke:'#267b71',strokeWidth:.55}),
       marks&&e('path',{d:outline(b,m,l),stroke:'#162539',strokeWidth:b.stroke||1,fill:'none'}),
       e('rect',{className:'ns-frame',width:b.w,height:b.h,fill:'transparent',stroke:'#8a9fa9',strokeWidth:1,vectorEffect:'non-scaling-stroke'}),
       b.w*px>52&&b.h*px>34&&g('g',{transform:'translate('+b.w/2+' '+b.h/2+') scale('+(1/px)+')',children:[
@@ -455,7 +457,7 @@ const explanations=[
   ['كيف أقلّل الفراغ؟',[
     ['الفاصل الأفقي ↔','بين بلوكين في الصف نفسه. لا يشمل هامش القص داخل كل بلوك.'],
     ['الفاصل الطولي ↕','بين نهاية صف وبداية الصف التالي عند الطباعة دفعة واحدة.'],
-    ['تباعد الملصقات','داخل قسم التصاميم، غيّر تباعد القطع. احتفظ بمساحة كافية للقص واللون الممتد خارج حدود الملصق.'],
+    ['تباعد الملصقات','استخدم فاصل الملصقات داخل توزيع البلوكات، أو تحت كل تصميم عند وجود أكثر من تصميم. احتفظ بمساحة كافية للقص واللون الممتد خارج حدود الملصق.'],
     ['هامش كل جانب','المنطقة الرملية المحجوزة للعلامات. لتقليلها افتح علامات القص وقلّل الفاصل أو بُعد العلامة عن الحافة. لا تزيد الكمية إلا إذا اتّسع صف أو عمود آخر.'],
     ['الفراغ الأبيض','ما بقي بعد التوزيع. يتوزّع حول الملصقات تلقائيًا، مع مراعاة امتداد الطباعة خارج حوافها.']
   ]],
