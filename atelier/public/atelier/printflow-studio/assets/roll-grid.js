@@ -97,25 +97,30 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
     stickers.length===1&&sketch(v,"piece",stickers[0]),
     (count>1||!c.independentFeeds)&&pair(count>1&&dim('فاصل أفقي ↔','acrossGap'),
        !c.independentFeeds&&dim('فاصل طولي ↕','gapMm')),
-    el('small',{children:c.independentFeeds?'يبدأ كل صف بسحب جديد. تُستخدم هوامش الماكينة.':rows===1?'صف واحد فقط. يظهر تأثير الفاصل الطولي عند وجود صف ثانٍ.':'الأفقي بين بلوكين في الصف نفسه. الطولي بين صفّين.'}),
+    el('small',{children:c.independentFeeds?'يبدأ كل صف بسحب جديد. تُستخدم هوامش الماكينة.':rows===1?'صف واحد فقط. يظهر تأثير الفاصل الطولي عند وجود صف ثانٍ.':count>1?'الأفقي بين بلوكين متجاورين. الطولي بين صفّين.':'الفاصل الطولي يترك فراغًا بين صفّين متتاليين.'}),
     section('تقسيم العرض وسحب اللفّة',[
       count>1&&el('small',{children:'اسحب نحو اليمين لتوسيع البلوك الأيسر وتضييق الأيمن. يبقى الفراغ بينهما ثابتًا.'}),
       ...edges.map((x,i)=>line(i,x)),
       !!c.edges?.length&&button('تقسيم بالتساوي',()=>select(count)),
-      el(Input,{label:'فراغ إضافي على كل جانب (مم)',unitSuffix:'mm',value:side,min:0,
+      el(Input,{label:'فراغ إضافي يمين اللفّة ويسارها (مم)',unitSuffix:'mm',value:side,min:0,
         max:Math.max(0,Math.floor((available-count*(2*inset+1))/2)),onChange:x=>perSide(Math.max(0,x))}),
-      group('div',{className:'ns-rail',children:[
+      el('small',{children:'اتركه صفرًا لاستعمال العرض المتاح كله. غيّره فقط إذا احتجت حافتين فارغتين بعد هوامش الطابعة.'}),
+      group('div',{className:'ns-rail',role:'status',children:[
         el('span',{style:{width:100*side/width+'%'}}),
-        el('b',{children: +(width-2*side).toFixed(2)+' مم للبلوكات والفواصل'}),
+        el('b',{children:'عرض العمل '+fmt(width-2*side)+' '+unit}),
         el('span',{style:{width:100*side/width+'%'}})]}),
-      el('small',{children:side?'يمين '+side+' مم ويسار '+side+' مم بعد هوامش الطابعة. اكتب صفرًا لاستعمال العرض المتاح.':'العرض كامل. اكتب 10 لترك 10 مم يمينًا و10 مم يسارًا.'}),
-      el('b',{children:'كيف ستطبع الصفوف؟'}),
-      group('div',{className:'ns-pair',children:[
-        button('دفعة واحدة',()=>update({independentFeeds:false}),!feed),
-        button('كل صف منفصل',()=>update({independentFeeds:true}),feed)]}),
-      el('small',{children:rows===1?'صف واحد فقط. النتيجة نفسها في الحالتين.':
-        (feed?'سحب مستقل لكل صف. بين الصفوف '+feedGap+' مم من هوامش الطابعة.':'سحب واحد. بين الصفوف '+c.gapMm+' مم.')+
-        (rows>1?' عند الفصل '+rows+' سحبات'+(difference?'، والطول '+(difference>0?'يزيد ':'ينقص ')+Math.abs(difference)+' مم مقارنة بدفعة واحدة.':' بنفس الطول لأن الفاصل يساوي الهوامش.'):'')})
+      el('small',{children:side?'حافة يمنى '+fmt(side)+' '+unit+' · حافة يسرى '+fmt(side)+' '+unit+' · المحجوز إجمالًا '+fmt(2*side)+' '+unit:'مثال عند إدخال '+fmt(10)+' '+unit+' ينقص العرض بمقدار '+fmt(20)+' '+unit+' إجمالًا.'}),
+      el('b',{children:'طباعة صفوف البلوكات'}),
+      rows<2&&!feed?el('small',{children:'تظهر خيارات فصل الصفوف عند وجود أكثر من صف.'}):group('div',{className:'ns-feeds',children:[
+        ...[false,true].map(separate=>el('button',{type:'button','aria-pressed':feed===separate,
+          onClick:()=>update({independentFeeds:separate}),children:[
+            group('span',{className:separate?'ns-strips split':'ns-strips','aria-hidden':true,children:[1,2,3].map(n=>el('i',{},n))}),
+            el('strong',{children:separate?'كل صف منفصل':'دفعة واحدة'}),
+            el('span',{children:separate?'عدد السحبات '+rows:'سحب واحد متواصل'})
+          ]},String(separate))),
+        el('small',{role:'status',children:feed?'يبدأ كل صف بهامش الطابعة وينتهي به. المسافة بين صفّين '+fmt(feedGap)+' '+unit+'.':'تطبع كل الصفوف معًا. غيّر الفاصل الطولي لضبط المسافة بينها ('+fmt(c.gapMm)+' '+unit+').'}),
+        rows>1&&el('small',{children:difference?'فصل الصفوف '+(difference>0?'يزيد استهلاك اللفّة بمقدار ':'يوفّر ')+fmt(Math.abs(difference))+' '+unit+'.':'الطول نفسه في الحالتين لأن الفاصل يساوي مجموع الهامشين. اختر دفعة واحدة ما لم تحتج إلى فصل الصفوف.'})
+      ]})
     ]),
     group('details',{id:'ns-registration',name:'ns-roll-settings',children:[
       el('summary',{children:'علامات القص'}),

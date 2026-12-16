@@ -263,3 +263,12 @@
 .ns-grip{touch-action:none;user-select:none}
 .ns-grip:hover circle:nth-of-type(2),.ns-grip:focus-visible circle:nth-of-type(2){fill:#a74c0b;stroke-width:2}
 .ns-grip path{pointer-events:none}
+
+.nasaq-grid .ns-feeds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.nasaq-grid .ns-feeds small{grid-column:1/-1}
+#root .ns-feeds button{display:grid;justify-items:center;gap:4px;padding:10px 4px;height:auto;white-space:normal;border:1px solid #b9ccdc;border-radius:9px;background:white;color:#24455f;font-size:14px;line-height:1.55}
+#root .ns-feeds button[aria-pressed=true]{border-color:#087760;background:#e5f6f1;color:#065746;box-shadow:inset 0 0 0 1px #087760}
+.ns-strips{display:grid;width:50px;height:36px;gap:1px;padding:3px;border:1px solid currentColor}
+.ns-strips.split{gap:5px;border-color:transparent}
+.ns-strips i{background:currentColor;opacity:.78}
+.ns-rail span{flex-shrink:0}
