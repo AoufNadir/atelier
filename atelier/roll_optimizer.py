@@ -7,6 +7,7 @@ U = 10000
 G = 3*U
 
 
+@lru_cache(maxsize=24)
 def layouts(width,height,roll):
 	w,h,r = (int(D(str(v))*U) for v in (width,height,roll))
 	W,H = r-80*U+G,580*U+G
@@ -52,6 +53,9 @@ def layouts(width,height,roll):
 			def points(limit):
 				return sorted({i*a+j*b for i in range(limit//a+1) for j in range((limit-i*a)//b+1)})
 			xs,ys=points(W),points(H)
+			def cuts(axis):
+				return {v:[(k,axis[bisect_right(axis,v-k)-1]) for k in axis[1:] if 2*k<=v] for v in axis}
+			xc,yc=cuts(xs),cuts(ys)
 
 			@lru_cache(None)
 			def solve(x,y):
@@ -62,11 +66,8 @@ def layouts(width,height,roll):
 						best,tree=n,block(x//dx,y//dy,rot)
 				if best==0 or best==x*y//(a*b):
 					return best,tree
-				for horizontal,axis,length in ((False,xs,x),(True,ys,y)):
-					for k in axis[1:]:
-						if k*2>length:
-							break
-						other=axis[bisect_right(axis,length-k)-1]
+				for horizontal,parts in ((False,xc[x]),(True,yc[y])):
+					for k,other in parts:
 						l,lt=solve(x,k) if horizontal else solve(k,y)
 						if l+other*(x if horizontal else y)//(a*b)<=best:
 							continue
@@ -196,7 +197,7 @@ def alternatives(qty,width,height,roll):
 
 
 @lru_cache(maxsize=64)
-def registered(qty,width,height,roll,limit):
+def registered(qty,width,height,roll,limit,repeat_only=False):
 	"""The limit includes both 40 mm registration margins. Never lengthen it to fit."""
 	pools=layouts(width,height,roll)
 	limited={name:{k:v for k,v in pool.items() if k<=limit*U} for name,pool in pools.items()}
@@ -217,7 +218,8 @@ def registered(qty,width,height,roll,limit):
 		_,_,count,opt=min((v for v in candidates if v[0]*100<=minimum*101),
 			key=lambda v:(v[1]!=0,len(v[3][2]),v[0],v[1]))
 		result.append((label,describe([(opt,count)],qty,width,height,roll)))
-	result.append(("مختلط",describe(combine(opts,qty),qty,width,height,roll)))
+	if not repeat_only:
+		result.append(("مختلط",describe(combine(opts,qty),qty,width,height,roll)))
 	return tuple(result)
 
 
@@ -236,7 +238,7 @@ def camera_options(qty,width,height,roll,limit):
 	if not result:
 		return []
 	if limit>420:
-		result.extend(("قصير · 420",adjust(p)) for name,p in registered(qty,width,height,usable,420) if name=="قالب واحد")
+		result.extend(("قصير · 420",adjust(p)) for name,p in registered(qty,width,height,usable,420,True) if name=="قالب واحد")
 	if limit<660:
 		legacy=alternatives(qty,width,height,usable)
 		if legacy:
@@ -300,15 +302,38 @@ def grid_plan(qty,width,height,roll,limit,grid,cut):
 		return None
 	w,h=(height,width) if grid.get("rotate") else (width,height)
 	across=round(cols*w+(cols-1)*gap,5)
-	along=round(rows*h+(rows-1)*gap,5)
+	gy=grid.get("gapY",gap)
+	if type(gy) not in (int,float) or not 1<=gy<=20:
+		return None
+	along=round(rows*h+(rows-1)*gy,5)
 	if across>roll-80 or (cut and across>1200) or along+80>limit:
 		return None
-	cap=rows*cols
+	cap=grid.get("capacity",rows*cols)
+	if type(cap)!=int or not 1<=cap<=rows*cols:
+		return None
+	requested=grid.get("feeds")
+	if requested is not None:
+		if type(requested)!=int or not 1<=requested<=qty or (qty+requested-1)//requested!=cap:
+			return None
+		base,extra=divmod(qty,requested)
+		patterns=[]
+		for size,repeats in ((base+1,extra),(base,requested-extra)):
+			if repeats:
+				sub=grid_plan(size,width,height,roll,limit,dict(grid,feeds=None,capacity=size),cut)
+				patterns.append(dict(sub["patterns"][0],count=repeats))
+		length=D(str(along+80))*requested/1000
+		return dict(groups=requested,slots=qty,length=length,roll=roll,area=length*D(str(roll))/1000,
+			cut_m=2*(D(str(width))+D(str(height)))*qty/1000,patterns=patterns,gap=gap,gapY=gy)
 	n=(qty+cap-1)//cap
 	side=(roll-across)/2
 	pitch=round(along+80,5)
 	length=D(str(pitch))*n/1000
-	block=dict(w=w,h=h,cols=cols,rows=rows,x=side,y=40,across=across,along=along)
-	pattern=dict(mode="شبكة مخصصة",size=cap,count=n,blocks=[block],pitch=pitch,side=side,gap=gap)
+	full,tail=divmod(cap,cols)
+	blocks=[]
+	if full:
+		blocks.append(dict(w=w,h=h,cols=cols,rows=full,x=side,y=40,across=across,along=full*(h+gy)-gy))
+	if tail:
+		blocks.append(dict(w=w,h=h,cols=tail,rows=1,x=side,y=40+full*(h+gy),across=tail*(w+gap)-gap,along=h))
+	pattern=dict(mode="شبكة مخصصة",size=cap,count=n,blocks=blocks,pitch=pitch,side=side,gap=gap,gapY=gy)
 	return dict(groups=n,slots=n*cap,length=length,roll=roll,area=length*D(str(roll))/1000,
-		cut_m=2*(D(str(width))+D(str(height)))*qty/1000,patterns=[pattern],gap=gap)
+		cut_m=2*(D(str(width))+D(str(height)))*qty/1000,patterns=[pattern],gap=gap,gapY=gy)

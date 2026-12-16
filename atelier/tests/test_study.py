@@ -545,3 +545,48 @@ class TestStudy(unittest.TestCase):
 		self.assertGreaterEqual(right["x"],570)
 		self.assertLess(full["slots"]-17999,140)
 		self.assertIsNone(grid_plan(18000,39,48,1060,480,dict(g,cols=23,rows=9),True))
+
+	def test_roll_sizes_and_stock(self):
+		from atelier.quote_chat import material_options
+		for width in (1060,1270):
+			mat=dict(item_name="Autocollant",item_code="test",stock_uom="م²",available=width*.05,rate=198.113142857,cfg=dict(width=width/1000))
+			for w,h,n in [(10,10,18000),(20,30,18000),(39,48,18000),(50,50,5000),(80,120,3000),
+				(150,200,1000),(300,400,250),(500,1100,50),(600,900,50)]:
+				with self.subTest(width=width,piece=(w,h)):
+					o=material_options([mat],n,w,h,True,14,D("26.4"),20,D(40),0)[0]
+					if w==600 or w==500 and width==1060:
+						self.assertNotIn("plan",o)
+						continue
+					p=o["plan"]
+					self.assertAlmostEqual(p["area"],width*p["length"]/1000)
+					self.assertGreaterEqual(o["sale"]*.6+.001,o["cost"])
+					self.assertEqual(p["slots"],sum(g["count"]*g["size"] for g in p["patterns"]))
+					self.assertTrue(0<=p["slots"]-n<p["patterns"][-1]["size"])
+					for g in p["patterns"]:
+						self.assertLessEqual(g["pitch"],o["limit"])
+						for b in g["blocks"]:
+							self.assertGreaterEqual(min(b["x"],b["y"],width-b["x"]-b["across"],g["pitch"]-b["y"]-b["along"]),39.999)
+
+	def test_three_lanes_and_exact_repeats(self):
+		from atelier.quote_chat import material_options
+		mat=dict(item_name="Autocollant",item_code="test",stock_uom="م²",available=100,rate=198,cfg=dict(width=1.27))
+		for lanes in [2,3]:
+			n=(18000+lanes-1)//lanes
+			grid=dict(index=0,cols=8,rows=7,gap=2,gapY=3,capacity=(n+169)//170,feeds=170)
+			o=material_options([mat],18000,39,48,True,14,D("26.4"),20,D(40),0,dict(grid=grid,split=0,lanes=lanes,divider=.42))[0]
+			p=o["plan"]
+			self.assertEqual((p["groups"],p["slots"]),(170,18000))
+			self.assertAlmostEqual(sum(p["widths"]),1270)
+			for g in p["patterns"]:
+				self.assertEqual(g["gapY"],3)
+				self.assertEqual(g["size"],sum(b["rows"]*b["cols"] for b in g["blocks"]))
+				for b in g["blocks"]:
+					self.assertTrue(any(b["x"]>=sum(p["widths"][:i])+39.999 and b["x"]+b["across"]<=sum(p["widths"][:i+1])-39.999 for i in range(lanes)))
+
+	def test_custom_grid_skips_optimizer(self):
+		from unittest.mock import patch
+		from atelier.quote_chat import material_options
+		mat=dict(item_name="Autocollant",item_code="test",stock_uom="م²",available=52.5,rate=198,cfg=dict(width=1.06))
+		with patch("atelier.quote_chat.camera_options",side_effect=AssertionError):
+			r=material_options([mat],18000,39,48,True,14,D("26.4"),20,D(40),0,dict(grid=dict(index=0,cols=23,rows=7,gap=3)))[0]
+			self.assertAlmostEqual(r["area"],51.52448)

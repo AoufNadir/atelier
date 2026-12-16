@@ -8,7 +8,7 @@ function positions(plan,group,qty){
   for(const b of group.blocks){
     for(let j=0;j<b.rows;j++)for(let i=0;i<b.cols;i++){
       if(cells.length===limit)return cells;
-      const x=b.x+i*(b.w+(group.gap||3)),y=b.y+j*(b.h+(group.gap||3));
+      const x=b.x+i*(b.w+(group.gap||3)),y=b.y+j*(b.h+(group.gapY||group.gap||3));
       if(Math.min(x,y,plan.roll-x-b.w,group.pitch-y-b.h)<39.999 || Math.min(b.w,b.h)<5)
         throw Error("مساحة العلامات أو المقاس غير مناسب لهذه التجربة.");
       cells.push({x,y,w:b.w,h:b.h});
@@ -18,11 +18,19 @@ function positions(plan,group,qty){
   return cells;
 }
 
-export function marks(W,H,lanes=1){
-  if(lanes===2)return [...marks(W/2,H),...marks(W/2,H).map(poly=>poly.map(([x,y])=>[x+W/2,y]))];
-  // Inset 10 mm from each page edge. Outer L span 20 mm, arm width 1 mm.
-  return [[10,10,1,1],[W-10,10,-1,1],[10,H-10,1,-1],[W-10,H-10,-1,-1]].map(([x,y,s,t])=>
-    [[0,0],[20,0],[20,1],[1,1],[1,20],[0,20]].map(([a,b])=>[x+s*a,y+t*b]));
+export function marks(W,H,lanes=1,config={},widths){
+  if(config.hidden)return [];
+  const segments=widths||Array(lanes).fill(W/lanes);
+  const size=config.size===9?9:20;
+  const t=Math.min(2,Math.max(.5,Number(config.stroke)||1));
+  const inset=k=>Math.min(38-size,Math.max(5,Number(config[k])||10));
+  let offset=0;
+  return segments.flatMap(w=>{
+    const a=offset+inset("left"),b=offset+w-inset("right"),c=inset("top"),d=H-inset("bottom");
+    offset+=w;
+    return [[a,c,1,1],[b,c,-1,1],[a,d,1,-1],[b,d,-1,-1]].map(([x,y,s,u])=>
+      [[0,0],[size,0],[size,t],[t,t],[t,size],[0,size]].map(([i,j])=>[x+s*i,y+u*j]));
+  });
 }
 
 async function artwork(file,c){
@@ -32,7 +40,7 @@ async function artwork(file,c){
   try{
     const ratio=img.width/img.height;
     if(Math.min(Math.abs(ratio*c.h/c.w-1),Math.abs(ratio*c.w/c.h-1))>.005)
-      throw Error("نسبة أبعاد الصورة لا تطابق القطعة. ارفع التصميم بالمقاس النهائي دون هوامش.");
+      throw Error("نسبة أبعاد الصورة لا تطابق القطعة. ارفع التصميم بمقاس الطباعة مع النزف المحدد.");
     if(img.width*img.height>32000000)throw Error("الصورة كبيرة جدًا. صغّرها إلى 32 ميغابكسل.");
     const canvas=document.createElement("canvas");
     canvas.width=img.width;canvas.height=img.height;
@@ -44,19 +52,20 @@ async function artwork(file,c){
   }finally{img.close();}
 }
 
-function pdf(W,H,cells,image,mode,lanes){
+function pdf(W,H,cells,image,mode,plan){
   const scale=72/25.4;
   const content=[num(scale)+" 0 0 -"+num(scale)+" 0 "+num(H*scale)+" cm"];
   const rect=(x,y,w,h)=>[x,y,w,h].map(num).join(" ")+" re";
   if(mode==="print"){
     content.push("0 0 0 1 k");
-    for(const pts of marks(W,H,lanes))content.push(pts.map(([x,y],i)=>x+" "+y+(i?" l":" m")).join(" ")+" h f");
+    for(const pts of marks(W,H,plan.lanes,plan.registration,plan.widths))content.push(pts.map(([x,y],i)=>x+" "+y+(i?" l":" m")).join(" ")+" h f");
   }
   if(mode!=="cut"){
     for(const {x,y,w,h} of cells){
       if(image){
         const rotate=(image.width>image.height)!==(w>h);
-        const matrix=rotate?[0,h,w,0,x,y]:[w,0,0,-h,x,y+h];
+        const b=plan.registration?.bleed||0,W=w+2*b,H=h+2*b;
+        const matrix=rotate?[0,H,W,0,x-b,y-b]:[W,0,0,-H,x-b,y+h+b];
         content.push("q "+matrix.map(num).join(" ")+" cm /Art Do Q");
       }else{
         // Two inset witness lines reveal drift along every edge.
@@ -100,7 +109,10 @@ export async function blockFile(plan,group,qty,file,mode){
     const paths=cells.map(({x,y,w,h})=>'<path d="M'+[x,y].map(num).join(" ")+'h'+num(w)+'v'+num(h)+'h-'+num(w)+'Z"/>');
     return new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'mm" height="'+H+'mm" viewBox="0 0 '+W+' '+H+'"><g id="CutContour" fill="none" stroke="#ff00ff" stroke-width="0.035">',paths.join(""),'</g></svg>'],{type:"image/svg+xml"});
   }
-  return pdf(W,H,cells,mode==="cut"?null:await artwork(file,cells[0]),mode,plan.lanes);
+  const bleed=plan.registration?.bleed||0;
+  if(file&&mode!=="cut"&&(![0,.5,1,1.5,2].includes(bleed)||2*bleed>Math.min(group.gap||3,group.gapY||group.gap||3)))throw Error("راجع النزف والفاصل.");
+  const first={w:cells[0].w+2*bleed,h:cells[0].h+2*bleed};
+  return pdf(W,H,cells,mode==="cut"?null:await artwork(file,first),mode,plan);
 }
 
 export const BlockExport={
@@ -112,12 +124,13 @@ export const BlockExport={
       this.error="";this.busy=true;
       try{
         let {plan,group,qty}=this;
-        const half=plan.lanes===2?this.half:0;
+        const half=plan.lanes>1?this.half:0;
         if(half){
-          const roll=plan.roll/2,offset=half===2?roll:0;
+          const widths=plan.widths||Array(plan.lanes).fill(plan.roll/plan.lanes);
+          const roll=widths[half-1],offset=widths.slice(0,half-1).reduce((a,b)=>a+b,0);
           const blocks=group.blocks.filter(b=>b.x>=offset&&b.x<offset+roll).map(b=>({...b,x:b.x-offset}));
-          plan={...plan,roll,lanes:1};
-          group={...group,blocks,size:group.size/2};
+          group={...group,blocks,size:group.size/plan.lanes};
+          plan={...plan,roll,lanes:1,widths:[roll]};
           qty=Math.min(group.size,qty-(half-1)*group.size);
         }
         const blob=await blockFile(plan,group,qty,this.file,mode);
@@ -128,18 +141,17 @@ export const BlockExport={
     }
   },
   template:`<details class="qc-export"><summary>تصدير بلوك تجريبي واحد · {{Math.min(qty,group.size)}} قطعة</summary>
-  <label v-if="plan.lanes===2">تصدير
+  <label v-if="plan.lanes>1">تصدير
     <select v-model.number="half"><option :value="0">الصف كاملًا</option>
-      <option :value="1">البلوك الأيسر · {{Math.min(qty,group.size/2)}} قطعة</option>
-      <option :value="2" :disabled="qty<=group.size/2">البلوك الأيمن · {{Math.max(0,qty-group.size/2)}} قطعة</option>
+      <option v-for="i in plan.lanes" :value="i" :disabled="qty<=(i-1)*group.size/plan.lanes">بلوك {{i}} من اليسار · {{Math.max(0,Math.min(group.size/plan.lanes,qty-(i-1)*group.size/plan.lanes))}} قطعة</option>
     </select></label>
-  <p>بدون صورة تحصل على إطارات معايرة. اختر صورة واحدة بالمقاس النهائي للطباعة على خلفية بيضاء دون نزف. المعالجة محلية.</p>
+  <p>بدون صورة تحصل على إطارات معايرة. اختر صورة واحدة بمقاس الطباعة مع النزف المحدد. المعالجة محلية.</p>
   <b>{{file?'سيُطبع التصميم المختار':'وضع المعايرة · إطارات فقط'}}</b>
   <p>للقص بالكاميرا افتح الملف الموحّد، حدّد CutContour فقط للقص وأضف العلامات في SignMaster ثم اطبع منه بنسبة 100٪. لا تضف العلامات مرتين.</p>
   <div class="btn-row"><button class="cl-btn primary" type="button" :disabled="busy" @click="save('master')">ملف موحّد PDF بلا علامات</button>
-  <button class="cl-btn" type="button" :disabled="busy" @click="save('print')">طباعة PDF بعلامات L</button>
+  <button class="cl-btn" type="button" :disabled="busy" @click="save('print')">طباعة PDF {{plan.registration?.hidden?"بلا علامات":"بعلامات L"}}</button>
   <button class="cl-btn" type="button" :disabled="busy" @click="save('cut')">قص PDF</button>
   <button class="cl-btn" type="button" :disabled="busy" @click="save('svg')">قص SVG</button></div>
-  <small>الملفات المنفصلة تتطلب مطابقة العلامات وأصل الصفحة قبل الطباعة. علامات 20 × 20 مم على بعد 10 مم من حافة الصفحة. القص مستطيل فقط.</small>
+  <small>الملفات المنفصلة تتطلب مطابقة العلامات وأصل الصفحة قبل الطباعة. راجع مواضع العلامات قبل التشغيل. القص مستطيل فقط.</small>
   <p v-if="error" role="alert">{{error}}</p></details>`
 };

@@ -60,7 +60,7 @@ def validate(proof):
 			if type(b["cols"]) is not int or type(b["rows"]) is not int or b["x"]+b["across"]>plan["roll"]+0.001 or b["y"]+b["along"]>g["pitch"]+0.001:
 				raise ValueError("bounds")
 			n+=b["cols"]*b["rows"]
-		if n>600 or n!=g["size"]:
+		if n>10000 or n!=g["size"]:
 			raise ValueError("slots")
 		count+=n*g["count"]
 	if count!=plan["slots"] or not 0<=count-row["qty"]<plan["patterns"][-1]["size"]:
@@ -173,7 +173,7 @@ def preview_layout(kind,name,ident,revision,machine):
 	row=proof["row"]
 	o=next(v for v in row["options"] if v["token"]==row["chosen"])
 	parts=o["parts"]
-	if not isinstance(machine,dict) or machine.get("mode") not in ("auto","mixed","fixed") or machine.get("limit") not in (0,360,420,480,540,660):
+	if not isinstance(machine,dict) or machine.get("mode") not in ("auto","mixed","fixed") or (type(machine.get("limit"))!=int or machine["limit"]!=0 and not 100<=machine["limit"]<=660):
 		frappe.throw("راجع طول البلوك")
 	machine=dict(machine)
 	if machine.get("printer") and type(machine["printer"]) not in (float,int):

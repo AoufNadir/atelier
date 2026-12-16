@@ -1867,7 +1867,7 @@ def quote_chat(messages, online=0, context="", machine=None):
 	data = calc_data()
 	data["overhead"] = overhead()
 	if machine:
-		if not isinstance(machine,dict) or machine.get("mode") not in ("auto","fixed","mixed") or machine.get("limit") not in (0,360,420,480,540,660):
+		if not isinstance(machine,dict) or machine.get("mode") not in ("auto","fixed","mixed") or (type(machine.get("limit"))!=int or machine["limit"]!=0 and not 100<=machine["limit"]<=660):
 			frappe.throw("راجع إعدادات البلوك.")
 		printer=machine.get("printer")
 		if printer and (type(printer) not in (float,int) or not 100<=printer<=10000):

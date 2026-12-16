@@ -7535,3 +7535,28 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .ns-advice .btn-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
 .ns-advice .input{width:auto;max-width:100%}
 .ns-advice p{margin:6px 0}
+
+.qm-actions,.qm-tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.qm-actions button{flex:1;white-space:nowrap}
+.qm-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.qm-pair input{min-width:0}
+.qm-stage{position:relative}
+.qm-wait{position:absolute;top:3px;left:8px;color:#066653;background:#e4f6ee;padding:4px 9px;border-radius:6px;pointer-events:none;z-index:2}
+.qm aside [role=alert]{background:#fff5df;padding:10px;border-inline-start:3px solid #b56800}
+.qm aside fieldset{min-width:0}
+.qm aside input[type=range]{width:100%;accent-color:#087867}
+.qm aside .qm-total{padding:12px;gap:3px;margin-bottom:12px}
+.qm .qm-tabs button[aria-pressed=true]{font-weight:700;border-bottom:3px solid #087867}
+
+.qm .qm-command,.qm-lane-labels{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.qm .qm-command input{flex:1;min-width:140px;margin:0;cursor:text}
+.qm .qm-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin:12px 0}
+.qm .qm-choices button{display:grid;gap:3px;text-align:start;padding:10px 14px;border-radius:9px}
+.qm-choices span,.qm-choices small{font-size:13px}
+.qm-choices small{color:#066653;font-weight:700;margin:0}
+.qm-lane-labels span{background:#edf5f8;text-align:center;padding:6px 0;border-radius:5px;font-size:14px}
+.qm .qm-sheet{width:min(72%,46vh)}
+.qm fieldset input[type=checkbox]:not([type=range]){display:inline;width:auto;vertical-align:middle;margin:0 0 0 6px}
+.qm aside,.qm-stage{border-radius:10px}
+.qm .qm-total,.qm-paper{border-radius:8px}
+@media(max-width:700px){.qm .qm-choices{display:flex;overflow:auto}.qm .qm-choices button{min-width:165px}.qm .qm-tabs{gap:3px}.qm .qm-tabs button{padding:6px 3px;font-size:14px}}

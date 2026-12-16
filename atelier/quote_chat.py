@@ -27,15 +27,18 @@ def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 		changes=changes if cut else 0,print_hours=print_hours,cut_hours=cut_hours,speed=speed,ink_ml=plan["area"]*D("6.6"),ink_rate=ink/D("6.6"))
 
 
-def paired(plan,qty,width,height,roll):
-	"""One feed row holds two independently registered half-width repeats."""
+def paired(plan,qty,width,height,roll,widths=None):
+	widths=widths or [roll/2]*2
+	lanes=len(widths)
 	patterns=[]
 	for g in plan["patterns"]:
-		left=g["blocks"]
-		right=[dict(b,x=b["x"]+roll/2) for b in left]
-		patterns.append(dict(g,blocks=left+right,size=g["size"]*2))
-	return dict(plan,patterns=patterns,lanes=2,roll=roll,slots=plan["slots"]*2,
-		area=plan["area"]*2,cut_m=2*(D(str(width))+D(str(height)))*qty/1000)
+		blocks=[]
+		for i,span in enumerate(widths):
+			offset=sum(widths[:i])+(span-plan["roll"])/2
+			blocks.extend(dict(b,x=b["x"]+offset) for b in g["blocks"])
+		patterns.append(dict(g,blocks=blocks,size=g["size"]*lanes))
+	return dict(plan,patterns=patterns,lanes=lanes,widths=widths,roll=roll,slots=plan["slots"]*lanes,
+		area=plan["length"]*D(str(roll))/1000,cut_m=2*(D(str(width))+D(str(height)))*qty/1000)
 
 
 def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,machine=None,job_index=0):
@@ -65,10 +68,23 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 			continue
 		limit=machine.get("limit") or (480 if min(width,height)<=50 else 660)
 		split=machine.get("split")==job_index
-		n,lane=((qty+1)//2,mm/2) if split else (qty,mm)
-		choices=camera_options(n,width,height,lane,limit) if cut else alternatives(n,width,height,lane)
+		lanes=3 if split and machine.get("lanes")==3 else 2 if split else 1
+		widths=[mm/lanes]*lanes
+		divider=machine.get("divider")
+		if lanes==2 and type(divider) in (float,int) and 0.1<=divider<=0.9:
+			widths=[mm*divider,mm*(1-divider)]
+		n,lane=(qty+lanes-1)//lanes,min(widths)
+		grid=machine.get("grid")
+		if isinstance(grid,dict) and grid.get("index")==job_index:
+			custom=grid_plan(n,width,height,lane,limit if cut else 660,grid,cut)
+			if not custom:
+				row["reason"]="الشبكة لا تتسع. قلّل الصفوف أو الأعمدة أو الفاصل."
+				continue
+			choices=[("شبكة مخصصة",custom)]
+		else:
+			choices=camera_options(n,width,height,lane,limit) if cut else alternatives(n,width,height,lane)
 		if split:
-			choices=[(k,paired(p,qty,width,height,mm)) for k,p in choices]
+			choices=[(k,paired(p,qty,width,height,mm,widths)) for k,p in choices]
 		if not choices:
 			row["reason"]="المقاس لا يناسب عرض اللفّة أو طول المجموعة"
 			continue
@@ -76,31 +92,21 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 		if cut:
 			mode=machine.get("mode","auto")
 			eligible=[(k,p) for k,p in choices if k!="مرجع طويل" and k!="قصير · 420"]
-			if mode=="mixed":
+			if mode=="mixed" and selected!="شبكة مخصصة":
 				selected="مختلط"
-			elif mode=="fixed":
+			elif mode=="fixed" and selected!="شبكة مخصصة":
 				selected="قالب واحد"
-			else:
+			elif selected!="شبكة مخصصة":
 				shortest=min(p["area"] for k,p in eligible)
 				repeat=dict(eligible).get("قالب واحد")
 				selected="قالب واحد" if repeat and repeat["area"]<=min(available,shortest*D("1.01")) else "مختلط"
 			row.update(limit=limit,printer=machine.get("printer"),policy=mode)
-		grid=machine.get("grid")
-		if isinstance(grid,dict) and grid.get("index")==job_index:
-			custom=grid_plan(n,width,height,lane,limit if cut else 660,grid,cut)
-			if not custom:
-				row["reason"]="الشبكة لا تتسع. قلّل الصفوف أو الأعمدة أو الفاصل."
-				continue
-			if split:
-				custom=paired(custom,qty,width,height,mm)
-			selected="شبكة مخصصة"
-			choices=[*choices,(selected,custom)]
 		row["selected"]=selected
 		plan=dict(choices)[selected].copy()
 		signature=hashlib.sha256(str((job_index,token,qty,width,height,mm,cut,limit,selected,plan.get("gap"),plan["patterns"][0]["blocks"][0])).encode()).hexdigest()[:20]
 		row["signature"]=signature
 		edits=machine.get("edits") or {}
-		if not split and isinstance(edits,dict) and signature in edits:
+		if not split and plan.get("gapY")==plan.get("gap") and isinstance(edits,dict) and signature in edits:
 			plan=manual_plan(plan,edits[signature],limit if cut else 660,qty)
 			row["selected"]="يدوي"
 			choices=[*choices,("يدوي",plan)]

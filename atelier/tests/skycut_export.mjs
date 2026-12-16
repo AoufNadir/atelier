@@ -20,3 +20,13 @@ for(const mode of ["print","master","cut","svg"]){
 }
 assert.equal((await (await blockFile(p,g,17,null,"svg")).text()).match(/<path /g).length,17);
 await assert.rejects(blockFile(p,{...g,pitch:455},18000,null,"print"));
+
+const angles=marks(1270,455,3,{size:9,stroke:1.5,left:8},[400,440,430]);
+assert.equal(angles.length,12);
+assert.deepEqual(angles[4].slice(0,3),[[408,10],[417,10],[417,11.5]]);
+assert.deepEqual(marks(1060,480,2,{hidden:true}),[]);
+const grid={pitch:184,size:4,gap:2,gapY:4,blocks:[{x:40,y:40,cols:2,rows:2,w:40,h:50}]};
+const paths=await (await blockFile({roll:200},grid,4,null,"svg")).text();
+assert.match(paths,/M82 94h40/);
+const disabled=await (await blockFile({roll:200,registration:{hidden:true}},grid,4,null,"print")).text();
+assert.equal(disabled.includes(" h f"),false);
