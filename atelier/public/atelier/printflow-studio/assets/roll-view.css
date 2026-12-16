@@ -39,3 +39,42 @@
 .nasaq-grid .ns-mark-shape{border:0}
 .ns-mark-shape[open]>*+*{display:block;margin-top:10px}
 .ns-mark-shape[open]>.ns-pair{display:grid}
+
+.ns-reserve{background:#edf6fb;padding:8px;border-radius:7px}
+
+.ns-block{color:#17344a;gap:10px;grid-template-rows:auto auto minmax(170px,1fr) auto;font-variant-numeric:tabular-nums;container-type:inline-size}
+.ns-block .ns-bar{justify-content:start}
+.ns-block .ns-bar button:first-child{margin-inline-end:auto;font-size:14px}
+.ns-sheet-info,.ns-key,.ns-label,.ns-adjust,.ns-lens,.ns-space label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ns-sheet-info{font-size:14px}
+.ns-sheet-info bdi{margin-left:auto}
+.ns-key:before{content:"";width:14px;height:14px;border:1px solid #e1be83;background:#fff5e4}
+.ns-free:before{background:white;border-color:#b9cbd9}
+.ns-inblock{display:grid;grid-template-columns:1fr 1fr;background:white;text-align:start;font-size:15px;border:1px solid #d0e0e8;border-radius:10px}
+.ns-space{display:grid;padding:14px 18px;gap:8px;min-width:0;align-content:start}
+.ns-space+.ns-space{border-inline-start:1px solid #d0e0e8;grid-template-columns:auto auto;align-items:center}
+.ns-space+.ns-space>:nth-child(n+3){grid-column:1/-1}
+.ns-label{justify-content:space-between}
+.ns-label strong,.ns-saving strong{color:#07675e;font-size:16px}
+.ns-block .ns-space small{font-size:13px;line-height:1.65;display:block;color:#385871}
+.ns-space summary{cursor:pointer;font-size:13px;color:#095d84}
+.ns-space input{flex:1;min-width:0;accent-color:#08765d}
+.ns-space button{border-radius:7px;padding:6px 13px;background:#086951;color:white;font-size:14px;cursor:pointer;min-height:36px}
+.ns-space button+button{margin-inline:6px;background:#edf3f7;color:#203e54}
+.ns-space button:disabled{opacity:.5;cursor:default}
+.ns-adjust{justify-self:end;gap:7px;flex-direction:row-reverse}
+.ns-adjust button{background:#eef6f5;color:#07675e;border:1px solid #bedbd5;font-size:19px;line-height:1;width:34px;padding:0}
+.ns-mark .ns-corner,.ns-block .ns-corner{display:block;width:100%;height:114px;min-height:0;overflow:hidden}
+.ns-block .ns-corner{width:130px;height:84px}
+.ns-lens small{flex:1;min-width:118px}
+@container(max-width:620px){
+ .ns-inblock{grid-template-columns:1fr}
+ .ns-space+.ns-space{border-inline-start:0;border-top:1px solid #d0e0e8}
+ .ns-block .ns-bar button,.ns-block .ns-bar select{padding:5px 7px;font-size:13px}
+}
+
+.ns-rail{display:flex;align-items:stretch;background:#dbf2eb;text-align:center;border:1px solid #93c6ba}
+.ns-rail span{background:#e5af57}
+.ns-rail b{flex:1;padding:5px;min-width:0}
+.nasaq-grid textarea{border:1px solid #9bb7c8;border-radius:6px;padding:10px;resize:vertical;font:inherit;width:100%}
+.nasaq-grid form button:disabled{opacity:.5;cursor:default}
