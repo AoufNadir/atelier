@@ -213,6 +213,14 @@ export const QuoteMontage={
     options(){return this.row.options||[];},
     o(){return this.options.find(v=>v.token===this.row.chosen);},
     p(){return this.instant||this.o?.plan;},
+    rollLoss(){
+      const p=this.p,n=this.widths.length;
+      const core=(x,y)=>p.patterns.reduce((total,g)=>total+g.count*(p.roll-n*2*x)*(g.pitch-2*y)/1e6,0);
+      const inner=core(this.mx,this.my),withoutGutters=core((p.gutterX||0)/2,(p.gutterY||0)/2);
+      return [p.area-withoutGutters,withoutGutters-inner,inner-p.net].map(v=>Math.max(0,v));
+    },
+    edgeX(){return this.mx-(this.p?.gutterX||0)/2;},
+    edgeY(){return this.my-(this.p?.gutterY||0)/2;},
     mx(){return this.p?.marginX||40;},
     my(){return this.p?.marginY||40;},
     widths(){return this.p?.widths||Array(this.p?.lanes||1).fill((this.p?.roll||0)/(this.p?.lanes||1));},
@@ -639,8 +647,8 @@ export const QuoteMontage={
       await this.refresh();
       if(!this.error&&enabled&&!this.o?.limit)this.notice="راجع تكلفة القص المسجّلة منفصلة في الطلب.";
     },
-    changeFrame(x,y){
-      this.machine.frame={index:this.context.index,x,y};
+    changeFrame(x,y,gx=this.p.gutterX||0,gy=this.p.gutterY||0){
+      this.machine.frame={index:this.context.index,x,y,gx,gy};
       this.refresh();
     },
     changeGap(key,input){
@@ -752,9 +760,17 @@ export const QuoteMontage={
         <div v-if="p" class="qm-total"><small>سعر البيع المقترح</small><strong>{{error?"راجع القيم":pending?"جارٍ الحساب…":money(row.total)}}</strong>
           <b>{{num(row.qty)}} قطعة · {{p.groups}} {{p.lanes?"صف على اللفّة":"بلوك"}}</b>
           <span v-if="!error">{{num(p.length)}} م من اللفّة · {{num(p.area)}} م²</span>
+          <small v-if="context.studioRoll&&!pending&&!error">{{p.groups*widths.length}} موقع بلوك · خارج القطع {{num(p.unused)}} م²</small>
           <small v-if="!pending&&!error">التكلفة التقديرية {{money(o.cost)}}</small>
           <small v-if="!pending && !error && r.items && r.total">إجمالي الدوفي {{money(r.total)}}</small></div>
         <p v-if="!pending && p && g && !o.reason && o.available-p.area<p.roll*g.pitch/1e6" role="status">الرصيد المتبقي لا يكفي لصف تجريبي إضافي. احسب التجربة الناجحة ضمن الطلب.</p>
+        <details v-if="p&&!pending&&!error&&o.limit">
+          <summary>أين تذهب المساحة؟ · {{num(100*p.unused/p.area)}}٪</summary>
+          <small>مساحة الملصقات {{num(p.net)}} م²</small>
+          <small>الفواصل الإضافية والأطراف {{num(rollLoss[0])}} م²</small>
+          <small>هوامش البلوكات ومنطقة العلامات {{num(rollLoss[1])}} م²</small>
+          <small>فواصل القطع والفراغ داخل البلوكات {{num(rollLoss[2])}} م²</small>
+        </details>
         <p v-if="artError" role="alert">{{artError}}</p>
         <p v-if="!pending&&o?.reason" role="alert">{{o.reason}} · ينقص {{num(o.area-o.available)}} م² · معاينة فقط</p>
         <p v-if="error" role="alert">{{error}} <button @click="restore(stable)">آخر توزيع صالح</button></p>
@@ -775,8 +791,8 @@ export const QuoteMontage={
           <button @click="setCut(false)">إزالة الديكوب من هذا البند</button>
           <div class="qm-frame">
             <b>هامش كل بلوك</b>
-            <label>يمين ويسار · {{mx}} مم<input type="range" min="25" max="60" :value="mx" @change="changeFrame(+$event.target.value,my)"></label>
-            <label>أعلى وأسفل · {{my}} مم<input type="range" min="25" max="60" :value="my" @change="changeFrame(mx,+$event.target.value)"></label>
+            <label>يمين ويسار · {{edgeX}} مم<input type="range" min="25" max="60" :value="edgeX" @change="changeFrame(+$event.target.value,edgeY)"></label>
+            <label>أعلى وأسفل · {{edgeY}} مم<input type="range" min="25" max="60" :value="edgeY" @change="changeFrame(edgeX,+$event.target.value)"></label>
             <small>بين صفّين {{2*my}} مم على الأقل<span v-if="p.lanes"> · بين قسمين {{2*mx}} مم على الأقل</span>. قد يزيد الفراغ عند توسيط القطع.</small>
             <button @click="changeFrame(40,40)">استرجاع 40 مم</button>
           </div>
@@ -818,6 +834,15 @@ export const QuoteMontage={
             <small>{{widths.length===1?'بلوك واحد بعرض اللفة':widths.length+' بلوكات جنبًا إلى جنب في كل صف'}}</small>
             <small v-if="notice&&view==='roll'" role="status">{{notice}}</small>
           </div>
+          <details v-if="o.limit&&p" class="qm-spacing">
+            <summary>فواصل البلوكات · {{p.gutterX||0}} × {{p.gutterY||0}} مم</summary>
+            <div class="qm-gutters">
+              <label>بين الأعمدة<input type="number" min="0" max="100" :disabled="!p.lanes" :value="p.gutterX||0" @change="changeFrame(edgeX,edgeY,+$event.target.value,p.gutterY||0)"></label>
+              <label>بين الصفوف<input type="number" min="0" max="100" :value="p.gutterY||0" @change="changeFrame(edgeX,edgeY,p.gutterX||0,+$event.target.value)"></label>
+            </div>
+            <small>فاصل إضافي بالملم، نصفه على كل طرف بما فيه طرفا اللفّة. الهوامش والعلامات منفصلة.</small>
+            <button @click="changeFrame(edgeX,edgeY,0,0)">إلغاء الفواصل الإضافية</button>
+          </details>
           <template v-if="view==='roll'">
             <label v-if="widths.length===2">الفاصل من اليسار · {{num((machine.divider||.5)*p.roll/10)}} سم
               <input type="range" dir="ltr" min=".15" max=".85" step=".005" :value="machine.divider||.5" @input="machine.divider=+$event.target.value;schedule('divider')">
@@ -903,7 +928,7 @@ export const QuoteMontage={
           <p v-if="!preview">المعاينة بلا تصميم الزبون. التصدير للمعايرة.</p>
           <p v-if="o.limit">جرّب قراءة العلامات على بلوك واحد قبل التكرار.</p>
           <label><input type="checkbox" v-model="confirmed"> راجعت الخامة وتوزيع البلوكات</label>
-          <button class="cl-btn primary" :disabled="!confirmed||!valid||busy||!!error" @click="apply">{{context.saved?'حفظ نسخة جديدة':'اعتماد والعودة'}}</button>
+          <button class="cl-btn primary" :disabled="!confirmed||!valid||busy||!!error" @click="apply">{{context.saved?'حفظ نسخة جديدة':context.studioRoll?'فتح مسودة عرض السعر':'اعتماد والعودة'}}</button>
         </div>
       </aside>
       <div class="qm-stage">
@@ -940,7 +965,7 @@ export const QuoteMontage={
                 <span>{{v.i+1}} · {{v.count}} قطعة</span>
             <svg :viewBox="'0 0 '+p.roll+' '+v.g.pitch" :style="{width:(100)+'%'}" role="img" aria-label="مواضع الملصقات وعلامات التسجيل">
               <rect :width="p.roll" :height="v.g.pitch" fill="white"/><line v-for="cutX in breaks" :x1="cutX" :x2="cutX" y1="0" :y2="v.g.pitch" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4"/>
-              <polygon v-if="o.limit" v-for="pts in marks(p.roll,v.g.pitch,p.lanes,settings,widths)" :points="pts.join(' ')" fill="black"/>
+              <polygon v-if="o.limit" v-for="pts in marks(p.roll,v.g.pitch,p.lanes,settings,widths,p)" :points="pts.join(' ')" fill="black"/>
               <g v-for="(b,z) in v.tiles" :transform="'translate('+b.x+' '+b.y+')'">
                 <defs><pattern :id="uid+'r'+v.i+'-'+z" patternUnits="userSpaceOnUse" :width="b.w+gap" :height="b.h+gapY"><image v-if="preview" :href="preview" preserveAspectRatio="none" :width="landscape===(b.w>b.h)?b.w:b.h" :height="landscape===(b.w>b.h)?b.h:b.w" :transform="landscape===(b.w>b.h)?'':'translate('+b.w+' 0) rotate(90)'"/>
                 <rect v-else :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>
@@ -1008,7 +1033,7 @@ export const QuoteMontage={
           <div class="qm-view" dir="ltr">
             <svg :viewBox="'0 0 '+p.roll+' '+g.pitch" :style="{width:(zoom*100)+'%'}" role="img" aria-label="مواضع الملصقات وعلامات التسجيل">
               <rect :width="p.roll" :height="g.pitch" fill="white"/><line v-for="cutX in breaks" :x1="cutX" :x2="cutX" y1="0" :y2="g.pitch" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4"/>
-              <polygon v-if="o.limit" v-for="pts in marks(p.roll,g.pitch,p.lanes,settings,widths)" :points="pts.join(' ')" fill="black"/>
+              <polygon v-if="o.limit" v-for="pts in marks(p.roll,g.pitch,p.lanes,settings,widths,p)" :points="pts.join(' ')" fill="black"/>
               <g v-for="(b,z) in blocks" :transform="'translate('+b.x+' '+b.y+')'">
                 <defs><pattern :id="uid+z" patternUnits="userSpaceOnUse" :width="b.w+gap" :height="b.h+gapY"><image v-if="preview" :href="preview" preserveAspectRatio="none" :width="landscape===(b.w>b.h)?b.w:b.h" :height="landscape===(b.w>b.h)?b.h:b.w" :transform="landscape===(b.w>b.h)?'':'translate('+b.w+' 0) rotate(90)'"/>
                 <rect v-else :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>

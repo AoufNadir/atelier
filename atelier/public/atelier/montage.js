@@ -18,7 +18,7 @@ const pressImage = kind => new URL(
 ).href;
 
 // The frame runs the original PrintFlow editor, worker and PDF exporter.
-export function makeMontagePage({ Icon, call, num, money, date, draft }) {
+export function makeMontagePage({ Icon, call, num, money, date, draft, openMontage, offerRoll }) {
   return {
     components: { Icon },
     props: ["context", "boot"],
@@ -353,8 +353,37 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         clearTimeout(compareTimer);
         clearTimeout(switchTimer);
       });
+      const rollIssue=ref("");
+      async function openRoll(event){
+        const anchor=event.currentTarget;
+        const spec=running.value?liveSpec.value:null;
+        const w=+(spec?.width_mm??job.width),h=+(spec?.height_mm??job.height),n=+(spec?.qty??job.qty);
+        rollIssue.value="";
+        if(spec?.designs?.length>1||![w,h].every(v=>v>=5&&v<=10000)||!Number.isInteger(n)||n<1||n>1000000){
+          rollIssue.value="أدخل مقاس تصميم واحد بالملم وعددًا صحيحًا قبل التقسيم.";return;
+        }
+        const machine={mode:"auto",limit:0,printer:press.value?.width_mm||""};
+        const line=n+" ملصق "+w+"×"+h+" مم مع قص";
+        const calculate=(machine,command)=>call("quote_chat",{machine,online:0,messages:command?[line,command]:[line]},true);
+        busy.value=true;
+        try{
+          let reply=await calculate(machine);
+          const code=medium.value?.item_code;
+          const pick=reply.options?.find(o=>o.code===code);
+          if(code&&!pick)throw Error("الخامة المختارة غير متاحة للملصقات. راجع تصنيفها وسعرها وعرضها.");
+          if(pick&&pick.token!==reply.chosen){
+            if(pick.reason)throw Error(pick.reason);
+            reply=await calculate(machine,"اختيار الخامة "+pick.token);
+            if(reply.chosen!==pick.token)throw Error("راجع الخامة المختارة.");
+          }
+          if(!reply.options?.some(o=>o.plan))throw Error(reply.options?.[0]?.reason||reply.answer||"راجع مخزون الأوتوكولون");
+          openMontage({target:"quote-layout",studioRoll:true,reply,index:0,machine,calculate,
+            consult:signals=>call("advise_workshop",{signals},true),
+            accept:(row,m,cmd,image)=>offerRoll({...row,approvedMachine:m,approvedArt:image})},anchor);
+        }catch(e){rollIssue.value=e.message||"تعذّر حساب البلوكات";}finally{busy.value=false;}
+      }
       return {
-        frame, data, selected, cover, covers, medium, choices, listed, src, error, busy, booklet, result, canOffer,
+        openRoll,rollIssue,frame, data, selected, cover, covers, medium, choices, listed, src, error, busy, booklet, result, canOffer,
         expanded, visiblePresses, search, materialSearch, templateRate, manage, load, mode, chooseMode, tech, pressId, presses, press, source, supplier, suppliers, basis, rate, dim, job,
         calculator, presets, pressImage, choosePress, applyPressPreset,
         u, scale, display, setUnit, vendorMedia, sheetMismatch, ready, running, comparison, comparing, compareError,
@@ -392,6 +421,11 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <p v-if="u==='cm' && context?.target==='sheet-preview'" class="muted">الوحدة سنتيمتر. مثال لبطاقة زيارة 9 × 5 سم، أي 90 × 50 مم.</p>
           <h2>إعداد الطباعة</h2>
         </template>
+        <div v-if="!context&&tech==='roll'&&mode==='inside'&&boot.can.order" class="pf-roll-entry">
+          <div><b>ملصقات مع ديكوب</b><small>مخطط جديد لمقاس واحد · يعتمد المقاس والكمية دون تعديلات الرسم اليدوية</small></div>
+          <button class="cl-btn primary" :disabled="busy" @click="openRoll">تقسيم الرولو وSkycut</button>
+          <span v-if="rollIssue" role="alert">{{rollIssue}}</span>
+        </div>
         <div v-if="running" class="pf-summary">
           <strong>{{ mode==='inside'?'داخل المطبعة':'عند المورد' }}</strong>
           <span>{{ {roll:'رولو',digital:'رقمية',offset:'أوفست'}[tech] }}</span>

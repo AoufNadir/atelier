@@ -89,14 +89,21 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 		n,lane=(qty+lanes-1)//lanes,min(widths)
 		frame=machine.get("frame")
 		mx=my=40
+		gx=gy=0
 		if cut and isinstance(frame,dict) and frame.get("index")==job_index:
 			mx,my=frame.get("x"),frame.get("y")
 			if any(type(v)!=int or not 25<=v<=60 for v in (mx,my)):
 				row["reason"]="هامش البلوك من 25 إلى 60 مم"
 				continue
+			gx,gy=frame.get("gx",0) if split else 0,frame.get("gy",0)
+			if any(type(v)!=int or not 0<=v<=100 for v in (gx,gy)):
+				row["reason"]="الفاصل الإضافي من 0 إلى 100 مم"
+				continue
+			mx+=gx/2
+			my+=gy/2
 		virtual=lane+80-2*mx
 		max_pitch=limit+80-2*my if cut else 660
-		if virtual<=80:
+		if virtual<=80 or max_pitch<=80:
 			row["reason"]="عرض القسم لا يكفي للهوامش"
 			continue
 		grid=machine.get("grid")
@@ -108,8 +115,8 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 			choices=[("شبكة مخصصة",custom)]
 		else:
 			choices=camera_options(n,width,height,virtual,max_pitch) if cut else alternatives(n,width,height,lane)
-		if (mx,my)!=(40,40):
-			choices=[(k,real_edges(p,lane,mx,my)) for k,p in choices]
+		if (mx,my)!=(40,40) or gx or gy:
+			choices=[(k,dict(real_edges(p,lane,mx,my),gutterX=gx,gutterY=gy)) for k,p in choices]
 		if split:
 			choices=[(k,paired(p,qty,width,height,mm,widths)) for k,p in choices]
 		if not choices:

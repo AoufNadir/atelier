@@ -692,5 +692,10 @@ class TestStudy(unittest.TestCase):
 			p=calc(m)["plan"]
 			self.assertEqual((p["slots"],p["patterns"][0]["pitch"]),(18000,364))
 			self.assertAlmostEqual(p["patterns"][0]["blocks"][0]["across"],197)
+			m["frame"].update(gx=5,gy=7)
+			spaced=calc(m)["plan"]
+			self.assertEqual(spaced["patterns"][0]["pitch"],371)
+			self.assertEqual(spaced["marginX"],37.5)
+			self.assertAlmostEqual(spaced["area"]-p["area"],p["groups"]*7*width/1000000)
 			m["grid"]["gap"]=0
 			self.assertFalse(calc(m).get("plan"))

@@ -22,16 +22,16 @@ export function frameError(plan,c={}){
   if(c.hidden)return "";
   const size=c.size===9?9:20;
   const reserve=k=>Math.min(38-size,Math.max(5,Number(c[k])||10))+size+(Number(c.bleed)||0)+2;
-  return Math.max(reserve("left"),reserve("right"))>(plan.marginX||40)||Math.max(reserve("top"),reserve("bottom"))>(plan.marginY||40)
+  return Math.max(reserve("left"),reserve("right"))>(plan.marginX||40)-(plan.gutterX||0)/2||Math.max(reserve("top"),reserve("bottom"))>(plan.marginY||40)-(plan.gutterY||0)/2
     ?"كبّر هامش البلوك أو صغّر العلامات واترك 2 مم بعد النزف.":"";
 }
 
-export function marks(W,H,lanes=1,config={},widths){
+export function marks(W,H,lanes=1,config={},widths,plan={}){
   if(config.hidden)return [];
   const segments=widths||Array(lanes).fill(W/lanes);
   const size=config.size===9?9:20;
   const t=Math.min(2,Math.max(.5,Number(config.stroke)||1));
-  const inset=k=>Math.min(38-size,Math.max(5,Number(config[k])||10));
+  const inset=k=>((k==="left"||k==="right"?plan.gutterX:plan.gutterY)||0)/2+Math.min(38-size,Math.max(5,Number(config[k])||10));
   let offset=0;
   return segments.flatMap(w=>{
     const a=offset+inset("left"),b=offset+w-inset("right"),c=inset("top"),d=H-inset("bottom");
@@ -66,7 +66,7 @@ function pdf(W,H,cells,image,mode,plan){
   const rect=(x,y,w,h)=>[x,y,w,h].map(num).join(" ")+" re";
   if(mode==="print"){
     content.push("0 0 0 1 k");
-    for(const pts of marks(W,H,plan.lanes,plan.registration,plan.widths))content.push(pts.map(([x,y],i)=>x+" "+y+(i?" l":" m")).join(" ")+" h f");
+    for(const pts of marks(W,H,plan.lanes,plan.registration,plan.widths,plan))content.push(pts.map(([x,y],i)=>x+" "+y+(i?" l":" m")).join(" ")+" h f");
   }
   if(mode!=="cut"){
     for(const {x,y,w,h} of cells){

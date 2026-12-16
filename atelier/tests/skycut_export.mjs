@@ -35,3 +35,8 @@ const narrow={roll:212,marginX:25,marginY:25,registration:{size:9}};
 const small={pitch:98,size:2,gap:.5,blocks:[{cols:2,rows:1,w:39,h:48,x:25,y:25}]};
 assert.ok((await blockFile(narrow,small,2,null,"print")).size);
 await assert.rejects(blockFile({...narrow,registration:{size:20}},small,2,null,"print"),/هامش/);
+
+const shifted=marks(1060,400,2,{size:9},[530,530],{gutterX:6,gutterY:8});
+assert.equal(shifted.length,8);
+assert.deepEqual(shifted[0][0],[13,14]);
+assert.deepEqual(shifted[4][0],[543,14]);
