@@ -103,7 +103,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
                   <svg :viewBox="'0 0 '+o.plan.roll+' '+o.plan.patterns[0].pitch" aria-label="معاينة البلوك الأول">
                     <rect :width="o.plan.roll" :height="o.plan.patterns[0].pitch" fill="#e0ecf3"/>
                     <g v-for="(b,z) in o.plan.patterns[0].blocks" :transform="'translate('+b.x+' '+b.y+')'">
-                      <defs><pattern :id="['mini',i,j,z].join('-')" patternUnits="userSpaceOnUse" :width="b.w+3" :height="b.h+3"><rect :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>
+                      <defs><pattern :id="['mini',i,j,z].join('-')" patternUnits="userSpaceOnUse" :width="b.w+(o.plan.gap||3)" :height="b.h+(o.plan.gap||3)"><rect :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>
                       <rect :width="b.across" :height="b.along" :fill="'url(#mini-'+i+'-'+j+'-'+z+')'"/>
                     </g>
                   </svg>
@@ -154,12 +154,13 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
 export const QuoteMontage={
   props:["context"],emits:["close"],components:{BlockExport},
   data(){return {r:this.context.reply,machine:{...this.context.machine},index:0,zoom:1,busy:false,error:"",command:null,
-    file:null,preview:"",landscape:false,fileError:"",editMode:false,picked:-1,drag:null,notice:"",undoStack:[],shift:0,uid:"block"+Math.random().toString(36).slice(2)};},
+    grid:{cols:19,rows:9,gap:3,rotate:false,...this.context.machine.grid},view:"roll",confirmed:false,redoStack:[],file:null,preview:"",landscape:false,fileError:"",editMode:false,picked:-1,drag:null,notice:"",undoStack:[],shift:0,uid:"block"+Math.random().toString(36).slice(2)};},
   computed:{
     row(){return this.r.items?.[this.context.index]||this.r;},
     options(){return this.row.options||[];},
     o(){return this.options.find(v=>v.token===this.row.chosen);},
     p(){return this.o?.plan;},
+    gap(){return this.p?.gap||3;},
     spans(){
       let count=0;
       return (this.p?.patterns||[]).map(g=>{const start=count;count+=g.count;return {start,end:count,g};});
@@ -169,26 +170,41 @@ export const QuoteMontage={
     run(){return this.spans.findIndex(s=>s.end>this.index);},
     cells(){
       if(!this.g||this.g.size>600)return [];
-      const out=[],base=this.g.baseWidth||this.g.blocks[0].w;
+      const out=[],gap=this.g.gap||3,base=this.g.baseWidth||this.g.blocks[0].w;
       for(const b of this.g.blocks)for(let y=0;y<b.rows;y++)for(let x=0;x<b.cols;x++)
-        out.push({x:+(b.x+x*(b.w+3)).toFixed(5),y:+(b.y+y*(b.h+3)).toFixed(5),w:b.w,h:b.h,rot:+(b.w!==base)});
+        out.push({x:+(b.x+x*(b.w+gap)).toFixed(5),y:+(b.y+y*(b.h+gap)).toFixed(5),w:b.w,h:b.h,rot:+(b.w!==base)});
       return out;
     },
     runs(){
       return this.p.patterns.map((g,k)=>({source:g.source??k,count:g.count,...(g.manual?{cells:g.blocks.map(b=>[b.x,b.y,+(b.w!==g.baseWidth)])}:{})}));
     },
-    blocks(){
-      let n=this.used;const out=[];
-      for(const b of this.g.blocks){
-        const take=Math.min(n,b.cols*b.rows),rows=Math.floor(take/b.cols),tail=take%b.cols;
-        if(rows)out.push({...b,rows,along:rows*(b.h+3)-3});
-        if(tail)out.push({...b,cols:tail,rows:1,y:b.y+rows*(b.h+3),across:tail*(b.w+3)-3,along:b.h});
-        n-=take;
-      }
-      return out;
+    blocks(){return this.tiles(this.g,this.used);},
+    rollRows(){
+      const start=Math.max(0,Math.min(this.index,this.p.groups-3));
+      return Array.from({length:Math.min(3,this.p.groups)},(_,k)=>{
+        const i=start+k,g=this.spans.find(s=>s.end>i).g;
+        const count=g.size-(i===this.p.groups-1?this.p.slots-this.row.qty:0);
+        return {i,g,count,tiles:this.tiles(g,count)};
+      });
+    },
+    valid(){
+      return this.p && this.p.area<=this.o.available && this.p.patterns.reduce((n,g)=>n+g.count*g.size,0)===this.p.slots &&
+        this.p.slots>=this.row.qty && this.p.patterns.every(g=>g.pitch<=(this.o.limit||660)+.001 &&
+          g.blocks.every(b=>b.x>=39.999 && b.y>=39.999 && b.x+b.across<=this.p.roll-39.999 && b.y+b.along<=g.pitch-39.999));
     }
   },
   methods:{
+    switchView(v){this.view=v;this.picked=-1;this.editMode=false;this.confirmed=false;this.zoom=1;this.$nextTick(()=>this.$el.scrollIntoView({block:"start"}));},
+    tiles(group,n){
+      const gap=group.gap||3,out=[];
+      for(const b of group.blocks){
+        const take=Math.min(n,b.cols*b.rows),rows=Math.floor(take/b.cols),tail=take%b.cols;
+        if(rows)out.push({...b,rows,along:rows*(b.h+gap)-gap});
+        if(tail)out.push({...b,cols:tail,rows:1,y:b.y+rows*(b.h+gap),across:tail*(b.w+gap)-gap,along:b.h});
+        n-=take;
+      }
+      return out;
+    },
     marks,
     async commitRuns(runs,index=this.index,undo=false){
       if(this.busy)return;
@@ -204,16 +220,20 @@ export const QuoteMontage={
         if(!option?.plan||row.chosen!==this.o.token||option.signature!==sig||(runs&&option.selected!=="يدوي")||(!reply.total&&this.r.total)){
           this.notice=option?.reason||reply.answer||"تعذّر تطبيق التوزيع.";return;
         }
-        if(!undo){
+        const previous={runs:this.machine.edits?.[sig]?.runs||null,index:this.index};
+        if(undo===true){this.redoStack.push(previous);this.undoStack.pop();}
+        else{
+          if(undo==="redo")this.redoStack.pop();else this.redoStack=[];
           this.undoStack.push({runs:this.machine.edits?.[sig]?.runs||null,index:this.index});
           if(this.undoStack.length>20)this.undoStack.shift();
-        }else this.undoStack.pop();
+        }
         const delta=option.area-this.o.area,price=row.total-this.row.total;
         this.notice="فرق السحب "+(delta>0?"+":"")+this.num(delta)+" م² · فرق البيع "+(price>0?"+":"")+this.money(price);
         this.machine=machine;this.r=reply;this.index=index;
       }catch{this.notice="تعذّر الحساب، بقي التوزيع السابق.";}
       finally{this.busy=false;}
     },
+    redo(){const u=this.redoStack.at(-1);if(u)this.commitRuns(u.runs,u.index,"redo");},
     undo(){const u=this.undoStack.at(-1);if(u)this.commitRuns(u.runs,u.index,true);},
     split(){
       const runs=this.runs,s=this.spans[this.run],v=runs[this.run];
@@ -233,8 +253,9 @@ export const QuoteMontage={
       if(x<side||y<40||x+w>this.p.roll-side||y+h>(this.o.limit||660)-40){
         this.notice="تجاوزت الهامش. حرّك القطعة للداخل أو زد طول البلوك.";return;
       }
-      if(this.cells.some((b,k)=>k!==this.picked && !(x+w+3<=b.x+1e-7||b.x+b.w+3<=x+1e-7||y+h+3<=b.y+1e-7||b.y+b.h+3<=y+1e-7))){
-        this.notice="اترك 3 مم على الأقل بين القطع. بقيت القطعة في مكانها.";return;
+      const gap=this.gap;
+      if(this.cells.some((b,k)=>k!==this.picked && !(x+w+gap<=b.x+1e-7||b.x+b.w+gap<=x+1e-7||y+h+gap<=b.y+1e-7||b.y+b.h+gap<=y+1e-7))){
+        this.notice="احترم الفاصل المحدد بين القطع. بقيت القطعة في مكانها.";return;
       }
       const runs=this.runs;
       runs[this.run].cells=this.cells.map((v,k)=>{const b=k===this.picked?cell:v;return [b.x,b.y,b.rot];});
@@ -243,6 +264,17 @@ export const QuoteMontage={
     nudge(dx,dy){
       const b=this.cells[this.picked];
       if(b)this.place({...b,x:+(b.x+dx).toFixed(5),y:+(b.y+dy).toFixed(5)});
+    },
+    align(){
+      const b=this.cells[this.picked];if(!b)return;
+      const targets=[];
+      for(const v of this.cells)if(v!==b){
+        if(Math.abs(v.y-b.y)<=5)targets.push({...b,y:v.y});
+        if(Math.abs(v.x-b.x)<=5)targets.push({...b,x:v.x});
+      }
+      const delta=v=>Math.abs(v.x-b.x)+Math.abs(v.y-b.y);
+      const nearest=targets.filter(v=>delta(v)>0).sort((a,b)=>delta(a)-delta(b))[0];
+      if(nearest)this.place(nearest);else this.notice="لا توجد حافة أقرب من 5 مم للمحاذاة.";
     },
     rotate(){
       const b=this.cells[this.picked];if(!b)return;
@@ -295,7 +327,7 @@ export const QuoteMontage={
     async refresh(option){
       if(this.busy)return;
       this.busy=true;this.error="";
-      this.undoStack=[];this.picked=-1;this.notice="";this.drag=null;this.machine.edits={};
+      this.switchView("roll");this.redoStack=[];this.undoStack=[];this.picked=-1;this.notice="";this.drag=null;this.machine.edits={};
       if(option)this.command=(this.r.items?"البند "+(this.context.index+1)+" ":"")+"اختيار الخامة "+option.token;
       try{
         this.r=await this.context.calculate({...this.machine},this.command);
@@ -304,74 +336,137 @@ export const QuoteMontage={
       finally{this.busy=false;}
     },
     apply(){
-      if(this.busy||this.error||!this.p)return;
+      if(this.busy||this.error||!this.valid||!this.confirmed||this.view!=="review")return;
       this.context.accept(this.r,this.machine,this.command);
       this.$emit("close");
+    }
+  },
+  mounted(){
+    if(this.g&&!this.machine.grid){
+      const b=this.g.blocks[0];
+      this.grid.cols=b.cols;this.grid.rows=b.rows;
+      this.grid.rotate=b.w!==Number((this.row.title.match(/([0-9.]+) ×/)||[])[1]||b.w);
     }
   },
   beforeUnmount(){this.clearDesign();},
   template:`<section class="qm" dir="rtl" @keydown.esc.stop="$emit('close')">
     <header><button class="cl-btn" @click="$emit('close')">رجوع دون تعديل</button>
       <h1 tabindex="-1" data-montage-heading>مونتاج الملصقات</h1>
-      <button class="cl-btn primary" :disabled="busy||!!error||!p" @click="apply">اعتماد والعودة</button>
+      <button v-if="view!=='review'" class="cl-btn primary" :disabled="busy||!!error||!p" @click="switchView('review')">مراجعة قبل الاعتماد</button>
+      <button v-else class="cl-btn" @click="switchView('roll')">تعديل المونتاج</button>
     </header>
     <div class="qm-body">
       <aside>
+        <div v-if="p && !busy && !error" class="qm-total"><small>سعر البيع المقترح</small><strong>{{money(row.total)}}</strong>
+          <b>{{num(row.qty)}} قطعة · {{p.groups}} بلوك</b>
+          <span>{{num(p.length)}} م من اللفّة · {{num(p.area)}} م²</span>
+          <small v-if="r.items && r.total">إجمالي الدوفي {{money(r.total)}}</small></div>
         <h2>الخامة</h2>
-        <button v-for="v in options" :key="v.token" class="qm-stock" :aria-pressed="v===o" :disabled="busy||!!v.reason" @click="refresh(v)">
+        <button v-for="v in options" :key="v.token" class="qm-stock" :aria-pressed="v===o" :disabled="busy||!!v.reason||view==='review'||v===o" @click="refresh(v)">
           <bdi>{{v.name}}</bdi><small>{{v.grade}} · {{num(v.width/10)}} سم · متاح {{num(v.available)}} م²</small>
-          <small>{{v.reason||money(v.sale)+' للطلب قبل التفاوض'}}</small>
+          <small v-if="v.reason||options.length>1">{{v.reason||money(v.sale)}}</small>
         </button>
-        <div v-if="g && !busy" class="qm-art">
+        <div v-if="g && !busy && view!=='review'" class="qm-art">
           <label class="cl-btn">معاينة تصميمك<input type="file" accept="image/png,image/jpeg" @change="loadDesign" hidden></label>
           <button v-if="file" @click="clearDesign">إزالة</button>
           <small>{{fileError||file?.name||'اختر صورة بمقاس القطعة. تبقى على جهازك.'}}</small>
         </div>
-        <fieldset :disabled="busy"><legend>شكل التوزيع</legend>
+        <fieldset v-if="view!=='review'" :disabled="busy"><legend>اختر التوزيع</legend>
+          <div class="qm-presets">
+            <button v-for="v in [{name:'بلوك قصير',limit:420,mode:'fixed',n:4},{name:'متوازن',limit:0,mode:'auto',n:3},{name:'توفير الخامة',limit:0,mode:'mixed',n:2}]" :aria-pressed="!machine.grid&&machine.limit===v.limit&&machine.mode===v.mode" @click="machine.grid=null;machine.limit=v.limit;machine.mode=v.mode;refresh()">
+              <span class="qm-symbol"><i v-for="i in v.n"></i></span>{{v.name}}</button>
+          </div>
+          <details><summary>تحديد الصفوف والأعمدة</summary>
+            <div class="qm-grid"><label>أعمدة<input type="number" min="1" v-model.number="grid.cols"></label><label>صفوف<input type="number" min="1" v-model.number="grid.rows"></label><label>فاصل مم<input type="number" min="1" max="20" step="0.5" v-model.number="grid.gap"></label></div>
+            <label><input type="checkbox" v-model="grid.rotate"> تدوير الشبكة</label>
+            <button @click="machine.grid={...grid,index:context.index};refresh()">معاينة الشبكة</button>
+            <small>حتى 600 موضع. اختر متوازن للرجوع للتوزيع التلقائي.</small>
+          </details>
+          <details><summary>ضبط يدوي للطابعة والبلوك</summary>
           <button v-for="v in [['auto','تلقائي'],['fixed','قالب ثابت'],['mixed','أقل سحب']]" :aria-pressed="machine.mode===v[0]" @click="machine.mode=v[0];refresh()">{{v[1]}}</button>
+          <small v-if="o?.limit">الحد الحالي {{o.limit/10}} سم مع الهوامش</small>
           <small v-if="o?.selected==='يدوي'">تغيير الخامة أو إعدادات التوزيع يعيد التخطيط التلقائي.</small>
           <label>أقصى طول للبلوك مع الهوامش
             <select v-model.number="machine.limit" @change="refresh()"><option :value="0">تلقائي</option><option v-for="n in [360,420,480,540,660]" :value="n">{{n/10}} سم</option></select>
           </label>
-          <details><summary>إعدادات الطابعة</summary>
+
             <label>أقصى عرض للتغذية بالملليمتر<input type="number" min="100" max="10000" placeholder="غير محدّد" v-model.number="machine.printer" @input="error='اضغط تحديث العرض لتطبيقه'"></label>
             <button @click="refresh()">تحديث العرض</button>
-          </details>
-          <small>تطبّق إعدادات التوزيع على جميع بنود اللفّات في الطلب.</small>
+          <small>تطبّق إعدادات التوزيع على جميع بنود اللفّات في الطلب.</small></details>
         </fieldset>
-        <template v-if="p && !busy && !error">
-          <h2>سعر هذا البند</h2><strong>{{money(row.total)}}</strong>
-          <p v-if="r.items && r.total">إجمالي الدوفي {{money(r.total)}}</p>
-          <p>التكلفة {{money(o.cost)}} · خارج القطع {{num(p.unused)}} م²</p>
-          <p>{{num(p.length)}} م من اللفّة · {{num(p.area)}} م²</p>
-          <small v-if="o.open_length!=null">المفتوح {{num(o.open_length)}} م {{p.length>o.open_length?'· تحتاج لفّة أخرى':''}}</small>
-        </template>
+        <div v-if="view==='review' && p" class="qm-check">
+          <h2>مراجعة اللفّة</h2>
+          <p>{{valid?'✓ العدد والهوامش والرصيد متوافقة':'راجع الأبعاد والرصيد قبل الاعتماد'}}</p>
+          <p v-if="o.open_length!=null">المفتوح {{num(o.open_length)}} م · {{p.length<=o.open_length?'يكفي الطلب':'تحتاج لفّة أخرى'}}</p>
+          <p>المسحوب {{num(p.area)}} م² من {{num(o.available)}} م²</p>
+          <p v-if="g">الفاصل {{gap}} مم · {{p.patterns.length}} قالب</p>
+          <p v-if="!machine.printer">تحقّق من عرض تغذية الطابعة.</p>
+          <p v-if="!preview">المعاينة بلا تصميم الزبون. التصدير للمعايرة.</p>
+          <p v-if="o.limit">جرّب قراءة العلامات على بلوك واحد قبل التكرار.</p>
+          <label><input type="checkbox" v-model="confirmed"> راجعت الخامة وتوزيع البلوكات</label>
+          <button class="cl-btn primary" :disabled="!confirmed||!valid||busy||!!error" @click="apply">اعتماد والعودة</button>
+        </div>
       </aside>
       <div class="qm-stage">
         <p v-if="busy" role="status">جارٍ تحديث الرسم والسعر…</p>
         <div v-else-if="error" role="alert">{{error}} <button class="cl-btn" @click="refresh()">إعادة الحساب</button></div>
         <div v-else-if="!p"><h2>{{options.some(x=>!x.reason)?'اختر خامة لمعاينة المونتاج':'تعذّر تنفيذ التوزيع الحالي'}}</h2>
           <p>{{options[0]?.reason||r.answer}}</p><p v-if="options[0]?.area">المطلوب {{num(options[0].area)}} م² · المتاح {{num(options[0].available)}} م²</p>
-          <button class="cl-btn" @click="machine.limit=0;machine.mode='auto';machine.printer='';refresh()">العودة للإعدادات التلقائية</button>
+          <button class="cl-btn" @click="machine.grid=null;machine.limit=0;machine.mode='auto';machine.printer='';refresh()">العودة للإعدادات التلقائية</button>
         </div>
         <template v-else>
-          <h2>تسلسل البلوكات على اللفّة · {{p.groups}} بلوك</h2>
+          <nav v-if="view!=='review'" class="qm-tabs">
+            <button v-for="v in [['roll','اللفّة'],['block','البلوك'],['piece','القطعة']]" :aria-pressed="view===v[0]" @click="switchView(v[0])">{{v[1]}}</button>
+          </nav>
+          <h2 v-else>المونتاج النهائي على خامة عرضها {{num(p.roll/1000)}} م</h2>
+          <div v-if="view==='roll'||view==='review'" class="qm-paper">
+            <div class="qm-width">↔ عرض اللفّة {{num(p.roll/10)}} سم</div>
+            <div class="qm-feed">↓ اتجاه السحب · {{index===0?'بداية اللفّة':'البلوك '+(index+1)}}</div>
+            <div class="qm-sheet">
+              <button v-for="v in rollRows" :key="v.i" type="button" :aria-label="'عرض البلوك '+(v.i+1)" :class="{current:index===v.i}" @click="index=v.i;switchView('block')">
+                <span>{{v.i+1}} · {{v.count}} قطعة</span>
+            <svg :viewBox="'0 0 '+p.roll+' '+v.g.pitch" :style="{width:(100)+'%'}" role="img" aria-label="مواضع الملصقات وعلامات التسجيل">
+              <rect :width="p.roll" :height="v.g.pitch" fill="white"/>
+              <polygon v-if="o.limit" v-for="pts in marks(p.roll,v.g.pitch)" :points="pts.join(' ')" fill="black"/>
+              <g v-for="(b,z) in v.tiles" :transform="'translate('+b.x+' '+b.y+')'">
+                <defs><pattern :id="uid+'r'+v.i+'-'+z" patternUnits="userSpaceOnUse" :width="b.w+gap" :height="b.h+gap"><image v-if="preview" :href="preview" preserveAspectRatio="none" :width="landscape===(b.w>b.h)?b.w:b.h" :height="landscape===(b.w>b.h)?b.h:b.w" :transform="landscape===(b.w>b.h)?'':'translate('+b.w+' 0) rotate(90)'"/>
+                <rect v-else :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>
+                <rect :width="b.across" :height="b.along" :fill="'url(#'+uid+'r'+v.i+'-'+z+')'"><title>{{b.cols}} × {{b.rows}} · {{b.w}} × {{b.h}} مم</title></rect>
+              </g>
+              </svg></button>
+            </div>
+            <div class="qm-feed">{{rollRows.at(-1).i===p.groups-1?'نهاية الطلب':'↓ يتبقى '+(p.groups-rollRows.at(-1).i-1)+' بلوك'}}</div>
+            <small>اضغط على أي بلوك لفتحه. {{num(p.unused)}} م² خارج القطع.</small>
+          </div>
+          <div v-if="view==='piece'" class="qm-piece">
+            <h2>قطعة واحدة · {{blocks[0].w}} × {{blocks[0].h}} مم</h2>
+            <svg :viewBox="'0 0 '+blocks[0].w+' '+blocks[0].h">
+              <image v-if="preview" :href="preview" :width="landscape===(blocks[0].w>blocks[0].h)?blocks[0].w:blocks[0].h" :height="landscape===(blocks[0].w>blocks[0].h)?blocks[0].h:blocks[0].w" :transform="landscape===(blocks[0].w>blocks[0].h)?'':'translate('+blocks[0].w+' 0) rotate(90)'"/>
+              <rect width="100%" height="100%" :fill="preview?'none':'#d2eee8'" stroke="#096e60" stroke-width=".5" stroke-dasharray="1"/>
+            </svg>
+            <p>الخط المتقطع يبيّن محيط القص.</p>
+          </div>
+          <template v-if="view!=='piece'">
+          <div v-if="view==='block'">
           <div class="qm-tools">
             <button class="cl-btn" :aria-pressed="editMode" @click="editMode=!editMode;picked=-1">{{editMode?'إنهاء التحرير':'تحريك وتدوير'}}</button>
             <button v-if="editMode" :disabled="!cells[picked]||cells[picked].w===cells[picked].h" @click="rotate">تدوير 90°</button>
             <button v-if="editMode && g.count>1" @click="split">فصل البلوك الحالي</button>
             <button v-if="editMode && spans.length>1" :disabled="!run" @click="moveRun(run,run-1)">تقديم المجموعة</button>
             <button v-if="editMode && spans.length>1" :disabled="run===spans.length-1" @click="moveRun(run,run+1)">تأخير المجموعة</button>
-            <button :disabled="!undoStack.length" @click="undo">تراجع</button>
-            <button v-if="o.selected==='يدوي'" @click="commitRuns(null)">استعادة التلقائي</button>
+            <button v-if="editMode" :disabled="!undoStack.length" @click="undo">تراجع</button>
+            <button v-if="editMode" :disabled="!redoStack.length" @click="redo">إعادة</button>
+            <button v-if="editMode && o.selected==='يدوي'" @click="commitRuns(null)">استعادة التلقائي</button>
           </div>
           <small v-if="editMode">اسحب القطعة أو اخترها للتدوير. التعديل يشمل {{g.count}} بلوك. افصل بلوكًا لتجربته وحده. اسحب مجموعات الشريط لتبديل ترتيبها.</small>
-          <div class="qm-strip" dir="ltr">
+          </div>
+          <div v-if="spans.length>1" class="qm-strip" dir="ltr">
             <button v-for="(s,k) in spans" :draggable="editMode" @dragstart="shift=k" @dragover.prevent @drop.prevent="editMode && moveRun(shift,k)" :style="{flexGrow:s.g.count*s.g.pitch,'--step':(100/s.g.count)+'%'}" :aria-pressed="index>=s.start && index<s.end" @click="pickBlock($event,s)" :title="'البلوكات '+(s.start+1)+' – '+s.end">
               {{s.start+1}}<span v-if="s.end>s.start"> – {{s.end}}</span>
             </button>
           </div>
           <label class="qm-slide">اختيار البلوك<input type="range" dir="ltr" min="0" :max="p.groups-1" v-model.number="index" @input="picked=-1"> <bdi>{{index+1}} / {{p.groups}}</bdi></label>
+          <template v-if="view==='block'">
           <header>
             <h2>البلوك {{index+1}} · {{used}} قطعة</h2>
             <button v-if="o.limit" class="cl-btn primary" @click="showExport">تصدير هذا البلوك</button>
@@ -385,7 +480,7 @@ export const QuoteMontage={
               <rect :width="p.roll" :height="g.pitch" fill="white"/>
               <polygon v-if="o.limit" v-for="pts in marks(p.roll,g.pitch)" :points="pts.join(' ')" fill="black"/>
               <g v-for="(b,z) in blocks" :transform="'translate('+b.x+' '+b.y+')'">
-                <defs><pattern :id="uid+z" patternUnits="userSpaceOnUse" :width="b.w+3" :height="b.h+3"><image v-if="preview" :href="preview" preserveAspectRatio="none" :width="landscape===(b.w>b.h)?b.w:b.h" :height="landscape===(b.w>b.h)?b.h:b.w" :transform="landscape===(b.w>b.h)?'':'translate('+b.w+' 0) rotate(90)'"/>
+                <defs><pattern :id="uid+z" patternUnits="userSpaceOnUse" :width="b.w+gap" :height="b.h+gap"><image v-if="preview" :href="preview" preserveAspectRatio="none" :width="landscape===(b.w>b.h)?b.w:b.h" :height="landscape===(b.w>b.h)?b.h:b.w" :transform="landscape===(b.w>b.h)?'':'translate('+b.w+' 0) rotate(90)'"/>
                 <rect v-else :width="b.w" :height="b.h" :fill="b.w>b.h?'#126599':'#0f806d'"/></pattern></defs>
                 <rect :width="b.across" :height="b.along" :fill="'url(#'+uid+z+')'"><title>{{b.cols}} × {{b.rows}} · {{b.w}} × {{b.h}} مم</title></rect>
               </g>
@@ -398,6 +493,7 @@ export const QuoteMontage={
             </svg>
           </div>
           <div v-if="editMode && cells[picked]" class="qm-tools">
+            <button @click="align">محاذاة لأقرب حافة</button>
             <b>القطعة {{picked+1}} · تحريك 1 مم</b>
             <button v-for="d in [[1,0,'→'],[-1,0,'←'],[0,-1,'↑'],[0,1,'↓']]" @click="nudge(d[0],d[1])">{{d[2]}}</button>
             <span>من اليسار {{cells[picked].x}} مم · من الأعلى {{cells[picked].y}} مم</span>
@@ -406,7 +502,9 @@ export const QuoteMontage={
           <p class="qm-note" v-if="notice" role="status">{{notice}}</p>
           <div v-if="!g.manual" class="qm-legend"><span v-for="b in blocks" :style="{borderColor:b.w>b.h?'#126599':'#0f806d'}">{{b.cols}} عمود × {{b.rows}} صف · <bdi>{{b.w}} × {{b.h}}</bdi> مم</span></div>
           <p v-if="o.limit">الزوايا السوداء علامات تجريبية. اختبر بلوكًا واحدًا قبل تكرار الطباعة.</p>
+          </template>
           <BlockExport :design="file" v-if="o.limit" :key="o.token+'-'+index+'-'+used" :plan="p" :group="g" :qty="used" :index="index"/>
+          </template>
           <details><summary>مقارنة التوزيعات والوقت</summary>
           <div class="qc-compare">
                           <table><caption>مقارنة قبل التفاوض · المظلّل هو المختار</caption>
@@ -419,7 +517,7 @@ export const QuoteMontage={
                         </div>
 </details>
           <details class="qc-option"><summary>تفاصيل التكلفة والهدر</summary>
-            <div>تقييم الخامة {{num(o.rate)}} دج/م² · الفاصل 3 مم · الهوامش 40 مم على الأقل</div>
+            <div>تقييم الخامة {{num(o.rate)}} دج/م² · الفاصل {{gap}} مم · الهوامش 40 مم على الأقل</div>
             <template v-for="p in [o.plan]">
           <div>المجموع {{p.slots}} موضع · {{p.slots===row.qty?'كل المواضع مستخدمة':'اترك '+(p.slots-row.qty)+' فارغًا في آخر مجموعة'}}</div>
                         <div>المسحوب <bdi>{{num(p.length)}} × {{num(p.roll/1000)}} = {{num(p.area)}}</bdi> م²</div>

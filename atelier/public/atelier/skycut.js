@@ -8,7 +8,7 @@ function positions(plan,group,qty){
   for(const b of group.blocks){
     for(let j=0;j<b.rows;j++)for(let i=0;i<b.cols;i++){
       if(cells.length===limit)return cells;
-      const x=b.x+i*(b.w+3),y=b.y+j*(b.h+3);
+      const x=b.x+i*(b.w+(group.gap||3)),y=b.y+j*(b.h+(group.gap||3));
       if(Math.min(x,y,plan.roll-x-b.w,group.pitch-y-b.h)<39.999 || Math.min(b.w,b.h)<5)
         throw Error("مساحة العلامات أو المقاس غير مناسب لهذه التجربة.");
       cells.push({x,y,w:b.w,h:b.h});

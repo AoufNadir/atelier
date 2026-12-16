@@ -7503,3 +7503,30 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .qm-handle{cursor:grab;fill:transparent;touch-action:none;pointer-events:all}
 .qm-handle:hover,.qm-handle.active{stroke:#f97316;stroke-width:2;fill:#ffb94077}
 .qm-note{background:#fff4dc;padding:8px 12px;color:#703600}
+.qm-total,.qm-check{display:grid;gap:8px;padding:16px;background:#eff9f6;border:1px solid #bfdfd6;margin-bottom:20px}
+.qm-total strong{direction:rtl;font-size:28px}
+.qm .qm-stock[aria-pressed=true]{opacity:1}
+.qm-presets{display:grid;grid-template-columns:repeat(3,1fr)}
+.qm-presets button{padding:9px 2px!important;font-size:13px!important}
+.qm-symbol{width:35px;height:40px;display:flex;flex-direction:column;margin:0 auto 6px;gap:2px}
+.qm-symbol i{background:repeating-linear-gradient(90deg,#328678 0 5px,transparent 5px 6px);flex:1}
+.qm-tabs{display:flex;justify-content:center;gap:8px;margin-bottom:12px}
+.qm-tabs button{min-width:88px}
+.qm-paper{text-align:center;background:#eef3f6;padding:12px;border:1px solid #dae4eb}
+.qm-width{letter-spacing:.1px;font-weight:700}
+.qm-feed{font-size:13px;color:#436580;margin:4px}
+.qm-sheet{width:min(76%,39vh);margin:auto;box-shadow:0 5px 12px #00243b20}
+.qm-sheet:before{content:"";display:block;height:18px;background:linear-gradient(#bed0d8,#fff 32%,#98afbe);border-radius:9px;margin:0 -6px}
+.qm .qm-sheet button{position:relative;display:block;width:100%;padding:0;border:0;border-radius:0;border-bottom:1px dashed #809aac;background:white}
+.qm-sheet button.current,.qm-sheet button:hover{outline:2px solid #087867;z-index:1}
+.qm-sheet svg{display:block}
+.qm-sheet span{position:absolute;right:calc(100% + 10px);top:45%;font-size:12px;white-space:nowrap}
+.qm-piece{text-align:center;background:#f4f8fa;padding:24px}
+.qm-piece svg{height:42vh;max-width:100%;margin:14px auto}
+.qm-slide{margin-top:12px}
+.qm-check p{margin:0;font-size:14px}
+.qm-check label{font-weight:bold}
+@media(max-width:700px){.qm-sheet span{right:0;top:0;background:white}.qm-tabs button{min-width:0;flex:1}}
+.qm-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.qm-grid input{min-width:0}
+.qm fieldset input[type=checkbox]{display:inline;width:auto}

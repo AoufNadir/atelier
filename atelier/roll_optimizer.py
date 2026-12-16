@@ -266,6 +266,7 @@ def manual_plan(plan,edit,limit,qty):
 				raise ValueError("invalid positions")
 			first=g["blocks"][0]
 			w,h=D(str(first["w"])),D(str(first["h"]))
+			gap=D(str(g.get("gap",3)))
 			boxes=[]
 			blocks=[]
 			side=max(D(40),(D(str(plan["roll"]))-1200)/2)
@@ -276,7 +277,7 @@ def manual_plan(plan,edit,limit,qty):
 				a,b=(h,w) if cell[2] else (w,h)
 				if x<side or y<40 or x+a>D(str(plan["roll"]))-side or y+b>limit-40:
 					raise ValueError("margin")
-				if any(not (x>=r+3 or y>=bottom+3 or x+a+3<=l or y+b+3<=top) for l,top,r,bottom in boxes):
+				if any(not (x>=r+gap or y>=bottom+gap or x+a+gap<=l or y+b+gap<=top) for l,top,r,bottom in boxes):
 					raise ValueError("collision")
 				boxes.append((x,y,x+a,y+b))
 				blocks.append(dict(cols=1,rows=1,x=float(x),y=float(y),w=float(a),h=float(b),across=float(a),along=float(b)))
@@ -288,3 +289,26 @@ def manual_plan(plan,edit,limit,qty):
 		raise ValueError("incomplete")
 	length=feed/1000
 	return dict(plan,patterns=out,length=length,area=length*D(str(plan["roll"]))/1000)
+
+
+def grid_plan(qty,width,height,roll,limit,grid,cut):
+	"""Repeat a centered rectangular grid. The final block retains the same pitch."""
+	if not isinstance(grid,dict):
+		return None
+	cols,rows,gap=(grid.get(k) for k in ("cols","rows","gap"))
+	if any(type(n)!=int or n<1 or n>600 for n in (cols,rows)) or cols*rows>600 or type(gap) not in (float,int) or not 1<=gap<=20:
+		return None
+	w,h=(height,width) if grid.get("rotate") else (width,height)
+	across=round(cols*w+(cols-1)*gap,5)
+	along=round(rows*h+(rows-1)*gap,5)
+	if across>roll-80 or (cut and across>1200) or along+80>limit:
+		return None
+	cap=rows*cols
+	n=(qty+cap-1)//cap
+	side=(roll-across)/2
+	pitch=round(along+80,5)
+	length=D(str(pitch))*n/1000
+	block=dict(w=w,h=h,cols=cols,rows=rows,x=side,y=40,across=across,along=along)
+	pattern=dict(mode="شبكة مخصصة",size=cap,count=n,blocks=[block],pitch=pitch,side=side,gap=gap)
+	return dict(groups=n,slots=n*cap,length=length,roll=roll,area=length*D(str(roll))/1000,
+		cut_m=2*(D(str(width))+D(str(height)))*qty/1000,patterns=[pattern],gap=gap)

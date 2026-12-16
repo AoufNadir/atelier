@@ -498,3 +498,19 @@ class TestStudy(unittest.TestCase):
 		cells[-1]=cells[0]
 		with self.assertRaises(ValueError):
 			apply(run)
+
+	def test_custom_grid_on_roll(self):
+		from atelier.roll_optimizer import grid_plan,manual_plan
+		grid=dict(cols=23,rows=8,gap=2,rotate=False)
+		p=grid_plan(18000,39,48,1060,480,grid,True)
+		self.assertEqual((p["groups"],p["slots"],p["length"]),(98,18032,D("46.844")))
+		self.assertEqual(p["patterns"][0]["size"]-(p["slots"]-18000),152)
+		self.assertIsNone(grid_plan(18000,39,48,1060,480,dict(grid,cols=25),True))
+		self.assertIsNone(grid_plan(18000,39,48,1060,480,dict(grid,gap=0),True))
+		self.assertIsNone(grid_plan(18000,39,48,1060,420,grid,True))
+		cells=[[59.5+41*i,40+50*j,0] for j in range(8) for i in range(23)]
+		edit=dict(runs=[dict(source=0,count=98,cells=cells)])
+		self.assertEqual(manual_plan(p,edit,480,18000)["area"],p["area"])
+		cells[1][0]-=1
+		with self.assertRaises(ValueError):
+			manual_plan(p,edit,480,18000)

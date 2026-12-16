@@ -3,7 +3,7 @@ import re
 import hashlib
 from decimal import Decimal as D, ROUND_CEILING
 
-from atelier.roll_optimizer import alternatives, camera_options, manual_plan
+from atelier.roll_optimizer import alternatives, camera_options, manual_plan, grid_plan
 from atelier.study_text import extract
 
 
@@ -70,9 +70,17 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 				repeat=dict(eligible).get("قالب واحد")
 				selected="قالب واحد" if repeat and repeat["area"]<=min(available,shortest*D("1.01")) else "مختلط"
 			row.update(limit=limit,printer=machine.get("printer"),policy=mode)
+		grid=machine.get("grid")
+		if isinstance(grid,dict) and grid.get("index")==job_index:
+			custom=grid_plan(qty,width,height,mm,limit if cut else 660,grid,cut)
+			if not custom:
+				row["reason"]="الشبكة لا تتسع. قلّل الصفوف أو الأعمدة أو الفاصل."
+				continue
+			selected="شبكة مخصصة"
+			choices=[*choices,(selected,custom)]
 		row["selected"]=selected
 		plan=dict(choices)[selected].copy()
-		signature=hashlib.sha256(str((job_index,token,qty,width,height,mm,cut,limit,selected)).encode()).hexdigest()[:20]
+		signature=hashlib.sha256(str((job_index,token,qty,width,height,mm,cut,limit,selected,plan.get("gap"),plan["patterns"][0]["blocks"][0])).encode()).hexdigest()[:20]
 		row["signature"]=signature
 		edits=machine.get("edits") or {}
 		if isinstance(edits,dict) and signature in edits:
