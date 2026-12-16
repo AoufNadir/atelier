@@ -34,6 +34,7 @@ for(const [s,x] of [['طول البلوك','200'],['فاصل أفقي','15']]){l
     await p.mouse.up();
     await p.waitForTimeout(700);
     assert.ok(Number(await el.getAttribute('aria-valuenow'))>initial,name);
+    if(name.startsWith('الفاصل '))assert.notEqual(await spacing(),originalSpacing);
     const target=name==='الهامش الجانبي للّفة'?'فراغ إضافي':name==='الفاصل الأفقي'?'فاصل أفقي':name==='الفاصل الطولي'?'فاصل طولي':name;
     if(name==='الهامش الجانبي للّفة')await a.getByText('تقسيم العرض وسحب اللفّة',{exact:true}).click();
     if(name==='موضع علامات القص'||name==='هامش كل جانب'){
@@ -43,8 +44,12 @@ for(const [s,x] of [['طول البلوك','200'],['فاصل أفقي','15']]){l
     await p.waitForTimeout(720);
     assert.equal(Number(await el.getAttribute('aria-valuenow')),initial,name);
   }
+  const spacing=()=>a.locator('[data-sketch="spacing"] svg').innerHTML();
+  const originalSpacing=await spacing();
   await move('الفاصل الأفقي');
+  assert.equal(await spacing(),originalSpacing);
   await move('الفاصل الطولي',true);
+  assert.equal(await spacing(),originalSpacing);
   await move('الهامش الجانبي للّفة');
   await a.getByText('معاينة بلوك واحد').click();
   await move('فاصل الملصقات');

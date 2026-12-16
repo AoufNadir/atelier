@@ -90,13 +90,14 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
     ]}),
     stickers.length===1&&group('div',{className:'ns-yield',children:[
       check('ملء آخر صف بملصقات إضافية',!!c.fillLast,fillLast=>update({fillLast})),
-      !!blocks?.length&&el('b',{role:'status',children:outputText(stickers,total)}),
+
       sketch(v,'last',{blocks,pieces,width,origin:margins.left,cols:count,requested:stickers[0].quantity})
     ]}),
     stickers.length===1&&el(Input,{label:'فاصل الملصقات (مم)',unitSuffix:'mm',min:0,value:stickers[0].intraGapMm??0,onChange:x=>setSticker(stickers[0].id,{intraGapMm:x,bleedLayoutMode:x>0?'perPiece':stickers[0].bleedLayoutMode})}),
     stickers.length===1&&sketch(v,"piece",stickers[0]),
     (count>1||!c.independentFeeds)&&pair(count>1&&dim('فاصل أفقي ↔','acrossGap'),
        !c.independentFeeds&&dim('فاصل طولي ↕','gapMm')),
+    sketch(v,'spacing',{count,gap,c,feedGap}),
     el('small',{children:c.independentFeeds?'يبدأ كل صف بسحب جديد. تُستخدم هوامش الماكينة.':rows===1?'صف واحد فقط. يظهر تأثير الفاصل الطولي عند وجود صف ثانٍ.':count>1?'الأفقي بين بلوكين متجاورين. الطولي بين صفّين.':'الفاصل الطولي يترك فراغًا بين صفّين متتاليين.'}),
     section('تقسيم العرض وسحب اللفّة',[
       count>1&&el('small',{children:'اسحب نحو اليمين لتوسيع البلوك الأيسر وتضييق الأيمن. يبقى الفراغ بينهما ثابتًا.'}),
@@ -142,7 +143,7 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
         group('details',{className:'ns-mark-shape',children:[
           el('summary',{children:'سماكة الخط وعلامات المنتصف'}),
           group('label',{children:['سماكة الخط · '+(c.stroke||1)+' مم',el('input',{type:'range',dir:'ltr',min:.5,max:2,step:.1,value:c.stroke||1,onChange:e=>update({stroke:+e.target.value})})]}),
-          check('إضافة علامة في منتصف كل جانب',!!c.mid,on=>update({mid:on})),sketch(v,'marks',c)
+          check('علامة في منتصف اليمين وأخرى في منتصف اليسار',!!c.mid,on=>update({mid:on})),sketch(v,'marks',c)
         ]}),
         el('small',{children:'جرّب قراءة بلوك واحد في SignMaster قبل تكرار الطباعة.'})
       ]})
@@ -591,7 +592,7 @@ export function sketch(v,mode,data){
   const add=(type,p)=>shapes.push(e(type,p,shapes.length));
   const box=(x,y,width,height,fill=ink,stroke=edge)=>add('rect',{x,y,width:Math.max(0,width),height:Math.max(0,height),fill,stroke,strokeWidth:.9});
   const line=(x1,y1,x2,y2,color=orange)=>add('path',{d:'M'+x1+' '+y1+'L'+x2+' '+y2,stroke:color,strokeWidth:1.5});
-  const scale=n=>n>0?Math.min(19,2+Math.sqrt(n)*2):0;
+  const scale=n=>n>0?19*n/(n+9):0;
   const round=n=>+Number(n||0).toFixed(2);
   let caption='',h=78;
   if(mode==='lanes'){
@@ -614,7 +615,20 @@ export function sketch(v,mode,data){
       x+=dx+xGap;
     }
     if(c.independentFeeds)line(7,h/2,273,h/2);
-    caption='مثال صفّين · '+(c.independentFeeds?'سحب منفصل':'سحب متصل')+' · الفاصل '+round(between)+' مم';
+    caption='مثال لصفّين · عدد البلوكات في كل صف '+plan.count+' · طول البلوك '+round(c.lengthMm)+' مم';
+  }else if(mode==='spacing'){
+    const {count,gap,c,feedGap}=data;
+    const vertical=c.independentFeeds?feedGap:c.gapMm;
+    const dx=count>1?Math.min(70,scale(gap)*2):0,dy=Math.min(40,scale(vertical)*1.6);
+    const w=count>1?90:180;
+    h=52+dy;
+    for(const y of [4,26+dy]){
+      box(140-w-dx/2+(count===1?90:0),y,w,22);
+      if(count>1)box(140+dx/2,y,w,22);
+    }
+    if(dx)line(140-dx/2,15,140+dx/2,15);
+    if(dy)line(85,26,85,26+dy);
+    caption=(count>1?'↔ '+round(gap)+' مم  ·  ':'')+'↕ '+round(vertical)+' مم'+(c.independentFeeds?' من هوامش الطابعة':'');
   }else if(mode==='piece'){
     const {widthMm:w,heightMm:t,orientation:o,intraGapMm:gap=0}=data;
     const flip=o==='horizontal'?t>w:o==='vertical'?w>t:false;
@@ -623,7 +637,7 @@ export function sketch(v,mode,data){
     const W=dw*k,H=dh*k;
     for(const i of [-1,0,1])box(140-W/2+i*(W+d),33-H/2,W,H);
     if(d)line(140+W/2,33,140+W/2+d,33);
-    h=66;caption='فاصل '+gap+' مم · '+(o==='horizontal'?'أفقي':o==='vertical'?'عمودي':'الاتجاه تلقائي');
+    h=66;caption=round(dw)+' × '+round(dh)+' مم · بين ملصقين '+round(gap)+' مم · '+(o==='horizontal'?'أفقي':o==='vertical'?'عمودي':'الاتجاه تلقائي');
   }else if(mode==='marks'){
     const {stroke=1,mid}=data;
     const b={w:150,h:68,mid};
@@ -652,7 +666,11 @@ export function sketch(v,mode,data){
     const a=scale(left),b=scale(right),c=scale(top),d=scale(bottom);
     box(40,3,200,70,sand,'#c78035');
     box(40+a,3+c,200-a-b,70-c-d);
-    caption=mode==='bleed'?(a+b+c+d?'البرتقالي لون زائد يُقصّ':'لا يوجد امتداد للّون'):(a+b+c+d?'البرتقالي هامش الطابعة':'الطباعة حتى الحواف');
+    const bleed=mode==='bleed';
+    if(bleed)add('rect',{x:40+a,y:3+c,width:200-a-b,height:70-c-d,fill:'none',stroke:'#122d47',strokeDasharray:'4 3'});
+    for(const [x,y,n] of [[22,39,left],[258,39,right],[140,16,top],[140,67,bottom]])
+      if(n>0)add('text',{x,y,textAnchor:'middle',fill:'#15253d',fontSize:11,children:round(n)});
+    caption=bleed?(a+b+c+d?'البرتقالي لون زائد يُقصّ · القياسات بالملم':'الخط المتقطّع حد القص · دون لون زائد'):(a+b+c+d?'البرتقالي مساحة لا تُطبع · القياسات بالملم':'لا توجد هوامش محجوزة للطابعة');
   }
   return g('figure',{className:'ns-sketch','data-sketch':mode,children:[
     e('svg',{viewBox:'0 0 280 '+h,dir:'ltr','aria-hidden':true,children:shapes}),
