@@ -67,8 +67,8 @@
 {% if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
 <table><tr>
   <td style="width:60%;vertical-align:top">
-    {% if c.company.logo %}<img src="{{ c.company.logo }}" style="max-height:56px;max-width:170px"><br>{% endif %}
-    <div class="brand">{{ c.company.name }}</div>
+    {% if c.company.logo %}<img src="{{ c.company.logo }}" alt="{{ c.company.name }}" style="display:block;height:106px;width:auto;max-width:100%">
+    {% else %}<div class="brand">{{ c.company.name }}</div>{% endif %}
     {% if c.company.address %}<div class="muted">{{ c.company.address }}</div>{% endif %}
     {% if c.company.phone %}<div class="muted">{{ L.phone }} : <span class="num">{{ c.company.phone }}</span></div>{% endif %}
     {%- set ids = [("RC", c.company.rc), ("NIF", c.company.tax_id), ("NIS", c.company.nis), ("AI", c.company.ai)] | selectattr(1) | list %}

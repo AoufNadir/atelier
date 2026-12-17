@@ -45,3 +45,13 @@ class TestPricingMath(unittest.TestCase):
 		self.assertFalse(_profile(samples))
 		self.assertEqual(_profile(samples + [dict(quality="14", area=10, ml=70)]), {"14":7})
 		self.assertFalse(_profile(samples + [dict(quality="10", area=10, ml=70)]))
+
+	def test_quantity_after_material(self):
+		data = dict(margins={"Individual":40}, services=[], materials=[
+			dict(item_name="Autocollant",item_code="roll",stock_uom="م²",available=100,rate=198,cfg=dict(width=1.06))
+		]+[dict(item_name="encre",stock_uom="قارورة",rate=4000) for _ in range(4)])
+		for count in ("كمية 12000","كمية 12 ألف","كمية ١٢٬٠٠٠","qté 12000"):
+			r = chat(["ملصق بمقاس 39*48 مم طباعة وقص على اتوكولون "+count],data)
+			self.assertEqual(r.get("qty"),12000)
+			self.assertIn("مع القص",r["title"])
+			self.assertEqual(r["options"][0]["piece"],[39,48])

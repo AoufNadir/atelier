@@ -8870,6 +8870,15 @@ const {makeQuoteChat,QuoteMontage} = await import(`./quote_chat.js${guideVersion
 function quoteLinesFor(r){
   const lines=[];
   for(const [index,row] of (r.items || [r]).entries()){
+    if(row.studioPlan){
+      const plan=row.studioPlan,unit=state.boot.units.find(u=>u.calc==="area"&&u.scale!=="cm")||state.boot.units.find(u=>u.calc==="area");
+      if(!unit)return toast("أضف وحدة مساحة لبيع الرولو","error");
+      const scale=unit.scale==="cm"?10:1000;
+      lines.push({...newLine(),unit:unit.name,text:"طباعة ملصقات · "+plan.item_name,
+        qty:plan.qty,width:plan.width_mm/scale,height:plan.height_mm/scale,material:plan.input.item_code,
+        montage:plan,matOpen:true,rate:"",auto:false});
+      continue;
+    }
     const lump=!row.unit || Math.round(row.unit*100)*row.qty!==Math.round(row.total*100);
     const unit=state.boot.units.find(u=>u.calc==="count"&&u.name===(lump?"خدمة":"قطعة")) || state.boot.units.find(u=>u.calc==="count"&&u.name!=="ساعة");
     if(!unit)return toast("أضف وحدة بيع بالقطعة من الإعدادات","error");

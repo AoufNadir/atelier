@@ -116,6 +116,8 @@ def decode(answer, safe, numbers, products):
 
 
 def normalize_request(text):
+	text = re.sub(r"(?<=\d)[٬,](?=\d{3}\b)", "", text)
+	text = re.sub(r"\b(?:وقص|والقص|و قص|وقصها)\b", "مع قص", text)
 	text = re.sub(r"(?<=\d),(?=\d{1,2}(?!\d))",".",text)
 	text = text.lower().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789."))
 	text = re.sub(r"(?<![\d.,])(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:ألف|الف|آلاف|الاف|k|mille)\b",
@@ -128,7 +130,7 @@ def normalize_request(text):
 	text = re.sub(r"\b(?:مليمتر|ميليمتر|ملم)\b","مم",text)
 	text = re.sub(r"\b(?:سنتيمتر|سنتيم|سنتيمترات)\b","سم",text)
 	text = re.sub(r"(\d+(?:[.,]\d+)?)\s*(mm|cm|مم|سم)\s*(?:[x×*]|في|على|par)\s*(\d+(?:[.,]\d+)?)\s*\2\b",r"\1x\3 \2",text)
-	text = re.sub(r"\b(?:الكمية|quantité|quantite|qté|العدد|نحتاج منها|يحتاج منها|ديرلي|حبيت منهم|نحتاج منهم|نحب منهم|حاب منهم)\s*[:=]?\s*(?=\d+\b)","العدد ",text)
+	text = re.sub(r"\b(?:الكمية|كمية|كميه|الكمية المطلوبة|بكمية|بكمية قدرها|quantité|quantite|qté|qte|qty|العدد|نحتاج منها|يحتاج منها|ديرلي|حبيت منهم|نحتاج منهم|نحب منهم|حاب منهم)\s*[:=]?\s*(?=\d+\b)","العدد ",text)
 	text = re.sub(r"\b(و?)(?:ديكوب|ديكوباج|ديكوبج|découpe|decoupe)\b",r"\1قص",text)
 	text = re.sub(r"\b[اأ]و?تو?كو?لو?ن\b","اوتوكولون",text)
 	text = re.sub(r"\b(?:création|creation|design|conception)\s+(?:simple|basique)\b","تصميم بسيط",text)

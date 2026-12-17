@@ -35,26 +35,16 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
         openMontage({kind:"sheet",label:row.title,back:"العودة إلى الدردشة",target:"sheet-preview",input:{qty:row.qty,kind:"digital",width_mm:row.sheet_mm?.[0],height_mm:row.sheet_mm?.[1]}},anchor);
       },
       openLayout(reply,index,anchor){
-        const messages=this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text);
-        openMontage({target:"quote-layout",consult:signals=>api("advise_workshop",{signals},true),reply,index,machine:{...this.machine},
-          calculate:(machine,command)=>api("quote_chat",{costing:Number(!!this.desk),messages:command?[...messages,command]:messages,online:0,machine},true),
-          image:(reply.items?.[index]||reply).approvedArt,
-          accept:(updated,machine,command,image)=>{
-            const rows=updated.items||[updated];
-            rows.forEach((row,k)=>{
-              const prior=reply.items?.[k]||reply;
-              if(k===index){
-                row.approvedArt=image;
-                row.approvedMachine=JSON.parse(JSON.stringify(machine));
-              }else if(prior.approvedMachine && row.chosen===prior.chosen && row.qty===prior.qty && JSON.stringify(row.options)===JSON.stringify(prior.options)){
-                row.approvedMachine=prior.approvedMachine;row.approvedArt=prior.approvedArt;
-              }
-            });
-            this.machine={...machine};
-            if(updated!==reply){
-              this.turns.push({text:"اعتماد المونتاج",command,review:!command,reply:updated});
-              this.scroll();
-            }
+        const row=reply.items?.[index]||reply;
+        const option=row.options.find(o=>o.token===row.chosen)||row.options[0];
+        if(!option?.piece)return;
+        const [width_mm,height_mm]=option.piece;
+        openMontage({target:"chat-studio",kind:"roll",label:"ملصقات · راجع توزيع القص قبل الاعتماد",back:"العودة للدردشة",
+          input:row.studioPlan?.input||{width_mm,height_mm,qty:row.qty,item_code:row.chosen?option.code:"",
+            gap_mm:option.plan?.gap??3,execution:{mode:"inside",tech:"roll",press:"roll"}},
+          accept:({plan})=>{
+            row.studioPlan=plan;
+            this.scroll();
           }
         },anchor);
       },
@@ -128,7 +118,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
               <strong>{{money(r.total)}}</strong>
               <div v-if="r.economics" class="ns-figure">التكلفة {{money(r.economics.cost)}} · الربح المتوقع {{money(r.economics.profit)}} · {{r.economics.margin}}٪</div>
               <div v-if="r.offerCheck">عند قبول {{money(r.offerCheck.bid)}} يكون الربح {{money(r.offerCheck.profit)}} · {{r.offerCheck.margin}}٪</div>
-              <div v-if="!r.items">{{r.title}} · العدد {{r.qty}} <span v-if="r.qty>1">· حوالي {{money(r.unit)}} للواحدة</span></div>
+              <div v-if="!r.items">{{r.options?.find(o=>o.token===r.chosen)?.piece?.join(" × ")? "ملصقات "+r.options.find(o=>o.token===r.chosen).piece.join(" × ")+" مم"+(r.title.includes("مع القص")?" مع القص":""):r.title}} · العدد {{num(r.qty)}} <span v-if="r.qty>1">· حوالي {{money(r.unit)}} للواحدة</span></div>
             </template>
             <section v-for="(row,j) in (r.items||[r])" :key="j" class="qc-job" v-show="r.items||row.production||row.options?.length||row.costBasis">
               <div class="qc-job-line">
@@ -147,7 +137,8 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
                 <small v-if="row.estimated && row.title.startsWith('تصميم')">تقدير لكل تصميم · {{row.title.includes('بسيط')?2:6}} سا × 312.50 دج مع التشغيل واحتياطي 15٪</small>
               </details>
               <section v-if="row.production!=='sheet'&&row.options?.length" class="qc-summary">
-                <template v-for="o in row.options.filter(x=>x.token===row.chosen)">
+                <p v-if="row.studioPlan">اعتمدت المونتاج · {{row.studioPlan.qty}} قطعة · {{num(row.studioPlan.consumed_m2)}} م². السعر أعلاه للتقدير السابق. راجع السعر في النموذج قبل الحفظ.</p>
+                <template v-for="o in row.options.filter(x=>!row.studioPlan&&x.token===row.chosen)">
                   <svg :viewBox="'0 0 '+o.plan.roll+' '+o.plan.patterns[0].pitch" aria-label="معاينة البلوك الأول">
                     <rect :width="o.plan.roll" :height="o.plan.patterns[0].pitch" fill="#e0ecf3"/>
                     <g v-for="(b,z) in o.plan.patterns[0].blocks" :transform="'translate('+b.x+' '+b.y+')'">
@@ -164,7 +155,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
             <p v-if="!r.sections">{{r.answer}}</p>
             <button v-if="r.prompt && i===turns.length-1" class="cl-btn primary" @click="input=r.prompt;$refs.box.focus()">{{r.prompt.includes('باقي')?'إضافة باقي المصاريف':'إدخال التكلفة الكاملة'}}</button>
             <button class="cl-btn primary" v-if="r.total && !r.blocked && r===latestQuote && !busy && canOrder()" :disabled="applied===r" @click="transfer(r)">{{embedded?(applied===r?'تمت الإضافة':'إضافة البنود للنموذج'):'مراجعة الدوفي'}}</button>
-            <small>{{r.model ? "فهم الطلب عبر "+r.model : "تحليل محلي"}} · {{r.usage ? (r.usage.total_tokens ?? "غير متاح") : 0}} توكن</small>
+            <small v-if="r.usage?.total_tokens">{{r.model ? "فهم الطلب عبر "+r.model : "تحليل محلي"}} · {{r.usage ? (r.usage.total_tokens ?? "غير متاح") : 0}} توكن</small>
           </div>
         </article>
         <div class="qc-suggestions" v-if="!busy && turns.at(-1)?.reply?.sections && turns.length<40">
@@ -190,7 +181,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
           <button class="cl-btn primary" :disabled="busy||!input.trim()">إرسال</button>
         </form>
         <p v-else>وصلت لنهاية المحادثة. ابدأ طلبًا جديدًا.</p>
-        <label v-if="configured"><input type="checkbox" v-model="online" :disabled="busy"> الوضع الاقتصادي · {{model}} · تُرسل كلمات محددة ورموز فقط لفهم الطلب أو ترتيب الأولويات وقد تطبّق رسوم</label>
+        <label v-if="configured"><input type="checkbox" v-model="online" :disabled="busy"> استعن بالذكاء الاصطناعي عند الحاجة · قد تطبّق رسوم</label>
         <small v-else>الوضع المحلي · لتفعيل OpenAI افتح الإعدادات ← النظام والبيانات</small>
         <small v-if="tokens">الاستهلاك المُبلّغ عنه لهذه المحادثة · {{tokens}} توكن</small>
         <small>المحادثة مؤقتة. راجع الوصف والسعر قبل حفظ العرض.</small>

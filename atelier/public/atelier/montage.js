@@ -224,7 +224,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           data.value = await call("montage_data");
           if (prior.mode === "outside" && !readOnly) await loadSuppliers();
           plannedMedia.value = selected.value;
-          if (input.studio && ready.value) running.value = true;
+          if ((input.studio || props.context?.target==="chat-studio") && ready.value) running.value = true;
         } catch (e) { error.value = e.message; }
       }
       async function loadSuppliers() {
@@ -374,7 +374,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         </div>
         <div class="pf-units" role="group" aria-label="وحدة القياس" dir="ltr"><button v-for="unit in ['mm','cm','m']" type="button" :aria-pressed="u===unit" @click="setUnit(unit)">{{ unit }}</button></div>
         <div :key="running && medium ? 'actions-for-' + selected : 'actions-idle'" class="pf-actions" data-studio-actions></div>
-        <button v-if="context" type="button" class="cl-btn" :disabled="busy" @click="$emit('close')">{{ context.accept ? "العودة دون اعتماد" : context.back }}</button>
+        <button v-if="context" type="button" class="cl-btn" :disabled="busy" @click="$emit('close')">{{ context.target==="chat-studio" ? "العودة للدردشة" : context.accept ? "العودة دون اعتماد" : context.back }}</button>
       </header>
       <p v-if="!data && !error" role="status" class="ws-loading">جارٍ تحميل الماكينات والخامات…</p>
       <div v-show="data" class="pf-desk">

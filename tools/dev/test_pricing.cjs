@@ -17,6 +17,8 @@ const fixture = {
 
 (async () => {
   const row={title:"ملصقات",qty:1000,costBasis:2754.08,total:4600,unit:4.6,economics:{cost:2754.08,profit:1845.92,margin:40.13}};
+  Object.assign(row,{chosen:"A",options:[{token:"A",code:"R",piece:[40,50],length:2.83,plan:{roll:1060,groups:5,patterns:[{pitch:480,blocks:[]}]}}]});
+  fixture.montage_data={presses:[{id:"roll",name:"TEST",kind:"roll",width_mm:1800}],media:[{kind:"roll",width_mm:1060,item_code:"R",item_name:"Vinyle"}]};
   const service={item_name:"ملصقات",item_code:"X",stock_uom:"قطعة",recipe:[],cost:2.7,margin:30,parts:[],price_company:4};
   const saved={id:"calc",service:"X",qty:1000,title:row.title,revision:2,at:"2026-12-17"};
   const margins={Individual:40,Company:30};
@@ -66,6 +68,9 @@ const fixture = {
     await page.locator(".ns-coach-top button").click();
     await page.locator(".ns-coach textarea").fill("1000 ملصق 4 في 5 سم");
     await page.locator(".ns-coach textarea").press("Enter");
+    await page.getByText("فتح المونتاج",{exact:true}).click();
+    await page.locator('iframe[title="استوديو المونتاج الذكي"]').waitFor();
+    await page.getByText("العودة للدردشة",{exact:true}).first().click();
     await page.getByText("نقل تكلفة هذا المنتج للحاسبة").click();
     await page.locator(".ns-coach-top button").click();
     assert.match(await page.locator(".calc-result").innerText(),/2,754/);

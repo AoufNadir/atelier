@@ -226,7 +226,7 @@ def estimate(lines, data):
 			manual = (D(price[2].replace(",", ".")), price[1] in ("بيع", "نبيع", "سعر البيع", "vente"),
 				bool(re.search(r"للقطعة|للحبة|الواحدة|للوحدة|unitaire|/pc", line)))
 			line = line[:price.start()]
-		count = re.search(r"(?:العدد|الكمية|خليها|بدلها|عدد|^|نحتاج|حبيت|عندي|طلب|بغيت)\s*[:=]?\s*(\d{1,7})(?![\d.,])", line)
+		count = re.search(r"(?:العدد|الكمية|كمية|كميه|خليها|بدلها|عدد|^|نحتاج|حبيت|عندي|طلب|بغيت)\s*[:=]?\s*(\d{1,7})(?![\d.,])", line)
 		if not count:
 			count = re.search(r"(?<![\d.,])(\d{1,7})\s*(?:أكواب|قمصان|بطاق|نسخة|نسخ|كارت|دعوة|بروشور|مطوية|affiche|carte|flyer)", line)
 		if values.get("qty") or count:
@@ -240,7 +240,9 @@ def estimate(lines, data):
 	if stale:
 		return dict(ask="cost", answer="تغيّر العدد. كم التكلفة أو سعر البيع الإجمالي للعدد الجديد؟")
 	if qty is None:
-		return dict(answer="كم العدد؟ إذا الخدمة كاملة بسعر واحد اكتب 1.")
+		if width and height:
+			return dict(answer=f"فهمت المقاس {width:g} × {height:g} مم. شحال من قطعة تحتاج؟")
+		return dict(answer="شحال من نسخة تحتاج؟")
 	if not 1 <= qty <= 1000000:
 		return dict(answer="راجع العدد، أدخل من 1 إلى مليون.")
 	company = bool(re.search(r"شركة|للشركات|entreprise", full))
