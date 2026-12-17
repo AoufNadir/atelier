@@ -116,6 +116,11 @@ def decode(answer, safe, numbers, products):
 
 
 def normalize_request(text):
+	text = re.sub(r"\b(?:اثنا عشر|اثني عشر|اثناش|طناش|ثناش|ثمانية عشر|ثمانطاش|ثمنطاش)\s*(?:ألف|الف)\b",
+		lambda m: "18000" if m[0].startswith(("ثما","ثمن")) else "12000",text)
+	text = re.sub(r"\b(?:حبات|حبّات|حبه|وحدات|pièces|pieces)\b","قطعة",text,flags=re.I)
+	text = re.sub(r"\b(?:بالمقاس|قياس|مقاس)?\s*(\d+(?:[.,]\d+)?)\s*(?:بـ?|على|par)\s*(\d+(?:[.,]\d+)?)\s*(مم|سم|mm|cm)\b",r" \1x\2 \3",text,flags=re.I)
+	text = re.sub(r"\b(?:نحتاج فيهم|الكمية هي|عدد القطع|الكونتيتي|qt[eé])\s*[:=]?\s*(?=\d)","العدد ",text,flags=re.I)
 	text = re.sub(r"\b(?:حاب ندير|خصني|نحتاج نطبع|طبعلي|دير لنا|il me faut|je veux|imprimer)\s+(?=\d+\s*(?:ملصق|حبة|قطعة|ستيكر|autocollant|sticker))","العدد ",text,flags=re.I)
 	text = re.sub(r"\b(?:لازمني منها|العدد المطلوب|كمية تاع|عددهم|بغيت منهم|quantité de|quantite de|qté de)\s*[:=]?\s*(?=\d)","العدد ",text,flags=re.I)
 	text = re.sub(r"(?<=\d)\s*(?:في|sur|×|✕|X)\s*(?=\d)", "×", text)
@@ -126,6 +131,7 @@ def normalize_request(text):
 	text = text.lower().translate(str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789."))
 	text = re.sub(r"(?<![\d.,])(\d{1,4}(?:[.,]\d{1,3})?)\s*(?:ألف|الف|آلاف|الاف|k|mille)\b",
 		lambda m: str(int(Decimal(m[1].replace(",", "."))*1000)), text)
+	text = re.sub(r"(^|(?:العدد|الكمية|كمية|نحتاج|نحب|ديرلي|حاب|حبيت|طلب|طبعلي)\s+)[أا]لف(?=\s+(?:ملصق|ستيكر|حبة|قطعة))",r"\g<1>1000",text)
 	text = re.sub(r"(?<=\d)[ \u00a0](?=\d{3}\b)", "", text)
 	text = re.sub(r"\b(?:ستيكرز|ستيكرات|ستكرات|ستيكر|ستيكير|أوتوكولان|اوتوكولان|أوتوكولون|اتوكولون|étiquettes?|etiquettes?|stickers?|autocollants?)\b","ملصق",text)
 	text = re.sub(r"\b(?:بلا|بدون|sans)\s+(?:ديكوب|découpe|decoupe|قص|تقطيع)\b","بدون قص",text)

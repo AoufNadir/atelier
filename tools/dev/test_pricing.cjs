@@ -84,8 +84,8 @@ const fixture = {
     await page.locator(".ns-coach-top button").click();
     await page.getByText("فتح المونتاج",{exact:true}).click();
     fixture.calculate_montage={plan:{qty:1000,item_name:"Vinyle",width_mm:40,height_mm:50,
-      input:{item_code:"R"},length_mm:2851,consumed_m2:3.02206,stock:[{need:3.023}]},
-      pricing:{unit:4.46,cost:2671.30,sale:4460,margin:40,parts:{speed:14,cutting:200}}};
+      input:{item_code:"R",studio:true,width_mm:40,height_mm:50,qty:1000,execution:{mode:"inside",tech:"roll",press:"roll"}},length_mm:2851,consumed_m2:3.02206,stock:[{need:3.023}]},
+      pricing:{produced:1008,unit:4.46,cost:2671.30,sale:4460,margin:40,parts:{speed:14,cutting:200}}};
     await page.locator('iframe[title="استوديو المونتاج الذكي"]').waitFor();
     await page.evaluate(()=>{
       const frame=document.querySelector('iframe[title="استوديو المونتاج الذكي"]');
@@ -94,6 +94,28 @@ const fixture = {
     });
     await page.getByText(/اعتمدت المونتاج/).waitFor();
     assert.match(await page.locator(".qc-answer").innerText(),/4,460/);
+    assert.match(await page.locator(".qc-answer").innerText(),/1,008/);
+    await page.locator(".ns-coach textarea").fill("شحال نبيع الحبة؟");
+    await page.locator(".ns-coach textarea").press("Enter");
+    await page.getByText(/بيع القطعة 4\.46/).first().waitFor({timeout:3000});
+    await page.locator(".ns-coach-top button").click();
+    assert.match(await page.locator(".calc-result").innerText(),/2,671/);
+    const title=page.locator('input[placeholder*="لافتة مخبزة"]');
+    await title.fill("تعديل يدوي");
+    await page.locator(".ns-coach-top button").click();
+    await page.getByText("فتح المونتاج",{exact:true}).click({timeout:3000});
+    fixture.calculate_montage.pricing.cost=3000;
+    fixture.calculate_montage.pricing.sale=5000;
+    fixture.calculate_montage.pricing.unit=5;
+    await page.locator('iframe[title="استوديو المونتاج الذكي"]').waitFor();
+    await page.evaluate(()=>{
+      const frame=document.querySelector('iframe[title="استوديو المونتاج الذكي"]');
+      window.dispatchEvent(new MessageEvent("message",{origin:location.origin,source:frame.contentWindow,
+        data:{type:"raqmi-studio-adopt",job:{kind:"roll",item_code:"R",sheet_width:1060,sheet_height:2851,roll_feed_version:1}}}));
+    });
+    await page.locator(".qc-answer").getByText(/5,000/).first().waitFor({timeout:4000});
+    assert.equal(await title.inputValue(),"تعديل يدوي");
+    assert.match(await page.locator(".calc-result").innerText(),/2,671/);
     await show("prices");
     await page.setViewportSize({width:960,height:768});
     assert.equal(await page.locator(".sv-side").count(),0);

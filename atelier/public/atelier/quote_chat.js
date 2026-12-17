@@ -51,12 +51,14 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
             Object.assign(row,{studioPlan:plan,cutRequested:cut,chosen:option.token,options:[updated],
               title:"ملصقات · "+plan.item_name+(cut?" مع القص":"")+" · "+updated.piece.join(" × ")+" مم",
               qty:plan.qty,total:p.sale,unit:p.unit,margin:p.margin,costBasis:p.cost,estimated:true,complete:true,previous});
+            if(this.desk==="calc")this.$emit("use-calc",{refreshEstimate:row});
             const rows=reply.items||[row];
             if(rows.every(v=>v.costBasis>0&&v.total>0&&v.complete!==false)){
-              const cost=rows.reduce((s,v)=>s+v.costBasis,0),total=rows.reduce((s,v)=>s+v.total,0);
+              const sum=key=>rows.reduce((s,v)=>s+Math.round(v[key]*100),0)/100;
+              const cost=sum("costBasis"),total=sum("total");
               Object.assign(reply,{total,blocked:false,offerCheck:null,prompt:null,estimated:true,
                 economics:{cost,profit:total-cost,margin:+((1-cost/total)*100).toFixed(2)},
-                answer:"حدّثت التكلفة والسعر حسب السحب الجديد. راجع أي خصم سابق قبل التأكيد."});
+                answer:"حدّثت التكلفة وسعر البيع حسب المونتاج المعتمد. راجع أي خصم سابق قبل التأكيد."});
               this.applied=null;
             }else{reply.blocked=true;reply.total=null;reply.answer="حدّثت الملصقات. أكمل باقي البنود قبل تسعير الطلب.";}
             this.scroll();
@@ -86,7 +88,11 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
               this.input="";this.scroll();return;
             }
           }
-          if(/^(?:كيفاش حسبتها|كيف حسبت|شحال نربح|كم الربح|أقل سعر)[؟?]?$/.test(text)){
+          if(/^(?:شحال|كم|بكم|قداه)\s+(?:للحبة|الحبة|القطعة|للقطعة|نبيع الحبة|نبيع القطعة)[؟?]?$/.test(text)){
+            last.answer=(last.items||[last]).map(v=>v.title+" · بيع القطعة "+this.money(v.total/v.qty)).join(" / ");
+            this.input="";this.scroll();return;
+          }
+          if(/^(?:قداه نربح|كم تكلفة الطلب|شحال التكلفة|كيفاش حسبتها|كيف حسبت|شحال نربح|كم الربح|أقل سعر)[؟?]?$/.test(text)){
             last.answer="تكلفة المونتاج "+this.money(last.economics.cost)+" · البيع المقترح "+this.money(last.total)+" · الربح المتوقع "+this.money(last.economics.profit);
             this.input="";this.scroll();return;
           }
@@ -169,7 +175,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
                 <small v-if="row.estimated && row.title.startsWith('تصميم')">تقدير لكل تصميم · {{row.title.includes('بسيط')?2:6}} سا × 312.50 دج مع التشغيل واحتياطي 15٪</small>
               </details>
               <section v-if="row.production!=='sheet'&&row.options?.length" class="qc-summary">
-                <p v-if="row.studioPlan">اعتمدت المونتاج · {{row.studioPlan.qty}} قطعة · {{num(row.studioPlan.consumed_m2)}} م². التكلفة {{money(row.costBasis)}} · البيع {{money(row.total)}} <span v-if="row.previous">· سابقًا {{money(row.previous)}}</span></p>
+                <p v-if="row.studioPlan">اعتمدت المونتاج · المطلوب {{num(row.qty)}} قطعة <span v-if="row.options[0].produced>row.qty">· الإنتاج {{num(row.options[0].produced)}} قطعة مع الزيادة</span> · {{num(row.studioPlan.consumed_m2)}} م². التكلفة {{money(row.costBasis)}} · البيع {{money(row.total)}} <span v-if="row.previous">· سابقًا {{money(row.previous)}}</span></p>
                 <template v-for="o in row.options.filter(x=>!row.studioPlan&&x.token===row.chosen)">
                   <svg :viewBox="'0 0 '+o.plan.roll+' '+o.plan.patterns[0].pitch" aria-label="معاينة البلوك الأول">
                     <rect :width="o.plan.roll" :height="o.plan.patterns[0].pitch" fill="#e0ecf3"/>

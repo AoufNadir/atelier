@@ -201,6 +201,19 @@ function scopedChange(state,index,one,key,value){
 function footprint(s){
   return JSON.stringify([s.widthMm,s.heightMm,s.bleedMm,s.bleedLayoutMode,s.intraGapMm||0,s.orientation||'auto']);
 }
+// Use the same press solver for each direction, including bleed and cut gaps.
+export function regularBlock(solve,job,machine){
+  const [g]=job.groups;
+  if(job.groups.length!==1 || (g.orientation && g.orientation!=='auto') ||
+    g.widthMm===g.heightMm || ['sharedHorizontal','sharedVertical'].includes(g.bleedLayoutMode))
+    return solve(job,machine);
+  let best=null;
+  for(const orientation of ['horizontal','vertical']){
+    const result=solve({...job,groups:[{...g,orientation}]},machine);
+    if(result?.placed?.length>(best?.placed.length||0))best=result;
+  }
+  return best;
+}
 export function batchFor(groups,c){
   if(groups.length>1&&groups.every(s=>!s.groupGapMm&&footprint(s)===footprint(groups[0])))
     return limit([{...groups[0],quantity:groups.reduce((n,s)=>n+s.quantity,0)}],c);

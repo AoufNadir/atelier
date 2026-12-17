@@ -114,6 +114,7 @@ for(const [s,x] of [['طول البلوك','200'],['فاصل أفقي','15']]){l
   const j=await p.evaluate(()=>window.job);
   assert.equal(j.designs[0][2],n);
   assert.equal(j.pieces.length,expected);
+  assert.equal(new Set(j.pieces.map(p=>p.slice(3,5).join("x"))).size,1,"regular label direction");
   assert.equal(j.sheet_height,height);
   assert.deepEqual(errors,[]);
   console.log(width,n,expected,height,'OK');

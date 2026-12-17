@@ -8924,9 +8924,18 @@ const CalcPage = {
   components: { InkHistory, PricingCoach, RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
   setup() {
     const showStudy = ref(false);
-    async function useEstimate(row){
+    let linkedEstimate=null, linkedSnapshot="";
+    async function useEstimate(payload){
+      const row=payload?.refreshEstimate||payload;
+      if(payload?.refreshEstimate){
+        if(row!==linkedEstimate)return;
+        if(JSON.stringify(c.value)!==linkedSnapshot){
+          toast("تغيّرت مسودة الحاسبة يدويًا. حدّثت الدردشة فقط. انقل التقدير من جديد لاستبدال المسودة.");
+          return;
+        }
+      }
       if(!row?.costBasis||!row.qty)return;
-      if((c.value.lines.length||c.value.title||c.value.item_code)&&!await ask("استبدال مسودة الحاسبة الحالية؟ يبقى أي حساب محفوظ كما هو."))return;
+      if(!payload?.refreshEstimate&&(c.value.lines.length||c.value.title||c.value.item_code)&&!await ask("استبدال مسودة الحاسبة الحالية؟ يبقى أي حساب محفوظ كما هو."))return;
       const part=row.options?.find(o=>o.token===row.chosen), lines=[];
       const add=(description,rate,mat=false)=>{
         const category={"الأجور":"Main d'œuvre","الطباعة":"Machine","القص":"Machine"}[description]||"Autre";
@@ -8942,6 +8951,9 @@ const CalcPage = {
       const diff=cents(row.costBasis-lines.reduce((a,l)=>a+l.rate,0));
       if(diff){const biggest=lines.reduce((a,b)=>a.rate>b.rate?a:b);biggest.rate=cents(biggest.rate+diff);}
       c.value={...blank(),title:row.title,qty:row.qty,waste_percent:0,lines,estimate_qty:row.qty};
+      linkedEstimate=row;
+      linkedSnapshot=JSON.stringify(c.value);
+      if(payload?.refreshEstimate)return toast("تحدّثت تكلفة الحاسبة وأسعار البيع حسب المونتاج المعتمد.");
       toast("نُقل التقدير. راجع البنود أسفل المحادثة ثم احفظ الحساب.");
     }
     const draftStudy = ({d,r}) => {
