@@ -332,7 +332,7 @@ def sales_offer_cost(lines, customer_type=None):
 		if len(other)==1:
 			need, absent, services = required,missing,production_costs
 		else:
-			_,need,absent,services = _consumption([row],catalog,checked=True)
+			_store,need,absent,services = _consumption([row],catalog,checked=True)
 		unit = {r["item_code"]:r["unit_cost"] for r in costs}
 		valid = not absent and all(unit.get(k) for k in need) and all(r["amount"] is not None for r in services)
 		individual[str(idx)] = round(sum(unit[k]*v for k,v in need.items())+sum(r["amount"] for r in services),2) if valid else None

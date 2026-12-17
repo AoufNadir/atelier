@@ -546,12 +546,35 @@ def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0
 	return _stock_issue(item_code, qty, sales_order, note, printer_test, test_length_m, ink_press or test_press, reason=reason, expected_roll=expected_roll)
 
 
-def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, press=None, area=0, reason=None, expected_roll=None):
+def _issue_timestamp(item_code, warehouse):
+	"""Never post consumption before the ledger balance used to validate it."""
+	import time
+	from frappe.utils import get_datetime, now_datetime
+
+	last = frappe.db.sql("""select posting_datetime from `tabStock Ledger Entry`
+		where item_code=%s and warehouse=%s and is_cancelled=0
+		order by posting_datetime desc limit 1""", (item_code, warehouse))
+	stamp = now_datetime()
+	if last and last[0][0]:
+		prior = get_datetime(last[0][0])
+		# A VM clock correction can briefly rewind the clock after receipt.
+		lag = (prior-stamp).total_seconds()
+		if 0 <= lag <= 5:
+			time.sleep(lag+0.002)
+			stamp = now_datetime()
+		if stamp <= prior:
+			frappe.throw(_("وقت آخر حركة للمادة أحدث من وقت النظام. تحقّق من الساعة وتاريخ الجرد قبل الصرف."))
+	return stamp
+
+
+def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0, test_length_m=None, press=None, area=0, reason=None, expected_roll=None, sales_line=None):
 	"""Material used up. With an order, its cost lands on that order's project."""
 	_need("Stock Entry")
 	item = _material(item_code)
 	test = bool(cint(printer_test))
 	test_fields = {}
+	if sales_line:
+		test_fields["atelier_sales_line"] = sales_line
 	if not frappe.db.has_column("Stock Entry", "atelier_issue_reason"):
 		frappe.throw(_("رحّل قاعدة البيانات قبل صرف المواد."))
 	test_fields["atelier_issue_reason"] = reason or ("test" if test else "production" if sales_order else "ink" if press else "manual")
@@ -602,7 +625,10 @@ def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=
 			cfg["roll_id"] = frappe.generate_hash(length=12).upper()
 		test_fields["atelier_roll_id"] = cfg["roll_id"]
 	project = frappe.db.get_value("Sales Order", sales_order, "project") if sales_order else None
+	# Keep sub-second order when an incoming reconciliation and its issue are posted together.
+	stamp = _issue_timestamp(item.name, store)
 	entry = frappe.get_doc({"doctype": "Stock Entry", "stock_entry_type": "Material Issue", "company": company, "project": project,
+		"set_posting_time": 1, "posting_date": stamp.date(), "posting_time": stamp.strftime("%H:%M:%S.%f"),
 		"remarks": (note or "").strip()[:140] or sales_order, "from_warehouse": store,
 		"items": [{"item_code": item.name, "qty": qty, "s_warehouse": store, "project": project,
 			"expense_account": frappe.db.get_value("Company", company, "stock_adjustment_account")}], **test_fields})
@@ -673,6 +699,8 @@ def custom_fields():
 			{"fieldname": "atelier_family", "label": "عائلة الوحدة", "fieldtype": "Data", "hidden": 1, "insert_after": "atelier_recipe", "module": "Atelier"},
 			{"fieldname": "atelier_packs", "label": "وحدات الشراء", "fieldtype": "Long Text", "hidden": 1, "insert_after": "atelier_family", "module": "Atelier"}],
 		"Stock Entry": [
+			{"fieldname": "atelier_sales_line", "label": "بند الطلب المستهلك", "fieldtype": "Data", "hidden": 1,
+				"read_only": 1, "no_copy": 1, "insert_after": "project", "module": "Atelier"},
 			{"fieldname": "atelier_issue_reason", "label": "سبب الصرف", "fieldtype": "Data", "hidden": 1, "no_copy": 1,
 				"insert_after": "remarks", "module": "Atelier"},
 			{"fieldname": "atelier_roll_id", "label": "معرّف اللفّة", "fieldtype": "Data", "hidden": 1, "no_copy": 1,
@@ -1116,6 +1144,7 @@ def issue_order_materials(order, rows):
 		from atelier import montage
 
 		prints = {}
+		line_ids = {line.name for line in so.items}
 		roles = {"stock:" + line.name: line.atelier_stock_role for line in so.items if line.get("atelier_stock_role")}
 		for line in so.items:
 			plan = montage.actual_plan(line) or {}
@@ -1125,9 +1154,11 @@ def issue_order_materials(order, rows):
 		issued = []
 		for r in submitted:
 			if r.get("item_code") and flt(r.get("qty")) > 0:
-				press, area = prints.get(r.get("plan_ref"), (None, 0))
+				ref = r.get("plan_ref") or ""
+				line_id = ref.removeprefix("stock:").split(":", 1)[0]
+				press, area = prints.get(ref, (None, 0))
 				issued.append(_stock_issue(r["item_code"], r["qty"], order, _("مواد طلب {0}").format(order),
-					press=press, area=area, reason=roles.get(r.get("plan_ref"))))
+					press=press, area=area, reason=roles.get(ref), sales_line=line_id if line_id in line_ids else None))
 		if not issued:
 			frappe.throw(_("اختر مادة وكمية للصرف."))
 		so.db_set("atelier_materials_done", 1)
@@ -1379,6 +1410,8 @@ def profit_report(period="month", start=None, end=None):
 	a, b = _period(period, start, end)[:2]
 	target = target_margin()
 	info = pricing_info()
+	# Posted, line-linked moves use their booked value. Historical moves retain cycle valuation.
+	linked = "se.atelier_sales_line" if frappe.db.has_column("Stock Entry","atelier_sales_line") else "NULL"
 	issued_codes = {}
 	actual_stock = {}
 	sos = frappe.get_all("Sales Order", filters={"docstatus": ["<", 2], "transaction_date": ["between", [a, b]]},
@@ -1387,16 +1420,16 @@ def profit_report(period="month", start=None, end=None):
 	sos = [s for s in sos if s.name not in pending and flt(s.net_total) > 0]
 	projects = {s.project: s.name for s in sos if s.project}
 	fam = _has("atelier_family")
-	issues = frappe.db.sql(f"""select se.project, sed.item_code, sum(sed.qty), sum(sed.amount), it.stock_uom, {"it.atelier_family" if fam else "''"}
+	issues = frappe.db.sql(f"""select se.project, sed.item_code, sum(sed.qty), sum(sed.amount), {linked}, it.stock_uom, {"it.atelier_family" if fam else "''"}
 		from `tabStock Entry Detail` sed join `tabStock Entry` se on se.name=sed.parent join `tabItem` it on it.name=sed.item_code
-		where se.docstatus=1 and se.stock_entry_type='Material Issue' and se.project in %s group by se.project, sed.item_code""", [list(projects) or [""]])
+		where se.docstatus=1 and se.stock_entry_type='Material Issue' and se.project in %s group by se.project, sed.item_code, {linked}""", [list(projects) or [""]])
 	mat, rec, m2 = {}, {}, {}
-	for proj, code, qty, amount, uom_, way in issues:
+	for proj, code, qty, amount, line_ref, uom_, way in issues:
 		so = projects.get(proj)
 		issued_codes.setdefault(so,set()).add(code)
 		actual_stock[so] = actual_stock.get(so, 0) + flt(amount)
 		real = info["real"].get(code)
-		cost = flt(qty) * real if real else flt(amount)
+		cost = flt(qty) * real if real and not line_ref else flt(amount)
 		roll = way == "roll" or (not way and uom_ in ("م²", "m²"))
 		bucket = mat if (roll or way == "count") else rec
 		bucket[so] = bucket.get(so, 0) + cost
@@ -1765,6 +1798,7 @@ def sheet_prices(data):
 def _stock_prices(info):
 	"""Read-only unit benchmarks. Actual orders use the approved layout instead."""
 	from atelier import calculator, simple, studio_production
+	from atelier.pricing_math import amount
 
 	if simple.app_role() != "manager" or not api._can("Bin") or not api._can("GL Entry"):
 		return None
@@ -1786,7 +1820,7 @@ def _stock_prices(info):
 			h = history.get(item.item_code) if printing else None
 			waste = h["percent"] if h else max(0, cfg["waste"]) if printing else 0
 			rate = flt(item.valuation_rate)
-			stock = rate * (1 + waste / 100) if rate > 0 else None
+			stock = amount(rate) * (1 + amount(waste) / 100) if rate > 0 else None
 			ink_rate = info["ink_per_m2"] if printing else 0
 			missing = []
 			if stock is None:
@@ -1795,10 +1829,11 @@ def _stock_prices(info):
 				missing.append(_("تكلفة الحبر"))
 			if overhead is None:
 				missing.append(_("نسبة التشغيل"))
-			cost = None if missing else (stock + ink_rate) * (1 + overhead / 100)
+			cost = None if missing else (stock + amount(ink_rate)) * (1 + amount(overhead) / 100)
 			rows.append({"item_code": item.item_code, "item_name": item.item_name, "uom": item.uom,
 				"family": item.atelier_family, "available": available, "printing": printing, "grade": cfg["print_grade"] if printing else "",
-				"waste": waste, "history": h, "stock": stock, "ink": ink_rate, "missing": missing, "cost": cost,
+				"waste": waste, "history": h, "stock": float(stock) if stock is not None else None, "ink": ink_rate, "missing": missing,
+				"cost": float(cost) if cost is not None else None,
 				"suggested": _selling_price(cost, target)})
 	return {"overhead": overhead, "rows": rows, "presses": [{**p, "profile": offset_profile(api._company(), p["id"])} if p["kind"] == "offset" else p for p in studio_production.presses(api._company())
 		if p["kind"] in ("digital", "offset") and not p.get("archived")]}

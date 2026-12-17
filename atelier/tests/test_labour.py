@@ -45,3 +45,16 @@ class TestLabour(unittest.TestCase):
 		self.assertEqual(updated["hourly"],375)
 		with self.assertRaises(frappe.ValidationError):
 			api.line_time(order,work)
+
+
+class TestLedgerClock(unittest.TestCase):
+	def test_issue_after_clock_correction(self):
+		from datetime import datetime, timedelta
+		from atelier.materials import _issue_timestamp
+
+		t = datetime(2026,12,18,10,15,2)
+		with patch.object(frappe.db,"sql",return_value=[(t,)]), patch("time.sleep") as wait, patch(
+			"frappe.utils.now_datetime", side_effect=[t-timedelta(seconds=2),t+timedelta(milliseconds=2)]
+		):
+			self.assertGreater(_issue_timestamp("roll","store"),t)
+			wait.assert_called_once()

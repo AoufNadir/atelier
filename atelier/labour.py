@@ -1,5 +1,6 @@
 """Private workshop costing. Rates are scoped to company and frozen on each job."""
 import math
+from atelier.pricing_math import cash, amount as decimal_amount
 import time
 
 import frappe
@@ -141,7 +142,7 @@ def view(doc, costs):
 	for line in doc.items:
 		row = old.get(line.name) or new_row(line,{})
 		parts = [x for x in costs if x.get("row")==line.name]
-		if not parts and row.get("spec")==signature(line) and not line.get("atelier_montage"):
+		if not parts and "stock" in row and row.get("spec")==signature(line) and not line.get("atelier_montage"):
 			part=dict(row=line.name,label=frappe.utils.strip_html(line.description or line.item_name),type="خامة وتشغيل",amount=row["stock"])
 			costs.append(part)
 			parts.append(part)
@@ -150,7 +151,7 @@ def view(doc, costs):
 			base=round(sum(x["amount"] or 0 for x in parts),2),
 			reserve=sum(x.get("reserve",0) for x in parts),
 			incomplete=any(x["amount"] is None for x in parts),
-			production=bool(parts), material=bool(line.get("atelier_material"))))
+			issued=any(x.get("issued") is not None for x in parts), production=bool(parts), material=bool(line.get("atelier_material"))))
 	return dict(rec,items=items,now=int(time.time()))
 
 
@@ -217,16 +218,17 @@ def period_costs(orders, issued, ink, by_order):
 			elapsed = max(0,int(time.time())-x["started"]) if x["started"] else 0
 			duration = (x["seconds"]+elapsed)/60+x["revisions"] or x["minutes"]
 			minutes += duration
-			amount += round(duration*x["hourly"]/60*(1+x["overhead"]/100)+x["other"]+1e-9,2)
+			duration_exact = (decimal_amount(x["seconds"]+elapsed)/60 + decimal_amount(x["revisions"])) or decimal_amount(x["minutes"])
+			amount += float(cash(duration_exact*decimal_amount(x["hourly"])/60*(1+decimal_amount(x["overhead"])/100)+decimal_amount(x["other"])))
 			snap = rolls.get(x["row"])
 			if snap and snap["signature"]==signatures.get(x["row"]):
 				r = snap["result"]
 				p = r["parts"]
-				amount += r["cost"]-round(p["reserve"],2)
+				amount += r["cost"]-float(cash(p["reserve"]))
 				if snap.get("material") in issued.get(name,set()) or (not snap.get("material") and name in issued):
-					amount -= p["material"]
+					amount -= float(cash(p["material"]))
 				if name in ink:
-					amount -= p["ink"]
+					amount -= float(cash(p["ink"]))
 			elif x.get("stock"):
 				code = x["spec"][2]
 				if name not in issued or (code and code not in issued[name]):

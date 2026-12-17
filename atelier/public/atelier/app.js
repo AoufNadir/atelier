@@ -3255,6 +3255,7 @@ const WorkRows={
       <div class="nw-title"><b>{{r.x.label}}</b><strong :class="{bad:r.gain<0}">{{r.missing?'أكمل التكلفة':r.gain==null?'بانتظار السعر':(r.gain<0?'خسارة ':'ربح ')+money(Math.abs(r.gain))}}</strong></div>
       <div class="nw-bar"><span>البيع <b>{{money(r.x.sale)}}</b></span><span>التكلفة <b>{{r.missing?'—':money(r.cost)}}</b></span><span v-if="r.x.sale && r.gain!=null">الهامش <b>{{num(+(100*r.gain/r.x.sale).toFixed(2))}}٪</b></span></div>
       <p v-if="r.share">نصيب البند من المشترك {{money(r.share)}}</p>
+      <p v-if="r.x.issued">الخامة محسوبة من حركة الصرف الفعلية</p>
       <p v-if="r.x.reserve">الاحتياطي {{money(r.x.reserve)}} للتسعير فقط</p>
       <p v-if="r.minutes">{{r.actual?'وقت مسجّل':'وقت متوقّع'}} · {{num(+r.minutes.toFixed(2))}} دقيقة · الساعة {{money(r.x.hourly)}} <template v-if="r.gain!=null && !r.x.production">· الربح بالساعة {{money(r.gain*60/r.minutes)}}</template></p>
       <details v-if="!readonly" :open="!!r.x.started"><summary>{{r.x.started?'المؤقت يعمل · '+Math.floor(r.actual*60)+' ثانية':'وقت التصميم ومصاريف البند'}}</summary>
@@ -8403,7 +8404,7 @@ const ProfitReport = {
               <tr v-if="!rows.length"><td colspan="7" class="muted" style="text-align:center;padding:20px">لا بونات في هذه التصفية.</td></tr></tbody></table>
           <div class="mr-legend"><span v-for="p in PARTS" :key="p[0]"><i :style="{background: p[2]}"></i>{{ p[1] }}</span></div></section>
         <section v-if="sel" class="mn-card"><div class="mn-card-h"><b>{{ sel.title }}</b><span class="muted">{{ sel.profit !== null && sel.profit < 0 ? 'لماذا خسارة؟' : 'التفصيل' }}</span></div>
-          <WorkRows v-if="detail" :summary="detail" readonly/><p v-if="detail">تفصيل البنود حسب تقدير الطلب. الأرقام أدناه تأخذ الصرف المسجّل في الحسبان.</p><p v-if="note">{{note}}</p>
+          <WorkRows v-if="detail" :summary="detail" readonly/><p v-if="detail">يشمل تفصيل الرولو الصرف المرتبط بالبند. قد يختلف إجمالي التقرير عند وجود حركات قديمة غير مرتبطة.</p><p v-if="note">{{note}}</p>
           <div class="mr-br"><div class="r"><span>البيع</span><b>{{ money(sel.sale) }}</b></div>
             <div v-if="sel.stock_estimate != null" class="r"><span>بعد الخامات المتوقعة</span><b>{{ money(sel.sale - sel.stock_estimate) }}</b></div>
             <div v-if="sel.stock_actual != null" class="r"><span>بعد الخامات المصروفة</span><b>{{ money(sel.sale - sel.stock_actual) }}</b></div>

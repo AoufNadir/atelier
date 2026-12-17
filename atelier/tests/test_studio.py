@@ -347,6 +347,9 @@ class TestStudioConsumption(unittest.TestCase):
 		with precision("6"):
 			materials.issue_order_materials(order, [{**row, "qty": row["need"]}])
 		self.assertAlmostEqual(materials._on_hand(roll, self.store), 50.827)
+		so = frappe.get_doc("Sales Order",order)
+		posted = studio_production.issued_roll_costs(so)
+		self.assertEqual(posted[(so.items[0].name,roll)],430.50)
 
 		blocks = {**raw, "sheet_height": 2500, "block_count": 2, "designs": [[850, 900, 2]],
 			"pieces": [[0, 50, 50, 850, 900, 0, 0, False], [0, 50, 1300, 850, 900, 0, 0, False]],

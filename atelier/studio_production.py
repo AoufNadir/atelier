@@ -261,6 +261,17 @@ def subcontract_costs(project, plans):
 	return lines, extras
 
 
+def issued_roll_costs(so):
+	"""Only submitted issues traced to this order line may replace its estimate."""
+	if not so.project or not frappe.db.has_column("Stock Entry", "atelier_sales_line"):
+		return {}
+	rows = frappe.db.sql("""select se.atelier_sales_line, d.item_code, sum(d.amount)
+		from `tabStock Entry` se join `tabStock Entry Detail` d on d.parent=se.name
+		where se.docstatus=1 and se.stock_entry_type='Material Issue' and se.project=%s
+		and coalesce(se.atelier_sales_line,'')!='' group by se.atelier_sales_line,d.item_code""", so.project)
+	return {(line,code):flt(value) for line,code,value in rows}
+
+
 def order_costs(so):
 	from atelier import ink, studio
 
@@ -273,6 +284,7 @@ def order_costs(so):
 	import hashlib
 	from atelier.pricing_followup import frozen_rolls
 	saved = frozen_rolls(so.name)
+	issued = issued_roll_costs(so) if saved else {}
 	for line in so.items:
 		plan = montage.actual_plan(line) or {}
 		setup = plan.get("execution")
@@ -281,7 +293,19 @@ def order_costs(so):
 		label = frappe.utils.strip_html(line.description or line.item_name)
 		snap = saved.get(line.name)
 		if snap and snap["signature"] == hashlib.sha256(line.atelier_montage.encode()).hexdigest():
-			costs.append({"row": line.name, "label": label, "type": _("تكلفة الرولو عند الحفظ شاملة التشغيل"), "amount": snap["result"]["cost"], "reserve": round(snap["result"]["parts"].get("reserve",0),2)})
+			from atelier.pricing_math import cash
+			result = snap["result"]
+			parts = result["parts"]
+			value = cash(result["cost"])
+			posted = issued.get((line.name,line.get("atelier_material")))
+			if posted is not None:
+				value += cash(posted) - cash(parts["material"])
+				learned = ink.estimate(plan,models)
+				if learned is not None:
+					value += cash(learned) - cash(parts["ink"])
+			costs.append({"row": line.name, "label": label,
+				"type": _("تكلفة الرولو بعد صرف الخامة") if posted is not None else _("تكلفة الرولو عند الحفظ شاملة التشغيل"),
+				"amount": float(value), "issued": posted, "reserve": float(cash(parts.get("reserve",0)))})
 			continue
 		prices = studio.purchase(plan, so.company)
 		if prices:

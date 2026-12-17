@@ -35,6 +35,7 @@ def setup():
 	simple.payment_order_field()
 	quotes.custom_fields()
 	materials.custom_fields()
+	verify_cost_fields()
 	folders.custom_fields()
 	from atelier import printing
 
@@ -51,6 +52,24 @@ def setup():
 		if frappe.db.get_default(key) is None:
 			frappe.db.set_default(key, json.dumps(value, ensure_ascii=False))
 	setup_company()
+
+
+def verify_cost_fields():
+	"""Fail migration early if a required field exists only in metadata or only in SQL."""
+	required = {
+		"Quotation": ("atelier_offer", "atelier_offer_cost"),
+		"Stock Entry": ("atelier_sales_line",),
+		"Payment Entry": ("atelier_receipt_key", "atelier_receipt_input"),
+		"Sales Order": ("atelier_materials_resolution",),
+		"Purchase Invoice Item": ("atelier_cost_scope", "atelier_sales_line"),
+	}
+	missing = []
+	for dt, names in required.items():
+		meta = frappe.get_meta(dt, cached=False)
+		missing.extend(f"{dt}.{field}" for field in names
+			if not meta.has_field(field) or not frappe.db.has_column(dt, field))
+	if missing:
+		frappe.throw("لم يكتمل تحديث حقول التكلفة والمخزون والتحصيل. راجع " + "، ".join(missing))
 
 
 def setup_company():
