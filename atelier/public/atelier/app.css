@@ -7756,3 +7756,29 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .ns-party-type{display:flex;gap:5px}
 .ns-party-type button{flex:1;min-height:44px;border:1px solid #c4d1dd;border-radius:7px;background:white;color:#17384f;font:inherit}
 .ns-party-type button[aria-pressed=true]{background:#e1f2fc;color:#065991;border-color:#087fc7;font-weight:700}
+
+/* Inventory: quiet group headers and compact controls */
+.operations-stock.stock-workspace { --stock-line:#dfe6ec; color:#203449; font-weight:600; }
+.operations-stock.stock-workspace .stk-grid {gap:14px}
+.operations-stock.stock-workspace .stk-table .stk-dot,
+.operations-stock.stock-workspace .stock-sections .stk-dot,
+.operations-stock.stock-workspace .stk-table .stk-packs {display:none}
+.operations-stock.stock-workspace .stk-table .stk-sec td,
+.operations-stock.stock-workspace .stk-table .stock-fold {background:#f3f6f9;color:#314860}
+.operations-stock.stock-workspace .stk-table .stk-gap {height:0;display:none}
+.operations-stock.stock-workspace .stk-table .stk-item td {padding-block:10px;background:white;border-color:#edf1f5;font-size:15px}
+.operations-stock.stock-workspace .stk-table .stk-item:hover td {background:#f6f9fb}
+.operations-stock.stock-workspace .stk-table .stk-item.sel td {background:#eaf4fb}
+.operations-stock.stock-workspace .stk-table .stk-item .catalog-item {font-weight:700;line-height:1.55}
+.operations-stock.stock-workspace .stk-table .m,
+.operations-stock.stock-workspace .stk-side .m {font-size:13px;font-weight:600;color:#53657b}
+.operations-stock.stock-workspace .stk-table .stock-limit-note {background:#fff3df;color:#874200;border-radius:5px}
+.operations-stock.stock-workspace .stock-test {padding:10px 15px;background:#f7fafc;border-inline-start:none}
+.operations-stock.stock-workspace .stock-test small {font-size:13px;color:#465b71}
+.operations-stock.stock-workspace .test-reminders summary {cursor:pointer;font-weight:700;padding-block:6px}
+.operations-stock.stock-workspace :is(.cl-btn:not(.icon),input.input,select.input) {min-height:42px;border-radius:8px;font-weight:600}
+.operations-stock.stock-workspace .overlay :is(label,small,.field) {line-height:1.65;font-weight:600}
+.operations-stock.stock-workspace .overlay :is(input.input,select.input) {font-size:16px;color:#162f48}
+.operations-stock.stock-workspace .overlay .dialog-surface {border-radius:14px;box-shadow:0 16px 56px #132e4833}
+.operations-stock.stock-workspace .overlay :is(header,footer) {gap:10px;align-items:center}
+.operations-stock.stock-workspace .stk-side .stock-montage-actions {display:flex;gap:8px;flex-wrap:wrap}

@@ -748,7 +748,7 @@ const PaymentSheet = {
             </div>
           </div>
         </div>
-        <div class="sh-foot btn-row"><a class="cl-btn primary" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(receipt.name)">{{ t('p_receipt') }}</a>
+        <div class="sh-foot btn-row"><a class="cl-btn primary" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(receipt.name)">تحميل وصل الدفع PDF</a>
           <button type="button" class="cl-btn" @click="close">{{ t('close') }}</button>
         </div>
       </template>
@@ -4484,7 +4484,7 @@ const SimpleCustomers = {
             <li v-for="doc in customerFinance" :key="doc.name">
               <div><b>{{ financeDocLabels[doc.doctype] }} <bdi>{{ doc.name }}</bdi></b><small>{{ date(doc.date) }} · {{ money(doc.amount) }}</small></div>
               <div class="btn-row">
-                <button v-if="doc.payment_type === 'Receive'" type="button" class="cl-btn sm" :aria-label="'تعديل ' + doc.name" @click="editCustomerReceipt(doc)">تعديل</button>
+                <a v-if="doc.payment_type === 'Receive'" class="cl-btn sm" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(doc.name)">وصل PDF</a><button v-if="doc.payment_type === 'Receive'" type="button" class="cl-btn sm" :aria-label="'تعديل ' + doc.name" @click="editCustomerReceipt(doc)">تعديل</button>
                 <button type="button" class="cl-btn sm" :aria-label="'تصحيح ' + doc.name" @click="correctCustomerDoc(doc)">تصحيح</button>
               </div>
             </li>
@@ -5131,7 +5131,7 @@ const SimpleMoney = {
                 <td role="cell"><span class="money-tag" :class="m.cancelled ? 'cancelled' : m.kind">{{ kindLabels[m.cancelled ? 'cancelled' : m.kind] || m.category }}</span></td>
                 <td role="cell" class="money-fund-col">{{ m.fund || '—' }}</td>
                 <td role="cell" class="money-value" :class="{ok: m.kind === 'in', bad: m.kind === 'out'}"><div class="money-row-actions"><b>{{ moveAmount(m) }}</b>
-                  <div v-if="canCancel(m)" class="btn-row"><button v-if="canEditPayment(m)" type="button" class="cl-btn icon ghost sm" :aria-label="'تعديل الدفعة ' + m.voucher_no" title="تعديل الدفعة" @click="editPayment(m)"><Icon name="edit" :size="15"/></button>
+                  <div v-if="canCancel(m)" class="btn-row"><a v-if="canEditPayment(m)" class="cl-btn sm" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(m.voucher_no)">وصل PDF</a><button v-if="canEditPayment(m)" type="button" class="cl-btn icon ghost sm" :aria-label="'تعديل الدفعة ' + m.voucher_no" title="تعديل الدفعة" @click="editPayment(m)"><Icon name="edit" :size="15"/></button>
                     <button type="button" class="cl-btn icon ghost sm money-cancel" :aria-label="'إلغاء الدفعة ' + m.voucher_no" title="إلغاء الدفعة" @click="openCancelPayment(m)"><Icon name="x" :size="16"/></button></div></div></td>
               </tr>
             </tbody>
@@ -9889,12 +9889,12 @@ const StockPage = {
             <small>أدخل طول الاختبار بالسنتيمتر. يُحدّث الرصيد تلقائيًا عند التأكيد، دون جرد يدوي.</small>
           </section>
           <div class="catalog-tools stock-tools">
-            <div v-if="s.data.can_issue && s.data.ink_presses?.some(p=>p.kind==='roll')" class="test-reminders">
+            <div v-if="s.data.can_issue && s.data.ink_presses?.some(p=>p.kind==='roll')" class="test-reminders"><details><summary>تذكير الاختبار</summary>
               <label>تذكير بعد توقف الطباعة لمدة <select v-model.number="reminderDays"><option :value="3">3 أيام</option><option :value="2">يومين</option><option :value="0">إيقاف</option></select></label>
               <span v-for="p in reminders" :key="p.id">{{ p.name }} · {{ p.idle }} أيام دون طباعة مسجلة
                 <button v-if="p.last_test && s.data.items.some(i=>i.item_code===p.last_test.item_code)" class="cl-link" type="button" @click="selectMaterial(s.data.items.find(i=>i.item_code===p.last_test.item_code))">آخر خامة</button>
               </span>
-            </div>
+            </details></div>
             <div class="stock-search-row">
               <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المواد</span><input type="search" v-model="q" placeholder="الاسم أو الرمز أو المجموعة"></label>
               <button type="button" class="cl-btn stock-low-filter" :aria-pressed="onlyLow" :disabled="!onlyLow && !lowMatching.length" @click="onlyLow = !onlyLow">
@@ -10223,7 +10223,7 @@ const AskLayer = {
 };
 
 const CORRECTION_TITLES = {
-  purchase: "تصحيح فاتورة مورد", sale: "تصحيح بون طلب", delivery: "تصحيح تسليم",
+  purchase: "تصحيح فاتورة مورد", sale: "تصحيح بون طلب", delivery: "التراجع عن التسليم",
   sales_invoice: "تصحيح فاتورة عميل", delivery_note: "تصحيح بون تسليم",
   stock_issue: "تصحيح صرف مادة", stock_count: "تصحيح جرد", payment: "تصحيح دفعة", expense: "تصحيح مصروف",
 };
@@ -10238,6 +10238,7 @@ const CorrectionSheet = {
     const loading = ref(true), saving = ref(false), cancelOrder = ref(false), stopItem = ref(false), restoreStock = ref(false);
     const zeroCount = ref("");
     const request = props.request, title = CORRECTION_TITLES[request.kind];
+    if (request.kind === "delivery") reason.value = "تراجع عن التسليم بعد مراجعة المستندات";
     const options = computed(() => ({
       ...(request.column ? { column: request.column } : {}),
       ...(cancelOrder.value ? { purchase_order: true } : {}),
@@ -10321,7 +10322,8 @@ const CorrectionSheet = {
           <p v-if="loading" role="status" class="muted">جارٍ حساب الأثر…</p>
           <div v-if="error" role="alert" class="alert error">{{ error }} <button type="button" class="cl-link" @click="preview">أعد المعاينة</button></div>
           <BeforeAfterTable v-if="review?.token" :rows="rows" labelled-by="correction-title"/>
-          <label v-if="review?.token || saving" class="cl-fgroup"><span>سبب التصحيح *</span><input class="input" maxlength="140" v-model="reason" :disabled="saving" required></label>
+          <p v-if="request.kind === 'delivery'" class="alert warning" role="alert">سيُلغى التسليم والمستندات المبيّنة أعلاه. إذا كان التسليم صحيحًا وتريد تغيير السعر فقط، اختر تراجع.</p>
+          <label v-else-if="review?.token || saving" class="cl-fgroup"><span>سبب التصحيح *</span><input class="input" maxlength="140" v-model="reason" :disabled="saving" required></label>
         </div>
         <footer class="sh-foot btn-row">
           <button type="submit" class="cl-btn r3-dng" :disabled="!review?.token || loading || saving || !reason.trim()">{{ saving ? 'جارٍ التصحيح…' : 'تأكيد التصحيح' }}</button>
