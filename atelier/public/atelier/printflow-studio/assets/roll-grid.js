@@ -78,10 +78,7 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
   };
   const widths=plan.error?[]:plan.sizes.map(fmt);
   return group('section',{className:'nasaq-grid',children:[
-    pair(group('label',{className:'ns-quantity',children:['بلوكات في الصف',
-      el('select',{value:count,onChange:e=>select(+e.target.value),
-        children:Array.from({length:20},(_,i)=>el('option',{value:i+1,children:i+1},i))})]}),
-      dim('طول البلوك','lengthMm',50)),
+    el(GridFields,{v,P,c,width,stickers,update,blocks,pieces}),
     plan.error?el('small',{role:'alert',children:plan.error}):group('div',{className:'ns-diagram',children:[
       sketch(v,'lanes',{plan,c,side,feedGap}),
       el('small',{children:widths.every(x=>x===widths[0])?'عرض كل بلوك '+widths[0]+' '+unit:'العروض من اليسار ('+unit+') '+widths.join(' / ')})
@@ -158,15 +155,25 @@ function settingsFor(c,index){
 }
 export function localPlan(c,index,groups,machine){
   const local=settingsFor(c,index);
-  if(!Object.keys(local).length)return {groups,config:c,machine,key:''};
+  if(!c.manualGrid&&!Object.keys(local).length)return {groups,config:c,machine,key:''};
   const config={...c,...local};
   const inset=config.paddingMm+config.markOffsetMm;
   if(groups.length===1&&local.intraGapMm!=null){
     groups=[{...groups[0],intraGapMm:local.intraGapMm,
       bleedLayoutMode:local.intraGapMm?'perPiece':groups[0].bleedLayoutMode}];
   }
+  let extra=0,verticalSpace=0;
+  if(c.manualGrid&&groups.length===1){
+    const g=groups[0],d=c.manualGrid;
+    groups=[{...g,orientation:d.orientation}];
+    const a=(d.orientation==='vertical'?Math.min:Math.max)(g.widthMm,g.heightMm);
+    const b=a===g.widthMm?g.heightMm:g.widthMm;
+    const gap=g.intraGapMm||0;
+    if(d.cols)extra=Math.max(0,c.widthMm-2*inset-(d.cols*a+(d.cols-1)*gap));
+    if(d.rows)verticalSpace=Math.max(0,c.lengthMm-2*inset-(c.arrowMm||0)-(d.rows*b+(d.rows-1)*gap));
+  }
   return {config,groups,key:JSON.stringify(local),
-    machine:{...machine,margins:{top:inset+(config.arrowMm||0),left:inset,right:inset,bottom:inset}}};
+    machine:{...machine,margins:{top:inset+(config.arrowMm||0)+verticalSpace/2,left:inset+extra/2,right:inset+extra/2,bottom:inset+verticalSpace/2}}};
 }
 function scopedChange(state,index,one,key,value){
   const c=state.rollBlocks,byBlock={...c.byBlock};
@@ -611,18 +618,19 @@ export function RollRows({v,P,state,patch,edited,blocks,pieces,choose,row,go,wid
 // last row, with the same machine, bleed, rotation and spacing rules.
 export function fillTail(groups,config,grid,left,blocks,placed,makeBlock,solve){
   if(!config.fillLast||groups.length!==1||!blocks.length||placed.length>=30000)return;
-  const group=groups[0],y=blocks.at(-1).y,from=blocks.length-1;
-  const end=from+grid.count-from%grid.count;
+  const group=groups[0],lastY=blocks.at(-1).y,from=blocks.length-1;
+  const end=config.targetBlocks&&!config.independentFeeds?Math.max(from+1,config.targetBlocks):from+grid.count-from%grid.count;
   let cut=placed.length;
   const last=blocks.at(-1);
-  while(cut>0&&placed[cut-1].y>=y-.001&&placed[cut-1].x>=last.x-.001)cut--;
+  while(cut>0&&placed[cut-1].y>=lastY-.001&&placed[cut-1].x>=last.x-.001)cut--;
   const cache=new Map();
   for(let i=from;i<end&&placed.length<30000&&i<10000;i++){
+    const y=lastY+(Math.floor(i/grid.count)-Math.floor(from/grid.count))*(config.lengthMm+config.gapMm);
     const col=i%grid.count,w=grid.sizes[col],x=left+grid.offsets[col];
     const capacity=Math.min(30000,Math.ceil(w*config.lengthMm/(group.widthMm*group.heightMm)));
     const start=i===from?cut:placed.length;
     if(capacity<=placed.length-start)continue;
-    const local=localPlan(config,i,[{...group,quantity:capacity}],null);
+    const local=localPlan({...config,widthMm:w},i,[{...group,quantity:capacity}],null);
     const key=w+'|'+local.key;
     if(!cache.has(key))cache.set(key,solve(w,local.groups,local.machine)?.placed||[]);
     const copies=cache.get(key);
@@ -1008,7 +1016,7 @@ function Templates({v,P,c,margins,patch,machineId,roll}){
     const title=name.trim();
     if(!title)return status('اكتب اسم القالب');
     const settings={};
-    for(const k of ['columns','edges','widthMode','widthMm','lengthMm','paddingMm','arrowMm','gapMm','acrossGap','markOffsetMm','markLengthMm','stroke','mid','hugInk','independentFeeds','minPitch','fillLast'])
+    for(const k of ['manualGrid','columns','edges','widthMode','widthMm','lengthMm','paddingMm','arrowMm','gapMm','acrossGap','markOffsetMm','markLengthMm','stroke','mid','hugInk','independentFeeds','minPitch','fillLast'])
       settings[k]=c[k];
     try{
       localStorage.setItem(key,JSON.stringify([...list.filter(x=>x.title!==title),{title,settings,margins}]));
@@ -1023,4 +1031,63 @@ function Templates({v,P,c,margins,patch,machineId,roll}){
       if(c.byBlock&&Object.keys(c.byBlock).length&&!confirm('استبدال تعديلات البلوكات الفردية؟'))return;
       patch({margins:x.margins,rollBlocks:{...c,...x.settings,byBlock:{}}});status('طُبّق '+x.title)
     }},x.title)),e('small',{role:'status',children:msg})]});
+}
+
+function GridFields({v,P,c,width,stickers,update,blocks,pieces}){
+  const e=v.jsx,g=v.jsxs,s=stickers[0],d=c.manualGrid||{};
+  const [draft,set]=P.useState({}),[error,warn]=P.useState('');
+  const n=c.columns||1,limit=d.limit||c.lengthMm;
+  const calc=(cols,cap,X,Y)=>{
+    const w=c.widthMode==='custom'&&cols===n?c.widthMm/cols:(width-(cols-1)*(c.acrossGap||0))/cols;
+    const border=2*(c.paddingMm+c.markOffsetMm),top=border+(c.arrowMm||0);
+    const gap=s.intraGapMm||0;
+    const options=['vertical','horizontal'].filter(o=>!s.orientation||s.orientation==='auto'||s.orientation===o);
+    return options.map(orientation=>{
+      const a=(orientation==='vertical'?Math.min:Math.max)(s.widthMm,s.heightMm);
+      const b=a===s.widthMm?s.heightMm:s.widthMm;
+      const mx=Math.floor((w-border+gap+1e-7)/(a+gap)),my=Math.floor((cap-top+gap+1e-7)/(b+gap));
+      const x=X||mx,y=Y||my;
+      const span=x*(a+gap)-gap,len=y*(b+gap)-gap+top;
+      return {orientation,x,y,mx,my,span,len,free:w-border-span,valid:x<=mx&&y<=my&&x>0&&y>0};
+    }).sort((a,b)=>Number(b.valid)-Number(a.valid)||b.x*b.y-a.x*a.y)[0];
+  };
+  if(!s)return null;
+  const single=stickers.length===1;
+  const p=calc(n,limit,d.cols,d.rows);
+  const fmt=x=>+x.toFixed(2);
+  function apply(key,str){
+    const val=str===''?null:Number(str);
+    if(str!==''&&(!Number.isInteger(val)||val<1))return warn('أدخل عددًا صحيحًا موجبًا');
+    if(key==='total'){
+      const min=Math.ceil(s.quantity/(p.x*p.y));
+      if(val&&(val<min||val*p.x*p.y>30000||val>10000))return warn('الحد الأدنى '+min+' بلوكًا. راجع الكمية وحد 30000 قطعة.');
+      set({});warn('');update({targetBlocks:val,fillLast:true});return;
+    }
+    const cols=key==='n'?val||1:n,cap=key==='limit'?val||284:limit;
+    const X=key==='x'?val:d.cols,Y=key==='y'?val:d.rows;
+    if(cols>20||cap<50||cap>10000)return warn('حتى 20 بلوكًا وطول من 50 إلى 10000 مم');
+    const next=calc(cols,cap,X,Y);
+    if(!next.valid)return warn('لا يتسع البلوك. الحد المتاح '+next.mx+' أعمدة و'+next.my+' صفوف. بقي الرسم السابق.');
+    warn('');set({});
+    const manualGrid=single&&(X||Y)?{cols:X,rows:Y,limit:cap,span:next.span,orientation:next.orientation}:null;
+    update({targetBlocks:null,columns:cols,...(key==='n'?{widthMode:'machine',edges:[]}:{}),manualGrid,
+      lengthMm:manualGrid?Math.max(50,+next.len.toFixed(4)):cap});
+  }
+  const field=(key,label,value,hint)=>g('label',{style:{display:'grid',gap:5,minWidth:0,fontWeight:700},children:[
+    label,e('input',{type:'text',inputMode:'numeric','aria-label':label,placeholder:'تلقائي',
+    style:{width:'100%',minWidth:0,height:42,border:'1px solid #b7cde0',borderRadius:7,textAlign:'center',background:'white'},
+    value:draft[key]??String(value),onFocus:a=>a.target.select(),onInput:a=>set({[key]:a.target.value}),onChange:a=>set({[key]:a.target.value}),
+    onBlur:a=>{if(key in draft)apply(key,a.target.value)},onKeyDown:a=>{if(a.key==='Enter'){a.preventDefault();a.target.blur()}
+    if(a.key==='Escape'){set({});warn('')}}}),e('small',{children:hint})]},key);
+  return g('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:12},children:[
+    field('n','بلوكات عبر العرض',n,'عرض البلوك '+fmt((width-(n-1)*(c.acrossGap||0))/n)+' مم'),
+    field('limit','أقصى طول بالملم',limit,'الفعلي '+fmt(c.lengthMm)+' مم'),
+    single&&field('x','عدد الأعمدة',d.cols||p.x,'العرض '+fmt(p.span)+' مم · متبقي '+fmt(p.free)+' مم · حتى '+p.mx),
+    single&&field('y','عدد الصفوف',d.rows||p.y,'الطول مع الهوامش '+fmt(p.len)+' مم · متبقي '+fmt(limit-p.len)+' مم · حتى '+p.my),
+    single&&d.cols&&d.rows&&!c.independentFeeds&&g('details',{style:{gridColumn:'1/-1'},children:[
+      e('summary',{children:'إجمالي البلوكات · '+(blocks?.length||0)}),
+      field('total','إجمالي البلوكات',c.targetBlocks||'','امسح العدد للعودة إلى الكمية المطلوبة')
+    ]}),
+    e('small',{role:'status',style:{gridColumn:'1/-1',color:error?'#a63122':'#12665c'},children:error||(!p.valid?'لم تعد الشبكة تتسع. راجع العدد الفعلي قبل الاعتماد.':metres())})]});
+  function metres(){return 'اضغط Enter أو غادر الحقل للتطبيق. امسح الأعمدة أو الصفوف للحساب التلقائي.'}
 }
