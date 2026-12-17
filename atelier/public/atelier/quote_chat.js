@@ -39,11 +39,26 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
         const option=row.options.find(o=>o.token===row.chosen)||row.options[0];
         if(!option?.piece)return;
         const [width_mm,height_mm]=option.piece;
-        openMontage({target:"chat-studio",kind:"roll",label:"ملصقات · راجع توزيع القص قبل الاعتماد",back:"العودة للدردشة",
+        const cut=row.cutRequested??(row.title?.includes("مع القص")||option.parts?.cutting>0);
+        openMontage({pricing:{cut,company:row.customer==="شركة",speed:option.parts?.speed||14,extra:option.extra||0},target:"chat-studio",kind:"roll",label:"ملصقات · راجع توزيع القص قبل الاعتماد",back:"العودة للدردشة",
           input:row.studioPlan?.input||{width_mm,height_mm,qty:row.qty,item_code:row.chosen?option.code:"",
             gap_mm:option.plan?.gap??3,execution:{mode:"inside",tech:"roll",press:"roll"}},
-          accept:({plan})=>{
-            row.studioPlan=plan;
+          accept:({plan,pricing:p})=>{
+            if(!p)throw new Error("لم يصل تحديث السعر. أعد تحميل الصفحة.");
+            const previous=row.total;
+            const updated={...option,code:plan.input.item_code,name:plan.item_name,piece:[plan.width_mm,plan.height_mm],
+              area:plan.consumed_m2,length:plan.length_mm/1000,...p};
+            Object.assign(row,{studioPlan:plan,cutRequested:cut,chosen:option.token,options:[updated],
+              title:"ملصقات · "+plan.item_name+(cut?" مع القص":"")+" · "+updated.piece.join(" × ")+" مم",
+              qty:plan.qty,total:p.sale,unit:p.unit,margin:p.margin,costBasis:p.cost,estimated:true,complete:true,previous});
+            const rows=reply.items||[row];
+            if(rows.every(v=>v.costBasis>0&&v.total>0&&v.complete!==false)){
+              const cost=rows.reduce((s,v)=>s+v.costBasis,0),total=rows.reduce((s,v)=>s+v.total,0);
+              Object.assign(reply,{total,blocked:false,offerCheck:null,prompt:null,estimated:true,
+                economics:{cost,profit:total-cost,margin:+((1-cost/total)*100).toFixed(2)},
+                answer:"حدّثت التكلفة والسعر حسب السحب الجديد. راجع أي خصم سابق قبل التأكيد."});
+              this.applied=null;
+            }else{reply.blocked=true;reply.total=null;reply.answer="حدّثت الملصقات. أكمل باقي البنود قبل تسعير الطلب.";}
             this.scroll();
           }
         },anchor);
@@ -59,6 +74,23 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
             const n=Number(offer[1].replaceAll(" ","").replace(",","."));
             if(n>0){this.localBid=n;this.input="";return;}
           }
+        }
+        const last=this.latestQuote;
+        if(last?.economics && (last.items||[last]).some(r=>r.studioPlan)){
+          const offer=text.match(/^(?:الزبون عرض|عرض الزبون|عرض العميل|عرض|نبيعها|budget|offre)\s*([0-9 ]+(?:[.,]\d+)?)\s*(?:دج|da)?[؟?]?$/i);
+          if(offer){
+            const bid=Number(offer[1].replaceAll(" ","").replace(",","."));
+            if(bid>0){
+              const profit=bid-last.economics.cost;
+              last.offerCheck={bid,profit,margin:+(profit*100/bid).toFixed(2)};
+              this.input="";this.scroll();return;
+            }
+          }
+          if(/^(?:كيفاش حسبتها|كيف حسبت|شحال نربح|كم الربح|أقل سعر)[؟?]?$/.test(text)){
+            last.answer="تكلفة المونتاج "+this.money(last.economics.cost)+" · البيع المقترح "+this.money(last.total)+" · الربح المتوقع "+this.money(last.economics.profit);
+            this.input="";this.scroll();return;
+          }
+          if(!window.confirm("سيبدأ حساب جديد من وصف الطلب الأصلي دون تعديلات المونتاج اليدوية. متابعة؟"))return;
         }
         this.localBid="";
         this.busy=true;this.error="";this.input="";
@@ -137,7 +169,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
                 <small v-if="row.estimated && row.title.startsWith('تصميم')">تقدير لكل تصميم · {{row.title.includes('بسيط')?2:6}} سا × 312.50 دج مع التشغيل واحتياطي 15٪</small>
               </details>
               <section v-if="row.production!=='sheet'&&row.options?.length" class="qc-summary">
-                <p v-if="row.studioPlan">اعتمدت المونتاج · {{row.studioPlan.qty}} قطعة · {{num(row.studioPlan.consumed_m2)}} م². السعر أعلاه للتقدير السابق. راجع السعر في النموذج قبل الحفظ.</p>
+                <p v-if="row.studioPlan">اعتمدت المونتاج · {{row.studioPlan.qty}} قطعة · {{num(row.studioPlan.consumed_m2)}} م². التكلفة {{money(row.costBasis)}} · البيع {{money(row.total)}} <span v-if="row.previous">· سابقًا {{money(row.previous)}}</span></p>
                 <template v-for="o in row.options.filter(x=>!row.studioPlan&&x.token===row.chosen)">
                   <svg :viewBox="'0 0 '+o.plan.roll+' '+o.plan.patterns[0].pitch" aria-label="معاينة البلوك الأول">
                     <rect :width="o.plan.roll" :height="o.plan.patterns[0].pitch" fill="#e0ecf3"/>

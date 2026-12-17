@@ -76,6 +76,19 @@ const fixture = {
     assert.match(await page.locator(".calc-result").innerText(),/2,754/);
     await page.locator(".ns-coach>details>summary").first().click();
     await page.locator(".ns-tier").first().waitFor();
+    await page.locator(".ns-coach-top button").click();
+    await page.getByText("فتح المونتاج",{exact:true}).click();
+    fixture.calculate_montage={plan:{qty:1000,item_name:"Vinyle",width_mm:40,height_mm:50,
+      input:{item_code:"R"},length_mm:2851,consumed_m2:3.02206,stock:[{need:3.023}]},
+      pricing:{unit:4.46,cost:2671.30,sale:4460,margin:40,parts:{speed:14,cutting:200}}};
+    await page.locator('iframe[title="استوديو المونتاج الذكي"]').waitFor();
+    await page.evaluate(()=>{
+      const frame=document.querySelector('iframe[title="استوديو المونتاج الذكي"]');
+      window.dispatchEvent(new MessageEvent("message",{origin:location.origin,source:frame.contentWindow,
+        data:{type:"raqmi-studio-adopt",job:{kind:"roll",item_code:"R",sheet_width:1060,sheet_height:2851,roll_feed_version:1}}}));
+    });
+    await page.getByText(/اعتمدت المونتاج/).waitFor();
+    assert.match(await page.locator(".qc-answer").innerText(),/4,460/);
     await show("prices");
     await page.getByText("التسعير من حساب محفوظ").click();
     const select=page.locator(".ns-coach>details:first-of-type select");

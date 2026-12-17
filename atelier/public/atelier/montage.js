@@ -286,7 +286,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                media_width:medium.value.width_mm,media_height:medium.value.height_mm};
             if (!props.boot.can.finance && mode.value === "outside") throw new Error("تعديل تكلفة المورد متاح لحساب المالية.");
             const input = { ...job, execution, cover_code: job.kind === "booklet" ? cover.value || null : null };
-            verified = await call("calculate_montage", { data: JSON.stringify(input) }, true);
+            verified = await call("calculate_montage", { data: JSON.stringify(input),pricing:props.context?.pricing }, true);
             if (job.kind === "roll") {
               const plan = verified.plan;
               const area = job.sheet_width * job.sheet_height / 1e6;

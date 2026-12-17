@@ -8876,7 +8876,7 @@ function quoteLinesFor(r){
       const scale=unit.scale==="cm"?10:1000;
       lines.push({...newLine(),unit:unit.name,text:"طباعة ملصقات · "+plan.item_name,
         qty:plan.qty,width:plan.width_mm/scale,height:plan.height_mm/scale,material:plan.input.item_code,
-        montage:plan,matOpen:true,rate:"",auto:false});
+        montage:plan,matOpen:true,rate:Math.ceil(row.total*100/((plan.width_mm/scale)*(plan.height_mm/scale)*plan.qty)-1e-8)/100,auto:false});
       continue;
     }
     const lump=!row.unit || Math.round(row.unit*100)*row.qty!==Math.round(row.total*100);

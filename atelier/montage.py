@@ -180,7 +180,7 @@ def _purchase_cost(plan, company):
 
 
 @frappe.whitelist()
-def calculate_montage(data):
+def calculate_montage(data, pricing=None):
 	company = _company()
 	raw = frappe.parse_json(data)
 	if isinstance(raw, dict) and raw.get("studio"):
@@ -189,6 +189,9 @@ def calculate_montage(data):
 		plan = studio.plan(raw, company)
 		if can_view_cost():
 			plan["prices"] = studio.purchase(plan, company)
+		if pricing:
+			from atelier.pricing_followup import studio_price
+			return {"plan":public_plan(plan), "pricing":studio_price(plan,frappe.parse_json(pricing))}
 		return {"plan": public_plan(plan)}
 	form = _options(raw)
 	plan, roll = _plan(form, company)

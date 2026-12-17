@@ -88,3 +88,41 @@ def cost_links(order, row=None, calc=None, revision=None, previous=None):
 		_store_archive(key,list(links.values()))
 	return [dict(row=l.name, title=frappe.utils.strip_html(l.description or l.item_name)[:100], qty=l.qty, unit=unit(l),
 		link=links.get(l.name), stale=l.name in links and links[l.name]["signature"] != fingerprint(l)) for l in doc.items]
+
+
+def studio_price(plan, request):
+	"""Price only the geometry just validated by studio.plan on the server."""
+	from atelier.simple import _cost_manager
+	from atelier.calculator import calc_data, margins, overhead
+	from atelier.pricing_math import amount, cash, unit_price
+	from atelier.quote_chat import workshop_cost
+
+	_cost_manager()
+	raw = plan["input"]
+	if plan["kind"] != "roll" or plan["execution"]["mode"] != "inside":
+		frappe.throw("تسعير الملصقات في الدردشة يتطلب طباعة الرولو داخل المطبعة")
+	if any(d[:2] != raw["designs"][0][:2] for d in raw["designs"]) or sum(d[2] for d in raw["designs"]) != plan["qty"]:
+		frappe.throw("للتسعير المستقل، افصل المقاسات المختلفة في بنود")
+	speed = request.get("speed",14)
+	extra = amount(request.get("extra") or 0)
+	if speed not in (10,14,20) or not 0 <= extra <= 999999999:
+		frappe.throw("راجع الجودة والمصاريف")
+	materials = calc_data()["materials"]
+	stock = next((m for m in materials if m["item_code"] == raw["item_code"]), {})
+	inks = [amount(m["rate"]) for m in materials if m["stock_uom"]=="قارورة" and "encre" in m["item_name"].lower() and m.get("rate")]
+	if not stock.get("rate") or len(inks)<4:
+		frappe.throw("أكمل سعر الخامة والأحبار قبل الاعتماد")
+	density = amount(ink_profile()["rates"].get(str(speed),6.6))
+	per_ml = sum(inks)/len(inks)/1000
+	produced = len(raw["pieces"])*raw["runs"]
+	area = amount(plan["consumed_m2"])
+	length = sum(2*(amount(p[3])+amount(p[4])) for p in raw["pieces"])*raw["runs"]/1000
+	blocks = max(1,raw.get("block_count") or 0)*raw["runs"]
+	job = dict(area=area,cut_m=length,groups=blocks,slots=produced,patterns=[])
+	cost, parts = workshop_cost(job,produced,speed,bool(request.get("cut")),amount(stock["rate"]),per_ml*density,overhead())
+	parts.update(ink_ml=area*density,ink_rate=per_ml,density=density)
+	cost = cash(cost+extra)
+	target = margins()["Company" if request.get("company") else "Individual"]
+	unit = unit_price(cost,target,plan["qty"])
+	return dict(cost=float(cost), sale=float(unit*plan["qty"]), unit=float(unit), margin=target,
+		produced=produced, blocks=blocks, extra=float(extra), parts={k:float(v) for k,v in parts.items()})

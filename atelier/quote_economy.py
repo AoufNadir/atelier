@@ -116,6 +116,10 @@ def decode(answer, safe, numbers, products):
 
 
 def normalize_request(text):
+	text = re.sub(r"\b(?:حاب ندير|خصني|نحتاج نطبع|طبعلي|دير لنا|il me faut|je veux|imprimer)\s+(?=\d+\s*(?:ملصق|حبة|قطعة|ستيكر|autocollant|sticker))","العدد ",text,flags=re.I)
+	text = re.sub(r"\b(?:لازمني منها|العدد المطلوب|كمية تاع|عددهم|بغيت منهم|quantité de|quantite de|qté de)\s*[:=]?\s*(?=\d)","العدد ",text,flags=re.I)
+	text = re.sub(r"(?<=\d)\s*(?:في|sur|×|✕|X)\s*(?=\d)", "×", text)
+	text = re.sub(r"\b(?:ديكوپ|ديكوباج|découpés?|découpées?|decoupes?)\b","قص",text,flags=re.I)
 	text = re.sub(r"(?<=\d)[٬,](?=\d{3}\b)", "", text)
 	text = re.sub(r"\b(?:وقص|والقص|و قص|وقصها)\b", "مع قص", text)
 	text = re.sub(r"(?<=\d),(?=\d{1,2}(?!\d))",".",text)
