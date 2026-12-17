@@ -79,10 +79,24 @@ def supplier_fee(info, quantity, sheets, area):
 	return round(info["rate"] * units, 2)
 
 
+def _same_roll(a, b):
+	"""Match only identical unclassified product names apart from roll dimensions."""
+	import re
+
+	if a["kind"] != "roll" or b["kind"] != "roll":
+		return False
+	if a["group"][1] != a["item_code"] or b["group"][1] != b["item_code"] or a["group"][2:] != b["group"][2:]:
+		return False
+	def label(item):
+		name = item["item_name"].casefold()
+		return re.sub(r"\s*\d+(?:[.,]\d+)?\s*m?\s*[*×x]\s*\d+(?:[.,]\d+)?\s*m?\s*$", "", name).strip()
+	return bool(label(a)) and label(a) == label(b)
+
+
 @frappe.whitelist()
 def recommend_studio_media(
 	item_code, press_id, width_mm, height_mm, qty, side_mm=0, lead_mm=0, trail_mm=0,
-	gap_mm=0, pince_mm=12, rotation="auto", method="recto", gutter_mm=10, grip_mm=10,
+	gap_mm=0, pince_mm=12, rotation="auto", method="recto", gutter_mm=10, grip_mm=10, block_spec=None,
 ):
 	from atelier import studio
 
@@ -103,9 +117,26 @@ def recommend_studio_media(
 	orientations = [(a, b) for key, a, b in (("fixed", w, h), ("rotated", h, w)) if rotation in ("auto", key)]
 	choices, short, length_limited = [], [], []
 	price_access = montage.can_view_cost()
+	rates = None
+	if block_spec and press["kind"] == "roll":
+		from atelier.regular_roll import regular_roll
+		from atelier.pricing_followup import price_roll, roll_rates
+		from atelier.pricing_math import amount
+		from atelier.simple import _is_manager
+
+		raw = frappe.parse_json(block_spec)
+		if not isinstance(raw, dict):
+			frappe.throw(_("راجع إعدادات البلوك"))
+		grid = {k: montage._number(raw.get(k), k, 0, 10000) for k in ("limit", "inset", "across", "between")}
+		grid.update(columns=montage._number(raw.get("columns"), "التقسيم", 1, 20, integer=True),
+			fill=raw.get("fill") is True, independent=raw.get("independent") is True)
+		if price_access and _is_manager():
+			rates = roll_rates()
+	else:
+		block_spec = None
 	for code, item in media.items():
 		W, H = item["width_mm"], item["height_mm"]
-		if (base and item["group"] != base["group"]) or (press["kind"] == "roll") != (item["kind"] == "roll") or not accepts(press, W, H):
+		if (base and item["group"] != base["group"] and not (block_spec and _same_roll(base, item))) or (press["kind"] == "roll") != (item["kind"] == "roll") or not accepts(press, W, H):
 			continue
 		if press["kind"] == "offset":
 			W, H = max(W, H), min(W, H)
@@ -113,17 +144,24 @@ def recommend_studio_media(
 		if item["kind"] == "roll":
 			if not any(a <= usable for a, _b in orientations):
 				continue
-			layout = montage._layout(form, W, press["width_mm"])
-			need = math.ceil(round(layout["consumed_m2"] * 1000, 8)) / 1000
-			if H and layout["length_mm"] > H:
-				length_limited.append({"code": code, "name": item["item_name"], "need_mm": layout["length_mm"], "max_mm": H})
+			layout = regular_roll(form, W, grid) if block_spec else montage._layout(form, W, press["width_mm"])
+			if not layout:
 				continue
+			need = math.ceil(round(layout["consumed_m2"] * 1000, 8)) / 1000
+			restricted = None
+			if H and layout["length_mm"] > H:
+				restricted = H
+				if not block_spec:
+					length_limited.append({"code": code, "name": item["item_name"], "need_mm": layout["length_mm"], "max_mm": H})
+					continue
 			active = item["open_length_mm"]
-			if (active is not None and (active or not item["closed_rolls"]) and item["available"] >= need
+			if (restricted is None and active is not None and (active or not item["closed_rolls"]) and item["available"] >= need
 					and need > active * W / 1e6 + 1e-8):
 				length_limited.append({"code": code, "name": item["item_name"], "need_mm": layout["length_mm"],
 					"max_mm": active, "active": True})
-				continue
+				if not block_spec:
+					continue
+				restricted = active
 			area = layout["consumed_m2"]
 		else:
 			usable_h = H - form["lead_mm"] - form["trail_mm"]
@@ -151,9 +189,21 @@ def recommend_studio_media(
 			"short": round(max(0, need - item["available"]), 3), "waste": round(area - q*w*h/1e6, 6)}
 		if item["kind"] == "sheet":
 			entry["per_sheet"] = per
-		price = montage._purchase(code, company) if price_access else None
+		price = montage._purchase(code, company) if price_access and not block_spec else None
 		entry["cost"] = round(float(price.rate) * (area if item["kind"] == "roll" else need), 2) if price else None
-		(short if entry["short"] else choices).append(entry)
+		if block_spec:
+			entry.update(layout, limited=restricted)
+			entry["cost"] = None
+			if rates and any(m["item_code"]==code and m.get("rate") for m in rates["materials"]) and sum(
+				1 for m in rates["materials"] if m["stock_uom"]=="قارورة" and "encre" in m["item_name"].lower() and m.get("rate"))>=4:
+				length = amount(2*(w+h))*layout["produced"]/1000
+				quote = price_roll(code, q, layout["produced"], layout["blocks"], amount(area), length, raw, rates)
+				entry.update(cost=quote["cost"], sale=quote["sale"])
+		(short if entry["short"] or entry.get("limited") is not None else choices).append(entry)
+	if block_spec:
+		choices.sort(key=lambda r:(r["waste"],r["cost"] or math.inf,r["code"]))
+		missing = [w for w in (1060, 1270) if not any(x["width"] == w for x in choices + short)]
+		return dict(choices=choices, short=short, length_limited=[], basis="blocks", missing=missing)
 	priced = bool(choices) and all(r["cost"] is not None for r in choices)
 	choices.sort(key=lambda r: (r["cost"] if priced else r["waste"], r["waste"], r["code"]))
 	return {"choices": choices, "short": short, "length_limited": length_limited, "basis": "cost" if priced else "waste"}

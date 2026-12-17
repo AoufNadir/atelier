@@ -17,8 +17,8 @@ const fixture = {
 
 (async () => {
   const row={title:"ملصقات",qty:1000,costBasis:2754.08,total:4600,unit:4.6,economics:{cost:2754.08,profit:1845.92,margin:40.13}};
-  Object.assign(row,{chosen:"A",options:[{token:"A",code:"R",piece:[40,50],length:2.83,plan:{roll:1060,groups:5,patterns:[{pitch:480,blocks:[]}]}}]});
-  fixture.montage_data={presses:[{id:"roll",name:"TEST",kind:"roll",width_mm:1800}],media:[{kind:"roll",width_mm:1060,item_code:"R",item_name:"Vinyle"}]};
+  Object.assign(row,{cutRequested:true,chosen:"A",options:[{token:"A",code:"R",piece:[40,50],length:2.83,plan:{roll:1060,groups:5,patterns:[{pitch:480,blocks:[]}]}}]});
+  fixture.montage_data={presses:[{id:"roll",name:"TEST",kind:"roll",width_mm:1800}],media:[{kind:"roll",width_mm:1060,height_mm:120000,available:120,item_code:"R",item_name:"Vinyle"}]};
   const service={item_name:"ملصقات",item_code:"X",stock_uom:"قطعة",recipe:[],cost:2.7,margin:30,parts:[],price_company:4};
   const saved={id:"calc",service:"X",qty:1000,title:row.title,revision:2,at:"2026-12-17"};
   const margins={Individual:40,Company:30};
@@ -53,7 +53,7 @@ const fixture = {
       if (pathname.startsWith("/api/method/atelier.api.")) {
         return route.fulfill({json:{message:fixture[pathname.split(".").at(-1)] ?? []}});
       }
-      if (!["/atelier/stock","/atelier/prices","/atelier/reports","/atelier/orders","/atelier/calc"].includes(pathname)) return route.abort();
+      if (!["/atelier/customers","/atelier/today","/atelier/suppliers","/atelier/stock","/atelier/prices","/atelier/reports","/atelier/orders","/atelier/calc"].includes(pathname)) return route.abort();
       return route.fulfill({contentType:"text/html; charset=utf-8", body:
         `<!doctype html><html dir="rtl" lang="ar"><link href="${assets}app.css" rel="stylesheet">
           <div id="app"></div><script>window.csrf_token="test"</script>
@@ -75,6 +75,15 @@ const fixture = {
     await page.locator(".ns-coach textarea").press("Enter");
     await page.getByText("فتح المونتاج",{exact:true}).click();
     await page.locator('iframe[title="استوديو المونتاج الذكي"]').waitFor();
+    const studio=page.frameLocator("iframe");
+    fixture.recommend_studio_media={basis:"blocks",choices:[{code:"R",name:"Vinyle",width:1060,need:3,cols:12,rows:4,produced:1056,blocks:22,block_mm:245,length_mm:2895,cost:3317,sale:5530,waste:1}],short:[]};
+    await studio.locator(".ns-quantity select").waitFor();
+    const panel=studio.getByLabel("مقارنة الرولو");
+    await panel.getByText(/5,530/).waitFor();
+    await panel.getByText("معاينة هذا التوزيع").click();
+    await panel.getByText("الطول الحالي").waitFor();
+    assert.equal(await studio.getByLabel("طول البلوك").first().inputValue(),"245");
+    delete fixture.recommend_studio_media;
     await page.getByText("العودة للدردشة",{exact:true}).first().click();
     await page.getByText("نقل تكلفة هذا المنتج للحاسبة").click();
     await page.locator(".ns-coach-top button").click();
@@ -151,6 +160,25 @@ const fixture = {
     await show("orders");
     await page.getByText(/تحتاج تدخلي/).first().click();
     await page.getByText(/أكمل السعر/).first().waitFor();
+    await show("orders");
+    const search=page.getByRole("searchbox",{name:"بحث في البطاقات"});
+    await search.fill("zzzz");
+    await page.getByText("عرض كل الطلبات",{exact:true}).first().click();
+    assert.equal(await search.inputValue(),"");
+    await page.locator("[data-tour=new-order]").click();
+    await page.locator(".ns-order-progress").waitFor();
+    fixture.customers2={rows:[]};
+    fixture.suppliers2={rows:[]};
+    for (const [route,name] of [["customers","customer"],["suppliers","supplier"]]){
+      await show(route);
+      const field=page.locator('input[name="'+name+'"]');
+      await field.fill("test");
+      await page.locator(".ns-search-result button").click();
+      assert.equal(await field.inputValue(),"");
+    }
+    fixture.home_today={date:"2026-12-17",due_today:[],late:[],late_count:0,money:{week:[],modes:{}},events:[],owed_orders:[],unpriced:[],waiting:[],decisions:[]};
+    await show("today");
+    await page.locator(".ns-day-focus").waitFor();
     assert.deepEqual(errors,[]);
     console.log("Passed calculator, pricing, market, and board checks");
   } finally {await browser.close();}

@@ -7696,3 +7696,24 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .operations-calc .calc-main>.ns-fold{margin-block:4px}
 .operations-calc .calc-work-actions{flex-wrap:wrap}
 .operations-calc .calc-result>button{margin:12px 16px}
+
+/* Daily tasks and contextual filters */
+.ns-day-focus,.ns-search-result,.ns-order-progress{
+ display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;
+ color:#125b53;background:#edf8f5;border-radius:10px;padding:9px 14px;
+ font-size:14px;line-height:1.6
+}
+.ns-day-focus.urgent{color:#844615;background:#fff5e7}
+.ns-day-focus span{font-size:13px}
+.ns-search-result{justify-content:space-between;padding:3px 10px}
+.ns-search-result button,.ns-order-templates summary{
+ cursor:pointer;font:inherit;color:#075e96;background:transparent;border:none;min-height:38px;
+ padding:6px 4px;font-weight:600
+}
+.ns-order-progress{background:#f0f5fa;color:#425970;justify-content:space-around}
+.ns-order-progress .done{color:#066854;font-weight:700}
+.ns-order-templates{margin:4px 16px}
+.ns-order-templates summary:focus-visible,.ns-search-result button:focus-visible{outline:2px solid #046baf}
+.tb .tb-filters{flex-wrap:wrap;height:auto;row-gap:6px}
+@media(max-width:720px){.ns-order-progress{justify-content:flex-start;font-size:13px}.ns-day-focus span{width:100%}}
+.home-grid > .ns-day-focus{grid-column:1/-1}

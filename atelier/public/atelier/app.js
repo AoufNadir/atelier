@@ -2525,7 +2525,7 @@ const BoardPanel = {
             <button type="button" :aria-pressed="!isOffer" @click="isOffer = false">بون طلب</button>
             <button type="button" :aria-pressed="isOffer" @click="isOffer = true">عرض سعر</button></div>
           <div class="od-new-actions">
-            <button v-if="canQuoteCost && state.boot.can.order && !offerName && !offer && !offerPreview" type="button" class="cl-btn primary od-chat-btn" @click="showOrderChat">دردشة الدوفي</button>
+            <button v-if="canQuoteCost && state.boot.can.order && !offerName && !offer && !offerPreview" type="button" class="cl-btn primary od-chat-btn" @click="showOrderChat" title="اكتب طلب العميل للحصول على بنود وسعر للمراجعة">تسعير بالدردشة</button>
             <button v-if="!isOffer && state.boot.can.order" type="button" class="cl-btn sm od-help" aria-label="جولة هذه النافذة" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
             <button type="button" class="od-x" aria-label="إغلاق" @click="isOffer ? cancelNew() : $emit('close')"><Icon name="x" :size="18"/></button>
           </div>
@@ -2539,6 +2539,11 @@ const BoardPanel = {
       <p v-else-if="offerLoading" class="od-pad" role="status">جارٍ تحميل عرض السعر…</p>
       <div v-else class="od-bd" :inert="saving || (isOffer && !canChangeOffer)">
         <div class="od-main">
+          <div v-if="!editing" class="ns-order-progress" role="status">
+            <span :class="{done:f.customer}">{{f.customer?'✓ العميل':'١ · اختر العميل'}}</span>
+            <span :class="{done:filled.length}">{{filled.length?'✓ البنود · '+filled.length:'٢ · أضف البنود'}}</span>
+            <span v-if="!worker" :class="{done:total>0}">{{total>0?'✓ السعر محسوب':'٣ · راجع السعر'}}</span>
+          </div>
           <div v-if="!editing && !isOffer && draftNote" class="od-draft" role="status"><Icon name="check" :size="15"/><span>{{ draftNote }}. تُحفظ كتابتك تلقائيًا حتى تحفظ الطلب.</span><button type="button" class="cl-link" @click="cancelNew">بدء طلب فارغ</button></div>
           <div v-if="!editing && otherDraft" class="od-draft" role="status"><span>لديك مسودة لم تُحفظ<template v-if="otherDraft.f.customer"> للعميل «{{ otherDraft.f.customer.customer_name }}»</template>.</span><div class="btn-row"><button type="button" class="cl-link" @click="useOtherDraft">استعادتها</button><button type="button" class="cl-link" @click="dropDraft(); otherDraft = null">حذفها</button></div></div>
           <section class="od-card od-pad od-client">
@@ -2567,10 +2572,10 @@ const BoardPanel = {
               <button v-if="!worker && !ro" type="button" class="od-addb" @click="openStock()"><Icon name="box" :size="16"/>من المخزون</button>
             </div>
             <div v-if="locked" class="od-lock2" :title="'صدر لهذا الطلب ' + ed.lines_locked.join('، ')"><Icon name="alert" :size="14"/>البنود مقفلة ({{ ed.lines_locked.join('، ') }})</div>
-            <div v-if="tpls.length && !editing" class="od-tpls" role="group" aria-label="ابدأ من قالب"><span class="m">من قالب:</span>
+            <details v-if="tpls.length && !editing" class="ns-order-templates"><summary>{{tplOn?'تغيير القالب':'استخدام قالب محفوظ'}} · {{tpls.length}}</summary><div class="od-tpls" role="group" aria-label="ابدأ من قالب"><span class="m">من قالب:</span>
               <span v-for="tp in tpls" :key="tp.id" class="od-tpl" :class="{on: tplOn === tp.id}"><button type="button" :aria-pressed="tplOn === tp.id" @click="useTpl(tp)">{{ tp.title }}<span class="m">{{ (tp.lines || []).length }} بند<template v-if="(tp.checklist || []).length"> · {{ tp.checklist.length }} مهام</template></span></button>
                 <button type="button" class="od-tpl-x" :aria-label="'حذف القالب ' + tp.title" @click="dropTpl(tp)">×</button></span>
-              <button v-if="tplOn" type="button" class="cl-link" @click="clearTpl">طلب فارغ</button></div>
+              <button v-if="tplOn" type="button" class="cl-link" @click="clearTpl">طلب فارغ</button></div></details>
             <fieldset class="lb-list od-fs" :disabled="ro">
               <div v-for="(l, i) in f.lines" :key="i" class="lb" :class="{'lb-finish':l.stock_role==='finish'}">
                 <div class="lb-top"><span class="lb-no">{{ i + 1 }}</span>
@@ -3638,7 +3643,7 @@ const Board = {
         <button v-if="memberOpts.includes(me)" type="button" class="fchip" :aria-pressed="mine" @click="mine = !mine">بطاقاتي<span v-if="mine" class="fchip-x" aria-hidden="true">×</span></button>
       </div>
       <span class="spacer"></span>
-      <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="ابحث: عميل، عنوان، رقم"></label>
+      <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="اسم العميل أو رقم الطلب أو عنوانه" @keydown.esc.stop="q=''"></label>
       <div v-if="s.data" class="cl-pop-host"><button type="button" class="cl-btn" :class="{on: otherFilters.length}" :aria-expanded="fopen" @click.stop="fopen = !fopen; more = false; bell = false"><Icon name="filter" :size="15"/>تصفية<b v-if="otherFilters.length" class="tb-fn">{{ otherFilters.length }}</b></button>
         <div v-if="fopen" class="cl-pop tb-fpop" data-guide-window="order-filter" role="group" aria-label="تصفية البطاقات" @click.stop>
           <label class="cl-fgroup"><span>العميل</span><select class="input" v-model="fCust"><option value="">كل العملاء</option><option v-for="o in custOpts" :key="o[0]" :value="o[0]">{{ o[1] }}</option></select></label>
@@ -3651,10 +3656,10 @@ const Board = {
         <button type="button" role="tab" class="vt" :aria-selected="view === 'list'" @click="view = 'list'"><Icon name="file" :size="15"/>قائمة</button>
         <button type="button" role="tab" class="vt" :aria-selected="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div>
     </div>
-    <div v-if="s.data && (otherFilters.length || view === 'calendar')" class="tb-filters" role="group" aria-label="التصفية المفعّلة">
+    <div v-if="s.data && (filtersOn || view === 'calendar')" class="tb-filters" role="group" aria-label="التصفية المفعّلة">
       <span v-for="x in otherFilters" :key="x.k" class="tb-af">{{ x.t }}<button type="button" :aria-label="'إزالة ' + x.t" @click="x.off()">×</button></span>
-      <span v-if="otherFilters.length && view !== 'calendar'" class="m tb-fres">{{ shownCols.reduce((a, c) => a + c.items.length, 0) }} بطاقة</span>
-      <button v-if="otherFilters.length > 1" type="button" class="cl-link" @click="clearFilters">مسح الكل</button>
+      <span v-if="filtersOn && view !== 'calendar'" class="m tb-fres">{{ shownCols.reduce((a, c) => a + c.items.length, 0) }} بطاقة</span>
+      <button v-if="filtersOn" type="button" class="cl-link" @click="clearFilters">عرض كل الطلبات</button>
       <template v-if="view === 'calendar'"><span class="spacer"></span>
         <b class="cal2-range">{{ calMode === 'week' ? date(days[0].iso) + ' — ' + date(days[6].iso, true) : monthTitle }}</b>
         <div class="cal2-seg" role="group" aria-label="العرض"><button type="button" :aria-pressed="calMode === 'week'" @click="calMode = 'week'">أسبوع</button><button type="button" :aria-pressed="calMode === 'month'" @click="calMode = 'month'">شهر</button></div>
@@ -4214,8 +4219,9 @@ const SimpleCustomers = {
           <aside class="r3-ml" aria-labelledby="customer-directory">
             <div class="c4-directory-tools">
               <h2 id="customer-directory" ref="directoryHeading" tabindex="-1">دليل العملاء</h2>
+              <div v-if="q || active.length" class="ns-search-result" role="status"><span>النتائج · {{rows.length}}</span><button type="button" @click="q='';resetFilters()">عرض كل العملاء</button></div>
               <div class="btn-row">
-                <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">ابحث عن عميل</span><input type="search" v-model="q" name="customer" placeholder="ابحث بالاسم أو الهاتف…"></label>
+                <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">ابحث عن عميل</span><input type="search" v-model="q" name="customer" @keydown.esc.stop="q=''" placeholder="ابحث بالاسم أو الهاتف…"></label>
                 <div class="cl-pop-host">
                   <button type="button" class="cl-btn icon" aria-label="تصفية العملاء" :class="{on: active.length}" :aria-expanded="fopen" @click.stop="openFilters"><Icon name="filter" :size="16"/></button>
                   <div v-if="fopen" class="cl-pop cl-filters" data-guide-window="customers-filter" @click.stop>
@@ -5683,8 +5689,9 @@ const SuppliersPage = {
         <aside class="r3-ml" aria-labelledby="supplier-directory">
           <div class="c4-directory-tools">
             <h2 id="supplier-directory">دليل الموردين</h2>
+            <div v-if="q || filter!=='all' || sup" class="ns-search-result" role="status"><span>النتائج · {{shown.length}}</span><button type="button" @click="q='';selectFilter('all')">عرض كل الموردين</button></div>
             <div class="btn-row">
-              <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">ابحث عن مورد</span><input ref="directorySearch" type="search" v-model="q" name="supplier" placeholder="الاسم أو المادة أو الهاتف…"></label>
+              <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">ابحث عن مورد</span><input ref="directorySearch" type="search" v-model="q" name="supplier" @keydown.esc.stop="q=''" placeholder="الاسم أو المادة أو الهاتف…"></label>
               <div class="cl-pop-host"><button type="button" class="cl-btn icon" aria-label="تصفية الموردين" :class="{on: filter !== 'all' || sup}" :aria-expanded="menu === 'filters'" @click.stop="toggleMenu('filters')"><Icon name="filter" :size="16"/></button>
                 <div v-if="menu === 'filters'" class="cl-pop cl-menu sp-filters" data-guide-window="suppliers-filter" @click.stop>
                   <button v-for="[key, text] in FILTERS" :key="key" type="button" :aria-pressed="filter === key && !sup" @click="selectFilter(key)">{{ text }}</button>
@@ -5694,7 +5701,7 @@ const SuppliersPage = {
             </div>
             <div class="sp-history-filters" role="group" aria-label="عرض الموردين">
               <button type="button" :aria-pressed="filter === 'all' && !sup" @click="selectFilter('all')"><span>الكل</span><small>{{ kpi.total }}</small></button>
-              <button type="button" :aria-pressed="filter === 'owe'" @click="selectFilter('owe')"><span>علينا لهم</span><small>{{ owedCount }}</small></button>
+              <button type="button" :aria-pressed="filter === 'owe'" @click="selectFilter('owe')"><span>مستحقات الموردين</span><small>{{ owedCount }}</small></button>
               <button type="button" :aria-pressed="filter === 'late'" @click="selectFilter('late')"><span>متأخر</span><small>{{ kpi.lateN }}</small></button>
             </div>
             <button v-if="selectedFilter" type="button" class="cl-chip sp-filter-chip" :aria-label="'إلغاء: ' + selectedFilter" @click="selectFilter('all')">{{ selectedFilter }}<Icon name="x" :size="13"/></button>
@@ -10284,7 +10291,7 @@ const TodayPage = {
       { key: "late", label: "متأخرة", count: d.value.late_count, items: d.value.late },
     ] : []);
 
-    const shown = computed(() => groups.value.filter((g) => (filter.value === "all" || g.key === filter.value) && g.items.length));
+    const shown = computed(() => groups.value.filter((g) => (filter.value === "all" || g.key === filter.value) && g.items.length).reverse());
     const empty = computed(() => filter.value === "late" ? "لا طلبات متأخرة." : filter.value === "today" ? "لا تسليمات اليوم." : "لا تسليمات اليوم ولا طلبات متأخرة.");
 
     const today = computed(() => d.value ? dfw.format(parseDate(d.value.date)) : "");
@@ -10326,6 +10333,11 @@ const TodayPage = {
     <div v-if="s.error" class="alert error home-load" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
     <div v-else-if="!d" class="home-load skeleton" role="status" aria-label="جارٍ التحميل"></div>
     <div v-else class="home-grid">
+      <div class="ns-day-focus" :class="{urgent:d.late_count}" role="status">
+        <Icon :name="d.late_count?'clock':'truck'"/>
+        <b>{{d.late_count?'ابدأ بالطلبات المتأخرة':d.due_today.length?'راجع تسليمات اليوم':'لا توجد تسليمات مستحقة اليوم أو متأخرة'}}</b>
+        <span v-if="d.late_count || d.due_today.length">اختر عدد الطلبات أدناه لتصفية القائمة.</span>
+      </div>
       <nav class="day-overview" aria-label="ملخص اليوم">
         <button v-for="g in groups" :key="g.key" type="button" :aria-pressed="filter===g.key" @click="filter=filter===g.key?'all':g.key">
           <Icon :name="g.key==='today'?'truck':'clock'"/><span>{{g.key==='today'?'تسليمات اليوم':'طلبات متأخرة'}}</span>

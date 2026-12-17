@@ -72,7 +72,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       });
       const ready = computed(() => !!savedMedium.value || !!medium.value && !!tech.value && (mode.value === "inside" ? !!press.value :
         mode.value === "outside" && !!source.value && !!supplier.value && !!basis.value && (+rate.value > 0 || (prior.rate === undefined && !props.boot.can.finance && !!input.studio))));
-      const running = ref(false), comparison = ref(null), comparing = ref(false), compareError = ref("");
+      const gridRevision=ref(0), running = ref(false), comparison = ref(null), comparing = ref(false), compareError = ref("");
       const plannedMedia = ref("");
       const liveSpec = shallowRef(null), carried = shallowRef(null);
       const showMedia = computed(() => !readOnly && !!tech.value && (mode.value === "inside" ? !!press.value : mode.value === "outside" && !!source.value));
@@ -92,7 +92,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         const spec = running.value ? liveSpec.value : { width_mm: job.width, height_mm: job.height, qty: job.qty, ...compareOptions, rotation: input.rotation || "auto" };
         if (!(spec.width_mm > 0 && spec.height_mm > 0 && Number.isInteger(spec.qty) && spec.qty > 0)) return null;
         const preferred = choices.value.find(item => item.item_code === plannedMedia.value);
-        return { ...spec, item_code: medium.value?.item_code || preferred?.item_code || "", press_id: press.value.id };
+        const block = spec.block_spec ? {block_spec: JSON.stringify({...spec.block_spec,cut:true,...props.context?.pricing})} : {};
+        return { ...spec,...block, item_code: medium.value?.item_code || preferred?.item_code || "", press_id: press.value.id };
       });
       const comparisonKey = computed(() => comparisonInput.value ? JSON.stringify(comparisonInput.value) : "");
       function scheduleComparison() {
@@ -101,6 +102,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         clearTimeout(compareTimer);
         compareError.value = "";
         comparing.value = !!parameters;
+        if(parameters?.block_spec || comparison.value?.basis==="blocks")comparison.value=null;
         if (!parameters) {
           comparison.value = null;
           return;
@@ -182,14 +184,14 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         carried.value = state ? { state } : null;
         running.value = ready.value;
       }
-      function chooseMedium(code) {
+      function chooseMedium(code, proposal=null) {
         if (!code || busy.value || pending || booklet.value || !choices.value.some(item => item.item_code === code)) return;
         error.value = "";
-        if (!running.value || code === selected.value) {
+        if (!running.value || (code === selected.value && !proposal)) {
           if (!running.value) useMedium(code);
           return;
         }
-        pending = { code };
+        pending = { code, proposal, key:comparisonKey.value };
         reply("raqmi-studio-request-state");
         switchTimer = setTimeout(() => {
           pending = null;
@@ -325,17 +327,25 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         }
         if (message?.type === "raqmi-studio-comparison") liveSpec.value = message.spec || null;
         if (message?.type === "raqmi-studio-keep-state" && pending) {
-          const { code } = pending;
+          const { code, proposal, key } = pending;
           pending = null;
           clearTimeout(switchTimer);
-          if (message.state) useMedium(code, message.state);
+          if (message.state) {
+            if(proposal){
+              if(key!==comparisonKey.value || !message.state.rollBlocks?.enabled)return;
+              mediaSlot.value=null;
+              message.state.rollBlocks.lengthMm=proposal.block_mm;
+              gridRevision.value++;
+            }
+            useMedium(code, message.state);
+          }
         }
         if (message?.type === "raqmi-studio-view") {
           if (!booklet.value && message.booklet && !result.value) cover.value = props.context?.input?.cover_code || cover.value;
           booklet.value = message.booklet;
         }
         if (message?.type === "raqmi-studio-ready" && medium.value) {
-          const design = { ...input, ...compareOptions, width_mm:+job.width, height_mm:+job.height, qty:+job.qty };
+          const design = { ...input, ...compareOptions, regularLabels:!!props.context?.pricing?.cut, width_mm:+job.width, height_mm:+job.height, qty:+job.qty };
           reply("raqmi-studio-job", { context: {
             job: design, tech: tech.value, media: medium.value,
             machine: press.value && mode.value === "inside" ? press.value :
@@ -356,7 +366,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         clearTimeout(switchTimer);
       });
       return {
-        frame, data, selected, cover, covers, medium, choices, listed, src, error, busy, booklet, result, canOffer,
+        liveSpec, gridRevision, frame, data, selected, cover, covers, medium, choices, listed, src, error, busy, booklet, result, canOffer,
         expanded, visiblePresses, search, materialSearch, templateRate, manage, load, mode, chooseMode, tech, pressId, presses, press, source, supplier, suppliers, basis, rate, dim, job,
         calculator, presets, pressImage, choosePress, applyPressPreset,
         u, scale, display, setUnit, vendorMedia, sheetMismatch, ready, running, comparison, comparing, compareError,
@@ -501,7 +511,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   <div class="pf-media-line"><strong dir="auto">{{ medium.item_name }}</strong><small>الخامة المختارة</small></div>
                   <div class="pf-media-line"><bdi>{{ dimensions(medium) }}</bdi><span>المتاح {{ num(medium.available) }} {{ medium.uom }}</span></div>
                   <small v-if="medium.open_length_mm != null">المتبقي في المفتوحة حسب الرصيد: {{ num(medium.open_length_mm / 1000) }} م</small>
-                  <small v-if="picked">الاستهلاك المقدّر {{ num(picked.need) }} {{ picked.uom }}<template v-if="picked.cost!=null"> · {{ money(picked.cost) }}</template></small>
+                  <small v-if="picked && comparison?.basis!=='blocks'">الاستهلاك المقدّر {{ num(picked.need) }} {{ picked.uom }}<template v-if="picked.cost!=null"> · {{ money(picked.cost) }}</template></small>
                 </div>
                 <div v-if="mode==='inside'" aria-live="polite" class="pf-media-status">
                   <p v-if="comparing">جارٍ مقارنة الخامات…</p>
@@ -510,7 +520,24 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   <p v-else-if="!comparison && listed.length && !running">أدخل أبعاد القطعة والكمية لعرض المقاس المقترح.</p>
                   <p v-else-if="!listed.length">لا توجد خامة متوافقة برصيد متاح.</p>
                 </div>
-                <div v-if="suggested" class="pf-media-suggestion">
+                <section v-if="comparison?.basis==='blocks'" class="pf-media-suggestion" aria-label="مقارنة الرولو">
+                  <strong>توزيع منتظم بأقل هدر</strong>
+                  <small>للخامات المتوافقة · طول البلوك المقترح لا يتجاوز اختيارك. الأسعار تقديرية.</small>
+                  <small v-for="w in comparison.missing" :key="w">لا يوجد خيار مطابق بعرض {{num(w/1000)}} م. راجع تعريف الخامة وعرض الماكينة والبلوك.</small>
+                  <article v-for="(r,i) in [...comparison.choices,...comparison.short]" :key="r.code" style="border-top:1px solid #ccdfe7;padding:10px 0;display:grid;gap:5px">
+                    <div class="pf-media-line"><b>{{num(r.width/1000)}} م</b><span>{{r.code===selected?'المختارة':''}} {{!i && suggested?'· الأقل هدرًا':''}}</span></div>
+                    <small dir="auto">{{r.name}}</small>
+                    <div>{{r.cols}} عمود × {{r.rows}} صف · طول البلوك {{num(r.block_mm)}} مم</div>
+                    <div>{{num(r.blocks)}} بلوك · {{num(r.produced)}} قطعة</div>
+                    <small>السحب {{num(r.length_mm/1000)}} م · {{num(r.need)}} م² · خارج الطلب {{num(r.waste)}} م²</small>
+                    <div v-if="r.sale!=null">التكلفة {{ money(r.cost) }} · البيع {{ money(r.sale) }}</div>
+                    <small v-else-if="manage">التسعير غير متاح. راجع أسعار الخامة والأحبار.</small>
+                    <strong v-if="r.limited!=null">طول اللفّة المتاح {{num(r.limited/1000)}} م فقط</strong>
+                    <strong v-else-if="r.short">ينقص {{num(r.short)}} م²</strong>
+                    <button v-else type="button" class="pf-media-button" :disabled="busy || (selected===r.code && liveSpec?.block_spec?.limit===r.block_mm)" @click="chooseMedium(r.code,r)">{{selected===r.code && liveSpec?.block_spec?.limit===r.block_mm?'الطول الحالي':'معاينة هذا التوزيع'}}</button>
+                  </article>
+                </section>
+                <div v-else-if="suggested" class="pf-media-suggestion">
                   <div class="pf-media-line"><strong dir="auto">{{ suggested.media.item_name }}</strong><small>{{ running && selected===suggested.code ? 'المقترح والمختار' : 'المقاس المقترح' }}</small></div>
                   <div class="pf-media-line"><bdi>{{ dimensions(suggested.media) }}</bdi><span>المتاح {{ num(suggested.media.available) }} {{ suggested.media.uom }}</span></div>
                   <small v-if="suggested.media.open_length_mm != null">المتبقي في المفتوحة حسب الرصيد: {{ num(suggested.media.open_length_mm / 1000) }} م</small>
@@ -519,7 +546,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                 </div>
                 <details v-if="listed.length && !booklet" class="pf-media-picker" :open="mode==='outside' || (!running && !suggested && !comparing)">
                   <summary>{{ running || suggested ? 'بدائل ومقاسات المخزون' : 'الخامات المتاحة' }}</summary>
-                  <div v-if="stockRows.length>1" class="pf-media-alternatives">
+                  <div v-if="comparison?.basis!=='blocks' && stockRows.length>1" class="pf-media-alternatives">
                     <button v-for="row in stockRows.slice(1,4)" :key="row.code" class="pf-media-alternative" type="button" :disabled="busy || (running && selected===row.code)" @click="chooseMedium(row.code)">
                       <strong dir="auto">{{ row.media.item_name }}</strong><bdi>{{ dimensions(row.media) }}</bdi>
                     </button>
@@ -536,7 +563,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                 <label v-if="booklet && covers.length"><span>خامة الغلاف</span><select v-model="cover" @change="result=null">
                   <option value="">نفس ورق الداخل</option><option v-for="item in covers" :key="item.item_code" :value="item.item_code">{{ item.item_name }}</option>
                 </select></label>
-                <details v-if="comparison?.short?.length || comparison?.length_limited?.length" class="pf-media-picker">
+                <details v-if="comparison?.basis!=='blocks' && (comparison?.short?.length || comparison?.length_limited?.length)" class="pf-media-picker">
                   <summary>المقاسات التي لا تكفي</summary>
                   <small v-for="r in comparison.short" :key="r.code">{{ r.name }} · ينقص {{ num(r.short) }} {{ r.uom }}</small>
                   <small v-for="r in comparison.length_limited" :key="r.code">{{ r.name }} · يحتاج {{ display(r.need_mm) }} {{ u }}، {{ r.active ? 'المتبقي في المستخدمة' : 'طول اللفّة' }} {{ display(r.max_mm) }} {{ u }}<template v-if="r.active"> · بدّل اللفّة من المخزون</template></small>
@@ -590,7 +617,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           <button v-if="canOffer" type="button" class="cl-btn" @click="useResult(true)">استخدام في عرض سعر</button>
         </div>
       </div>
-      <iframe v-if="running && medium" :key="selected" :src="src" ref="frame" title="استوديو المونتاج الذكي"></iframe>
+      <iframe v-if="running && medium" :key="selected+gridRevision" :src="src" ref="frame" title="استوديو المونتاج الذكي"></iframe>
     </section>`,
     methods: {
       catalogPrice(plan, row) { return plan.prices?.find((price) => price.item_code === row.item_code); },
