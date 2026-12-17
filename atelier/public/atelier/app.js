@@ -1847,7 +1847,23 @@ const BoardPanel = {
       if (d.version !== DRAFT_VERSION) { f.type = ""; f.mode = ""; }
       if (d.newName) newName.value = d.newName; if (d.f.customer) pickCust.value = false;
       nextTick(() => { const el = document.getElementById("qo-customer"); if (el && !f.customer && d.newName) el.value = d.newName; }); draftNote.value = "استُعيدت مسودة لم تُحفظ"; };
-    const dropDraft = () => store.del(DRAFT);
+    // Approved layouts are replaced as a unit. Watch their identity, not thousands of coordinates.
+    const references=new WeakMap();
+    let sequence=0,draftTimer=null;
+    const identity=value=>{
+      if(!value||typeof value!=='object')return value;
+      if(!references.has(value))references.set(value,++sequence);
+      return references.get(value);
+    };
+    const compact=(key,value)=>['montage','proof'].includes(key)?identity(value):value;
+    const dropDraft = () => {clearTimeout(draftTimer);draftTimer=null;store.del(DRAFT)};
+    const flushDraft=()=>{
+      if(draftTimer===null)return;
+      clearTimeout(draftTimer);draftTimer=null;
+      if(hasContent())store.set(DRAFT,{version:DRAFT_VERSION,f:draftPick(f),newName:newName.value,at:Date.now()});
+    };
+    onMounted(()=>window.addEventListener('pagehide',flushDraft));
+    onBeforeUnmount(()=>{window.removeEventListener('pagehide',flushDraft);flushDraft()});
     // the customer's type (it picks the price list) and phone come from the server, whatever page opened the form
     watch(() => f.customer, async (c) => {
       credit.value = null;
@@ -2074,7 +2090,7 @@ const BoardPanel = {
     const offerData = () => ({ customer: f.customer?.name || null, subject: f.subject.trim(), description: f.description,
       new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, type: f.type },
       lines: filled.value.map(lineData), extra: effectiveExtra.value, margin: readAmount(margin.value) });
-    const offerSignature = () => JSON.stringify(offerData());
+    const offerSignature = () => JSON.stringify(offerData(),compact);
     const savedSignature = ref("");
     const offerExpired = computed(() => !!offer.value && offer.value.valid_till < todayISO());
     const offerDirty = computed(() => offer.value ? offerSignature() !== savedSignature.value : hasContent());
@@ -2118,8 +2134,9 @@ const BoardPanel = {
       return [{...r,cost,unit,sale,gain,even:priceFor(cost,0,+l.qty),
         pct:sale>0?+(100*gain/sale).toFixed(2):null,goal:unit?cents(unit*l.qty):null}];
     };
-    const costKey = computed(() => JSON.stringify({ customer_type: customerType.value || null,
-      lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); if(pricedRoll(l))spec.rollQuote={cut:l.includeCut??!!spec.montage.block_count,speed:l.rollSpeed||14}; return spec; }) }));
+    const costPayload = () => ({ customer_type: customerType.value || null,
+      lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); if(pricedRoll(l))spec.rollQuote={cut:l.includeCut??!!spec.montage.block_count,speed:l.rollSpeed||14}; return spec; }) });
+    const costKey = computed(()=>JSON.stringify(costPayload(),(k,v)=>k==='text'?undefined:compact(k,v)));
     let costTimer, costRequest = 0;
     watch(costKey, () => {
       clearTimeout(costTimer);
@@ -2136,7 +2153,7 @@ const BoardPanel = {
       clearTimeout(costTimer);
       const request = ++costRequest, key = costKey.value; costBusy.value = true; costError.value = "";
       try {
-        const data = await call("sales_offer_cost", JSON.parse(key), true);
+        const data = await call("sales_offer_cost", costPayload(), true);
         if (request === costRequest && costKey.value === key) {
           const wasClean = !offerDirty.value;
           quoteCost.value = data;
@@ -2288,9 +2305,9 @@ const BoardPanel = {
       if (q.total) { l.rate = Math.round((q.total / (q.qty || 1)) * 100) / 100; l.auto = false; }
       f.subject = q.subject || [it ? it.item_name.replace(/\s*\(.*?\)\s*/g, " ").split("/").pop().trim() : "", q.size || ""].filter(Boolean).join(" ");
     });
-    watch(() => [JSON.stringify(draftPick(f)), newName.value], () => {
+    watch(() => props.edit || isOffer.value ? null : [JSON.stringify(draftPick(f),compact), newName.value], () => {
       if (props.edit || isOffer.value) return;
-      if (hasContent()) store.set(DRAFT, { version: DRAFT_VERSION, f: draftPick(f), newName: newName.value, at: Date.now() });
+      clearTimeout(draftTimer);draftTimer=setTimeout(flushDraft,650);
     });
     const useOtherDraft = () => { applyDraft(otherDraft.value); otherDraft.value = null; };
     const cancelNew = async () => {
@@ -2376,7 +2393,7 @@ const BoardPanel = {
       await offerMaterials(props.edit, true);
     };
     const copyPath = async () => { try { await navigator.clipboard.writeText(ed.value.folder); toast("نُسخ مسار المجلد"); } catch { /* selectable */ } };
-    watch(() => [linesPayload(), invalidLineRate.value], () => { if (ready.value) later("lines", saveLinesNow, 900); });
+    watch(() => props.edit ? [JSON.stringify(filled.value.map(lineData),compact), invalidLineRate.value] : null, () => { if (ready.value) later("lines", saveLinesNow, 900); });
     let colRevert = false;
     watch(() => f.column, async (c, old) => { if (colRevert) { colRevert = false; return; } if (!(ready.value && c && old && c !== old)) return;
       const target = boardCols.value.find((x) => x.id === c);
@@ -2667,11 +2684,15 @@ const BoardPanel = {
                             <template v-if="r.sale<r.goal"> · أقل من المقترح بـ {{ money(r.goal-r.sale) }}</template>
                           </div>
                           <small v-if="filled.length>1">قبل المصاريف المشتركة للطلب</small>
-                          <details><summary>تفاصيل التكلفة · التعادل {{ r.even }} دج للقطعة</summary>
-                            <div v-for="(title,k) in {material:'الخامة',ink:'الحبر',printing:'الطباعة',cutting:'القص',labour:'العمل والتجهيز',operating:'المصاريف',reserve:'الاحتياطي'}" class="r3-sl"><span>{{ title }}</span><b>{{ money(r.parts[k]) }}</b></div>
-                            <small>مساحة التصاميم {{ num(r.parts.printed) }} م² · حبر تقديري {{ num(r.parts.ink_ml) }} مل · محيط قص تقديري {{ num(r.parts.cut_m) }} م</small>
+                          <details class="ns-breakdown"><summary>تفاصيل التكلفة <span>سعر التعادل {{ r.even }} دج للقطعة</span></summary>
+                            <div class="ns-break-grid"><div class="ns-break-list">
+                            <div v-for="(title,k) in {material:'الخامة',ink:'الحبر',printing:'الطباعة',cutting:'القص',labour:'العمل والتجهيز',operating:'المصاريف',reserve:'الاحتياطي'}" class="ns-break-row"><span>{{ title }}</span><b>{{ money(r.parts[k]) }}</b></div></div><div class="ns-break-info">
+                            <strong>بيانات التشغيل</strong>
+                            <div>مساحة التصاميم <b>{{ num(r.parts.printed) }} م²</b></div>
+                            <div>الحبر المقدّر <b>{{ num(r.parts.ink_ml) }} مل</b></div>
+                            <div v-if="r.parts.cut_m">طول القص المقدّر <b>{{ num(r.parts.cut_m) }} م</b></div>
                             <small v-if="r.cost!==rollSum && filled.length===1">إضافات الطلب مع التشغيل {{ money(r.cost-rollSum) }}</small>
-                            <label>سرعة الطباعة م²/س <select @change="l.rollSpeed=+$event.target.value" :value="l.rollSpeed||14"><option v-for="v in [10,14,20]" :value="v">{{v}}</option></select></label>
+                            <label>سرعة الطباعة <select @change="l.rollSpeed=+$event.target.value" :value="l.rollSpeed||14"><option v-for="v in [10,14,20]" :value="v">{{v}} م² / ساعة</option></select></label></div></div>
                           </details>
                         </section>
                       </template>

@@ -7839,3 +7839,12 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .roll-profit.loss{background:#fff0f3;color:#a41a38}
 .roll-profit.low{background:#fff7e5;color:#774900}
 .roll-study summary{cursor:pointer;color:#075a88}
+
+.roll-study .ns-breakdown{border:1px solid #d9e4ec;border-radius:10px;padding:10px 14px}
+.ns-breakdown summary span{margin-inline-start:12px;color:#244259;font-weight:600}
+.ns-break-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px;margin-top:12px;align-items:start}
+.ns-break-row,.ns-break-info>div{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #e5edf2;font-size:15px}
+.ns-break-grid b{font-variant-numeric:tabular-nums;color:#123551}
+.ns-break-info{background:#f1f6fa;border-radius:9px;padding:12px 15px}
+.ns-break-info label{display:block;margin-top:10px}
+.od-lines .roll-study .ns-break-info select{display:block;width:100%!important;max-width:none!important;height:42px!important;padding:4px 12px!important;background:white!important;appearance:auto!important;border:1px solid #b7cadb;border-radius:7px;margin-top:5px}
