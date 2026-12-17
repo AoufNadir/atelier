@@ -144,7 +144,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         if(tech.value==="roll" && basis.value==="sheet") basis.value="";
         rate.value=templateRate.value?.rate ?? "";
       });
-      watch([tech,mode,pressId,source],()=>{ plannedMedia.value=""; materialSearch.value=""; search.value=""; });
+      watch([tech,mode,pressId,source],()=>{
+        plannedMedia.value=choices.value.some(m=>m.item_code===selected.value) ? selected.value : ""; materialSearch.value=""; search.value=""; });
       watch(running,()=>{expanded.value=false;});
       async function manage(action){
         if(busy.value) return;
@@ -516,7 +517,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                 <div v-if="mode==='inside'" aria-live="polite" class="pf-media-status">
                   <p v-if="comparing">جارٍ مقارنة الخامات…</p>
                   <p v-else-if="compareError" role="alert">{{ compareError }} <button class="pf-media-link" type="button" @click="scheduleComparison">أعد المحاولة</button></p>
-                  <p v-else-if="comparison && !suggested">لا توجد خامة متوافقة تكفي لهذه الكمية.</p>
+                  <p v-else-if="comparison && !suggested && !running">لم نجد اقتراحًا تلقائيًا. راجع الخامة والرصيد أدناه.</p>
                   <p v-else-if="!comparison && listed.length && !running">أدخل أبعاد القطعة والكمية لعرض المقاس المقترح.</p>
                   <p v-else-if="!listed.length">لا توجد خامة متوافقة برصيد متاح.</p>
                 </div>

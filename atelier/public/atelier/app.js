@@ -1889,6 +1889,8 @@ const BoardPanel = {
     const needsPrintStock = (l) => !l.material && !l.montage &&
       /^(طباعة|طباعة رقمية|طباعة أوفست|طباعة رولو|رقمية|أوفست|رولو)$/.test(l.category || "") &&
       !state.boot.items?.find(i => i.item_code === l.item_code)?.has_recipe;
+    const producedPieces = plan => plan.input?.pieces?.length
+      ? plan.input.pieces.length * (plan.input.runs || 1) : plan.qty;
     const pieceRoll = l => calcOf(l) === "count" && !l.stock_role && (l.production === "roll" || l.montage?.kind === "roll" || (!l.production && +l.length > 0 && +l.width > 0 && !!l.material));
     const changeProduction = (l, mode) => {
       Object.assign(l,{production:mode,material:"",montage:null,width:"",height:"",length:"",per:1,matOpen:mode==="roll"});
@@ -2494,7 +2496,7 @@ const BoardPanel = {
     return { billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
-      pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
+      producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
       canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
@@ -2618,7 +2620,7 @@ const BoardPanel = {
                   </details>
                 </div>
                 <template v-if="!worker && !ro && l.text.trim() && matKind(l)">
-                  <div v-if="calcOf(l)==='count'" class="job-feed">
+                  <div v-if="calcOf(l)==='count' && !validMontage(l)" class="job-feed">
                     <label>طريقة الإنتاج
                       <select class="input" :value="pieceRoll(l)?'roll':'regular'" @change="changeProduction(l,$event.target.value)" :disabled="!!l.montage">
                         <option value="regular">ورق أو خدمة بالعدد</option><option value="roll">طباعة رولو بالقطعة</option>
@@ -2632,9 +2634,10 @@ const BoardPanel = {
                   <div v-if="state.boot.can.montage && (l.montage || !l.material || matKind(l) === 'roll' || paper(materialOf(l)))" class="montage-line-tools">
                     <button type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="15"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج الذكي' }}</button>
                     <div v-if="validMontage(l)" class="approved-feed">
-                      <b v-if="l.montage.kind === 'roll' && l.montage.length_mm && l.montage.input.sheet_width">سحب <bdi dir="ltr">{{ num(l.montage.input.sheet_width / 10) }} × {{ num(l.montage.length_mm / 10) }} cm</bdi> · {{ num(l.montage.consumed_m2 ?? l.montage.stock?.[0]?.need) }} م²</b>
+                      <b v-if="l.montage.kind === 'roll' && l.montage.length_mm && l.montage.input.sheet_width">سحب <bdi dir="ltr">{{ num(l.montage.input.sheet_width / 10) }} × {{ num(l.montage.length_mm / 10) }} cm</bdi> · {{ +(Number(l.montage.consumed_m2 ?? l.montage.stock?.[0]?.need ?? 0)).toFixed(6) }} م²</b>
                       <span v-else>{{ montageSummary(l.montage) }}</span>
-                      <small v-if="pieceRoll(l)">للعميل {{ num(+l.qty) }} · الإنتاج {{ num(l.montage.qty) }} · زيادة {{ num(l.montage.qty-l.qty) }}</small>
+                      <small v-if="pieceRoll(l) && l.montage.stock?.[0]">عند تأكيد الصرف {{ num(l.montage.stock[0].need) }} م²</small>
+                      <small v-if="pieceRoll(l)">للعميل {{ num(+l.qty) }} · الإنتاج {{ num(producedPieces(l.montage)) }} · زيادة {{ num(producedPieces(l.montage)-l.qty) }}</small>
                       <small v-if="l.montage.kind === 'roll'">{{ l.montage.item_name || l.montage.stock?.[0]?.item_name || materialOf(l)?.item_name }}<template v-if="l.montage.execution?.mode === 'outside'"> · عند المورد</template></small>
                     </div>
                     <span v-else-if="l.montage?.input" class="muted">يحتاج تحديث المونتاج.</span>
