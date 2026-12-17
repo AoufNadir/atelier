@@ -66,12 +66,18 @@ function pdf(W,H,cells,image,mode,plan){
   const rect=(x,y,w,h)=>[x,y,w,h].map(num).join(" ")+" re";
   if(mode==="print"){
     content.push("0 0 0 1 k");
-    for(const pts of marks(W,H,plan.lanes,plan.registration,plan.widths,plan))content.push(pts.map(([x,y],i)=>x+" "+y+(i?" l":" m")).join(" ")+" h f");
+    if(plan.block){
+      const b=plan.block,x=b.markOffsetMm+(b.padX||0),y=b.markOffsetMm+(b.padY||0),len=b.markLengthMm;
+      content.push("0 0 0 1 K "+num(b.stroke||1)+" w");
+      for(const [i,j,u,v] of [[x,y,1,1],[W-x,y,-1,1],[x,H-y,1,-1],[W-x,H-y,-1,-1]])
+        content.push([num(i),num(j+v*len),"m",num(i),num(j),"l",num(i+u*len),num(j),"l S"].join(" "));
+      if(b.mid)for(const [i,u] of [[x,1],[W-x,-1]])content.push([num(i),num(H/2),"m",num(i+u*len),num(H/2),"l S"].join(" "));
+    }else for(const pts of marks(W,H,plan.lanes,plan.registration,plan.widths,plan))content.push(pts.map(([x,y],i)=>x+" "+y+(i?" l":" m")).join(" ")+" h f");
   }
   if(mode!=="cut"){
-    for(const {x,y,w,h} of cells){
+    for(const {x,y,w,h,rotated} of cells){
       if(image){
-        const rotate=(image.width>image.height)!==(w>h);
+        const rotate=plan.block?rotated:(image.width>image.height)!==(w>h);
         const b=plan.registration?.bleed||0,W=w+2*b,H=h+2*b;
         const matrix=rotate?[0,H,W,0,x-b,y-b]:[W,0,0,-H,x-b,y+h+b];
         content.push("q "+matrix.map(num).join(" ")+" cm /Art Do Q");
@@ -109,6 +115,23 @@ function pdf(W,H,cells,image,mode,plan){
   offsets.slice(1).forEach(n=>write(String(n).padStart(10,"0")+" 00000 n \n"));
   write("trailer\n<< /Size "+offsets.length+" /Root 1 0 R >>\nstartxref\n"+start+"\n%%EOF\n");
   return new Blob(chunks,{type:"application/pdf"});
+}
+
+export async function studioBlockPDF(block,items,design,mode,showMarks){
+  const cells=items.map(p=>({...p,x:p.x-block.x,y:p.y-block.y}));
+  let art=null,bleed=0;
+  if(mode==='print'){
+    if(!/^data:image\/(png|jpeg);base64,/.test(design.printImage||''))throw Error('أرفق صورة الطباعة أولًا.');
+    const all=cells.flatMap(p=>['left','right','top','bottom'].map(k=>p.bleed?.[k]||0));
+    bleed=all[0]||0;
+    if(all.some(v=>v!==bleed))throw Error('يتطلب تصدير الصورة امتداد لون متساويًا حول كل قطعة.');
+    const [prefix,data]=design.printImage.split(',');
+    const file=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:prefix.slice(5,-7)});
+    const w=design.widthMm+2*bleed,h=design.heightMm+2*bleed;
+    art=await artwork(file,{w,h});
+    if(Math.abs(art.width*h/(art.height*w)-1)>.005)throw Error('راجع اتجاه الصورة ومقاسها مع امتداد اللون.');
+  }
+  return pdf(block.w,block.h,cells,art,mode,{block:showMarks?block:null,registration:{hidden:!showMarks,bleed}});
 }
 
 export async function blockFile(plan,group,qty,file,mode){

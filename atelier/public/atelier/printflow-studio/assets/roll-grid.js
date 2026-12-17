@@ -242,7 +242,58 @@ function useDragPlan(P,state,machine,index,blocks){
   return [draft,changes=>queue.current?.(changes)];
 }
 
-export function BlockView({v,P,one,setOne,blocks,pieces,chosen,choose,unit,marks,state,machine,patch,edited,computing,full,fullScreen}){
+export async function readArtwork(file){
+  if(!['image/png','image/jpeg'].includes(file.type)||file.size>2*1024*1024)
+    throw Error('اختر صورة PNG أو JPEG حتى 2 ميغابايت.');
+  const bitmap=await createImageBitmap(file);
+  const pixels=bitmap.width*bitmap.height;bitmap.close();
+  if(pixels>32000000)throw Error('تجاوزت الصورة 32 ميغابكسل.');
+  return new Promise((ok,fail)=>{
+    const reader=new FileReader();
+    reader.onload=()=>ok(reader.result);reader.onerror=()=>fail(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function BlockFiles({v,P,state,patch,block,items,marks,locked,edited,readOnly}){
+  const {jsx:e,jsxs:g}=v;
+  const [error,fail]=P.useState(''),[busy,setBusy]=P.useState(false);
+  const sticker=state.stickers[0],data=sticker?.asset?sticker.asset.printImage:sticker?.printImage;
+  const image=typeof data==='string'&&/^data:image\/(png|jpeg);base64,/.test(data)?data:null;
+  if(state.stickers.length!==1||sticker.customContour||sticker.cutContour||sticker.asset?.hasEmbeddedCutContour)
+    return e('small',{children:'تصدير البلوك متاح لتصميم واحد بقص مستطيل.'});
+  const run=async action=>{
+    setBusy(true);fail('');
+    try{await action()}catch(err){fail(err.message)}finally{setBusy(false)}
+  };
+  const save=mode=>run(async()=>{
+    const {studioBlockPDF}=await import('../../skycut.js?studio=17');
+    const blob=await studioBlockPDF(block,items,{...sticker,printImage:image},mode,marks);
+    const link=document.createElement('a');link.href=URL.createObjectURL(blob);
+    link.download='NASAQ-'+block.index+'-'+mode+'.pdf';link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  });
+  return g('details',{className:'ns-files',children:[
+    e('summary',{children:'تصميم وتصدير البلوك '+block.index+(image?' · صورة مرفقة':'')}),
+    g('div',{children:[
+      image&&e('img',{src:image,alt:'تصميم الطباعة',width:54,height:54}),
+      !readOnly&&e('label',{children:[image?'تغيير صورة الطباعة':'إرفاق صورة الطباعة',e('input',{type:'file',accept:'image/png,image/jpeg',disabled:busy||locked,onChange:ev=>{
+        const file=ev.target.files[0];ev.target.value='';
+        if(file)run(async()=>{
+          const printImage=await readArtwork(file);
+          if(edited&&!confirm('قد تؤدي إعادة الحساب إلى فقد التحريك اليدوي. متابعة؟'))return;
+          patch({stickers:[{...sticker,printImage,asset:undefined}]});
+        });
+      }})]}),
+      e('button',{type:'button',disabled:busy||locked||!image,onClick:()=>save('print'),children:'طباعة PDF'}),
+      e('button',{type:'button',disabled:busy||locked,onClick:()=>save('cut'),children:'ديكوب PDF'}),
+      e('small',{children:'الصورة لكل البلوكات · قص مستطيل · PNG أو JPEG حتى 2 ميغابايت. '+(readOnly?'':'اعتمد المخطط واحفظ الطلب للاحتفاظ بالصورة والتعديلات. ')+'جرّب بلوكًا قبل الإنتاج.'}),
+      error&&e('small',{role:'alert',children:error})
+    ]})
+  ]});
+}
+
+export function BlockView({v,P,readOnly,one,setOne,blocks,pieces,chosen,choose,unit,marks,state,machine,patch,edited,computing,full,fullScreen}){
   const cfg=state.rollBlocks;
   const [proposal,setProposal]=P.useState(null);
   const [busy,setBusy]=P.useState(false);
@@ -296,7 +347,7 @@ export function BlockView({v,P,one,setOne,blocks,pieces,chosen,choose,unit,marks
         el('strong',{children:'طبّق السحب على'}),
         ...[true,false].map(single=>el('button',{type:'button','aria-pressed':one===single,
           onClick:()=>setOne(single),children:single?'هذا البلوك فقط':'جميع البلوكات'},String(single))),
-        !!Object.keys(local).length&&el('button',{type:'button',className:'ns-restore',onClick:()=>{
+        !readOnly&&!!Object.keys(local).length&&el('button',{type:'button',className:'ns-restore',onClick:()=>{
           const byBlock={...cfg.byBlock};delete byBlock[i];apply({...cfg,byBlock});
         },children:'إعادة البلوك للإعدادات العامة'})
       ]}),
@@ -311,7 +362,7 @@ export function BlockView({v,P,one,setOne,blocks,pieces,chosen,choose,unit,marks
       el('rect',{x:inset,y:inset,width:actual.w-2*inset,height:b.h-2*inset,fill:'white',stroke:'#d08932',strokeDasharray:'2 2',strokeWidth:.4}),
       el('path',{className:'ns-single-pieces',fill:'#d3eeea',stroke:'#186861',strokeWidth:.35,
         d:layoutPath(actual,items)}),
-      marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(actual,m,l)})]}),el(Grips,{v,P,state,blocks,block:b,items:original,preview,one,index:i,marks,patch,edited,zoom:scale,locked:computing||busy})
+      marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(actual,m,l)})]}),el(Grips,{v,P,state,blocks,block:b,items:original,preview,one,index:i,marks,patch,edited,zoom:scale,locked:readOnly||computing||busy})
     ]})}),
     group('div',{className:'ns-panel',children:[
       group('div',{className:'ns-bottom-line',role:'status','data-live':!!live,children:[
@@ -321,6 +372,7 @@ export function BlockView({v,P,one,setOne,blocks,pieces,chosen,choose,unit,marks
       group('div',{className:'ns-simple',children:[
         !fullScreen&&el('button',{type:'button',className:'ns-edit-marks',onClick:openMarks,children:'ضبط علامات القص'}),
         el('small',{children:(one?'يتغيّر البلوك '+(i+1)+' فقط ويُعاد توزيع الباقي.':'يتغيّر الإعداد المسحوب في جميع البلوكات.')+' Esc للإلغاء'}),
+        el(BlockFiles,{v,P,state,patch,block:b,items:original,marks,locked:computing||busy||!!draft,edited,readOnly}),
         group('details',{className:'ns-compare',children:[
           el('summary',{children:'استهلاك اللفّة'}),
           el('small',{children:'نبحث عن طول أقل لنفس الكمية. لا يتغيّر المخطط حتى توافق.'}),

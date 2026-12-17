@@ -289,3 +289,11 @@
 #root .ns-scope button{color:#194465;background:white;border:1px solid #bfd3df;min-height:42px;border-radius:8px;padding:5px 12px;cursor:pointer}
 #root .ns-scope button[aria-pressed=true]{color:white;background:#07695f;border-color:#07695f}
 #root .ns-scope .ns-restore{color:#844915;border-color:#dbbd94}
+
+.ns-files[open]{flex-basis:100%;text-align:right}
+.ns-files>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.ns-files img{object-fit:contain}
+.ns-files input{display:block;max-width:220px}
+.ns-files button{min-height:42px;border:1px solid #aacac9;border-radius:7px}
+.ns-files small{flex-basis:100%}
+.ns-files [role=alert]{color:#9e3611}

@@ -146,7 +146,22 @@ def _geometry(raw, width, height, bands=()):
 		edges = [0]+[float(x) for x in edges]+[1]
 		inset = _amount(cfg.get("paddingMm",0))+_amount(cfg.get("markOffsetMm",0))
 		origin = left_margin+(span-total)/2
-		starts = [origin+edges[k]*total+k*gap+inset for k in range(cols)]
+		starts = [origin+edges[k]*total+k*gap for k in range(cols)]
+		overrides = cfg.get("byBlock") or {}
+		if not isinstance(overrides, dict) or len(overrides)>10000:
+			_invalid()
+		insets = {}
+		for key, settings in overrides.items():
+			if not isinstance(key,str) or not key.isascii() or not key.isdigit() or len(key)>5 or not isinstance(settings,dict):
+				_invalid()
+			num = int(key)
+			if str(num)!=key or num>=10000 or set(settings)-{"paddingMm","markOffsetMm","intraGapMm"}:
+				_invalid()
+			_amount(settings.get("intraGapMm",0),0,10000)
+			pad = _amount(settings.get("paddingMm",cfg.get("paddingMm",0)))
+			if pad < _amount(cfg.get("markLengthMm",0)):
+				_invalid()
+			insets[num] = pad + _amount(settings.get("markOffsetMm",cfg.get("markOffsetMm",0)))
 		for k in range(cols):
 			if total*(edges[k+1]-edges[k])<=2*inset:
 				_invalid()
@@ -172,8 +187,9 @@ def _geometry(raw, width, height, bands=()):
 				_invalid()
 			if cols:
 				col = bisect_right(starts,x-left+0.004)-1
-				if (col<0 or x+w+right>origin+edges[col+1]*total+col*gap-inset+0.004
-					or y-top<bands[index][0]+inset-0.004 or y+h+tail>bands[index][1]-inset+0.004):
+				border = insets.get(index*cols+col,inset)
+				if (col<0 or x-left<starts[col]+border-0.004 or x+w+right>origin+edges[col+1]*total+col*gap-border+0.004
+					or y-top<bands[index][0]+border-0.004 or y+h+tail>bands[index][1]-border+0.004):
 					_invalid()
 				cells.add(index*cols+col)
 			used_bands.add(index)
@@ -259,11 +275,42 @@ def _booklet(raw, width, height, item, cover):
 	return (w, h, copies), [_sheet_row(item, per_book * copies), *rows]
 
 
+def _check_print_image(raw):
+	import base64
+	import io
+	from PIL import Image
+	state = raw.get("state") or {}
+	if not isinstance(state,dict):
+		_invalid()
+	stickers = state.get("stickers",[])
+	if not isinstance(stickers,list):
+		_invalid()
+	for sticker in stickers:
+		if not isinstance(sticker,dict):
+			_invalid()
+		image = sticker.get("printImage")
+		if image is None:
+			continue
+		try:
+			prefix, data = image.split(",",1)
+			kind = {"data:image/png;base64":"PNG","data:image/jpeg;base64":"JPEG"}[prefix]
+			if len(data)>2800000:
+				raise ValueError
+			with Image.open(io.BytesIO(base64.b64decode(data,validate=True))) as im:
+				if im.format!=kind or im.width*im.height>32000000:
+					raise ValueError
+				im.verify()
+		except (KeyError,ValueError,AttributeError,TypeError,OSError,SyntaxError,Image.DecompressionBombError):
+			frappe.throw(_("راجع صورة الطباعة. اختر PNG أو JPEG حتى 2 ميغابايت."))
+
+
 def plan(raw, company):
 	"""Validate the shop's media and derive consumption from the saved production geometry."""
-	if not isinstance(raw, dict) or raw.get("studio") != VERSION or len(json.dumps(raw)) > (4_000_000 if raw.get("kind")=="roll" else 2_000_000):
+	if not isinstance(raw, dict) or raw.get("studio") != VERSION or len(json.dumps(raw)) > (7_000_000 if raw.get("kind")=="roll" else 2_000_000):
 		_invalid()
 	kind, code = raw.get("kind"), raw.get("item_code")
+	if kind == "roll":
+		_check_print_image(raw)
 	cover_code = raw.get("cover_code")
 	if kind not in ("roll", "digital", "offset", "booklet") or not isinstance(code, str) or (cover_code and (not isinstance(cover_code, str) or kind != "booklet")):
 		_invalid()
