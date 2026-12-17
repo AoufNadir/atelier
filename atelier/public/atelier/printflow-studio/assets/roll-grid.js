@@ -336,7 +336,7 @@ function BlockFiles({v,P,choice,pick,state,patch,block,items,marks,locked,edited
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   });
   return g('details',{className:'ns-files',open:!!choice,onToggle:ev=>{if(!ev.currentTarget.open)pick(null)},children:[
-    e('summary',{children:'تصميم وتصدير البلوك '+block.index+(pending?' · ينقص '+pending+' تصميم':' · جاهز للطباعة')}),
+    e('summary',{children:'التصميم والتصدير'}),
     g('div',{children:[
       used.length>1&&e('select',{'aria-label':'التصميم في البلوك',value:sticker.id,disabled:busy,onChange:ev=>pick(ev.target.value),
         children:used.map(s=>e('option',{value:s.id,children:'تصميم '+(state.stickers.indexOf(s)+1)+' · '+items.filter(p=>p.groupId===s.id).length+' قطعة'+(artOf(s)?' ✓':'')},s.id))}),
@@ -395,7 +395,7 @@ export function BlockView({v,P,choice,pick,readOnly,one,setOne,blocks,pieces,cho
   const btn=(children,step)=>el('button',{type:'button',disabled:!!live||i+step<0||i+step>=blocks.length,onClick:()=>choose(i+step),children});
   return group('section',{className:'ns-block',dir:'rtl',children:[
     group('div',{className:'ns-bar',children:[
-      el('button',{type:'button',onClick:()=>choose(null),children:full?'عرض اللفّة كاملة':'العودة إلى الصفوف'}),
+      el('button',{type:'button',onClick:()=>choose(null),children:full?'اللفّة كاملة':'العودة إلى الصفوف'}),
       group('div',{className:'ns-zoom',dir:'ltr',role:'group','aria-label':'تكبير المعاينة فقط',children:[
         el('button',{type:'button','aria-label':'تصغير البلوك',disabled:scale<=1,onClick:()=>zoom(.5),children:'−'}),
         el('button',{type:'button','aria-label':'إظهار البلوك كاملًا',title:'إظهار البلوك كاملًا',onClick:()=>zoom(0),children:Math.round(scale*100)+'%'}),
@@ -404,23 +404,26 @@ export function BlockView({v,P,choice,pick,readOnly,one,setOne,blocks,pieces,cho
       btn('السابق',-1),el('select',{'aria-label':'رقم البلوك',disabled:!!live,value:i,onChange:e=>choose(+e.target.value),
         children:live?[el('option',{value:i,children:'معاينة '+(live.at+1)+' من '+live.count},i)]:blocks.map((_,j)=>el('option',{value:j,children:'بلوك '+(j+1)+' من '+blocks.length},j))}),btn('التالي',1)]}),
     group('div',{className:'ns-sheet-info',children:[
-      el('b',{children:items.length+' قطعة في البلوك '+((live?.at??i)+1)}),
-      el('span',{className:'ns-dimension',children:'العرض '+fmt(actual.w)+' · الطول '+fmt(actual.h)+' '+({mm:'مم',cm:'سم',m:'م'}[unit]||unit)}),
+      el('b',{children:items.length+' قطعة'}),
+      el('span',{className:'ns-dimension',children:fmt(actual.w)+' × '+fmt(actual.h)+' '+({mm:'مم',cm:'سم',m:'م'}[unit]||unit)}),
       state.stickers.length===1&&items[0]&&el('span',{className:'ns-physical',children:'القطعة '+items[0].w+' × '+items[0].h+' مم · الفاصل '+ +liveGap.toFixed(3)+' مم'}),
       el('span',{className:'ns-key',children:'الهامش '+ +inset.toFixed(2)+' مم'})]}),
     group('div',{className:'ns-tools',children:[
       group('div',{className:'ns-scope',role:'group','aria-label':'تطبيق السحب على',children:[
-        el('strong',{children:'طبّق السحب على'}),
+        el('strong',{children:'التعديل على'}),
         ...[true,false].map(single=>el('button',{type:'button','aria-pressed':one===single,
-          onClick:()=>setOne(single),children:single?'هذا البلوك فقط':'جميع البلوكات'},String(single))),
+          onClick:()=>setOne(single),children:single?'هذا البلوك':'كل البلوكات'},String(single))),
         !readOnly&&!!Object.keys(local).length&&el('button',{type:'button',className:'ns-restore',onClick:()=>{
           const byBlock={...cfg.byBlock};delete byBlock[i];apply({...cfg,byBlock});
         },children:'إعادة البلوك للإعدادات العامة'})
       ]}),
-      group('div',{className:'ns-drag-key',children:[
+      group('details',{className:'ns-drag-key',children:[
+      el('summary',{children:'دليل السحب'}),
+      state.stickers.length===1&&items[0]&&el('span',{children:'القطعة '+items[0].w+' × '+items[0].h+' مم'}),
+
       marks&&el('span',{className:'ns-key-mark',children:'بُعد العلامة عن الحافة '+ +m.toFixed(2)+' مم'}),
-      el('span',{className:'ns-key-margin',children:'هامش البلوك'}),
-      state.stickers.length===1&&original.length>1&&el('span',{children:'بين الملصقات'})
+      el('span',{className:'ns-key-margin',children:'الهامش '+ +inset.toFixed(2)+' مم'}),
+      state.stickers.length===1&&original.length>1&&el('span',{children:'الفاصل '+ +liveGap.toFixed(3)+' مم'})
       ]})]}),
     el('div',{...events,title:scale>1?'اسحب للتنقّل واضغط على النسبة للعودة':'انقر مرتين لتكبير أي جزء',children:group('svg',{viewBox:'0 0 '+actual.w+' '+actual.h,children:[
       group('g',{children:[
@@ -438,10 +441,10 @@ export function BlockView({v,P,choice,pick,readOnly,one,setOne,blocks,pieces,cho
       ]}),
       group('div',{className:'ns-simple',children:[
         !fullScreen&&el('button',{type:'button',className:'ns-edit-marks',onClick:openMarks,children:'ضبط علامات القص'}),
-        el('small',{children:(one?'يتغيّر البلوك '+(i+1)+' فقط ويُعاد توزيع الباقي.':'يتغيّر الإعداد المسحوب في جميع البلوكات.')+' Esc للإلغاء'}),
+        live&&el('small',{children:(one?'يتغيّر البلوك '+(i+1)+' فقط ويُعاد توزيع الباقي.':'يتغيّر الإعداد المسحوب في جميع البلوكات.')+' Esc للإلغاء'}),
         el(BlockFiles,{v,P,choice,pick,state,patch,block:b,items:original,marks,locked:computing||busy||!!draft,edited,readOnly}),
         group('details',{className:'ns-compare',children:[
-          el('summary',{children:'استهلاك اللفّة'}),
+          el('summary',{children:'مقارنة الأطوال'}),
           el('small',{children:'نبحث عن طول أقل لنفس الكمية. لا يتغيّر المخطط حتى توافق.'}),
         !proposal&&el('button',{type:'button',disabled:computing||busy,onClick:trial,children:busy?'جارٍ حساب البدائل…':'قارن الأطوال'}),
         proposal&&group('div',{className:'ns-saving',role:'status',children:[

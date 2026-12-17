@@ -522,21 +522,24 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   <p v-else-if="!listed.length">لا توجد خامة متوافقة برصيد متاح.</p>
                 </div>
                 <section v-if="comparison?.basis==='blocks'" class="pf-media-suggestion" aria-label="مقارنة الرولو">
-                  <strong>توزيع منتظم بأقل هدر</strong>
-                  <small>للخامات المتوافقة · طول البلوك المقترح لا يتجاوز اختيارك. الأسعار تقديرية.</small>
-                  <small v-for="w in comparison.missing" :key="w">لا يوجد خيار مطابق بعرض {{num(w/1000)}} م. راجع تعريف الخامة وعرض الماكينة والبلوك.</small>
-                  <article v-for="(r,i) in [...comparison.choices,...comparison.short]" :key="r.code" style="border-top:1px solid #ccdfe7;padding:10px 0;display:grid;gap:5px">
-                    <div class="pf-media-line"><b>{{num(r.width/1000)}} م</b><span>{{r.code===selected?'المختارة':''}} {{!i && suggested?'· الأقل هدرًا':''}}</span></div>
-                    <small dir="auto">{{r.name}}</small>
-                    <div>{{r.cols}} عمود × {{r.rows}} صف · طول البلوك {{num(r.block_mm)}} مم</div>
-                    <div>{{num(r.blocks)}} بلوك · {{num(r.produced)}} قطعة</div>
-                    <small>السحب {{num(r.length_mm/1000)}} م · {{num(r.need)}} م² · خارج الطلب {{num(r.waste)}} م²</small>
-                    <div v-if="r.sale!=null">التكلفة {{ money(r.cost) }} · البيع {{ money(r.sale) }}</div>
-                    <small v-else-if="manage">التسعير غير متاح. راجع أسعار الخامة والأحبار.</small>
+                  <strong>توزيع مقترح</strong>
+                  <article v-for="(r,i) in [...comparison.choices,...comparison.short]" :key="r.code" class="ns-option">
+                    <bdi dir="auto">{{r.name}}</bdi>
+                    <div class="pf-media-line"><span>عرض اللفّة</span><b>{{num(r.width/1000)}} م</b></div>
+                    <div class="pf-media-line"><span>طول السحب</span><b>{{num(r.length_mm/1000)}} م</b></div>
+                    <div class="pf-media-line"><span>المساحة</span><b>{{num(r.need)}} م²</b></div>
+                    <details><summary>التوزيع والسعر التقديري</summary>
+                      <p>{{num(r.blocks)}} بلوك · {{num(r.produced)}} قطعة</p>
+                      <p>{{r.cols}} عمود × {{r.rows}} صف · طول البلوك {{num(r.block_mm)}} مم</p>
+                      <p>خارج الطلب {{num(r.waste)}} م²</p>
+                      <template v-if="r.sale!=null"><p>التكلفة {{ money(r.cost) }}</p><p>البيع {{ money(r.sale) }}</p></template>
+                      <small v-else-if="manage">راجع أسعار الخامة والأحبار.</small>
+                    </details>
                     <strong v-if="r.limited!=null">طول اللفّة المتاح {{num(r.limited/1000)}} م فقط</strong>
                     <strong v-else-if="r.short">ينقص {{num(r.short)}} م²</strong>
                     <button v-else type="button" class="pf-media-button" :disabled="busy || (selected===r.code && liveSpec?.block_spec?.limit===r.block_mm)" @click="chooseMedium(r.code,r)">{{selected===r.code && liveSpec?.block_spec?.limit===r.block_mm?'الطول الحالي':'معاينة هذا التوزيع'}}</button>
                   </article>
+                  <small v-for="w in comparison.missing" :key="w">لا يوجد مقاس متوافق بعرض {{num(w/1000)}} م.</small>
                 </section>
                 <div v-else-if="suggested" class="pf-media-suggestion">
                   <div class="pf-media-line"><strong dir="auto">{{ suggested.media.item_name }}</strong><small>{{ running && selected===suggested.code ? 'المقترح والمختار' : 'المقاس المقترح' }}</small></div>
