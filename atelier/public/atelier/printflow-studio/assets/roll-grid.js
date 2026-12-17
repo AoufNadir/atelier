@@ -1087,12 +1087,21 @@ function GridFields({v,P,c,width,stickers,update,blocks,pieces}){
     warn('');set({[key]:str});
   }
   function insetForRows(){return c.paddingMm+c.markOffsetMm}
-  const field=(key,label,value,hint)=>g('label',{style:{display:'grid',gap:5,minWidth:0,fontWeight:700},children:[
-    label,e('input',{type:'text',inputMode:'numeric','aria-label':label,placeholder:'تلقائي',
+  const step=(key,value,delta)=>{
+    const next=Number(draft[key]||value||blocks?.length||1)+delta;
+    if(next<1)return;
+    if(key==='x'&&next>maxCols)return warn('عرض البلوك يسمح بـ '+maxCols+' أعمدة فقط.');
+    if(key==='total'&&next*p.x*p.y>30000)return warn('تجاوزت سعة الإنتاج.');
+    apply(key,String(next));
+  };
+  const field=(key,label,value,hint)=>g('div',{style:{display:'grid',gap:5,minWidth:0,fontWeight:700},children:[
+    label,g('div',{className:'ns-count-step',children:[e('input',{type:'text',inputMode:'numeric','aria-label':label,placeholder:'تلقائي',
     style:{width:'100%',minWidth:0,height:42,border:'1px solid #b7cde0',borderRadius:7,textAlign:'center',background:'white'},
     value:draft[key]??String(value),onFocus:a=>a.target.select(),onInput:a=>input(key,a),onChange:()=>{},
-    onBlur:a=>{if(key in draft)apply(key,a.target.value)},onKeyDown:a=>{if(a.key==='Enter'){a.preventDefault();a.target.blur()}
-    if(a.key==='Escape'){set({});warn('')}}}),e('small',{children:hint})]},key);
+    onBlur:a=>{if(key in draft)apply(key,a.target.value)},onKeyDown:a=>{if(['ArrowUp','ArrowDown'].includes(a.key)){a.preventDefault();step(key,value,a.key==='ArrowUp'?1:-1)}
+    if(a.key==='Enter'){a.preventDefault();a.target.blur()}
+    if(a.key==='Escape'){set({});warn('')}}}),...[1,-1].map(delta=>e('button',{type:'button','aria-label':(delta>0?'زيادة ':'إنقاص ')+label,
+      onMouseDown:a=>a.preventDefault(),onClick:()=>step(key,value,delta),children:delta>0?'▲':'▼'},delta))]}),e('small',{className:'ns-size-tip',children:hint})]},key);
   return g('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:12},children:[
     field('n','بلوكات عبر العرض',n,'عرض البلوك '+fmt((width-(n-1)*(c.acrossGap||0))/n)+' مم'),
     e('strong',{style:{alignSelf:'center',color:'#086951'},children:'طول البلوك '+fmt(c.lengthMm)+' مم'}),
@@ -1104,4 +1113,58 @@ function GridFields({v,P,c,width,stickers,update,blocks,pieces}){
     ]}),
     e('small',{role:error?'alert':'status',style:{gridColumn:'1/-1',background:error?'#fff2dc':'transparent',padding:error?10:0,borderRadius:7,fontWeight:650,color:error?'#894003':'#12665c'},children:error||(!p.valid?'لم تعد الشبكة تتسع. راجع العدد الفعلي قبل الاعتماد.':metres())})]});
   function metres(){return 'يتغيّر طول البلوك مع عدد الصفوف. اضغط Enter أو غادر الحقل للتطبيق.'}
+}
+
+export function RepeatEdit({v,P,blocks,pieces,index,commit,close,state}){
+  const e=v.jsx,g=v.jsxs,b=blocks[index]||blocks[0];
+  const source=P.useMemo(()=>partsIn(b,pieces),[pieces,b]);
+  const [items,set]=P.useState(source),[selected,pick]=P.useState(0),drag=P.useRef(null);
+  const [notice,say]=P.useState('');
+  const groups=P.useMemo(()=>{
+    const bins=new Map(),cols=state.rollBlocks.columns||1,pitch=blocks[cols]?blocks[cols].y-blocks[0].y:b.h;
+    for(const p of pieces){
+      const row=Math.floor((p.y+p.h/2-blocks[0].y)/pitch);
+      for(let j=row*cols;j<(row+1)*cols&&blocks[j];j++){
+        const block=blocks[j];
+        if(!partsIn(block,[p]).length)continue;
+        if(!bins.has(block))bins.set(block,[]);
+        bins.get(block).push(p);break;
+      }
+    }
+    const near=(x,y)=>Math.abs(x-y)<.005;
+    return [...bins].filter(([block,list])=>list.length===source.length&&near(b.w,block.w)&&near(b.h,block.h)&&
+      near(b.innerW,block.innerW)&&near(b.innerH,block.innerH)&&list.every((p,i)=>{
+        const q=source[i];return p.groupId===q.groupId&&p.rotated===q.rotated&&near(p.x-block.x,q.x-b.x)&&near(p.y-block.y,q.y-b.y);
+      }));
+  },[pieces,blocks,b,source]);
+  function move(i,x,y){
+    const p=items[i],gap=state.rollBlocks.byBlock?.[index]?.intraGapMm??state.stickers.find(s=>s.id===p.groupId)?.intraGapMm??0;
+    const bleed=p.bleed||{};
+    if(x<b.innerX+(bleed.left||0)-.001||y<b.innerY+(bleed.top||0)-.001||
+       x+p.w+(bleed.right||0)>b.innerX+b.innerW+.001||y+p.h+(bleed.bottom||0)>b.innerY+b.innerH+.001||
+       items.some((q,j)=>j!==i&&x<q.x+q.w+gap-.001&&x+p.w+gap>q.x+.001&&y<q.y+q.h+gap-.001&&y+p.h+gap>q.y+.001)){
+      say('لا توجد مساحة كافية هنا. حافظ على الفاصل والهامش.');return;
+    }
+    say('');set(items.map((q,j)=>i===j?{...q,x,y}:q));
+  }
+  const save=()=>{
+    const replacements=new Map();
+    for(const [block,list] of groups)list.forEach((p,i)=>replacements.set(p,{...p,x:items[i].x-b.x+block.x,y:items[i].y-b.y+block.y}));
+    commit(pieces.map(p=>replacements.get(p)||p));close();
+  };
+  const btn=(children,onClick,disabled=false)=>e('button',{type:'button',children,onClick,disabled});
+  return g('section',{className:'ns-repeat',dir:'rtl',children:[
+    e('strong',{children:'تعديل البلوك '+(index+1)+' · '+items.length+' قطعة'}),
+    e('div',{children:'اسحب قطعة أو حدّدها ثم حرّكها بأسهم لوحة المفاتيح بمقدار 1 مم.'}),
+    g('svg',{viewBox:'0 0 '+b.w+' '+b.h,children:[
+      e('rect',{width:b.w,height:b.h,fill:'white'}),
+      e('path',{d:outline(b,b.markOffsetMm,b.markLengthMm),stroke:'#182738',fill:'none'}),
+      ...items.map((p,i)=>e('rect',{x:p.x-b.x,y:p.y-b.y,width:p.w,height:p.h,fill:i===selected?'#47bcaa':'#d5eeea',stroke:'#126b63',strokeWidth:.5,
+        tabIndex:0,onKeyDown:a=>{const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[a.key];if(delta){a.preventDefault();move(i,p.x+delta[0],p.y+delta[1])}},
+        onPointerDown:a=>{pick(i);a.currentTarget.focus();a.currentTarget.setPointerCapture(a.pointerId);drag.current={x:a.clientX,y:a.clientY,p,i,k:a.currentTarget.ownerSVGElement.getScreenCTM().a}},
+        onPointerMove:a=>{const d=drag.current;if(d&&i===d.i)move(i,d.p.x+Math.round((a.clientX-d.x)/d.k),d.p.y+Math.round((a.clientY-d.y)/d.k))},
+        onLostPointerCapture:()=>drag.current=null},i))]}),
+    e('small',{role:'status',children:notice||'سيُطبّق على '+groups.length+' من '+blocks.length+' بلوك. البلوكات المختلفة تبقى كما هي.'}),
+    g('div',{children:[btn('حفظ على البلوكات المتطابقة',save,!groups.length||items===source),btn('إلغاء',close)]})
+  ]});
 }
