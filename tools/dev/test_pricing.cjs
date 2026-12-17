@@ -176,6 +176,28 @@ const fixture = {
       await page.locator(".ns-search-result button").click();
       assert.equal(await field.inputValue(),"");
     }
+    fixture.customer2={name:"Demo",customer_name:"Demo",balance:35100,top:[],card_files:[],orders:[],log:[],months:[],tags:[],files:[],payments:[],contacts:[]};
+    fixture.customers2={rows:[fixture.customer2]};
+    fixture.statement_preview={ledger:35100,unbilled:37500,total:72600};
+    await page.setViewportSize({width:1366,height:900});
+    await show("customers");
+    await page.locator(".c4-directory-list .r3-ci").first().click();
+    await page.locator(".c4-stl").click();
+    const pop=page.locator(".cp-stpop");
+    await pop.getByText("مخصصة").click();
+    await pop.locator("input").first().fill("2026-09-01");
+    await pop.locator("input").last().fill("2026-12-17");
+    await pop.getByText(/72,600/).waitFor();
+    if(process.env.STATEMENT_SCREENSHOT)await pop.screenshot({path:process.env.STATEMENT_SCREENSHOT});
+    await pop.locator("select").selectOption("ledger");
+    await pop.getByText("العربية").click();
+    await pop.locator(".st-act a[href]").waitFor();
+    assert.match(await pop.locator(".st-act a").getAttribute("href"),/mode=ledger&lang=ar/);
+    await page.locator(".c4-stl").click();
+    await page.locator(".c4-stl").click();
+    assert.equal(await pop.locator("select").inputValue(),"ledger");
+    await pop.locator("input").first().fill("2027-01-01");
+    assert.equal(await pop.locator(".st-act a[href]").count(),0);
     fixture.home_today={date:"2026-12-17",due_today:[],late:[],late_count:0,money:{week:[],modes:{}},events:[],owed_orders:[],unpriced:[],waiting:[],decisions:[]};
     await show("today");
     await page.locator(".ns-day-focus").waitFor();

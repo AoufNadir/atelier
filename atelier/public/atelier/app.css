@@ -7717,3 +7717,13 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .tb .tb-filters{flex-wrap:wrap;height:auto;row-gap:6px}
 @media(max-width:720px){.ns-order-progress{justify-content:flex-start;font-size:13px}.ns-day-focus span{width:100%}}
 .home-grid > .ns-day-focus{grid-column:1/-1}
+.c4-statement .cp-stpop{width:min(395px,calc(100vw - 32px));max-height: min(74vh,720px);overflow:auto;gap:10px;padding:14px!important;box-sizing:border-box}
+.cp-stpop .st-seg:not(.two){grid-template-columns:repeat(4,minmax(0,1fr))}
+.cp-stpop :is(.st-seg button,.cp-stdates .input,.st-act .cl-btn,select.input){height:42px;min-height:42px;box-sizing:border-box}
+.cp-stpop .st-preview{background:#eef7f6;color:#14594f;padding:10px 12px;border-radius:8px;font-size:14px}
+.st-preview>div{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.st-preview>div+div{margin-top:5px}
+.st-preview>div:nth-child(3){border-top:1px solid #c8e2df;padding-top:5px}
+.st-act [aria-disabled=true]{opacity:.5;cursor:wait}
+
+.c4-statement .cp-stpop :is(select.input,input.input,.st-act .cl-btn,.st-seg button){height:42px!important;min-height:42px!important}

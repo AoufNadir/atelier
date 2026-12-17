@@ -3988,13 +3988,28 @@ const SimpleCustomers = {
       for (let i = 5; i >= 0; i--) { const m = new Date(base.getFullYear(), base.getMonth() - i, 1), key = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`;
         out.push({ key, label: new Intl.DateTimeFormat("ar", { month: "short" }).format(m), total: (d.value?.months || []).find((x) => x.m === key)?.total || 0 }); } return out; });
     const maxMonth = computed(() => Math.max(1, ...months6.value.map((m) => m.total)));
-    const stTo = ref(todayISO()), stFrom = ref(isoOf(new Date(parseDate(todayISO()).getFullYear(), parseDate(todayISO()).getMonth() - 3, 1)));
-    // the statement's language: the customer's document language unless chosen here
-    const stLang = ref(""), stMode = ref("commercial");
-    const ST_PERIODS = [{ id: "m", label: "هذا الشهر" }, { id: "q", label: "3 أشهر" }, { id: "y", label: "هذه السنة" }];
-    const stStart = (id) => { const n = parseDate(todayISO()); return isoOf(id === "m" ? new Date(n.getFullYear(), n.getMonth(), 1) : id === "q" ? new Date(n.getFullYear(), n.getMonth() - 3, 1) : new Date(n.getFullYear(), 0, 1)); };
-    const setPeriod = (id) => { stFrom.value = stStart(id); stTo.value = todayISO(); };
-    const stPeriod = () => (stTo.value === todayISO() ? (ST_PERIODS.find((p) => stStart(p.id) === stFrom.value) || {}).id : null);
+    const stTo=ref(todayISO()), stFrom=ref(""), stLang=ref("fr"), stMode=ref("commercial");
+    const stPeriod=ref("q"), stAmounts=ref(null), stError=ref("");
+    const ST_PERIODS=[{id:"m",label:"هذا الشهر"},{id:"q",label:"3 أشهر"},{id:"y",label:"هذه السنة"},{id:"custom",label:"مخصصة"}];
+    const stHelp={commercial:"الفواتير والدفعات، مع الطلبات المفتوحة غير المفوترة في قسم منفصل.",ledger:"الحركات المحاسبية والرصيد فقط، دون الطلبات المفتوحة.",summary:"الإجماليات والرصيد المتوقع دون تفاصيل الحركات."};
+    const setPeriod=id=>{
+      stPeriod.value=id;
+      if(id==="custom")return;
+      const n=parseDate(todayISO());
+      stFrom.value=isoOf(new Date(n.getFullYear(),id==="y"?0:n.getMonth()-(id==="q"?2:0),1));
+      stTo.value=todayISO();
+    };
+    const prefKey=()=>"nasaq.statement."+JSON.stringify([state.boot.user,d.value?.name]);
+    const restoreStatement=()=>{
+      let saved={};
+      try{saved=JSON.parse(localStorage.getItem(prefKey()))||{};}catch{}
+      stMode.value=Object.hasOwn(stHelp,saved.mode)?saved.mode:"commercial";
+      stLang.value=saved.lang==="ar"?"ar":"fr";
+      setPeriod("q");
+      if(saved.period==="custom" && saved.from && saved.to){
+        setPeriod("custom");stFrom.value=saved.from;stTo.value=saved.to;
+      }else if(["m","y"].includes(saved.period))setPeriod(saved.period);
+    };
     const statementUrl = computed(() => (d.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(d.value.name)}&from_date=${stFrom.value}&to_date=${stTo.value}&mode=${stMode.value}&lang=${stLang.value || "fr"}` : "#"));
     const sendStatement = () => { window.open(statementUrl.value, "_blank", "noopener");
       const text = `السلام عليكم ${d.value.customer_name}،\nنرسل لكم كشف حسابكم من ${date(stFrom.value)} إلى ${date(stTo.value)}.\n${state.boot.company_label || ""}`;
@@ -4036,6 +4051,22 @@ const SimpleCustomers = {
     };
     // the customer's work, by year then month
     const jq = ref(""), hview = ref("list"), openYears = reactive({}), viewer = ref(null), jf = ref("all"), stOpen = ref(false), logAll = ref(false), filesAll = ref(false);
+    watch([stOpen,()=>d.value?.name],([open])=>{if(open)restoreStatement();},{flush:"sync"});
+    watch([stOpen,()=>d.value?.name,stMode,stPeriod,stFrom,stTo,stLang],([open,name,mode,period,from,to,lang],old,cleanup)=>{
+      stAmounts.value=null;stError.value="";
+      if(!open||!name)return;
+      if(!from||!to||from>to){stError.value="اختر تاريخ بداية يسبق تاريخ النهاية أو يساويه.";return;}
+      try{localStorage.setItem(prefKey(),JSON.stringify({mode,period,from,to,lang}));}catch{}
+      let active=true;
+      const timer=setTimeout(async()=>{
+        try{
+          const data=await call("statement_preview",{name,from_date:from,to_date:to,mode});
+          if(active)stAmounts.value=data;
+        }catch(e){if(active)stError.value=e.message;}
+      },180);
+      cleanup(()=>{active=false;clearTimeout(timer);});
+    });
+
     const isOpenJob = (o) => (o.per_delivered || 0) < 100 && !o.archived && o.status !== "Closed";
     const JF = { all: () => true, open: isOpenJob, done: (o) => (o.per_delivered || 0) >= 100, unpaid: (o) => !o.price_pending && o.grand_total - (o.paid || 0) > 0.005,
       unbilled: (o) => !o.price_pending && (o.per_billed || 0) < 100 && o.docstatus < 2 && o.status !== "Closed" };
@@ -4191,7 +4222,7 @@ const SimpleCustomers = {
     return { customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
       s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
-      doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, stMode, ST_PERIODS, setPeriod, stPeriod, statementUrl, sendStatement, STATE_DOT,
+      doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, stMode, ST_PERIODS, setPeriod, stPeriod, stHelp, stAmounts, stError, statementUrl, sendStatement, STATE_DOT,
       owesNow, TABS, labelStyle, isImg, waLink, money, fig, date, ago, state, go, t,
       pv, pvd, peek, biggest, ageing, topCustomers, num, all,
       account, remaining, showNote, chips, gGroup, gSort, groupOf, gGroups, gallery2, specOf, unitOf, coverOf, picking, picked, togglePick, startShare, makeShare, endShare, shareBox, fk, fq, fsel, verOpen, FILE_KINDS, kindOf, verOf, kindCount, fileGroups, shownGroups, setKind, fmenu, KIND_LABEL, delCustFile, fileSize, viewFile, allFiles, extOf, jf, jobChips, stOpen, logAll, filesAll, closeCustomer, jq, hview, openYears, viewer, jobs, imagesOf, thumbOf, years, yearOpen, stOf, payWord, gallery, showImages, openCard, initial, finalName, openCount, folderLink, inkOn };
@@ -4292,13 +4323,26 @@ const SimpleCustomers = {
               <div v-if="stOpen" class="cl-pop cp-stpop" data-guide-window="statement" @click.stop>
                 <div class="st-h"><b>كشف الحساب</b><span class="muted">{{ d.customer_name }}</span></div>
                 <div class="st-sec"><span class="st-l">الفترة</span>
-                  <div class="st-seg"><button v-for="p in ST_PERIODS" :key="p.id" type="button" :aria-pressed="stPeriod() === p.id" @click="setPeriod(p.id)">{{ p.label }}</button></div>
+                  <div class="st-seg"><button v-for="p in ST_PERIODS" :key="p.id" type="button" :aria-pressed="stPeriod === p.id" @click="setPeriod(p.id)">{{ p.label }}</button></div>
+                  <div v-if="stPeriod==='custom'" class="cp-stdates"><label class="cl-fgroup">من<input type="date" class="input" v-model="stFrom"></label><label class="cl-fgroup">إلى<input type="date" class="input" v-model="stTo"></label></div>
+                  <small v-else class="muted">من {{date(stFrom)}} إلى {{date(stTo)}}</small>
                   <label class="cl-fgroup">نوع الكشف<select class="input" v-model="stMode"><option value="commercial">تجاري شامل</option><option value="ledger">محاسبي دون الطلبات</option><option value="summary">ملخص الأرصدة</option></select></label>
-                  <div class="cp-stdates"><label class="cl-fgroup"><span>من</span><input type="date" class="input" v-model="stFrom"></label><label class="cl-fgroup"><span>إلى</span><input type="date" class="input" v-model="stTo"></label></div></div>
+                  <small class="muted">{{stHelp[stMode]}}</small>
+                  <div class="st-preview" role="status">
+                    <span v-if="stError" class="bad">{{stError}}</span>
+                    <span v-else-if="!stAmounts">جارٍ حساب الرصيد…</span>
+                    <template v-else>
+                      <div><span>{{stAmounts.ledger<0?'رصيد لصالح العميل':'الرصيد المحاسبي'}}</span><b>{{money(Math.abs(stAmounts.ledger))}}</b></div>
+                      <template v-if="stAmounts.unbilled">
+                        <div>غير مفوتر <b>{{money(stAmounts.unbilled)}}</b></div>
+                        <div>الإجمالي المتوقع <b>{{money(stAmounts.total)}}</b></div>
+                      </template>
+                    </template>
+                  </div></div>
                 <div class="st-sec"><span class="st-l">لغة الكشف</span>
                   <div class="st-seg two"><button type="button" :aria-pressed="(stLang || 'fr') === 'fr'" @click="stLang = 'fr'">Français</button><button type="button" :aria-pressed="(stLang || 'fr') === 'ar'" @click="stLang = 'ar'">العربية</button></div></div>
-                <div class="st-act"><a class="cl-btn primary" target="_blank" rel="noopener" :href="statementUrl" @click="stOpen = false">تحميل PDF</a>
-                  <button v-if="waLink(d.mobile_no)" type="button" class="cl-btn" @click="sendStatement(); stOpen = false">إرسال بواتساب</button></div>
+                <div class="st-act"><a class="cl-btn primary" target="_blank" rel="noopener" :href="stAmounts ? statementUrl : null" :aria-disabled="!stAmounts" @click="stAmounts && (stOpen = false)">تحميل PDF</a>
+                  <button v-if="waLink(d.mobile_no)" type="button" class="cl-btn" :disabled="!stAmounts" @click="sendStatement(); stOpen = false">إرسال بواتساب</button></div>
                 <span v-if="waLink(d.mobile_no)" class="muted st-note">واتساب لا يقبل الإرفاق من رابط: يُحمَّل الملف ثم أرفقه في المحادثة.</span></div>
             </div>
             <div class="cl-pop-host c4-profile-more">

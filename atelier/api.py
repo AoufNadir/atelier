@@ -1709,11 +1709,8 @@ def _commercial_balance(customer, company, cutoff, ledger):
 		"delivered": flt(sum(r["amount"] for r in rows if r["delivered"]), 2)}, rows
 
 
-@frappe.whitelist()
-def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
-	"""Customer statement (opening balance, every movement, closing balance) as an Arabic PDF."""
-	from frappe.utils import add_months, formatdate
-	from frappe.utils.pdf import get_pdf
+def _statement_scope(name, from_date, to_date, mode):
+	from frappe.utils import add_months
 
 	if not _can("GL Entry"):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
@@ -1724,8 +1721,28 @@ def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
 	from_date = getdate(from_date or add_months(to_date, -12))
 	if from_date > to_date or mode not in ("commercial", "ledger", "summary"):
 		frappe.throw(_("راجع فترة الكشف ونوعه."))
-	# the statement is in French unless Arabic is asked for (?lang=ar)
-	lang = "ar" if (frappe.form_dict.get("lang") or "") == "ar" else "fr"
+	return doc, company, from_date, to_date
+
+
+@frappe.whitelist()
+def statement_preview(name, from_date=None, to_date=None, mode="commercial"):
+	_, company, start, end = _statement_scope(name, from_date, to_date, mode)
+	net = frappe.db.sql("""select sum(debit-credit) from `tabGL Entry`
+		where party_type='Customer' and party=%s and company=%s and is_cancelled=0 and posting_date<=%s""",
+		(name, company, end))[0][0]
+	if mode == "ledger":
+		return {"ledger": flt(net, 2), "unbilled": 0, "total": flt(net, 2)}
+	return _commercial_balance(name, company, end, flt(net))[0]
+
+
+@frappe.whitelist()
+def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
+	"""Customer statement (opening balance, every movement, closing balance) as an Arabic PDF."""
+	from frappe.utils import formatdate
+	from frappe.utils.pdf import get_pdf
+
+	doc, company, from_date, to_date = _statement_scope(name, from_date, to_date, mode)
+	lang = "ar" if frappe.form_dict.get("lang") == "ar" else "fr"
 	opening = flt(frappe.db.sql("""select sum(debit - credit) from `tabGL Entry` where party_type='Customer' and party=%s
 		and company=%s and is_cancelled=0 and posting_date < %s""", (name, company, from_date))[0][0])
 	rows, running = [], opening
@@ -1734,9 +1751,10 @@ def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
 			order_by="posting_date asc, creation asc"):
 		running += flt(e.debit) - flt(e.credit)
 		rows.append({**e, "balance": running, **_statement_detail(e.voucher_type, e.voucher_no, lang)})
-	account, unbilled = _commercial_balance(name, company, to_date, running)
-	if mode == "ledger":
-		unbilled = []
+	account, unbilled = _commercial_balance(name, company, to_date, running) if mode != "ledger" else ({}, [])
+	from hashlib import sha256
+	ref = "RC-" + sha256(f"{company}|{name}|{from_date}|{to_date}|{mode}".encode()).hexdigest()[:10].upper()
+	last_paid = next((r for r in reversed(rows) if r["voucher_type"]=="Payment Entry" and r["credit"]>0), None)
 	for row in unbilled:
 		number = row["name"].rsplit("-", 1)[-1]
 		row["piece"] = ("Commande " if lang == "fr" else "طلب ") + (str(int(number)) if number.isdigit() else row["name"])
@@ -1746,13 +1764,18 @@ def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
 	frappe.form_dict["lang"] = lang  # the heading and words follow the same language
 	ctx = print_context(frappe._dict(doctype="Statement", name="", company=company, customer=name, posting_date=to_date))  # a statement has no number
 	html = frappe.render_template("templates/print/atelier_statement.html", {
+		"ref": ref, "issued": formatdate(nowdate(), "dd/MM/yyyy"), "last_paid": last_paid,
 		"c": ctx, "rows": rows, "opening": opening, "closing": running, "titles": TITLES,
 		"from_date": formatdate(from_date, "dd/MM/yyyy"), "to_date": formatdate(to_date, "dd/MM/yyyy"),
 		"debit": sum(flt(r["debit"]) for r in rows), "credit": sum(flt(r["credit"]) for r in rows),
 		"unbilled": unbilled, "unbilled_total": account["unbilled"] if unbilled else 0, "summary_only": mode == "summary",
 	})
 	frappe.local.response.filename = (f"Releve de compte {doc.customer_name}.pdf" if lang == "fr" else f"كشف حساب {doc.customer_name}.pdf")
-	frappe.local.response.filecontent = get_pdf(html, {"orientation": "Landscape"})  # nine columns: the page lies flat
+	frappe.local.response.filecontent = get_pdf(html, {
+		"orientation": "Landscape", "margin-bottom": "17mm", "footer-spacing": "4",
+		"footer-font-size": "9", "footer-left": ref + "   |   " + doc.customer_name,
+		"footer-right": ("Page " if lang == "fr" else "صفحة ") + "[page] / [topage]",
+	})
 	frappe.local.response.type = "pdf"
 
 
