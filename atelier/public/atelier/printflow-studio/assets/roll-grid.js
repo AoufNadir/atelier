@@ -1036,7 +1036,7 @@ function Templates({v,P,c,margins,patch,machineId,roll}){
 function GridFields({v,P,c,width,stickers,update,blocks,pieces}){
   const e=v.jsx,g=v.jsxs,s=stickers[0],d=c.manualGrid||{};
   const [draft,set]=P.useState({}),[error,warn]=P.useState('');
-  const n=c.columns||1,limit=d.limit||c.lengthMm;
+  const n=c.columns||1,limit=d.autoLength||c.lengthMm;
   const calc=(cols,cap,X,Y)=>{
     const w=c.widthMode==='custom'&&cols===n?c.widthMm/cols:(width-(cols-1)*(c.acrossGap||0))/cols;
     const border=2*(c.paddingMm+c.markOffsetMm),top=border+(c.arrowMm||0);
@@ -1046,14 +1046,15 @@ function GridFields({v,P,c,width,stickers,update,blocks,pieces}){
       const a=(orientation==='vertical'?Math.min:Math.max)(s.widthMm,s.heightMm);
       const b=a===s.widthMm?s.heightMm:s.widthMm;
       const mx=Math.floor((w-border+gap+1e-7)/(a+gap)),my=Math.floor((cap-top+gap+1e-7)/(b+gap));
-      const x=X||mx,y=Y||my;
+      const x=X||mx,y=Y||Math.max(1,my);
       const span=x*(a+gap)-gap,len=y*(b+gap)-gap+top;
-      return {orientation,x,y,mx,my,span,len,free:w-border-span,valid:x<=mx&&y<=my&&x>0&&y>0};
-    }).sort((a,b)=>Number(b.valid)-Number(a.valid)||b.x*b.y-a.x*a.y)[0];
+      return {orientation,x,y,mx,my,span,len,free:w-border-span,valid:x<=mx&&x>0&&y>0};
+    }).sort((a,b)=>Number(b.valid)-Number(a.valid)||(Y?Number(b.orientation===d.orientation)-Number(a.orientation===d.orientation):0)||b.x*b.y-a.x*a.y)[0];
   };
   if(!s)return null;
   const single=stickers.length===1;
   const p=calc(n,limit,d.cols,d.rows);
+  const maxCols=(!s.orientation||s.orientation==="auto")?Math.floor((p.span+p.free+(s.intraGapMm||0)+1e-7)/(Math.min(s.widthMm,s.heightMm)+(s.intraGapMm||0))):p.mx;
   const fmt=x=>+x.toFixed(2);
   function apply(key,str){
     const val=str===''?null:Number(str);
@@ -1063,31 +1064,44 @@ function GridFields({v,P,c,width,stickers,update,blocks,pieces}){
       if(val&&(val<min||val*p.x*p.y>30000||val>10000))return warn('الحد الأدنى '+min+' بلوكًا. راجع الكمية وحد 30000 قطعة.');
       set({});warn('');update({targetBlocks:val,fillLast:true});return;
     }
-    const cols=key==='n'?val||1:n,cap=key==='limit'?val||284:limit;
-    const X=key==='x'?val:d.cols,Y=key==='y'?val:d.rows;
-    if(cols>20||cap<50||cap>10000)return warn('حتى 20 بلوكًا وطول من 50 إلى 10000 مم');
+    const cols=key==='n'?val||1:n,cap=limit;
+    const X=key==='x'?val:key==='y'&&val?(d.cols||p.x):d.cols,Y=key==='y'?val:d.rows;
+    if(cols>20)return warn('حتى 20 بلوكًا عبر العرض');
     const next=calc(cols,cap,X,Y);
-    if(!next.valid)return warn('لا يتسع البلوك. الحد المتاح '+next.mx+' أعمدة و'+next.my+' صفوف. بقي الرسم السابق.');
+    if(!next.valid)return warn('العرض لا يتسع. أقصى عدد للأعمدة '+next.mx+'.');
+    if(next.len>10000||next.x*next.y>30000)return warn('تجاوزت سعة المحرك. قلّل عدد الصفوف.');
     warn('');set({});
-    const manualGrid=single&&(X||Y)?{cols:X,rows:Y,limit:cap,span:next.span,orientation:next.orientation}:null;
+    const manualGrid=single&&(X||Y)?{cols:X,rows:Y,autoLength:cap,span:next.span,orientation:next.orientation}:null;
     update({targetBlocks:null,columns:cols,...(key==='n'?{widthMode:'machine',edges:[]}:{}),manualGrid,
       lengthMm:manualGrid?Math.max(50,+next.len.toFixed(4)):cap});
   }
+  function input(key,event){
+    const str=event.target.value.replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632));
+    const max=key==='x'?maxCols:key==='n'?20:key==='total'?Math.min(10000,Math.floor(30000/(p.x*p.y))):Math.min(Math.floor(30000/p.x),Math.floor((10000-2*insetForRows()-(c.arrowMm||0)+(s.intraGapMm||0))/((p.orientation==='vertical'?Math.max:Math.min)(s.widthMm,s.heightMm)+(s.intraGapMm||0))));
+    if(str&&(!/^\d+$/.test(str)||+str<1||+str>max)){
+      event.target.value=String(({n,x:d.cols||p.x,y:d.rows||p.y,total:c.targetBlocks||''})[key]);
+      set({});
+      warn(key==='x'?'عرض البلوك يسمح بـ '+max+' أعمدة كحد أقصى. لتضيف عمودًا، قلّل الفاصل أو عدد البلوكات عبر العرض.':'أدخل عددًا من 1 إلى '+max+' في هذا الحقل.');
+      event.target.select();return;
+    }
+    warn('');set({[key]:str});
+  }
+  function insetForRows(){return c.paddingMm+c.markOffsetMm}
   const field=(key,label,value,hint)=>g('label',{style:{display:'grid',gap:5,minWidth:0,fontWeight:700},children:[
     label,e('input',{type:'text',inputMode:'numeric','aria-label':label,placeholder:'تلقائي',
     style:{width:'100%',minWidth:0,height:42,border:'1px solid #b7cde0',borderRadius:7,textAlign:'center',background:'white'},
-    value:draft[key]??String(value),onFocus:a=>a.target.select(),onInput:a=>set({[key]:a.target.value}),onChange:a=>set({[key]:a.target.value}),
+    value:draft[key]??String(value),onFocus:a=>a.target.select(),onInput:a=>input(key,a),onChange:()=>{},
     onBlur:a=>{if(key in draft)apply(key,a.target.value)},onKeyDown:a=>{if(a.key==='Enter'){a.preventDefault();a.target.blur()}
     if(a.key==='Escape'){set({});warn('')}}}),e('small',{children:hint})]},key);
   return g('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:12},children:[
     field('n','بلوكات عبر العرض',n,'عرض البلوك '+fmt((width-(n-1)*(c.acrossGap||0))/n)+' مم'),
-    field('limit','أقصى طول بالملم',limit,'الفعلي '+fmt(c.lengthMm)+' مم'),
-    single&&field('x','عدد الأعمدة',d.cols||p.x,'العرض '+fmt(p.span)+' مم · متبقي '+fmt(p.free)+' مم · حتى '+p.mx),
-    single&&field('y','عدد الصفوف',d.rows||p.y,'الطول مع الهوامش '+fmt(p.len)+' مم · متبقي '+fmt(limit-p.len)+' مم · حتى '+p.my),
+    e('strong',{style:{alignSelf:'center',color:'#086951'},children:'طول البلوك '+fmt(c.lengthMm)+' مم'}),
+    single&&field('x','عدد الأعمدة',d.cols||p.x,'العرض '+fmt(p.span)+' مم · متبقي '+fmt(p.free)+' مم · حتى '+maxCols),
+    single&&field('y','عدد الصفوف',d.rows||p.y,'طول الملصقات '+fmt(p.len-2*(c.paddingMm+c.markOffsetMm)-(c.arrowMm||0))+' مم · '+p.x*p.y+' قطعة'),
     single&&d.cols&&d.rows&&!c.independentFeeds&&g('details',{style:{gridColumn:'1/-1'},children:[
       e('summary',{children:'إجمالي البلوكات · '+(blocks?.length||0)}),
       field('total','إجمالي البلوكات',c.targetBlocks||'','امسح العدد للعودة إلى الكمية المطلوبة')
     ]}),
-    e('small',{role:'status',style:{gridColumn:'1/-1',color:error?'#a63122':'#12665c'},children:error||(!p.valid?'لم تعد الشبكة تتسع. راجع العدد الفعلي قبل الاعتماد.':metres())})]});
-  function metres(){return 'اضغط Enter أو غادر الحقل للتطبيق. امسح الأعمدة أو الصفوف للحساب التلقائي.'}
+    e('small',{role:error?'alert':'status',style:{gridColumn:'1/-1',background:error?'#fff2dc':'transparent',padding:error?10:0,borderRadius:7,fontWeight:650,color:error?'#894003':'#12665c'},children:error||(!p.valid?'لم تعد الشبكة تتسع. راجع العدد الفعلي قبل الاعتماد.':metres())})]});
+  function metres(){return 'يتغيّر طول البلوك مع عدد الصفوف. اضغط Enter أو غادر الحقل للتطبيق.'}
 }
