@@ -145,6 +145,7 @@ def _geometry(raw, width, height, bands=()):
 			_amount(x,0,1)
 		edges = [0]+[float(x) for x in edges]+[1]
 		inset = _amount(cfg.get("paddingMm",0))+_amount(cfg.get("markOffsetMm",0))
+		arrow = _amount(cfg.get("arrowMm", 0), 0, height)
 		origin = left_margin+(span-total)/2
 		starts = [origin+edges[k]*total+k*gap for k in range(cols)]
 		overrides = cfg.get("byBlock") or {}
@@ -159,7 +160,7 @@ def _geometry(raw, width, height, bands=()):
 				_invalid()
 			_amount(settings.get("intraGapMm",0),0,10000)
 			pad = _amount(settings.get("paddingMm",cfg.get("paddingMm",0)))
-			if pad < _amount(cfg.get("markLengthMm",0)):
+			if pad < (1 if "arrowMm" in cfg else _amount(cfg.get("markLengthMm",0))):
 				_invalid()
 			insets[num] = pad + _amount(settings.get("markOffsetMm",cfg.get("markOffsetMm",0)))
 		for k in range(cols):
@@ -189,7 +190,7 @@ def _geometry(raw, width, height, bands=()):
 				col = bisect_right(starts,x-left+0.004)-1
 				border = insets.get(index*cols+col,inset)
 				if (col<0 or x-left<starts[col]+border-0.004 or x+w+right>origin+edges[col+1]*total+col*gap-border+0.004
-					or y-top<bands[index][0]+border-0.004 or y+h+tail>bands[index][1]-border+0.004):
+					or y-top<bands[index][0]+border+arrow-0.004 or y+h+tail>bands[index][1]-border+0.004):
 					_invalid()
 				cells.add(index*cols+col)
 			used_bands.add(index)
@@ -232,6 +233,8 @@ def _roll_feed(raw, width, height):
 		length = _amount(config.get("lengthMm"), 50)
 		separate = config.get("independentFeeds") is True
 		gap = lead + trail if separate else _amount(config.get("gapMm"))
+		if separate and config.get("minPitch"):
+			gap = max(gap, _amount(config.get("gapMm")))
 		pitch = length + gap
 		columns = _amount(config.get("columns",1),1,20,integer=True)
 		rows = (n_blocks+columns-1)//columns

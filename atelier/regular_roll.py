@@ -7,9 +7,10 @@ def regular_roll(form, width, blocks):
 	n, inset = blocks["columns"], blocks["inset"]
 	usable = width - 2 * form["side_mm"] - (n - 1) * blocks["across"]
 	bw = usable / n
-	max_h = blocks["limit"] - 2 * inset
+	arrow = blocks.get("arrow", 0)
+	max_h = blocks["limit"] - 2 * inset - arrow
 	ends = form["lead_mm"] + form["trail_mm"]
-	between = ends if blocks["independent"] else blocks["between"]
+	between = max(ends, blocks["between"]) if blocks["independent"] else blocks["between"]
 	best = None
 	for direction, a, b in (("fixed", w, h), ("rotated", h, w)):
 		if form["rotation"] not in ("auto", direction):
@@ -27,7 +28,7 @@ def regular_roll(form, width, blocks):
 			made = per * count if blocks["fill"] else qty
 			if count > 10000 or made > 30000:
 				continue
-			length = round(2 * inset + rows * b + (rows-1) * gap, 3)
+			length = round(arrow + 2 * inset + rows * b + (rows-1) * gap, 3)
 			pull = round(ends + length * feeds + between * (feeds-1), 3)
 			score = (pull, made - qty, count, a < b)
 			if best is None or score < best[0]:

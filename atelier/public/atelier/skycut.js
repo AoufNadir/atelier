@@ -69,8 +69,12 @@ function pdf(W,H,cells,image,mode,plan){
     if(plan.block){
       const b=plan.block,x=b.markOffsetMm+(b.padX||0),y=b.markOffsetMm+(b.padY||0),len=b.markLengthMm;
       content.push("0 0 0 1 K "+num(b.stroke||1)+" w");
-      for(const [i,j,u,v] of [[x,y,1,1],[W-x,y,-1,1],[x,H-y,1,-1],[W-x,H-y,-1,-1]])
+      for(const [i,j,u,v] of [[x,y+(b.arrowMm||0),1,1],[W-x,y+(b.arrowMm||0),-1,1],[x,H-y,1,-1],[W-x,H-y,-1,-1]])
         content.push([num(i),num(j+v*len),"m",num(i),num(j),"l",num(i+u*len),num(j),"l S"].join(" "));
+      if(b.arrowMm){
+        const a=b.arrowMm;
+        content.push([num(W/2),num(a*.2),"m",num(W/2+a*.32),num(a*.75),"l",num(W/2-a*.32),num(a*.75),"l h f"].join(" "));
+      }
       if(b.mid)for(const [i,u] of [[x,1],[W-x,-1]])content.push([num(i),num(H/2),"m",num(i+u*len),num(H/2),"l S"].join(" "));
     }else for(const pts of marks(W,H,plan.lanes,plan.registration,plan.widths,plan))content.push(pts.map(([x,y],i)=>x+" "+y+(i?" l":" m")).join(" ")+" h f");
   }

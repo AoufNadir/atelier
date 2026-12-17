@@ -128,6 +128,7 @@ def recommend_studio_media(
 		if not isinstance(raw, dict):
 			frappe.throw(_("راجع إعدادات البلوك"))
 		grid = {k: montage._number(raw.get(k), k, 0, 10000) for k in ("limit", "inset", "across", "between")}
+		grid["arrow"] = montage._number(raw.get("arrow", 0), "arrow", 0, 10000)
 		grid.update(columns=montage._number(raw.get("columns"), "التقسيم", 1, 20, integer=True),
 			fill=raw.get("fill") is True, independent=raw.get("independent") is True)
 		if price_access and _is_manager():

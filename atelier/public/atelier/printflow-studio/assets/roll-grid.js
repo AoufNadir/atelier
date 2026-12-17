@@ -11,14 +11,14 @@ export function grid(config,width){
   if(!Number.isInteger(count)||count<1||count>20||gap<0||total>available+.001||
      Math.min(...sizes,config.lengthMm)<=2*inset||sizes.some(v=>!Number.isFinite(v)))
     return {error:"لا تتسع البلوكات مع الهوامش. قلّل التقسيم أو الفاصل."};
-  if(config.sky && (config.paddingMm<config.markLengthMm+2||config.markOffsetMm<1))
-    return {error:"اترك هامشًا داخليًا يزيد عن طول العلامة بمقدار 2 مم على الأقل."};
+  if(config.lengthMm-(config.arrowMm||0)<=2*inset||Math.min(...sizes,config.lengthMm-(config.arrowMm||0))<=2*(config.markLengthMm+config.markOffsetMm))
+    return {error:"كبّر البلوك ليتسع للمثلث وعلامات القص أو قلّل طول العلامة."};
   return {count,sizes,offsets:sizes.map((_,i)=>x+gap*i+sizes.slice(0,i).reduce((a,b)=>a+b,0))};
 }
 // Enlarged top-left corner. Dashed line is the printable limit.
 function corner(v,inset,offset,length,left=inset,top=inset,stroke=1){
   const {jsx:e,jsxs:g}=v;
-  const scale=59/Math.max(12,inset);
+  const scale=Math.min(60/Math.max(12,inset),95/(offset+length));
   const m=offset*scale,l=length*scale,b=inset*scale;
   const dx=left*scale,dy=top*scale;
   return g('svg',{'aria-label':'تكبير الزاوية العلوية اليسرى',viewBox:'-1 -1 165 106',overflow:'hidden',className:'ns-corner',children:[
@@ -26,12 +26,11 @@ function corner(v,inset,offset,length,left=inset,top=inset,stroke=1){
     e('rect',{x:b,y:b,width:165,height:106,fill:'white'}),e('path',{d:'M165 '+b+'H'+b+'V106',stroke:'#178776',strokeDasharray:'3 2',fill:'none'}),
     e('rect',{x:dx,y:dy,width:Math.max(0,165-dx),height:Math.max(0,106-dy),fill:'#c7ece6',stroke:'#147565'}),
     e('path',{d:'M'+m+' '+(m+l)+'v-'+l+'h'+l,stroke:'#101f34',strokeWidth:Math.max(.65,stroke*scale),fill:'none'}),
-    e('path',{d:'M'+(m+l)+' '+m+'H'+b+'M'+b+' '+(m-3)+'v6M'+(m+l)+' '+(m-3)+'v6',stroke:'#cf590b',strokeWidth:1.6,fill:'none'}),
-    e('path',{d:'M'+b+' '+m+'V'+b,stroke:'#cf590b',strokeDasharray:'2 2',fill:'none'}),
-    e('text',{x:b+5,y:Math.max(11,m+4),fill:'#a63900',fontSize:11,direction:'ltr',children:+(inset-offset-length).toFixed(2)+' mm'})
+    e('path',{d:'M'+(b+8)+' '+m+'V'+b,stroke:'#cf590b',strokeDasharray:'2 2',fill:'none'}),
+    e('text',{x:b+14,y:(m+b)/2+5,fill:'#a63900',fontSize:11,direction:'ltr',children:+(inset-offset).toFixed(2)+' mm'})
   ]});
 }
-export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,total,setSticker,pieces){
+export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,total,setSticker,pieces,patch,machineId){
   const {jsx:el,jsxs:group}=v;
   const count=c.columns||1, gap=c.acrossGap||0;
   const space=c.widthMode==="custom"?c.widthMm:width-gap*(count-1);
@@ -42,13 +41,13 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
   const button=(name,click,on=false)=>el('button',{type:'button',onClick:click,
     style:{border:'1px solid #bfd4df',borderRadius:7,padding:'5px 10px',background:on?'#086951':'white',color:on?'white':'#174566'},children:name},name);
   const dim=(label,key,min=0)=>el(Input,{label:label+' (مم)',unitSuffix:'mm',min,
-    value:c[key]??0,onChange:x=>resize({[key]:Math.max(min,x)})},key);
+    value:c[key]??0,onChange:x=>resize({[key]:Math.max(min,x),...(key==='gapMm'?{minPitch:true}:{})})},key);
   const fmt=x=>+(x/({mm:1,cm:10,m:1000}[unit]||1)).toFixed(unit==='mm'?2:4);
   const plan=grid(c,width);
   const available=width-gap*(count-1);
   const side=Math.max(0,+((available-space)/2).toFixed(3));
   const rows=Math.ceil((blocks?.length||0)/count);
-  const feedGap=+(margins.top+margins.bottom).toFixed(3);
+  const feedGap=+Math.max(margins.top+margins.bottom,c.minPitch?c.gapMm:0).toFixed(3);
   const difference=+((feedGap-c.gapMm)*Math.max(0,rows-1)).toFixed(2);
   const feed=!!c.independentFeeds;
   const perSide=x=>update({widthMode:x?'custom':'machine',widthMm:available-2*x});
@@ -58,12 +57,10 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
     el('summary',{children:title}),el('div',{className:'ns-fields',children:body})]});
   const pair=(...children)=>el('div',{className:'ns-pair',children});
   const inset=+(c.paddingMm+c.markOffsetMm).toFixed(4);
-  const minClear=c.sky?2:0;
-  const length=Math.min(c.markLengthMm,Math.max(1,inset-1));
-  const offset=Math.max(1,Math.min(c.markOffsetMm,inset-length));
-  const clear=Math.max(0,+(inset-length-offset).toFixed(3));
+  const minClear=1;
+  const length=c.markLengthMm, offset=c.markOffsetMm, clear=c.paddingMm;
   const markField=(title,value,min,change)=>el(Input,{label:title,value,min,onChange:x=>change(Math.max(min,x)),unitSuffix:'mm'});
-  const border=Math.max(inset,length+minClear+1);
+  const border=inset;
   const axis=(i,side,w)=>group('span',{children:[side+' '+(i+1),el('bdi',{children:fmt(w)+' '+unit})]});
   const line=(i,x)=>{
     const lo=edges[i-1]||0,hi=edges[i+1]||1;
@@ -96,10 +93,10 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
     ]}),
     stickers.length===1&&el(Input,{label:'فاصل الملصقات (مم)',unitSuffix:'mm',min:0,value:stickers[0].intraGapMm??0,onChange:x=>setSticker(stickers[0].id,{intraGapMm:x,bleedLayoutMode:x>0?'perPiece':stickers[0].bleedLayoutMode})}),
     stickers.length===1&&sketch(v,"piece",stickers[0]),
-    (count>1||!c.independentFeeds)&&pair(count>1&&dim('فاصل أفقي ↔','acrossGap'),
-       !c.independentFeeds&&dim('فاصل طولي ↕','gapMm')),
+    pair(count>1&&dim('فاصل أفقي ↔','acrossGap'),
+       dim('فاصل طولي ↕','gapMm')),
     sketch(v,'spacing',{count,gap,c,feedGap}),
-    el('small',{children:c.independentFeeds?'يبدأ كل صف بسحب جديد. تُستخدم هوامش الماكينة.':rows===1?'صف واحد فقط. يظهر تأثير الفاصل الطولي عند وجود صف ثانٍ.':count>1?'الأفقي بين بلوكين متجاورين. الطولي بين صفّين.':'الفاصل الطولي يترك فراغًا بين صفّين متتاليين.'}),
+    el('small',{children:c.independentFeeds?'الفاصل الفعلي '+feedGap+' مم على الأقل حسب هوامش السحب.':rows===1?'صف واحد فقط. يظهر تأثير الفاصل الطولي عند وجود صف ثانٍ.':count>1?'الأفقي بين بلوكين متجاورين. الطولي بين صفّين.':'الفاصل الطولي يترك فراغًا بين صفّين متتاليين.'}),
     section('تقسيم العرض وسحب اللفّة',[
       count>1&&el('small',{children:'اسحب نحو اليمين لتوسيع البلوك الأيسر وتضييق الأيمن. يبقى الفراغ بينهما ثابتًا.'}),
       ...edges.map((x,i)=>line(i,x)),
@@ -127,20 +124,14 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
     group('details',{id:'ns-registration',name:'ns-roll-settings',children:[
       el('summary',{children:'علامات القص'}),
       group('div',{className:'ns-fields',children:[
-        check('قرّب العلامات من الملصقات',!!c.hugInk,hugInk=>update({hugInk})),
-        group('div',{className:'ns-mark',children:[
-          markField(c.hugInk?'الفاصل عن الطباعة الفعلية':'المسافة بين العلامة وحدّ الطباعة',clear,minClear,x=>update({paddingMm:+(length+x).toFixed(3)})),
-          corner(v,inset,offset,length,inset+(c.hugInk?0:Math.min(inset*.45,7)),inset+(c.hugInk?0:Math.min(inset*.32,5)),c.stroke||1),
-          el('small',{children:(clear<=minClear?'بلغت الحد الأدنى '+minClear+' مم. ':'')+(c.hugInk?'العلامة تتبع حافة الطباعة.':'مثال توضيحي · الأبيض فراغ التوسيط. فعّل التقريب لتجاوزه.')})
-        ]}),
-        pair(markField('طول العلامة',length,1,x=>update({markLengthMm:x,paddingMm:+(x+clear).toFixed(3)})),
-          markField('بُعدها عن الحافة',offset,1,x=>update({markOffsetMm:x}))),
-        group('div',{className:'ns-effect',role:'status',children:[
-          el('b',{children:'هامش كل جانب '+border+' مم'}),
-          el('small',{children:'الحافة '+offset+' + العلامة '+length+' + الفاصل '+clear+' مم'}),
-          !plan.error&&el('small',{children:'مساحة الطباعة في أول بلوك · عرض '+ +(plan.sizes[0]-2*border).toFixed(2)+' مم وطول '+ +(c.lengthMm-2*border).toFixed(2)+' مم'}),
-          el('small',{children:'حرّك الزاوية السوداء بتغيير بُعدها عن الحافة. لا يزيد العدد إلا إذا اتّسع صف أو عمود آخر.'})
-        ]}),
+        pair(markField('بُعد العلامة عن الملصقات',clear,1,x=>update({paddingMm:x,hugInk:true})),
+          markField('طول ذراع العلامة',length,1,x=>update({markLengthMm:x}))),
+        group('div',{className:'ns-mark',children:[corner(v,inset,offset,length,inset,inset,c.stroke||1)]}),
+        check('تتبع العلامات حدود الطباعة بعد التوسيط',!!c.hugInk,hugInk=>update({hugInk})),
+        pair(markField('بعد الزاوية عن الحافة',offset,1,x=>update({markOffsetMm:x})),
+          markField('حجز المثلث أعلى البلوك',c.arrowMm||0,0,x=>update({arrowMm:x}))),
+        el('small',{children:'اكتب 0 لإخفاء المثلث. الحجز ضمن طول البلوك. اختبر 8 مم قبل الإنتاج.'}),
+        !plan.error&&el('strong',{children:'المتاح للملصقات في أول بلوك '+ +(plan.sizes[0]-2*border).toFixed(2)+' × '+ +(c.lengthMm-2*border-(c.arrowMm||0)).toFixed(2)+' مم'}),
         group('details',{className:'ns-mark-shape',children:[
           el('summary',{children:'سماكة الخط وعلامات المنتصف'}),
           group('label',{children:['سماكة الخط · '+(c.stroke||1)+' مم',el('input',{type:'range',dir:'ltr',min:.5,max:2,step:.1,value:c.stroke||1,onChange:e=>update({stroke:+e.target.value})})]}),
@@ -149,6 +140,9 @@ export function controls(v,c,update,width,Input,unit,margins,blocks,P,stickers,t
         el('small',{children:'جرّب قراءة بلوك واحد في SignMaster قبل تكرار الطباعة.'})
       ]})
     ]}),
+    section('قوالب هذه الماكينة',[
+      el(Templates,{v,P,c,margins,patch,machineId,roll:width+margins.left+margins.right})
+    ]),
     section('تعديل بعبارة قصيرة',[el(QuickEdit,{v,P,c,width,side,update,feedGap})]),
   ]});
 }
@@ -172,7 +166,7 @@ export function localPlan(c,index,groups,machine){
       bleedLayoutMode:local.intraGapMm?'perPiece':groups[0].bleedLayoutMode}];
   }
   return {config,groups,key:JSON.stringify(local),
-    machine:{...machine,margins:{top:inset,left:inset,right:inset,bottom:inset}}};
+    machine:{...machine,margins:{top:inset+(config.arrowMm||0),left:inset,right:inset,bottom:inset}}};
 }
 function scopedChange(state,index,one,key,value){
   const c=state.rollBlocks,byBlock={...c.byBlock};
@@ -328,7 +322,7 @@ function BlockFiles({v,P,choice,pick,state,patch,block,items,marks,locked,edited
     try{await action()}catch(err){fail(err.message)}finally{setBusy(false)}
   };
   const save=mode=>run(async()=>{
-    const {studioBlockPDF}=await import('../../skycut.js?studio=19');
+    const {studioBlockPDF}=await import('../../skycut.js?studio=24');
     if(used.some(d=>(d.asset||d).autoSource==='alpha'&&(d.cutShape||d.asset?.cutShape)==='trace')&&!confirm('المسار مستخرج من الشفافية وقد يحتاج تصحيحًا. هل راجعت الحواف الوردية؟'))return;
     const blob=await studioBlockPDF(block,items,used,mode,marks);
     const link=document.createElement('a');link.href=URL.createObjectURL(blob);
@@ -389,7 +383,7 @@ export function BlockView({v,P,choice,pick,readOnly,one,setOne,blocks,pieces,cho
   const items=live?.items||original;
   const liveGap=live?.gap??local.intraGapMm??state.stickers[0]?.intraGapMm??0;
   const inset=Math.min(actual.innerX-actual.x,actual.innerY-actual.y);
-  const base=Math.max(1,Math.min(actual.markOffsetMm,inset-1)),l=Math.max(1,Math.min(actual.markLengthMm,inset-base));
+  const base=Math.max(1,Math.min(actual.markOffsetMm,inset-1)),l=actual.markLengthMm;
   const m=base;
   const fmt=n=>+(n/({mm:1,cm:10,m:1000}[unit]||1)).toFixed(unit==='mm'?2:4);
   const btn=(children,step)=>el('button',{type:'button',disabled:!!live||i+step<0||i+step>=blocks.length,onClick:()=>choose(i+step),children});
@@ -428,7 +422,7 @@ export function BlockView({v,P,choice,pick,readOnly,one,setOne,blocks,pieces,cho
     el('div',{...events,title:scale>1?'اسحب للتنقّل واضغط على النسبة للعودة':'انقر مرتين لتكبير أي جزء',children:group('svg',{viewBox:'0 0 '+actual.w+' '+actual.h,children:[
       group('g',{children:[
       el('rect',{width:actual.w,height:b.h,fill:'#fff5e4'}),
-      el('rect',{x:inset,y:inset,width:actual.w-2*inset,height:b.h-2*inset,fill:'white',stroke:'#d08932',strokeDasharray:'2 2',strokeWidth:.4}),
+      el('rect',{x:inset,y:inset+(actual.arrowMm||0),width:actual.innerW,height:actual.innerH,fill:'white',stroke:'#d08932',strokeDasharray:'2 2',strokeWidth:.4}),
       el('path',{className:'ns-single-pieces',fill:'#d3eeea',stroke:'#186861',strokeWidth:.35,
         d:layoutPath(actual,items)}),
       ...previewArt(v,actual,items,state.stickers),
@@ -491,11 +485,11 @@ export function parseRoll(text,c,width,side){
   source=source.replace(/كل صف منفصل|دفعة واحدة/g,s=>{put('independentFeeds',s==='كل صف منفصل');labels.push(s);return ' '});
   if(!labels.length||source.replace(/(?:اجعل|خلي|اضبط|غير|مع|ال|ب|و|[،,\s+.])/g,''))throw Error('لم أفهم العبارة كاملة. حدّد نوع الفاصل واكتب مم أو سم بعد كل قياس.');
   const next={...c,...changes};
-  if('gapMm' in changes&&next.independentFeeds)throw Error('الفاصل الطولي يخص الطباعة دفعة واحدة.');
+  if('gapMm' in changes)changes.minPitch=true;
   if('acrossGap' in changes&&(next.columns||1)===1)throw Error('قسّم العرض إلى بلوكين على الأقل لتغيير الفاصل العرضي.');
   if('border' in changes||'markLengthMm' in changes){
     changes.paddingMm=+((changes.border??(c.paddingMm+c.markOffsetMm))-c.markOffsetMm).toFixed(3);
-    if(next.markLengthMm<1||changes.paddingMm<next.markLengthMm+(c.sky?2:0))throw Error('الهامش لا يكفي لطول العلامة وبُعدها عن الحافة.');
+    if(next.markLengthMm<1||changes.paddingMm<1)throw Error('الهامش لا يكفي لطول العلامة وبُعدها عن الحافة.');
   }
   if('side' in changes||'columns' in changes||'acrossGap' in changes){
     changes.widthMode=margin?'custom':'machine';
@@ -542,8 +536,10 @@ function partsIn(block,pieces){
 }
 function outline(block,m,l){
   const left=m+(block.padX||0),top=m+(block.padY||0);
-  const x=block.w-left,y=block.h-top;
-  return 'M'+left+' '+(top+l)+'v-'+l+'h'+l+'M'+x+' '+(top+l)+'v-'+l+'h-'+l+
+  const x=block.w-left,y=block.h-top,a=block.arrowMm||0;
+  const arrow=(a?'M'+(block.w/2)+' '+(a*.2)+'l'+(a*.32)+' '+(a*.55)+'h-'+(a*.64)+'Z':'');
+  const t=top+a;
+  return arrow+'M'+left+' '+(t+l)+'v-'+l+'h'+l+'M'+x+' '+(t+l)+'v-'+l+'h-'+l+
     'M'+left+' '+(y-l)+'v'+l+'h'+l+'M'+x+' '+(y-l)+'v'+l+'h-'+l+
     (block.mid?'M'+left+' '+block.h/2+'h'+l+'M'+x+' '+block.h/2+'h-'+l:'');
 }
@@ -573,7 +569,7 @@ export function RollRows({v,P,state,patch,edited,blocks,pieces,choose,row,go,wid
       onKeyDown:ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();choose(index)}},children:[
       e('title',{children:'افتح '+label}),
       e('rect',{width:b.w,height:b.h,fill:'#fff3dc'}),
-      e('rect',{x:inset,y:inset,width:b.innerW,height:b.innerH,fill:'#fff'}),
+      e('rect',{x:inset,y:inset+(b.arrowMm||0),width:b.innerW,height:b.innerH,fill:'#fff'}),
       e('path',{d:layoutPath(b,items),fill:'#c8ece5',stroke:'#267b71',strokeWidth:.55}),
       marks&&e('path',{d:outline(b,m,l),stroke:'#162539',strokeWidth:b.stroke||1,fill:'none'}),
       e('rect',{className:'ns-frame',width:b.w,height:b.h,fill:'transparent',stroke:'#8a9fa9',strokeWidth:1,vectorEffect:'non-scaling-stroke'}),
@@ -809,7 +805,11 @@ export function fitMarks(state,result,pieces){
     }
   }
   for(const b of next)for(const key of ['padX','padY'])
-    b[key]=Number.isFinite(b[key])?Math.max(0,Math.floor(b[key]*1000)/1000):0;
+  {
+    const size=key==='padX'?b.w:b.h-(b.arrowMm||0);
+    const limit=size/2-b.markOffsetMm-b.markLengthMm-(b.stroke||1);
+    b[key]=Number.isFinite(b[key])?Math.max(0,Math.min(limit,Math.floor(b[key]*1000)/1000)):0;
+  }
   return {...result,rollBlocks:next};
 }
 
@@ -970,10 +970,10 @@ function Grips({v,P,state,blocks,block,items,preview,one,index,marks,patch,edite
   if(block){
     const change=(key,value)=>scopedChange(state,index,one,key,value);
     const m=c.markOffsetMm,l=c.markLengthMm;
-    add('هامش كل جانب',inset,h*.54,'x',inset,m+l+(c.sky?2:0),Math.min(room,m+h/3),n=>change('paddingMm',+(n-m).toFixed(3)));
+    add('هامش كل جانب',inset,h*.54,'x',inset,m+1,Math.min(room,m+h/3),n=>change('paddingMm',+(n-m).toFixed(3)));
     if(marks){
       const offset=m;
-      add('موضع علامات القص',m+(first.padX||0),m+(first.padY||0)+l/2,'x',offset,1,Math.max(m,room-c.paddingMm),
+      add('موضع علامات القص',m+(first.padX||0),m+(first.arrowMm||0)+(first.padY||0)+l/2,'x',offset,1,Math.max(m,room-c.paddingMm),
         n=>change('markOffsetMm',n));
     }
     if(state.stickers.length===1&&items.length>1){
@@ -989,7 +989,7 @@ function Grips({v,P,state,blocks,block,items,preview,one,index,marks,patch,edite
     const minW=(2*inset+largest)/Math.min(...divisions.slice(1).map((x,i)=>x-divisions[i]));
     if(cols>1&&blocks.length>1)add('الفاصل الأفقي',blocks[1].x,first.h*.32,'x',gap,0,Math.floor((available-2*side-minW)/(cols-1)),
       n=>set({acrossGap:n,...(c.widthMode==='custom'?{widthMm:available-2*side-n*(cols-1)}:{})}));
-    if(!c.independentFeeds&&blocks.length>cols)add('الفاصل الطولي',w*.42,Math.min(h-10*px,first.h+c.gapMm),'y',c.gapMm,0,500,n=>set({gapMm:n}));
+    if(blocks.length>cols)add('الفاصل الطولي',w*.42,Math.min(h-10*px,first.h+c.gapMm),'y',c.gapMm,0,500,n=>set({gapMm:n,minPitch:true}));
     add('الهامش الجانبي للّفة',Math.max(11*px,first.x),first.h*.68,'x',side,0,Math.floor((available-minW-gap*(cols-1))/2),
       n=>set({widthMode:n?'custom':'machine',widthMm:available-2*n-gap*(cols-1)}));
   }
@@ -997,4 +997,30 @@ function Grips({v,P,state,blocks,block,items,preview,one,index,marks,patch,edite
   return g('g',{ref:root,children:[active&&e('line',{...guide,pointerEvents:'none',stroke:'#b84d09',strokeWidth:px*1.6,strokeDasharray:(4*px)+' '+(3*px)}),...grips,active&&g('g',{pointerEvents:'none',transform:'translate('+w/2+' '+(active.y>h/2?h*.25:h*.75)+') scale('+px+')',children:[
     e('rect',{x:-108,y:-19,width:216,height:38,rx:8,fill:'#14394d'}),
     e('text',{x:0,y:5,textAnchor:'middle',direction:'rtl',fontSize:14,fill:'white',children:active.name+' · '+ +active.n.toFixed(2)+' مم'})]})]});
+}
+
+function Templates({v,P,c,margins,patch,machineId,roll}){
+  const key='nasaq.roll.v1.'+machineId+'.'+roll;
+  const read=()=>{try{return JSON.parse(localStorage.getItem(key)||'[]')}catch{return []}};
+  const [name,setName]=P.useState(''),[msg,status]=P.useState('');
+  const e=v.jsx, list=read();
+  const save=()=>{
+    const title=name.trim();
+    if(!title)return status('اكتب اسم القالب');
+    const settings={};
+    for(const k of ['columns','edges','widthMode','widthMm','lengthMm','paddingMm','arrowMm','gapMm','acrossGap','markOffsetMm','markLengthMm','stroke','mid','hugInk','independentFeeds','minPitch','fillLast'])
+      settings[k]=c[k];
+    try{
+      localStorage.setItem(key,JSON.stringify([...list.filter(x=>x.title!==title),{title,settings,margins}]));
+      setName('');status('حُفظ '+title);
+    }catch{status('تعذّر الحفظ على الجهاز')}
+  };
+  return v.jsxs('div',{className:'ns-fields',children:[
+    e('small',{children:'محليًا لهذا العرض · يشمل الهوامش والبلوكات والعلامات. الحفظ بنفس الاسم يستبدل القالب.'}),
+    e('input',{placeholder:'اسم القالب',maxLength:60,value:name,onChange:x=>setName(x.target.value)}),
+    e('button',{type:'button',onClick:save,children:'حفظ الإعدادات'}),
+    ...list.map(x=>e('button',{type:'button',children:'استخدام '+x.title,onClick:()=>{
+      if(c.byBlock&&Object.keys(c.byBlock).length&&!confirm('استبدال تعديلات البلوكات الفردية؟'))return;
+      patch({margins:x.margins,rollBlocks:{...c,...x.settings,byBlock:{}}});status('طُبّق '+x.title)
+    }},x.title)),e('small',{role:'status',children:msg})]});
 }
