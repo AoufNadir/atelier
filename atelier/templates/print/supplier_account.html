@@ -1,0 +1,7 @@
+<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">
+<style>body{font:14px "DejaVu Sans";color:#183850}table{width:100%;border-collapse:collapse}th,td{padding:9px;border-bottom:1px solid #ccdce4;text-align:right}th{background:#e8f3fa}tr{page-break-inside:avoid}strong{display:block;padding:15px;background:#edf8f5;color:#06584c}bdi{direction:ltr;unicode-bidi:embed}</style></head>
+<body><h2>كشف حساب المورد · {{supplier|e}}</h2><p>{{company|e}} · حتى {{day}}</p>
+<strong>{{"المتبقي للمورد" if total>0 else ("لنا عند المورد" if total<0 else "الحساب خالص")}} · {{dz_money(total|abs,"ar")}}</strong>
+<table><thead><tr><th>التاريخ</th><th>المستند</th><th>دائن</th><th>مدين</th><th>الرصيد</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td>{{r.posting_date}}</td><td>{{r.kind|e}}<br><bdi>{{r.voucher_no|e}}</bdi></td>
+{% for v in [r.credit,r.debit,r.balance] %}<td><bdi>{{dz_money(v,"ar")}}</bdi></td>{% endfor %}</tr>{% endfor %}</tbody></table></body></html>

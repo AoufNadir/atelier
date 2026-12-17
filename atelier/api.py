@@ -388,10 +388,10 @@ def search(q):
 	company = _company()
 	out = []
 	for c in frappe.get_list("Customer", or_filters={"customer_name": ["like", like], "mobile_no": ["like", like], "name": ["like", like]},
-			fields=["name", "customer_name", "mobile_no"], limit=6):
+			fields=["name", "customer_name", "mobile_no", "image"], limit=6):
 		owes = flt(get_balance_on(party_type="Customer", party=c.name, company=company))
 		detail = " · ".join(x for x in (c.mobile_no, _("عليه {0}").format(money(owes)) if owes > 0.005 else None) if x)
-		out.append({"type": "customer", "title": c.customer_name, "detail": detail, "route": f"/customers/{c.name}"})
+		out.append({"type": "customer", "image": c.image, "title": c.customer_name, "detail": detail, "route": f"/customers/{c.name}"})
 	if _can("Sales Order"):
 		for s in frappe.get_list("Sales Order", or_filters={"name": ["like", like], "atelier_subject": ["like", like], "customer_name": ["like", like]},
 				filters={"docstatus": ["<", 2]}, fields=["name", "atelier_subject", "customer_name", "per_delivered", "atelier_stage"], order_by="creation desc", limit=6):
@@ -469,10 +469,10 @@ def customers(q=None, full=0, include_disabled=0):
 	filters = {} if cint(include_disabled) else {"disabled": 0}
 	if q and not cint(full):
 		return _rank_customers(q, frappe.get_list("Customer", filters=filters, order_by="modified desc", limit=5000,
-			fields=["name", "customer_name", "mobile_no", "customer_type", "email_id", "customer_group"]))
+			fields=["name", "customer_name", "mobile_no", "customer_type", "email_id", "customer_group","image"]))
 	or_filters = {"customer_name": ["like", f"%{q}%"], "mobile_no": ["like", f"%{q}%"]} if q else None
 	rows = frappe.get_list("Customer", filters=filters, or_filters=or_filters,
-		fields=["name", "customer_name", "mobile_no", "customer_type", "email_id", "customer_group"], order_by="modified desc",
+		fields=["name", "customer_name", "mobile_no", "customer_type", "email_id", "customer_group","image"], order_by="modified desc",
 		limit=500 if cint(full) else 20)
 	if not cint(full) or not rows:
 		return rows
@@ -1707,6 +1707,32 @@ def _commercial_balance(customer, company, cutoff, ledger):
 	unbilled = flt(sum(r["amount"] for r in rows), 2)
 	return {"ledger": flt(ledger, 2), "unbilled": unbilled, "total": flt(ledger + unbilled, 2),
 		"delivered": flt(sum(r["amount"] for r in rows if r["delivered"]), 2)}, rows
+
+
+@frappe.whitelist()
+def supplier_statement_pdf(name):
+	from frappe.utils.pdf import get_pdf
+	from atelier.simple import _need_buying
+
+	_need_buying()
+	if not _can("GL Entry"):
+		frappe.throw(_("لا تملك صلاحية قراءة الحساب"), frappe.PermissionError)
+	supplier = frappe.get_doc("Supplier", name)
+	supplier.check_permission("read")
+	company = _company()
+	rows = frappe.get_all("GL Entry", filters={"party_type":"Supplier", "party": name, "company": company,
+		"is_cancelled":0, "posting_date":["<=",nowdate()]}, fields=["posting_date","voucher_type","voucher_no","debit","credit"],
+		order_by="posting_date asc, creation asc, name asc")
+	total = 0
+	for row in rows:
+		total = flt(total + flt(row.credit) - flt(row.debit), 2)
+		row.balance = total
+		row.kind = {"Purchase Invoice":"فاتورة شراء","Payment Entry":"دفعة","Journal Entry":"تسوية"}.get(row.voucher_type,row.voucher_type)
+	html = frappe.render_template("templates/print/supplier_account.html", dict(company=company, supplier=supplier.supplier_name,
+		rows=rows,total=total,day=nowdate()))
+	frappe.local.response.filename = "Supplier-account.pdf"
+	frappe.local.response.filecontent = get_pdf(html, {"footer-right":"[page] / [topage]","margin-bottom":"16mm"})
+	frappe.local.response.type = "pdf"
 
 
 def _statement_scope(name, from_date, to_date, mode):

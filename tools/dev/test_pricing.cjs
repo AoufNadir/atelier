@@ -198,6 +198,16 @@ const fixture = {
     assert.equal(await pop.locator("select").inputValue(),"ledger");
     await pop.locator("input").first().fill("2027-01-01");
     assert.equal(await pop.locator(".st-act a[href]").count(),0);
+    fixture.customer2.can_edit=true;
+    fixture.customer2.legal={};
+    fixture.customer2.contacts=[];
+    fixture.customer2.customer_tags=[];
+    await show("customers");
+    await page.locator(".r3-ci").first().click();
+    await page.locator(".c4-identity .ns-face").click();
+    await page.locator(".ns-picture").waitFor();
+    await page.getByText("لغة المستندات وإعدادات الفوترة").click();
+    assert.equal(await page.getByText(/إعفاء هذا العميل/).count(),0);
     fixture.home_today={date:"2026-12-17",due_today:[],late:[],late_count:0,money:{week:[],modes:{}},events:[],owed_orders:[],unpriced:[],waiting:[],decisions:[]};
     await show("today");
     await page.locator(".ns-day-focus").waitFor();

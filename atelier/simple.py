@@ -1272,7 +1272,7 @@ def customers2():
 	no_worker()
 	rows = api.customers(full=1, include_disabled=1)
 	names = [r.name for r in rows] or [""]
-	extra = {r.name: r for r in frappe.get_all("Customer", filters={"name": ["in", names]}, fields=["name", "atelier_vip", "creation", "atelier_tags", "disabled"])}
+	extra = {r.name: r for r in frappe.get_all("Customer", filters={"name": ["in", names]}, fields=["name", "image", "atelier_vip", "creation", "atelier_tags", "disabled"])}
 	counts = dict(frappe.db.sql("""select customer, count(*) from `tabSales Order` where docstatus<2 and ifnull(atelier_archived, 0)=0 and customer in %s group by customer""", [names]))
 	month = str(get_first_day(nowdate()))
 	covers = {}
@@ -1296,6 +1296,7 @@ def customers2():
 		r.invoices = round(flt(r.balance) - r.unbilled, 2)
 		r.covers = covers.get(r.name, [])
 		e = extra.get(r.name) or {}
+		r.image = e.get("image")
 		r.vip = cint(e.get("atelier_vip"))
 		r.tags = _jl(e.get("atelier_tags"))
 		r.disabled = cint(e.get("disabled"))
@@ -1311,8 +1312,9 @@ def customers2():
 def customer2(name):
 	no_worker()
 	res = api.customer(name)
-	doc = frappe.db.get_value("Customer", name, ["atelier_note", "atelier_vip", "customer_name"], as_dict=True)
+	doc = frappe.db.get_value("Customer", name, ["image", "atelier_note", "atelier_vip", "customer_name"], as_dict=True)
 	res["note"] = doc.atelier_note or ""
+	res["image"] = doc.image
 	res["vip"] = cint(doc.atelier_vip)
 	if api._can("Sales Order"):  # the whole history, not only the latest orders
 		res["orders"] = api._order_rows({"customer": name, "docstatus": ["<", 2]}, limit=1000)
@@ -1823,7 +1825,35 @@ def save_customer2(data):
 		"atelier_tva_exempt": cint(d.get("tva_exempt")),
 		**({"atelier_doc_lang": d.get("doc_lang") if d.get("doc_lang") in ("ar", "fr") else "ar"} if frappe.db.has_column("Customer", "atelier_doc_lang") else {}),
 	})
+	_party_picture("Customer", name, d)
 	return name
+
+
+def _party_picture(kind, name, data):
+	if "picture" not in data:
+		return
+	import base64
+	import io
+	from PIL import Image
+	from frappe.utils.file_manager import save_file
+
+	doc = frappe.get_doc(kind, name)
+	doc.check_permission("write")
+	value = data["picture"]
+	url = None
+	if value:
+		try:
+			if not isinstance(value, str) or len(value)>1500000:
+				raise ValueError
+			image = Image.open(io.BytesIO(base64.b64decode(value, validate=True)))
+			if image.format!="PNG" or max(image.size)>512:
+				raise ValueError
+			out = io.BytesIO()
+			image.convert("RGBA").save(out, format="PNG")
+		except (ValueError, OSError, Image.DecompressionBombError):
+			frappe.throw(_("اختر صورة صالحة للملف"))
+		url = save_file("profile-"+frappe.generate_hash(length=12)+".png", out.getvalue(), kind, name, is_private=1, df="image").file_url
+	doc.db_set("image", url)
 
 
 @frappe.whitelist()
@@ -2948,7 +2978,7 @@ def suppliers2():
 	_need_buying()
 	company = api._company()
 	month = get_first_day(nowdate())
-	rows = frappe.get_all("Supplier", fields=["name", "supplier_name", "disabled", "atelier_supplies", "atelier_phone", "creation"], order_by="supplier_name asc", limit=1000)
+	rows = frappe.get_all("Supplier", fields=["name", "image", "supplier_name", "disabled", "atelier_supplies", "atelier_phone", "creation"], order_by="supplier_name asc", limit=1000)
 	owe = {r.supplier: r for r in frappe.db.sql("""select supplier, sum(outstanding_amount) amount, count(*) n,
 		max(case when due_date < curdate() then datediff(curdate(), due_date) else 0 end) late,
 		sum(case when due_date < curdate() then outstanding_amount else 0 end) late_amount,
@@ -3014,7 +3044,20 @@ def supplier2(name):
 			by_payment[row.parent].invoices.append({"name": row.name, "bill_no": row.bill_no})
 
 	year = str(frappe.utils.getdate(nowdate()).year) + "-01-01"
-	return {"name": s.name, "supplier_name": s.supplier_name, "supplies": s.get("atelier_supplies") or "", "phone": s.get("atelier_phone") or "",
+	history = frappe.db.sql("""select i.item_code,i.item_name,i.uom,i.base_net_rate as rate,p.posting_date
+		from `tabPurchase Invoice Item` i join `tabPurchase Invoice` p on p.name=i.parent
+		where p.supplier=%s and p.company=%s and p.docstatus=1 and p.is_return=0 and i.qty>0
+		order by p.posting_date desc,p.creation desc,i.idx limit 250""", (name,api._company()),as_dict=True)
+	prices = {}
+	for h in history:
+		key = (h.item_code or h.item_name,h.uom)
+		row = prices.setdefault(key,dict(h))
+		if h.posting_date != row["posting_date"] and "previous" not in row:
+			row["previous"] = h.rate
+	files = frappe.get_all("File", filters={"attached_to_doctype":"Supplier","attached_to_name":name},
+		fields=["file_name","file_url","attached_to_field","creation"],order_by="creation desc",limit=100)
+	return {"documents":[f for f in files if f.attached_to_field!="image" and f.file_url!=s.image and (f.file_url or "").startswith(("/files/","/private/files/"))],
+		"can_statement":api._can("GL Entry"), "image": s.image, "recent_prices": list(prices.values())[:10], "name": s.name, "supplier_name": s.supplier_name, "supplies": s.get("atelier_supplies") or "", "phone": s.get("atelier_phone") or "",
 		"email": s.get("atelier_email") or "", "address": s.get("atelier_address") or "", "tax_id": s.tax_id or "", "rc": s.get("atelier_rc") or "",
 		"note": s.get("atelier_note") or "", "disabled": cint(s.disabled), "since": str(s.creation)[:10],
 		"owe": sum(flt(i.outstanding_amount) for i in invoices), "invoices": invoices, "orders": orders, "items": items, "payments": payments,
@@ -3046,6 +3089,7 @@ def save_supplier(data):
 	for k in ("supplies", "phone", "email", "address", "rc", "note"):
 		s.set("atelier_" + k, (d.get(k) or "").strip() or None)
 	s.save()
+	_party_picture("Supplier", s.name, d)
 	return s.name
 
 

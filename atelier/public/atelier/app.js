@@ -420,7 +420,7 @@ const SearchBox = {
         <template v-for="(r,i) in res" :key="r.type + r.route + r.title">
           <div v-if="i === 0 || res[i-1].type !== r.type" class="srch-grp" role="presentation">{{ t('group_' + r.type) }}</div>
           <button class="list-item" role="option" :aria-selected="i===active" :style="i===active ? 'background:var(--surface-2)' : ''" @mousedown.prevent="pick(r)" @mouseenter="active = i">
-            <Icon :name="ICONS[r.type] || 'file'" :size="18"/>
+            <img v-if="r.image" class="ns-mini" :src="r.image" alt=""><Icon v-else :name="ICONS[r.type] || 'file'" :size="18"/>
             <span class="main-col"><span class="ellipsis medium">{{ r.title }}</span><span class="cap ellipsis">{{ r.detail }}</span></span>
           </button>
         </template>
@@ -451,7 +451,7 @@ const CustomerPicker = {
       <input :id="inputId" class="input plain" :class="{invalid}" type="search" v-model="q" :placeholder="t('of_customer_ph')" autocomplete="off" :aria-invalid="invalid ? 'true' : null">
       <div v-if="open" class="pop">
         <div v-if="!list.length" class="empty">{{ t('c_none') }}</div>
-        <button type="button" v-for="c in list" :key="c.name" class="list-item" @mousedown.prevent="pick(c)">
+        <button type="button" v-for="c in list" :key="c.name" class="list-item" @mousedown.prevent="pick(c)"><img v-if="c.image" class="ns-mini" :src="c.image" alt="">
           <span class="main-col"><span class="ellipsis medium">{{ c.customer_name }}</span><span class="cap num">{{ c.mobile_no || '' }}</span></span>
         </button>
       </div>
@@ -2549,7 +2549,7 @@ const BoardPanel = {
           <section class="od-card od-pad od-client">
             <h3 v-if="!editing" class="od-ch od-section-title"><Icon name="users" :size="16"/><b>العميل</b></h3>
             <div v-if="f.customer && !pickCust" class="od-cust">
-              <span class="od-av">{{ initialOf(f.customer.customer_name) }}</span>
+              <img v-if="f.customer.image" class="ns-mini" :src="f.customer.image" alt=""><span v-else class="od-av">{{ initialOf(f.customer.customer_name) }}</span>
               <div class="od-cust-detail" style="flex:1;min-width:0">
                 <div class="od-cn"><b>{{ f.customer.customer_name }}</b>
                   <span v-if="f.customer.mobile_no || (!editing && credit?.mobile_no)" class="od-phone"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ f.customer.mobile_no || credit.mobile_no }}</bdi></span></div>
@@ -4198,10 +4198,10 @@ const SimpleCustomers = {
       const x = d.value, A = account.value, out = [];
       if (!x) return out;
       if (A.unbilled > 0) {
-        out.push({ t: "الرصيد المحاسبي " + money(A.invoices) });
+        out.push({ t: "الإجمالي المتوقع " + money(A.total), b:true });
         const delivered = x.commercial.delivered;
         if (delivered) out.push({ t: "مسلّم دون فاتورة " + money(delivered), k:"unbilled" });
-        if (A.unbilled > delivered) out.push({ t: "غير مكتمل التسليم دون فاتورة " + money(A.unbilled-delivered), k:"unbilled" });
+        if (A.unbilled > delivered) out.push({ t: "قيد التسليم وغير مفوتر " + money(A.unbilled-delivered), k:"unbilled" });
       }
       if (x.overdue_days) out.push({ t: "أقدم فاتورة متأخرة " + x.overdue_days + " يومًا", cls: "bad" });
       if (x.received !== undefined && A.all > 0.005) out.push({ t: (x.received || 0) > 0.005 ? (x.last_payment ? "آخر دفعة " + lastWord(x.last_payment) : "دفع " + fig(x.received) + " دج") : "لم يدفع شيئًا بعد" });
@@ -4275,9 +4275,9 @@ const SimpleCustomers = {
             <div class="c4-directory-list">
               <div v-if="!rows.length" class="cl-empty">لا عملاء يطابقون البحث أو التصفية.</div>
               <button v-for="c in rows" :key="c.name" type="button" class="r3-ci" :class="{on: sel === c.name, off: c.disabled}" :data-cs="c.name" :aria-current="sel === c.name ? 'true' : null" @click="open(c.name)">
-                <Avatar :name="c.customer_name" :size="36"/>
+                <img v-if="c.image" :src="c.image" class="ns-mini" alt="" loading="lazy"><Avatar v-else :name="c.customer_name" :size="36"/>
                 <span class="t"><b>{{ c.customer_name }}<Icon v-if="c.vip" name="star" :size="13" class="cl-star"/></b><small>{{ c.customer_type === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="c.open_orders"> · {{ c.open_orders }} جارية</template><template v-else-if="c.orders"> · {{ c.orders }} {{ c.orders === 1 ? 'عمل' : 'أعمال' }}</template></small></span>
-                <span class="v"><b :class="bal(c.balance).cls">{{ c.balance === null ? '' : bal(c.balance).text }}</b><small :class="{warn: c.away}">{{ c.overdue_days ? 'متأخر ' + c.overdue_days + ' يومًا' : lastWord(c.last_order) }}</small></span>
+                <span class="v"><b :class="bal(c.balance).cls" :title="c.unbilled?'يشمل الطلبات غير المفوترة':'الرصيد'"><small v-if="c.unbilled && c.balance!=null">المتوقع </small>{{ c.balance === null ? '' : bal(c.balance).text }}</b><small :class="{warn: c.away}">{{ c.overdue_days ? 'متأخر ' + c.overdue_days + ' يومًا' : lastWord(c.last_order) }}</small></span>
               </button>
             </div>
           </aside>
@@ -4291,7 +4291,7 @@ const SimpleCustomers = {
           <div class="c4-banner">
             <div class="c4-identity">
               <button type="button" class="cl-btn icon ghost cp-back" aria-label="العودة إلى العملاء" title="العملاء" @click="closeCustomer"><Icon name="back" :size="16"/></button>
-              <span class="c4-avatar" aria-hidden="true">{{ initial(d.customer_name) }}</span>
+              <button type="button" class="c4-avatar ns-face" :disabled="!d.can_edit" title="تعديل الصورة والبيانات" @click="state.sheet = {type: 'customer', name: d.name}"><img v-if="d.image" :src="d.image" alt="صورة الملف"><span v-else>{{ initial(d.customer_name) }}</span></button>
               <div class="cp-id">
                 <h2 ref="profileHeading" tabindex="-1">{{ d.customer_name }}</h2>
                 <div class="c4-sub">
@@ -4309,9 +4309,9 @@ const SimpleCustomers = {
               </div>
             </div>
             <div v-if="d.balance != null || account.total > 0.005" class="c4-bal">
-              <div v-if="account.total > 0.005" class="c4-big c4-owed"><small>{{ account.unbilled ? "الرصيد التجاري" : "الباقي على العميل" }}</small>{{ money(account.total) }}</div>
-              <div v-else-if="account.total < -0.005" class="c4-big c4-credit"><small>له عندنا</small>{{ money(-account.total) }}</div>
-              <div v-else class="c4-big c4-settled">الحساب خالص</div>
+              <div v-if="account.invoices > 0.005" class="c4-big c4-owed"><small>{{ account.unbilled ? "المتبقي على الفواتير" : "الباقي على العميل" }}</small>{{ money(account.invoices) }}</div>
+              <div v-else-if="account.invoices < -0.005" class="c4-big c4-credit"><small>له عندنا</small>{{ money(-account.invoices) }}</div>
+              <div v-else class="c4-big c4-settled">لا رصيد مفوتر مستحق</div>
               <div v-if="balParts.length" class="c4-why"><template v-for="x in balParts" :key="x.t"><button v-if="x.k" type="button" class="c4-pick" @click="showFrom(x.k)">{{ x.t }}</button><b v-else-if="x.b">{{ x.t }}</b><span v-else :class="{'c4-owed': x.cls === 'bad'}">{{ x.t }}</span></template></div>
             </div>
           </div>
@@ -4505,7 +4505,7 @@ const SimpleCustomers = {
               <div v-if="d.email_id" class="cp-kv"><span>البريد</span><b dir="ltr">{{ d.email_id }}</b></div>
               <div v-if="[d.address, d.city].some(x => x && x !== '—')" class="cp-kv"><span>العنوان</span><b>{{ [d.address, d.city].filter(x => x && x !== '—').join('، ') }}</b></div>
               <template v-if="d.customer_type === 'Company'"><template v-for="k in [['rc','RC'],['nif','NIF'],['nis','NIS'],['ai','AI']]" :key="k[0]"><div v-if="d.legal[k[0]]" class="cp-kv"><span>{{ k[1] }}</span><b dir="ltr">{{ d.legal[k[0]] }}</b></div></template></template>
-              <div v-if="missing.length" class="c4-miss">ناقص: {{ missing.join('، ') }}.<button v-if="d.can_edit" type="button" class="cl-link" @click="state.sheet = {type: 'customer', name: d.name}">أكمل</button></div>
+              <div v-if="missing.length && d.can_edit" class="c4-miss">يمكنك إضافة بيانات الفوترة عند الحاجة.</div>
             </section>
             <section class="cp-card cp-sc"><h3>السجل<button type="button" class="cl-link" :aria-expanded="logOpen" @click="toggleLog">{{ logOpen ? 'إلغاء' : 'أضف ملاحظة' }}</button></h3>
               <form v-if="logOpen" class="c4-logf" @submit.prevent="logText.trim() && addLog()">
@@ -4561,7 +4561,7 @@ const CustomerSheet2 = {
       loading.value = true; loadError.value = null;
       try {
         const d = await call("customer2", { name: f.name });
-        Object.assign(f, { customer_name: d.customer_name, customer_type: d.customer_type, mobile_no: d.mobile_no || "", email_id: d.email_id || "",
+        Object.assign(f, { image:d.image, customer_name: d.customer_name, customer_type: d.customer_type, mobile_no: d.mobile_no || "", email_id: d.email_id || "",
           address: d.address || "", city: d.city || "", nif: d.legal.nif || "", rc: d.legal.rc || "", nis: d.legal.nis || "", ai: d.legal.ai || "",
           contacts: d.contacts.map((c) => ({ ...c })), credit_limit: d.credit_limit || "", tags: [...d.tags], note: d.note || "", tva_exempt: d.tva_exempt || 0, doc_lang: d.doc_lang || "ar" });
         tags.value = d.customer_tags;
@@ -4625,7 +4625,7 @@ const CustomerSheet2 = {
         if (!editing) go("/customers?c=" + encodeURIComponent(name));
       } catch (e) { error.value = e.message; } finally { saving.value = false; }
     }
-    return { f, editing, dialog, heading, tags, loading, loadError, loadCustomer, tagsError, loadTags, saving, error, company, errs, fieldError,
+    return { state, f, editing, dialog, heading, tags, loading, loadError, loadCustomer, tagsError, loadTags, saving, error, company, errs, fieldError,
       toggleTag, close, save, canTag, tagMode, toggleTagMode, tagEd, tagBusy, tagError, editCTag, saveCTag, BOARD_COLORS };
   },
   template: `
@@ -4645,10 +4645,11 @@ const CustomerSheet2 = {
           <div v-if="error" class="alert error" role="alert"><Icon name="alert" :size="16"/>{{ error }}</div>
           <section class="customer-editor-core" aria-labelledby="c2-core">
             <h3 id="c2-core">بيانات العميل</h3>
-            <div class="customer-editor-fields identity-fields">
+            <PartyPhoto :form="f"/><div class="customer-editor-fields identity-fields">
               <div class="customer-editor-field"><label for="c2-type">نوع العميل <span class="required-indicator" aria-hidden="true">*</span></label>
-                <select id="c2-type" class="input" v-model="f.customer_type" required :aria-invalid="!!fieldError('type')" :aria-describedby="fieldError('type')">
-                  <option value="" disabled>اختر النوع</option><option value="Individual">فرد</option><option value="Company">مؤسسة</option></select>
+                <div role="group" aria-label="نوع العميل" class="ns-party-type">
+                  <button id="c2-type" type="button" :aria-pressed="f.customer_type==='Individual'" @click="f.customer_type='Individual'">فرد</button>
+                  <button type="button" :aria-pressed="f.customer_type==='Company'" @click="f.customer_type='Company'">مؤسسة</button></div>
                 <span v-if="fieldError('type')" id="c2-type-error" class="error-text">{{ errs.type }}</span></div>
               <div class="customer-editor-field"><label for="c2-name">{{ company ? 'اسم المؤسسة' : 'الاسم' }} <span class="required-indicator" aria-hidden="true">*</span></label>
                 <input id="c2-name" class="input" v-model="f.customer_name" :autocomplete="company ? 'organization' : 'name'" required :aria-invalid="!!fieldError('name')" :aria-describedby="fieldError('name')">
@@ -4715,10 +4716,10 @@ const CustomerSheet2 = {
               </div>
             </details>
             <details>
-              <summary><Icon name="invoice" :size="16"/><span>الفوترة والضرائب</span><Icon name="down" :size="15" class="customer-caret"/></summary>
+              <summary><Icon name="invoice" :size="16"/><span>لغة المستندات وإعدادات الفوترة</span><Icon name="down" :size="15" class="customer-caret"/></summary>
               <div class="customer-editor-detail customer-editor-fields billing-fields">
                 <label class="customer-editor-field"><span>لغة طباعة المستندات</span><select class="input" v-model="f.doc_lang"><option value="ar">العربية</option><option value="fr" lang="fr">Français</option></select></label>
-                <label class="customer-editor-check"><input type="checkbox" v-model="f.tva_exempt" :true-value="1" :false-value="0">معفى من TVA</label>
+                <label v-if="+state.boot.tva_rate>0" class="customer-editor-check"><input type="checkbox" v-model="f.tva_exempt" :true-value="1" :false-value="0">إعفاء هذا العميل من TVA على الطلبات الجديدة عند وجود إعفاء موثّق</label>
               </div>
             </details>
           </div>
@@ -5486,6 +5487,7 @@ const SuppliersPage = {
         const profile = await call("supplier2", { name });
         if (id !== request) return;
         d.value = profile;
+        if(!keep && !profile.invoices?.some(x=>x.outstanding_amount>0.005))hf.value="all";
         if (focus) nextTick(() => title.value?.focus({ preventScroll: true }));
       } catch (e) {
         if (id === request) err.value = e.message;
@@ -5541,7 +5543,7 @@ const SuppliersPage = {
       closeMenus();
       form.value = { kind: "edit", name: null, supplier_name: "", supplies: "", phone: "", email: "", address: "", tax_id: "", rc: "", note: "" };
     };
-    const edit = () => { closeMenus(); form.value = { kind: "edit", name: d.value.name, supplier_name: d.value.supplier_name, supplies: d.value.supplies, phone: d.value.phone, email: d.value.email, address: d.value.address, tax_id: d.value.tax_id, rc: d.value.rc, note: d.value.note }; };
+    const edit = () => { closeMenus(); form.value = { kind: "edit", image:d.value.image, name: d.value.name, supplier_name: d.value.supplier_name, supplies: d.value.supplies, phone: d.value.phone, email: d.value.email, address: d.value.address, tax_id: d.value.tax_id, rc: d.value.rc, note: d.value.note }; };
     const saveSupplier = () => run("save", async () => {
       const f = form.value;
       const name = await call("save_supplier", { data: JSON.stringify(f) }, true);
@@ -5710,7 +5712,16 @@ const SuppliersPage = {
       nextTick(() => { if (editor.value && !editor.value.open) editor.value.showModal(); });
     });
     if (sel.value) open(sel.value);
-    return { moneyValue, s, load, sel, d, err, busy, q, filter, sup, menu, form, hf, FILTERS, historyFilters, title, directory, directorySearch, editor, closeEditor,
+    const attachSupplier=async e=>{
+      const file=e.target.files[0],name=d.value.name;
+      if(!file)return;
+      e.target.value="";
+      try{
+        await uploadPrivate(file,"Supplier",name);
+        if(sel.value===name)await open(name,true);
+      }catch(error){toast(error.message,"error")}
+    };
+    return { attachSupplier, supplierStatement:name=>"/api/method/atelier.api.supplier_statement_pdf?name="+encodeURIComponent(name),moneyValue, s, load, sel, d, err, busy, q, filter, sup, menu, form, hf, FILTERS, historyFilters, title, directory, directorySearch, editor, closeEditor,
       purchaseMenu, purchaseActions, togglePurchaseMenu, dismissPurchaseMenu,
       closeMenus, toggleMenu, selectFilter, selectSupply, filterOverview, supplierUrl, moveFocus, open, closeSupplier, lastWord, all, kpi, change,
       supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO, usedBuy, editPurchase, cancelPurchase, customerOrders, usedBuyAccount, mats, newLine, loadMats, matNewCreate, matTotal, matNet, matTax, stockIn, setMode, fixedAccount, pickPayMode, payAmount, invTotal, moneyValue,
@@ -5755,7 +5766,7 @@ const SuppliersPage = {
           <div v-else ref="directory" class="c4-directory-list" @keydown.up.prevent="moveFocus" @keydown.down.prevent="moveFocus">
             <div v-if="!shown.length" class="cl-empty">{{ all.length ? 'لا موردين يطابقون البحث أو التصفية.' : 'لا موردين بعد. أضف أول مورد.' }}</div>
             <a v-for="x in shown" :key="x.name" :href="supplierUrl(x.name)" :data-supplier="x.name" class="r3-ci" :class="{on: sel === x.name, off: x.disabled}" :aria-current="sel === x.name ? 'true' : null" @click.exact.prevent="open(x.name, false, true)">
-              <Avatar :name="x.supplier_name" :size="36"/>
+              <img v-if="x.image" :src="x.image" class="ns-mini" alt="" loading="lazy"><Avatar v-else :name="x.supplier_name" :size="36"/>
               <span class="t"><b :title="x.supplier_name">{{ x.supplier_name }}</b><small>{{ x.atelier_supplies || 'مورد' }}</small></span>
               <span class="v"><b :class="x.owe > 0.005 ? 'bad' : 'ok'">{{ x.owe > 0.005 ? money(x.owe) : 'خالص' }}</b>
                 <small :class="{warn: x.late}">{{ x.disabled ? 'موقوف' : x.late ? 'متأخر ' + x.late + ' يومًا' : lastWord(x.last) }}</small></span>
@@ -5783,7 +5794,7 @@ const SuppliersPage = {
                 <div class="c4-banner sp-banner">
                   <div class="c4-identity">
                     <button type="button" class="cl-btn icon ghost cp-back" aria-label="العودة إلى الموردين" @click="closeSupplier"><Icon name="back" :size="16"/></button>
-                    <span class="c4-avatar" aria-hidden="true">{{ initials(d.supplier_name) }}</span>
+                    <button type="button" class="c4-avatar ns-face" :disabled="!d.can_edit" title="تعديل الصورة والبيانات" @click="edit()"><img v-if="d.image" :src="d.image" alt="صورة الملف"><span v-else>{{ initials(d.supplier_name) }}</span></button>
                     <div class="cp-id">
                       <h2 ref="title" tabindex="-1">{{ d.supplier_name }}</h2>
                       <div class="c4-sub"><span>{{ d.supplies || 'مورد' }}</span><span v-if="d.disabled">موقوف</span></div>
@@ -5810,6 +5821,7 @@ const SuppliersPage = {
                   <button v-if="oldest && state.boot.can.payment" type="button" class="cl-btn primary" @click="payInvoice(oldest)"><Icon name="wallet" :size="15"/>دفعت له</button>
                   <button type="button" class="cl-btn" @click="newInvoice(null)"><Icon name="file" :size="15"/>فاتورة مورد</button>
                   <button v-if="state.boot.can.expense" type="button" class="cl-btn sp-po-direct" @click="newPO"><Icon name="plus" :size="15"/>أمر شراء</button>
+                  <a v-if="d.can_statement" class="cl-btn" target="_blank" rel="noopener" :href="supplierStatement(d.name)">كشف الحساب</a>
                   <div class="cl-pop-host c4-profile-more">
                     <button type="button" class="cl-btn icon" aria-label="خيارات المورد" :aria-expanded="menu === 'profile'" @click.stop="toggleMenu('profile')"><Icon name="more" :size="18"/></button>
                     <div v-if="menu === 'profile'" class="cl-pop cl-menu mx-pop" data-guide-window="supplier-actions" @click.stop>
@@ -5878,6 +5890,10 @@ const SuppliersPage = {
                   <div class="cp-kv"><span>اشترينا</span><b>{{ money(d.year_bought || 0) }}</b></div>
                   <div class="cp-kv"><span>دفعنا</span><b>{{ money(d.year_paid || 0) }}</b></div>
                   <div class="cp-kv"><span>أوامر مفتوحة</span><b>{{ openPOs }}</b></div></section>
+                <details class="cp-card cp-sc"><summary>ملفات المورد · {{d.documents?.length||0}}</summary>
+                <label v-if="d.can_edit" class="cl-btn">إرفاق مستند<input class="sr-only" type="file" @change="attachSupplier"></label>
+                <div v-for="file in d.documents" class="ns-price"><a :href="file.file_url" target="_blank" rel="noopener">{{file.file_name}}</a><small> · {{date(file.creation.slice(0,10))}}</small></div></details>
+                <details class="cp-card cp-sc" v-if="d.recent_prices?.length"><summary>آخر أسعار الشراء</summary><div class="ns-price" v-for="x in d.recent_prices"><b>{{x.item_name}}</b><div>{{money(x.rate)}} / {{x.uom}} · {{date(x.posting_date)}}</div><small v-if="x.previous>0">السابق {{money(x.previous)}} · {{x.rate===x.previous?'ثابت':(x.rate>x.previous?'ارتفاع ':'انخفاض ')+Math.abs((x.rate/x.previous-1)*100).toFixed(1)+'٪'}}</small></div></details>
                 <section class="cp-card cp-sc"><h3>ما اشتريناه منه</h3>
                   <div v-for="x in d.items.slice(0, 8)" :key="x.what" class="cp-kv"><span>{{ x.what }}</span><b>{{ money(x.amount) }}</b></div>
                   <div v-if="!d.items.length" class="muted cp-small">لا مشتريات مفوترة بعد.</div></section>
@@ -5904,16 +5920,16 @@ const SuppliersPage = {
       </header>
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
       <form v-if="form.kind === 'edit'" class="sp-form form2i sp-form-active" @submit.prevent="saveSupplier">
-        <div class="sp-sec"><span class="sp-st">الأساسي</span><div class="sp-grid">
+        <PartyPhoto :form="form"/><div class="sp-sec"><span class="sp-st">الأساسي</span><div class="sp-grid">
           <label class="cl-fgroup sp-wide"><span>الاسم</span><input class="input" v-model="form.supplier_name" required autofocus placeholder="مثلًا: ADS"></label>
           <label class="cl-fgroup sp-wide"><span>ما نشتريه منه</span><input class="input" v-model="form.supplies" placeholder="باش، أوتوكولون، حبر…"></label></div></div>
         <div class="sp-sec"><span class="sp-st">الاتصال</span><div class="sp-grid">
           <label class="cl-fgroup"><span>الهاتف</span><input class="input" v-model="form.phone" dir="ltr" inputmode="tel" placeholder="0555 00 00 00"></label>
           <label class="cl-fgroup"><span>البريد</span><input class="input" v-model="form.email" dir="ltr" type="email"></label>
           <label class="cl-fgroup sp-wide"><span>العنوان</span><input class="input" v-model="form.address"></label></div></div>
-        <div class="sp-sec"><span class="sp-st">البيانات القانونية</span><div class="sp-grid">
-          <label class="cl-fgroup"><span>NIF</span><input class="input" v-model="form.tax_id" dir="ltr"></label>
-          <label class="cl-fgroup"><span>RC</span><input class="input" v-model="form.rc" dir="ltr"></label></div></div>
+        <details class="sp-sec"><summary class="sp-st">بيانات الفوترة الاختيارية</summary><div class="sp-grid">
+          <label class="cl-fgroup"><span>التعريف الجبائي NIF</span><input class="input" v-model="form.tax_id" dir="ltr"></label>
+          <label class="cl-fgroup"><span>السجل التجاري RC</span><input class="input" v-model="form.rc" dir="ltr"></label></div></details>
         <div class="sp-sec"><div class="sp-grid"><label class="cl-fgroup sp-wide"><span>ملاحظة</span><textarea class="input" rows="2" v-model="form.note" placeholder="شروط الدفع، أوقات التوصيل…"></textarea></label></div></div>
         <div class="sp-ft sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy === 'save' || !form.supplier_name.trim()">حفظ المورد</button><button type="button" class="cl-btn" :disabled="!!busy" @click="closeEditor">إلغاء</button></div>
       </form>
@@ -5948,8 +5964,8 @@ const SuppliersPage = {
             <div v-for="(l, k) in form.lines" :key="k" class="cl-fgroup sp-mat"><span>المادة {{ form.lines.length > 1 ? k + 1 : '' }}</span>
             <MatLine :line="l" :mats="mats" :supplier="d.name" :price-locked="form.price_locked" :removable="form.receive ? form.lines.length > 1 : matCanRemove(form.lines, l)" :reload="() => loadMats(true)" @remove="matRemoveLine(form.lines, k)" /></div>
           <div v-if="!form.receive" class="cl-fgroup"><span></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="form.lines.push(newLine())">+ مادة أخرى</button><button type="button" class="cl-link" @click="form.lines.push(newLine({ create: matNewCreate('') }))">+ مادة جديدة (ليست في المخزون بعد)</button></div></div>
-            <div class="cl-fgroup"><span>TVA على الفاتورة</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="+form.tva === t" @click="form.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
-            <div class="cl-fgroup"><span>ملخّص الفاتورة</span><dl class="pay-summary"><template v-if="+form.tva"><div><dt>خارج الرسم</dt><dd>{{ money(matNet) }}</dd></div><div><dt>TVA {{ form.tva }}% (قابلة للخصم)</dt><dd>{{ money(matTax) }}</dd></div></template><div class="pay-result"><dt>{{ +form.tva ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd>{{ money(matTotal) }}</dd></div></dl></div>
+            <div class="cl-fgroup"><span>TVA كما تظهر في فاتورة المورد</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="+form.tva === t" @click="form.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
+            <div class="cl-fgroup"><span>ملخّص الفاتورة</span><dl class="pay-summary"><template v-if="+form.tva"><div><dt>خارج الرسم</dt><dd>{{ money(matNet) }}</dd></div><div><dt>TVA {{ form.tva }}%</dt><dd>{{ money(matTax) }}</dd></div></template><div class="pay-result"><dt>{{ +form.tva ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd>{{ money(matTotal) }}</dd></div></dl></div>
             <div v-if="stockIn.length" class="cl-fgroup"><span>يدخل المخزون عند التسجيل</span><div class="sp-in"><ul><li v-for="x in stockIn" :key="x.key"><b dir="auto">{{ x.name }}</b><span><bdi dir="ltr">{{ x.add }}</bdi> {{ x.unit }}<template v-if="x.equivalent"> ({{ x.equivalent }})</template>{{ x.left }}</span></li></ul></div></div>
           </template>
           <template v-else>
@@ -7705,7 +7721,7 @@ const SettingsPage = {
 
         <div v-else-if="tab === 'docs'" class="st2-card">
           <div class="st2-grp"><div class="st2-lbl"><b>الضريبة على القيمة المضافة</b><span>تُضاف على الطلبات والفواتير الجديدة فقط. يمكن إعفاء عميل من نافذة تعديله.</span></div>
-            <div class="st2-fields"><label class="st2-check"><input type="checkbox" :checked="!!docs.tva" @change="docs.tva = $event.target.checked ? 1 : 0"><span>تطبيق TVA</span></label>
+            <div class="st2-fields"><label class="st2-check"><input type="checkbox" :checked="!!docs.tva" @change="docs.tva = $event.target.checked ? 1 : 0"><span>إضافة TVA إلى مبيعات المطبعة</span></label>
               <label v-if="docs.tva" class="cl-fgroup" style="max-width:180px"><span>النسبة</span><div class="unit-wrap"><input class="input num" v-model="docs.tva_rate" inputmode="decimal"><span class="u">%</span></div></label></div></div>
           <div class="st2-grp"><div class="st2-lbl"><b>أسفل الوثائق والدفع</b><span>النص يُطبع أسفل كل بون وفاتورة. المهلة تحدّد تاريخ استحقاق الفاتورة.</span></div>
             <div class="st2-fields"><label class="cl-fgroup"><span>نص أسفل الوثائق</span><input class="input" v-model="docs.footer"></label>
@@ -9986,10 +10002,10 @@ const StockPage = {
       <div v-for="(l, k) in bill.lines" :key="k" class="field sp-mat"><span class="label">المادة {{ bill.lines.length > 1 ? k + 1 : '' }} *</span>
         <MatLine :line="l" :mats="billMats" :supplier="bill.supplier" :require-price-entry="true" :removable="matCanRemove(bill.lines, l)" :reload="loadBillMats" @remove="matRemoveLine(bill.lines, k)" /></div>
       <div class="field"><span class="label"></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="bill.lines.push(matNewLine())">+ إضافة بند</button><button type="button" class="cl-link" @click="bill.lines.push(matNewLine({ create: { name: '', way: 'count', unit: 'قطعة', width: '', length: '', busy: false } }))">+ تعريف مادة جديدة</button></div></div>
-      <div class="field"><span class="label">TVA على الفاتورة *</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="bill.tva === t" @click="bill.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
+      <div class="field"><span class="label">TVA كما تظهر في فاتورة المورد *</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="bill.tva === t" @click="bill.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
       <div class="field pay-account"><span class="label" id="bill-summary">ملخّص الفاتورة</span>
         <dl class="pay-summary" aria-labelledby="bill-summary">
-          <template v-if="+bill.tva"><div><dt>خارج الرسم</dt><dd>{{ money(billNet) }}</dd></div><div><dt>TVA {{ bill.tva }}% (قابلة للخصم)</dt><dd>{{ money(billTax) }}</dd></div></template>
+          <template v-if="+bill.tva"><div><dt>خارج الرسم</dt><dd>{{ money(billNet) }}</dd></div><div><dt>TVA {{ bill.tva }}%</dt><dd>{{ money(billTax) }}</dd></div></template>
           <div class="pay-result"><dt>{{ +bill.tva ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd>{{ money(billTotal) }}</dd></div>
         </dl>
       </div>
@@ -10774,5 +10790,42 @@ if (forgetMe && !document.cookie.split("; ").includes("atelier_live=1")) {
   await fetch("/api/method/logout", { method: "POST", headers: { "X-Frappe-CSRF-Token": window.csrf_token } }).catch(() => {});
   location.href = "/atelier-login";
 } else {
-  createApp(App).mount("#app");
+  createApp(App).component("PartyPhoto",{
+    props:["form"],
+    data:()=>({img:null,size:1,x:0,y:0,issue:"",loading:false}),
+    methods:{
+      async load(file){
+        if(!file||this.loading)return;
+        this.loading=true;this.issue="";
+        try{
+          if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>12000000)throw Error();
+          const img=await createImageBitmap(file);
+          this.img?.close();this.img=img;this.size=1;this.x=this.y=0;this.draw();
+        }catch{this.issue="اختر صورة JPG أو PNG أو WebP حتى 12 ميغابايت."}
+        finally{this.loading=false}
+      },
+      draw(){
+        const c=document.createElement("canvas");c.width=c.height=448;
+        const a=this.img,k=448*this.size/Math.max(a.width,a.height);
+        c.getContext("2d").drawImage(a,(448-a.width*k)/2+this.x,(448-a.height*k)/2+this.y,a.width*k,a.height*k);
+        this.form.picture=c.toDataURL().split(",")[1];
+      }
+    },
+    beforeUnmount(){this.img?.close()},
+    template:`<div class="ns-picture" tabindex="0" @paste="load($event.clipboardData.files[0])" @dragover.prevent @drop.prevent="load($event.dataTransfer.files[0])">
+      <input hidden ref="picker" type="file" accept="image/png,image/jpeg,image/webp" @change="load($event.target.files[0]);$event.target.value=''">
+      <input hidden ref="cam" type="file" accept="image/*" capture="environment" @change="load($event.target.files[0])">
+      <button type="button" class="ns-face" @click="$refs.picker.click()" aria-label="اختيار صورة"><img v-if="form.picture || (form.picture===undefined && form.image)" :src="form.picture?'data:image/png;base64,'+form.picture:form.image" alt=""> <span v-else>＋</span></button>
+      <div><b>صورة أو شعار اختياري</b><div>اسحب الصورة هنا أو الصقها</div>
+      <button class="cl-link" type="button" @click="$refs.picker.click()">اختيار صورة</button>
+      <button class="cl-link" type="button" @click="$refs.cam.click()">الكاميرا</button>
+      <button v-if="form.picture || (form.image && form.picture===undefined)" class="cl-link" type="button" @click="form.picture=null;img?.close();img=null">إزالة</button>
+      <button type="button" class="cl-link" v-if="form.picture || (form.image && form.picture===undefined)" @click="$refs.zoom.showModal()">تكبير</button>
+      <dialog ref="zoom" class="ns-zoom"><img v-if="form.picture || form.image" :src="form.picture?'data:image/png;base64,'+form.picture:form.image" alt="معاينة الصورة"><button type="button" class="cl-btn" @click="$refs.zoom.close()">إغلاق</button></dialog>
+      <span role="alert">{{issue}}</span></div>
+      <div v-if="img"><label>الحجم<input type="range" min="0.5" max="3" step=".05" v-model.number="size" @input="draw"></label>
+      <label>أفقي<input type="range" min="-200" max="200" v-model.number="x" @input="draw"></label>
+      <label>عمودي<input type="range" min="-200" max="200" v-model.number="y" @input="draw"></label></div>
+    </div>`
+  }).mount("#app");
 }
