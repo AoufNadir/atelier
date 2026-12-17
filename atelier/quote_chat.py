@@ -16,13 +16,14 @@ def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 	patterns=plan["patterns"]
 	changes=sum(a["blocks"]!=b["blocks"] or a["pitch"]!=b["pitch"] for a,b in zip(patterns,patterns[1:]))+int(plan["slots"]>qty and plan["groups"]>1)
 	cut_hours = (plan["cut_m"]*10+qty+120*plan["groups"]*plan.get("lanes",1)+300*changes)/3600 if cut else D(0)
-	stock = plan["area"]*(material+ink)
+	ink_cost = plan.get("ink_area",plan["area"])*ink
+	stock = plan["area"]*material+ink_cost
 	labour = hourly*(print_hours+cut_hours+D("0.5"))
 	machines = print_hours*500+cut_hours*350
 	operating = stock*D(str(20 if overhead is None else overhead))/100
 	base = stock+labour+machines+operating
 	total = (base*D("1.15")).quantize(D(".01"),rounding=ROUND_CEILING)
-	return total,dict(material=plan["area"]*material,ink=plan["area"]*ink,labour=labour,
+	return total,dict(material=plan["area"]*material,ink=ink_cost,labour=labour,
 		printing=print_hours*500,cutting=cut_hours*350,operating=operating,reserve=total-base,
 		overhead=20 if overhead is None else overhead,default_overhead=overhead is None,
 		changes=changes if cut else 0,print_hours=print_hours,cut_hours=cut_hours,speed=speed,ink_ml=plan["area"]*D("6.6"),ink_rate=ink/D("6.6"))
@@ -163,15 +164,15 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 		if not m.get("rate") or m["rate"]<=0:
 			row["reason"]="سعر الخامة غير متاح"
 			continue
-		total,parts=workshop_cost(plan,qty,speed,cut,D(str(m["rate"])),ink,overhead)
-		parts.update(ink_ml=area*density,ink_rate=ink/density,density=density)
+		net=D(str(width))*D(str(height))*qty/1000000
+		total,parts=workshop_cost(dict(plan,ink_area=net),qty,speed,cut,D(str(m["rate"])),ink,overhead)
+		parts.update(ink_ml=net*density,ink_rate=ink/density,density=density)
 		total+=extra or 0
 		sale=unit_price(total,margin,qty)*qty
-		net=D(str(width))*D(str(height))*qty/1000000
 		plan.update(net=net,unused=area-net,utilization=net/area*100,cut_m=plan["cut_m"] if cut else 0)
 		row["comparisons"]=[]
 		for mode,variant in choices:
-			cost,times=workshop_cost(variant,qty,speed,cut,D(str(m["rate"])),ink,overhead)
+			cost,times=workshop_cost(dict(variant,ink_area=net),qty,speed,cut,D(str(m["rate"])),ink,overhead)
 			cost+=extra or 0
 			price=unit_price(cost,margin,qty)*qty
 			row["comparisons"].append(dict(mode=mode,area=float(variant["area"]),unused=float(variant["area"]-net),

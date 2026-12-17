@@ -253,6 +253,9 @@ def quick_order(data):
 	_apply_customer_note(so)
 	from atelier.materials import snapshot_materials
 	snapshot_materials(so)
+	if any(r.get("rollQuote") for r in d.get("lines") or []):
+		from atelier.pricing_followup import freeze_roll_costs
+		freeze_roll_costs(so, d["lines"])
 	column = d.get("column")
 	if column:
 		cfg = get_config()

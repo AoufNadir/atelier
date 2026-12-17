@@ -2107,8 +2107,19 @@ const BoardPanel = {
         else { toast("حُذف عرض السعر"); emit("close"); }
       } catch (e) { error.value = e.message; } finally { saving.value = false; }
     };
+    const pricedRoll=l=>validMontage(l)&&pieceRoll(l)&&l.montage.kind==='roll'&&l.montage.execution?.mode==='inside';
+    const rollCost=l=>quoteCost.value?.rolls?.[filled.value.indexOf(l)];
+    const rollSum=computed(()=>Object.values(quoteCost.value?.rolls||{}).reduce((a,r)=>a+r.cost,0));
+    const rollCard=l=>{
+      const r=rollCost(l); if(!r)return [];
+      const sale=lineTotal(l), cost=filled.value.length===1?estimate.value:r.cost;
+      if(cost==null)return [];
+      const unit=priceFor(cost,margin.value,+l.qty),gain=sale==null?null:cents(sale-cost);
+      return [{...r,cost,unit,sale,gain,even:priceFor(cost,0,+l.qty),
+        pct:sale>0?+(100*gain/sale).toFixed(2):null,goal:unit?cents(unit*l.qty):null}];
+    };
     const costKey = computed(() => JSON.stringify({ customer_type: customerType.value || null,
-      lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); return spec; }) }));
+      lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); if(pricedRoll(l))spec.rollQuote={cut:l.includeCut??!!spec.montage.block_count,speed:l.rollSpeed||14}; return spec; }) }));
     let costTimer, costRequest = 0;
     watch(costKey, () => {
       clearTimeout(costTimer);
@@ -2150,12 +2161,12 @@ const BoardPanel = {
     };
     const operating = computed(() => direct.value != null && quoteCost.value?.overhead != null
       ? cents(direct.value * quoteCost.value.overhead / 100) : null);
-    const estimate = computed(() => direct.value == null ? null : cents(direct.value + (operating.value || 0)));
+    const estimate = computed(() => direct.value == null ? null : cents(direct.value + (operating.value || 0)+rollSum.value));
     const hasOffset = computed(() => filled.value.some(l =>
       l.montage?.kind === "offset" && l.montage.execution?.mode === "inside"));
     const setupMissing = computed(() => effectiveExtra.value == null && hasOffset.value);
-    const recommended = computed(() => setupMissing.value ? null : sellingPrice(estimate.value));
-    const profit = computed(() => !unpriced.value && filled.value.length && estimate.value !== null ? cents(priced.value - estimate.value) : null);
+    const recommended = computed(() => setupMissing.value || quoteCost.value?.ink_pending ? null : filled.value.length===1 && rollSum.value ? (cents(priceFor(estimate.value,margin.value,+filled.value[0].qty)*filled.value[0].qty)||null) : sellingPrice(estimate.value));
+    const profit = computed(() => !quoteCost.value?.ink_pending && !unpriced.value && filled.value.length && estimate.value !== null ? cents(priced.value - estimate.value) : null);
     const unitSuggestion = computed(() => {
       if (!quoteCost.value || quoteCost.value.ink_pending || operating.value === null ||
           !recommended.value || filled.value.length !== 1 || costBusy.value) return null;
@@ -2198,7 +2209,7 @@ const BoardPanel = {
       try {
         const res = await call("quick_order", { data: JSON.stringify({
           customer: f.customer?.name || null, subject: f.subject.trim(), new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, type: f.type },
-          lines: filled.value.map(lineData),proofs:approvedProofs(),
+          lines: filled.value.map(l=>({...lineData(l),...(rollCost(l)?{rollQuote:{cut:l.includeCut??!!l.montage.input.block_count,speed:l.rollSpeed||14}}:{})})),proofs:approvedProofs(),
           from_archive: f.from_archive || null, status: f.status, labels: f.labels, checklist: (f.checklist || []).map((c) => c.text), description: f.description || "", advance, mode: advance > 0 ? f.mode : null, delivery_date: f.due, assignee: f.assignee, tags: f.tags, column: f.column,
         }) }, true);
         let coverUrl = "";
@@ -2498,7 +2509,7 @@ const BoardPanel = {
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
-      canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
+      pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
@@ -2633,7 +2644,39 @@ const BoardPanel = {
                   </div>
                   <div v-if="state.boot.can.montage && (l.montage || !l.material || matKind(l) === 'roll' || paper(materialOf(l)))" class="montage-line-tools">
                     <button type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="15"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج الذكي' }}</button>
-                    <div v-if="validMontage(l)" class="approved-feed">
+                    <div v-if="pricedRoll(l)" class="approved-feed roll-study">
+                      <strong>{{ l.montage.item_name || l.montage.stock?.[0]?.item_name }}</strong>
+                      <div class="roll-numbers">
+                        <span>عرض اللفّة<b>{{ l.montage.input.sheet_width/1000 }} م</b></span>
+                        <span>طول السحب<b>{{ l.montage.length_mm/1000 }} م</b></span>
+                        <span>استهلاك الخامة<b>{{ +Number(l.montage.consumed_m2).toFixed(4) }} م²</b></span>
+                      </div>
+                      <small>للعميل {{ num(+l.qty) }} · الإنتاج {{ num(producedPieces(l.montage)) }} <template v-if="producedPieces(l.montage)>l.qty">· زيادة {{ num(producedPieces(l.montage)-l.qty) }}</template></small>
+                      <template v-if="canQuoteCost && !editing && canChangeOffer">
+                        <label><input type="checkbox" :checked="l.includeCut??!!l.montage.input.block_count" @change="l.includeCut=$event.target.checked"> احتساب القص</label>
+                        <small v-if="costBusy">جارٍ حساب التكلفة…</small>
+                        <small v-if="costError" role="alert">{{ costError }}</small>
+                        <section v-for="r in rollCard(l)">
+                          <div class="roll-numbers">
+                            <span>التكلفة المقدّرة<b>{{ money(r.cost) }}</b>{{ num(r.cost/l.qty) }} دج للقطعة</span>
+                            <span>سعرك للعميل<b>{{ r.sale==null?'—':money(r.sale) }}</b>{{ l.rate || '—' }} دج للقطعة</span>
+                            <span>اقتراح نسق<b>{{ r.goal==null?'—':money(r.goal) }}</b>{{ r.unit??'—' }} دج للقطعة</span>
+                          </div>
+                          <div v-if="r.gain!=null" class="roll-profit" :class="{loss:r.gain<0,low:r.gain>=0&&r.sale<r.goal}">
+                            {{ r.gain<0?'خسارة متوقعة':'ربح متوقع' }} {{ money(Math.abs(r.gain)) }} <template v-if="r.pct!=null"> · {{ r.pct }}٪</template>
+                            <template v-if="r.sale<r.goal"> · أقل من المقترح بـ {{ money(r.goal-r.sale) }}</template>
+                          </div>
+                          <small v-if="filled.length>1">قبل المصاريف المشتركة للطلب</small>
+                          <details><summary>تفاصيل التكلفة · التعادل {{ r.even }} دج للقطعة</summary>
+                            <div v-for="(title,k) in {material:'الخامة',ink:'الحبر',printing:'الطباعة',cutting:'القص',labour:'العمل والتجهيز',operating:'المصاريف',reserve:'الاحتياطي'}" class="r3-sl"><span>{{ title }}</span><b>{{ money(r.parts[k]) }}</b></div>
+                            <small>مساحة التصاميم {{ num(r.parts.printed) }} م² · حبر تقديري {{ num(r.parts.ink_ml) }} مل · محيط قص تقديري {{ num(r.parts.cut_m) }} م</small>
+                            <small v-if="r.cost!==rollSum && filled.length===1">إضافات الطلب مع التشغيل {{ money(r.cost-rollSum) }}</small>
+                            <label>سرعة الطباعة م²/س <select @change="l.rollSpeed=+$event.target.value" :value="l.rollSpeed||14"><option v-for="v in [10,14,20]" :value="v">{{v}}</option></select></label>
+                          </details>
+                        </section>
+                      </template>
+                    </div>
+                    <div v-else-if="validMontage(l)" class="approved-feed">
                       <b v-if="l.montage.kind === 'roll' && l.montage.length_mm && l.montage.input.sheet_width">سحب <bdi dir="ltr">{{ num(l.montage.input.sheet_width / 10) }} × {{ num(l.montage.length_mm / 10) }} cm</bdi> · {{ +(Number(l.montage.consumed_m2 ?? l.montage.stock?.[0]?.need ?? 0)).toFixed(6) }} م²</b>
                       <span v-else>{{ montageSummary(l.montage) }}</span>
                       <small v-if="pieceRoll(l) && l.montage.stock?.[0]">عند تأكيد الصرف {{ num(l.montage.stock[0].need) }} م²</small>
@@ -2755,8 +2798,9 @@ const BoardPanel = {
               <p v-if="costBusy" role="status">جارٍ حساب التكلفة…</p>
               <div v-if="costError" class="alert error" role="alert">{{ costError }}</div>
               <template v-if="quoteCost">
-                <div v-if="direct !== null" class="r3-sl"><span>التكلفة المباشرة</span><b>{{ money(direct) }}</b></div>
-                <div v-if="operating !== null" class="r3-sl"><span>التشغيل ({{ quoteCost.overhead }}٪)</span><b>{{ money(operating) }}</b></div>
+                <div v-if="rollSum" class="r3-sl"><span>إنتاج الرولو شامل التشغيل</span><b>{{ money(rollSum) }}</b></div>
+                <div v-if="direct !== null && (!rollSum||direct)" class="r3-sl"><span>التكلفة المباشرة</span><b>{{ money(direct) }}</b></div>
+                <div v-if="operating !== null && (!rollSum || operating)" class="r3-sl"><span>التشغيل ({{ quoteCost.overhead }}٪)</span><b>{{ money(operating) }}</b></div>
                 <div v-if="operating !== null" class="r3-sl production-total"><span>تكلفة الإنتاج المقدّرة</span><b>{{ money(estimate) }}</b></div>
                 <div v-if="setupMissing" class="m">أكمل تجهيز الأوفست في إعدادات التسعير، أو أدخل صفرًا إذا كان مشمولًا.</div>
                 <div v-if="quoteCost.ink_pending" class="m">التقدير جزئي حتى تكتمل دورة الحبر.</div>

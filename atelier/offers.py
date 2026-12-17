@@ -279,7 +279,24 @@ def sales_offer_cost(lines, customer_type=None):
 	if not _cost_access():
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	rows = frappe.parse_json(lines) or []
-	store, required, missing, production_costs = _consumption(rows, montage._rolls(api._company()))
+	from atelier.pricing_followup import studio_price, roll_rates
+	rolls, other, context = {}, [], None
+	for index, row in enumerate(rows):
+		raw = row.get("montage")
+		if isinstance(raw, dict) and raw.get("studio") and raw.get("kind") == "roll" and row.get("rollQuote"):
+			plan = studio.plan(raw, api._company())
+			if plan["execution"]["mode"] == "inside":
+				line = frappe._dict(dict(qty=api._amount(row.get("qty")), **simple._measure(row, row["qty"])))
+				line.atelier_material = row.get("material")
+				if not studio.fits_line(plan, line):
+					frappe.throw(_("راجع مقاس البند والكمية قبل التسعير"))
+				context = context or roll_rates()
+				options = row["rollQuote"]
+				rolls[str(index)] = studio_price(plan, dict(company=customer_type=="Company",
+					cut=bool(options.get("cut")),speed=options.get("speed",14)), context)
+				continue
+		other.append(row)
+	store, required, missing, production_costs = _consumption(other, montage._rolls(api._company()))
 	costs = []
 	for code, qty in required.items():
 		item = frappe.db.get_value("Item", code, ["item_name", "stock_uom", "disabled", "last_purchase_rate"], as_dict=True)
@@ -304,7 +321,7 @@ def sales_offer_cost(lines, customer_type=None):
 			profile = materials.offset_profile(api._company(), plan["execution"]["press"])
 			setups.append((profile or {}).get("total"))
 	suggestion = flt(sum(setups), 2) if setups and None not in setups else None
-	return {"setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	return {"rolls": rolls, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])

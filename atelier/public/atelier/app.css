@@ -7829,3 +7829,13 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .od-lines .montage-line-tools:has(.approved-feed){padding:12px;border:1px solid #d2e6e4;border-radius:10px;background:#f2faf8}
 .od-lines .montage-line-tools .approved-feed{display:grid;gap:4px;line-height:1.6}
 .od-lines .montage-line-tools .approved-feed small{font-size:14px;color:#254c59}
+
+.od-lines .montage-line-tools:has(.roll-study){background:white;align-items:start;flex-wrap:wrap;gap:10px}
+.od-lines .montage-line-tools .roll-study{flex:1 1 100%;gap:10px;font-weight:600;color:#1a3751}
+.roll-numbers{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
+.roll-numbers>span{background:#f3f7fa;border-radius:8px;padding:9px 12px;font-size:.9em}
+.roll-numbers b{display:block;font-size:1.17em;color:#102e48;font-variant-numeric:tabular-nums}
+.roll-profit{padding:9px 12px;margin:8px 0;border-radius:7px;color:#075d4a;background:#e6f6f1;font-weight:750}
+.roll-profit.loss{background:#fff0f3;color:#a41a38}
+.roll-profit.low{background:#fff7e5;color:#774900}
+.roll-study summary{cursor:pointer;color:#075a88}

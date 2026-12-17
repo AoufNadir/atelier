@@ -198,7 +198,7 @@ def recommend_studio_media(
 			if rates and any(m["item_code"]==code and m.get("rate") for m in rates["materials"]) and sum(
 				1 for m in rates["materials"] if m["stock_uom"]=="قارورة" and "encre" in m["item_name"].lower() and m.get("rate"))>=4:
 				length = amount(2*(w+h))*layout["produced"]/1000
-				quote = price_roll(code, q, layout["produced"], layout["blocks"], amount(area), length, raw, rates)
+				quote = price_roll(code, q, layout["produced"], layout["blocks"], amount(area), length, raw, rates, amount(w)*amount(h)*layout["produced"]/1000000)
 				entry.update(cost=quote["cost"], sale=quote["sale"])
 		(short if entry["short"] or entry.get("limited") is not None else choices).append(entry)
 	if block_spec:
@@ -270,12 +270,19 @@ def order_costs(so):
 		extras = [r for r in extras if r["scope"] == "other"]
 	costs = []
 	models = ink.rates(so.company)
+	import hashlib
+	from atelier.pricing_followup import frozen_rolls
+	saved = frozen_rolls(so.name)
 	for line in so.items:
 		plan = montage.actual_plan(line) or {}
 		setup = plan.get("execution")
 		if not setup:
 			continue
 		label = frappe.utils.strip_html(line.description or line.item_name)
+		snap = saved.get(line.name)
+		if snap and snap["signature"] == hashlib.sha256(line.atelier_montage.encode()).hexdigest():
+			costs.append({"label": label, "type": _("تكلفة الرولو عند الحفظ شاملة التشغيل"), "amount": snap["result"]["cost"]})
+			continue
 		prices = studio.purchase(plan, so.company)
 		if prices:
 			costs.append({"label": label, "type": _("خامات المونتاج"), "amount": (

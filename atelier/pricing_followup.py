@@ -90,7 +90,7 @@ def cost_links(order, row=None, calc=None, revision=None, previous=None):
 		link=links.get(l.name), stale=l.name in links and links[l.name]["signature"] != fingerprint(l)) for l in doc.items]
 
 
-def studio_price(plan, request):
+def studio_price(plan, request, context=None):
 	"""Price only the geometry just validated by studio.plan on the server."""
 	from atelier.simple import _cost_manager
 	from atelier.pricing_math import amount
@@ -105,7 +105,8 @@ def studio_price(plan, request):
 	area = amount(plan["consumed_m2"])
 	length = sum(2*(amount(p[3])+amount(p[4])) for p in raw["pieces"])*raw["runs"]/1000
 	blocks = max(1,raw.get("block_count") or 0)*raw["runs"]
-	return price_roll(raw["item_code"], plan["qty"], produced, blocks, area, length, request, roll_rates())
+	from atelier.ink import printed_area
+	return price_roll(raw["item_code"], plan["qty"], produced, blocks, area, length, request, context or roll_rates(), printed_area(plan))
 
 
 def roll_rates():
@@ -116,7 +117,7 @@ def roll_rates():
 	return dict(materials=calc_data()["materials"], rates=ink_profile()["rates"], margins=margins(), overhead=overhead())
 
 
-def price_roll(code, qty, produced, blocks, area, length, request, context):
+def price_roll(code, qty, produced, blocks, area, length, request, context, printed=None):
 	from atelier.pricing_math import amount, cash, unit_price
 	from atelier.quote_chat import workshop_cost
 
@@ -131,11 +132,39 @@ def price_roll(code, qty, produced, blocks, area, length, request, context):
 		frappe.throw("أكمل سعر الخامة والأحبار قبل الاعتماد")
 	density = amount(context["rates"].get(str(speed),6.6))
 	per_ml = sum(inks)/len(inks)/1000
-	job = dict(area=area,cut_m=length,groups=blocks,slots=produced,patterns=[])
+	printed = area if printed is None else amount(printed)
+	job = dict(area=area,ink_area=printed,cut_m=length,groups=blocks,slots=produced,patterns=[])
 	cost, parts = workshop_cost(job,produced,speed,bool(request.get("cut")),amount(stock["rate"]),per_ml*density,context["overhead"])
-	parts.update(ink_ml=area*density,ink_rate=per_ml,density=density)
+	parts.update(printed=printed,cut_m=length if request.get("cut") else 0,ink_ml=printed*density,ink_rate=per_ml,density=density)
 	cost = cash(cost+extra)
 	target = context["margins"]["Company" if request.get("company") else "Individual"]
 	unit = unit_price(cost,target,qty)
 	return dict(cost=float(cost), sale=float(unit*qty), unit=float(unit), margin=target,
 		produced=produced, blocks=blocks, extra=float(extra), parts={k:float(v) for k,v in parts.items()})
+
+
+def freeze_roll_costs(order, rows):
+	from atelier.calculator import _store_archive
+	from atelier.montage import actual_plan
+	from atelier.simple import _cost_manager
+
+	_cost_manager()
+	doc = frappe.get_doc("Sales Order", order)
+	context = roll_rates()
+	saved = []
+	for line, row in zip(doc.items, rows):
+		options = row.get("rollQuote")
+		if not options:
+			continue
+		plan = actual_plan(line)
+		if not plan or not plan["input"].get("studio"):
+			frappe.throw("راجع المونتاج قبل الحفظ")
+		result = studio_price(plan, dict(cut=bool(options.get("cut")), speed=options.get("speed",14)), context)
+		saved.append(dict(row=line.name, signature=hashlib.sha256(line.atelier_montage.encode()).hexdigest(), result=result))
+	if saved:
+		_store_archive(_key("rollquote",order), saved)
+
+
+def frozen_rolls(order):
+	from atelier.calculator import _archive_rows
+	return {r["row"]:r for r in _archive_rows(_key("rollquote",order))}
