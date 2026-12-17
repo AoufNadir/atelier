@@ -3247,8 +3247,112 @@ const MorningPanel = {
     </template>
   </section>`,
 };
+const FollowClients = {
+  setup(){
+    const dialog=ref(null), rows=ref([]), selected=ref([]), key=ref(""), paused=ref(false), lang=ref("ar"), busy=ref(false), error=ref(""), message=ref("");
+    const labels={ready:"جاهز للاستلام",approval:"موافقة التصميم",waiting:"بانتظار الرد",files:"صور أو ملفات ناقصة"};
+    const groups=computed(()=>{
+      const by=new Map();
+      for(const r of rows.value.filter(r=>!!r.paused===paused.value)){
+        if(!by.has(r.customer)) by.set(r.customer,[]);
+        by.get(r.customer).push(r);
+      }
+      return [...by.values()];
+    });
+    const group=computed(()=>groups.value.find(g=>g[0].customer===key.value)||[]);
+    const picked=computed(()=>group.value.filter(r=>selected.value.includes(r.name)));
+    const choose=g=>{key.value=g?.[0]?.customer||"";selected.value=(g||[]).map(r=>r.name)};
+    const phone=computed(()=>{
+      const value=group.value[0]?.phone||"";
+      return /^[+]?[0-9 ()-]+$/.test(value) && phoneDigits(value).length>=9 ? waLink(value) : null;
+    });
+    const compose=()=>{
+      const [hello,ready,approval,waiting,end]={
+        ar:["السلام عليكم،","أعمالكم جاهزة للاستلام","ننتظر موافقتكم على التصميم أو ملاحظاتكم","ننتظر ردكم لمواصلة العمل","شكرًا لثقتكم."],
+        fr:["Bonjour,","Travaux prêts à retirer","Merci de valider la maquette ou de nous communiquer vos remarques","Nous attendons votre retour pour continuer","Merci de votre confiance."],
+        dz:["السلام عليكم،","الخدمة واجدة، تقدروا تجو تديّوها","راني نستنى موافقتكم على التصميم أو ملاحظاتكم","نستناو ردّكم باش نكمّلوا الخدمة","يعطيكم الصحة."]
+      }[lang.value];
+      const parts=[hello];
+      for(const [type,label] of Object.entries({ready,approval,waiting,files:lang.value==="fr"?"Merci de nous transmettre les fichiers manquants":"ننتظر الصور أو الملفات لإتمام العمل"})){
+        const matches=picked.value.filter(r=>r.reason===type);
+        if(matches.length) parts.push(label+"\n"+matches.map(r=>"• "+r.name).join("\n"));
+      }
+      message.value=picked.value.length?parts.concat(end).join("\n\n"):"";
+    };
+    watch([picked,lang,()=>picked.value.map(r=>r.reason)],compose);
+    async function refresh(action){
+      if(busy.value) return;
+      busy.value=true;error.value="";
+      try{
+        const data=await call("client_followups",action?{action,customer:key.value,names:JSON.stringify(selected.value)}:{},true);
+        rows.value=data;choose(group.value.length?group.value:groups.value[0]);
+        if(action) toast("حُفظت المتابعة");
+      }catch(e){error.value=e.message}finally{busy.value=false}
+    }
+    const alerts=ref(localStorage.getItem("nasaq.follow.alert")==="yes");
+    const notify=async()=>{
+      if(localStorage.getItem("nasaq.follow.alert")==="yes"){
+        localStorage.removeItem("nasaq.follow.alert");alerts.value=false;toast("أُوقف التنبيه");return;
+      }
+      if(!("Notification" in window)) return toast("المتصفح لا يدعم التنبيهات","warn");
+      const permission=await Notification.requestPermission();
+      if(permission!=="granted") return toast("التنبيهات غير مفعّلة","warn");
+      localStorage.setItem("nasaq.follow.alert","yes");
+      alerts.value=true;remind(true);
+    };
+    function remind(force=false){
+      try {
+        const total=rows.value.filter(r=>!r.paused).length;
+        const day=new Date().toLocaleDateString();
+        if(total && localStorage.getItem("nasaq.follow.alert")==="yes" && Notification.permission==="granted" &&
+          (force || localStorage.getItem("nasaq.follow.day")!==day)){
+          new Notification("نسق · متابعة العملاء",{body:total+" أعمال تحتاج إلى متابعة",tag:"nasaq-follow"});
+          localStorage.setItem("nasaq.follow.day",day);
+        }
+      }catch{if(force) toast("تعذر عرض التنبيه","warn")}
+    }
+    onMounted(async()=>{await refresh();remind()});
+    const show=()=>{dialog.value.showModal();paused.value=false;if(!busy.value){rows.value=[];refresh()}};
+    const copy=async()=>{try{await navigator.clipboard.writeText(message.value);toast("نُسخت الرسالة")}catch{error.value="حدّد النص وانسخه يدويًا"}};
+    const link=computed(()=>phone.value&&message.value.trim()?phone.value+"?text="+encodeURIComponent(message.value):"");
+    return {dialog,notify,alerts,count:computed(()=>rows.value.filter(r=>!r.paused).length),show,groups,group,key,choose,picked,labels,paused,selected,busy,error,lang,message,copy,link,refresh};
+  },
+  template:`
+  <button class="cl-btn" @click="show">متابعة العملاء <b v-if="count">{{count}}</b></button>
+  <Teleport to="body"><dialog ref="dialog" dir="rtl" class="follow-dialog" aria-label="متابعة العملاء">
+    <header><strong>متابعة العملاء</strong><button class="cl-btn" @click="notify">{{alerts?'إيقاف التنبيه اليومي':'تنبيه يومي عند فتح الطلبات'}}</button><button class="cl-btn" @click="dialog.close()">إغلاق</button></header>
+    <p role="alert" v-if="error">{{error}}</p>
+    <p v-if="busy" role="status">جارٍ تحديث المتابعة…</p>
+    <div class="follow-body" v-else>
+      <section><label><input type="checkbox" v-model="paused" @change="choose(groups[0])"> عرض المؤجل والموقوف فقط</label>
+        <p v-if="!groups.length">لا توجد أعمال في هذه القائمة.</p>
+        <button v-for="g in groups" :key="g[0].customer" :aria-pressed="key===g[0].customer" @click="choose(g)"><bdi>{{g[0].client}}</bdi> · {{g.length}}</button>
+      </section>
+      <section v-if="group.length"><b>{{group[0].client}} · <bdi>{{group[0].phone||'دون هاتف'}}</bdi></b>
+        <article v-for="r in group" :key="r.name">
+          <label><input type="checkbox" v-model="selected" :value="r.name"> <bdi>{{r.title}}</bdi> <span v-if="r.reason==='ready'">· جاهز للاستلام</span></label>
+          <select v-if="r.reason!=='ready' && !paused" class="input" aria-label="سبب التذكير" v-model="r.reason"><option value="waiting">رد العميل</option><option value="approval">موافقة التصميم</option><option value="files">ملفات ناقصة</option></select>
+          <small><bdi>{{r.name}}</bdi> {{paused ? (r.until?'حتى '+r.until:'موقوف') : ''}}</small>
+          <details v-if="r.history.length"><summary>آخر متابعة · {{r.history[0].label}} {{r.history[0].date}}</summary>
+            <div v-for="h in r.history">{{h.date}} · {{h.label}}</div></details>
+        </article>
+        <button v-if="paused" class="cl-btn" :disabled="!picked.length" @click="refresh('resume')">استئناف المتابعة</button>
+        <template v-else-if="picked.length">
+          <label>لغة الرسالة <select class="input" v-model="lang"><option value="ar">العربية</option><option value="fr">Français</option><option value="dz">الدارجة</option></select></label>
+          <textarea class="input" aria-label="نص الرسالة" dir="auto" v-model="message"></textarea>
+          <small>تظهر أرقام الطلبات فقط لحماية الأسعار. راجع النص والرقم قبل الإرسال.</small>
+          <footer><a v-if="link" class="cl-btn primary" :href="link" target="_blank" rel="noopener noreferrer">فتح واتساب</a>
+          <button class="cl-btn" @click="copy">نسخ</button></footer>
+          <p>سجّل النتيجة بعد التواصل. يعود التذكير بعد 3 أيام.</p>
+          <footer><button class="cl-btn" @click="refresh('sent')">أرسلت الرسالة</button><button class="cl-btn" @click="refresh('called')">اتصلت</button>
+          <button class="cl-btn" @click="refresh('later')">غدًا</button><button class="cl-btn" @click="refresh('stop')">إيقاف</button></footer>
+        </template>
+      </section>
+    </div>
+  </dialog></Teleport>`
+};
 const Board = {
-  props: ["startNew", "openCard"], components: { Icon, BoardCard, BoardPanel, Avatar, TransitionGroup, StatusMenu, SizeControl, MorningPanel },
+  props: ["startNew", "openCard"], components: { FollowClients, Icon, BoardCard, BoardPanel, Avatar, TransitionGroup, StatusMenu, SizeControl, MorningPanel },
   setup(props) {
     const { s, load } = useLoad(() => call("board2"));
     const productionGuide = productionGuideId();
@@ -3635,6 +3739,7 @@ const Board = {
       <span class="spacer"></span>
       <button class="cl-btn primary" v-if="state.boot.can.finance && state.boot.role==='manager'" @click="go('/calc?chat=1')">دردشة الدوفي</button>
       <button v-if="state.boot.can.order && s.data && !s.data.worker" type="button" class="cl-btn" @click="state.sheet = {type: 'offers'}"><Icon name="file" :size="16"/>عروض الأسعار</button>
+      <FollowClients v-if="s.data?.manager && state.boot.role==='manager'"/>
       <div class="tb-bell-host"><button type="button" class="cl-btn icon cb-bell" :aria-label="'التنبيهات' + (notes.unread ? ' — ' + notes.unread + ' جديدة' : '')" :aria-expanded="bell" aria-controls="board-alerts" @click.stop="fopen = false; more = false; toggleBell()"><Icon name="bell" :size="18"/><span v-if="notes.unread" class="cb-dot"></span></button>
         <section v-if="bell" id="board-alerts" class="tm-pop tb-bell-pop dialog-surface" aria-labelledby="board-alerts-title" @keydown.esc.stop="bell = false" @click.stop>
           <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="bell" :size="19"/></span><h2 id="board-alerts-title">التنبيهات</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق التنبيهات" @click="bell = false"><Icon name="x" :size="17"/></button></header>

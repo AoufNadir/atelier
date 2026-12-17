@@ -558,6 +558,62 @@ def _log(name, text):
 		"content": text}).insert(ignore_permissions=True)
 
 
+def _follow_reason(card, cfg):
+	if card["per_delivered"] >= 100 or card["column"] == _deliver_col(cfg):
+		return None
+	if card["column"] == "c-ready":
+		return "ready"
+	if card["column"] == "c-approve" or "l-approve" in card["labels"]:
+		return "approval"
+	if "l-valid" in card["status"] or "l-valid" in card["labels"]:
+		return "waiting"
+
+
+@frappe.whitelist(methods=["POST"])
+def client_followups(names=None, action=None, customer=None):
+	"""Board-scoped, manual handoff only. Never contact a customer on the server."""
+	if app_role() != "manager":
+		frappe.throw(_("المتابعة للمدير فقط"), frappe.PermissionError)
+	board_data = board2()
+	cards = {c["name"]: c for c in board_data["cards"] if c.get("customer")
+		and _follow_reason(c, board_data["config"])}
+	labels = {"sent": "تم الإرسال", "called": "اتصال", "later": "تأجيل", "stop": "إيقاف", "resume": "استئناف"}
+	if action:
+		selected = frappe.parse_json(names)
+		if action not in labels or not isinstance(selected, list) or not 1 <= len(selected) <= 50:
+			frappe.throw(_("راجع اختيار المتابعة"))
+		for name in sorted(set(selected)):
+			if name not in cards or cards[name]["customer"] != customer:
+				frappe.throw(_("تغيّر الطلب، حدّث المتابعة"))
+			frappe.get_doc("Sales Order", name).check_permission("write")
+			_log(name, "متابعة · " + labels[action] + " · " + _follow_reason(cards[name], board_data["config"]))
+	history = {}
+	for e in frappe.get_all("Comment", filters={"reference_doctype":"Sales Order", "reference_name":["in",list(cards) or [""]],
+			"comment_type":"Info", "content":["like","متابعة · %"]},
+			fields=["reference_name","content","creation"], order_by="creation desc"):
+		name = e.reference_name
+		if name not in cards:
+			continue
+		parts = e.content.split(" · ")
+		if len(parts) == 3 and parts[2] == _follow_reason(cards[name], board_data["config"]):
+			history.setdefault(name, []).append({"label":parts[1],"date":str(e.creation)[:10]})
+	clients = {r.name:r for r in frappe.get_list("Customer", filters={"name":["in",list({c["customer"] for c in cards.values()}) or [""]]},
+		fields=["name","mobile_no","customer_name"], limit_page_length=500)}
+	out = []
+	for name, card in cards.items():
+		client = clients.get(card["customer"])
+		if not client:
+			continue
+		log = history.get(name, [])
+		last = log[0] if log else {}
+		delay = {"تم الإرسال":3,"اتصال":3,"تأجيل":1}.get(last.get("label"),0)
+		until = str(add_days(last["date"],delay)) if delay else ""
+		out.append(dict(name=name, title=card["title"], customer=client.name, client=client.customer_name,
+			phone=client.mobile_no, reason=_follow_reason(card, board_data["config"]), history=log[:5],
+			until=until, paused=last.get("label")=="إيقاف" or until > nowdate()))
+	return out
+
+
 @frappe.whitelist()
 def board2():
 	cfg = get_config()
