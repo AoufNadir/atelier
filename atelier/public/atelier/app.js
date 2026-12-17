@@ -1640,11 +1640,17 @@ const lineSpec = (l) => { // a small proportional drawing of the piece
 const newLine = () => ({ text: "", item_code: null, unit: (state.boot.units || [])[0]?.name || "قطعة", width: "", height: "", length: "", qty: 1, rate: "", auto: false, category: "", focus: false, material: "", per: 1, matOpen: false });
 // stock materials for the optional «المادة» under a line, loaded once per page
 const montageMm = (v, scale) => Math.round(+v * scale * 1000) / 1000;
+const rollCapacity = plan => {
+  const raw=plan?.input;
+  return raw?.studio && plan.kind==="roll" && raw.pieces?.length && raw.designs?.length &&
+    raw.designs.every(d=>+d[0]===+plan.width_mm && +d[1]===+plan.height_mm)
+      ? raw.pieces.length*(raw.runs||1) : +plan.qty;
+};
 const montageMatches = (plan, l, scale) => {
   if (!plan?.input) return false;
   const shape = plan.input.studio ? plan : plan.input;
   return (plan.kind === "roll" && scale === 1 && plan.input.studio
-    ? shape.qty >= +l.qty && +l.qty === +(l.approvedPieces ?? shape.qty) : shape.qty === +l.qty) && (plan.input.studio && plan.kind !== "roll"
+    ? Number.isInteger(+l.qty) && +l.qty>0 && +l.qty<=rollCapacity(plan) : shape.qty === +l.qty) && (plan.input.studio && plan.kind !== "roll"
     ? !scale : !!scale && shape.width_mm === montageMm(l.width, scale) && shape.height_mm === montageMm(l.height, scale));
 };
 const montageSummary = (p) => {
@@ -1932,7 +1938,7 @@ const BoardPanel = {
             l.height = (plan.height_mm ?? plan.input.height_mm) / scale;
           }
           if (!pieceRoll(l)) l.qty = plan.qty ?? plan.input.qty;
-          else { l.length = ""; l.production = "roll"; l.approvedPieces = +l.qty; }
+          else { l.length = ""; l.production = "roll"; l.qty = rollCapacity(plan); l.approvedPieces = +l.qty; }
           l.material = plan.input.item_code; l.montage = { ...plan, purchase }; l.matOpen = !!l.material;
           loadMats();
         },
@@ -2123,6 +2129,7 @@ const BoardPanel = {
         else { toast("حُذف عرض السعر"); emit("close"); }
       } catch (e) { error.value = e.message; } finally { saving.value = false; }
     };
+    const priorRoll=l=>l.montage?.input?.studio&&pieceRoll(l)&&l.montage.kind==='roll'&&!validMontage(l);
     const pricedRoll=l=>validMontage(l)&&pieceRoll(l)&&l.montage.kind==='roll'&&l.montage.execution?.mode==='inside';
     const rollCost=l=>quoteCost.value?.rolls?.[filled.value.indexOf(l)];
     const rollSum=computed(()=>Object.values(quoteCost.value?.rolls||{}).reduce((a,r)=>a+r.cost,0));
@@ -2526,7 +2533,7 @@ const BoardPanel = {
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
-      pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
+      priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
@@ -2668,6 +2675,7 @@ const BoardPanel = {
                         <span>طول السحب<b>{{ l.montage.length_mm/1000 }} م</b></span>
                         <span>استهلاك الخامة<b>{{ +Number(l.montage.consumed_m2).toFixed(4) }} م²</b></span>
                       </div>
+                      <small v-if="+l.montage.qty!==rollCapacity(l.montage)">الكمية قبل الاعتماد {{ num(l.montage.qty) }} · يمكنك تعديل كمية البيع.</small>
                       <small>للعميل {{ num(+l.qty) }} · الإنتاج {{ num(producedPieces(l.montage)) }} <template v-if="producedPieces(l.montage)>l.qty">· زيادة {{ num(producedPieces(l.montage)-l.qty) }}</template></small>
                       <template v-if="canQuoteCost && !editing && canChangeOffer">
                         <label><input type="checkbox" :checked="l.includeCut??!!l.montage.input.block_count" @change="l.includeCut=$event.target.checked"> احتساب القص</label>
@@ -2704,11 +2712,17 @@ const BoardPanel = {
                       <small v-if="pieceRoll(l)">للعميل {{ num(+l.qty) }} · الإنتاج {{ num(producedPieces(l.montage)) }} · زيادة {{ num(producedPieces(l.montage)-l.qty) }}</small>
                       <small v-if="l.montage.kind === 'roll'">{{ l.montage.item_name || l.montage.stock?.[0]?.item_name || materialOf(l)?.item_name }}<template v-if="l.montage.execution?.mode === 'outside'"> · عند المورد</template></small>
                     </div>
+                    <div v-else-if="priorRoll(l)" class="approved-feed">
+                      <b>المونتاج السابق · {{ num(rollCapacity(l.montage)) }} قطعة</b>
+                      <small>{{ l.montage.item_name }} · {{ l.montage.length_mm/1000 }} م · {{ l.montage.consumed_m2 }} م²</small>
+                      <strong role="alert" style="color:#954800">{{ +l.qty>rollCapacity(l.montage)?'ينقص '+num(+l.qty-rollCapacity(l.montage))+' قطعة. افتح المونتاج لتحديث الإنتاج قبل الحفظ.':'راجع الكمية والمقاس قبل الحفظ.' }}</strong>
+                      <button type="button" class="cl-btn" @click="l.qty=rollCapacity(l.montage)">استعادة كمية الإنتاج</button>
+                    </div>
                     <span v-else-if="l.montage?.input" class="muted">يحتاج تحديث المونتاج.</span>
                   </div>
                   <small v-if="needsPrintStock(l)" class="muted">إذا كانت الطباعة من مخزون المطبعة، اربط الخامة أو اعتمد المونتاج لحساب الصرف.</small>
                   <button v-if="!validMontage(l) && !l.matOpen && !l.material" type="button" class="cl-link lb-matadd" @click="openMat(l)">اختيار الخامة</button>
-                  <div v-else-if="!validMontage(l)" class="lb-mat">
+                  <div v-else-if="!priorRoll(l) && !validMontage(l)" class="lb-mat">
                     <label class="lb-c"><span>المادة</span><select class="input lb-in" v-model="l.material" @change="l.per=1" @focus="openMat(l)" aria-label="المادة"><option value="">{{ matState.list ? 'بلا مادة' : 'جارٍ التحميل…' }}</option><option v-for="m in matChoices(l)" :key="m.item_code" :value="m.item_code">{{ m.item_name }}</option></select></label>
                     <label v-if="matKind(l) === 'sheet' && paper(materialOf(l)) && !validMontage(l)" class="lb-c lb-per"><span>في كل ورقة</span><input class="input lb-in num" inputmode="numeric" v-model="l.per"></label>
                     <span v-if="matInfo(l) && !validMontage(l)" class="lb-matinfo">عند تأكيد الصرف <b>{{ num(matInfo(l).need) }} {{ matInfo(l).unit }}</b><template v-if="!pieceRoll(l) && matInfo(l).waste"> (مع تالف {{ num(matInfo(l).waste) }}%)</template> · المتوفر {{ num(matInfo(l).has) }}

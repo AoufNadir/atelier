@@ -292,7 +292,7 @@ def sales_offer_cost(lines, customer_type=None):
 					frappe.throw(_("راجع مقاس البند والكمية قبل التسعير"))
 				context = context or roll_rates()
 				options = row["rollQuote"]
-				rolls[str(index)] = studio_price(plan, dict(company=customer_type=="Company",
+				rolls[str(index)] = studio_price(plan, dict(billed=row["qty"],company=customer_type=="Company",
 					cut=bool(options.get("cut")),speed=options.get("speed",14)), context)
 				continue
 		other.append(row)

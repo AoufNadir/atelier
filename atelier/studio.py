@@ -450,7 +450,13 @@ def fits_line(plan, line):
 	if plan["kind"] != "roll":
 		return unit["calc"] == "count" and flt(line.get("qty")) == plan["qty"]
 	if unit["calc"] == "count":
-		return (0 < flt(line.get("qty")) <= plan["qty"]
+		raw = plan.get("input") or {}
+		capacity = plan["qty"]
+		if raw.get("studio") and raw.get("pieces") and raw.get("designs") and all(
+			d[:2] == raw["designs"][0][:2] for d in raw["designs"]
+		):
+			capacity = len(raw["pieces"]) * raw["runs"]
+		return (0 < flt(line.get("qty")) <= capacity
 			and flt(line.get("atelier_width")) == plan["width_mm"]
 			and flt(line.get("atelier_height")) == plan["height_mm"])
 	scale = 10 if unit.get("scale") == "cm" else 1000

@@ -106,7 +106,10 @@ def studio_price(plan, request, context=None):
 	length = sum(2*(amount(p[3])+amount(p[4])) for p in raw["pieces"])*raw["runs"]/1000
 	blocks = max(1,raw.get("block_count") or 0)*raw["runs"]
 	from atelier.ink import printed_area
-	return price_roll(raw["item_code"], plan["qty"], produced, blocks, area, length, request, context or roll_rates(), printed_area(plan))
+	billed = amount(request.get("billed",plan["qty"]))
+	if billed != int(billed) or not 1 <= billed <= produced:
+		frappe.throw("راجع عدد القطع المباعة")
+	return price_roll(raw["item_code"], int(billed), produced, blocks, area, length, request, context or roll_rates(), printed_area(plan))
 
 
 def roll_rates():
@@ -159,7 +162,7 @@ def freeze_roll_costs(order, rows):
 		plan = actual_plan(line)
 		if not plan or not plan["input"].get("studio"):
 			frappe.throw("راجع المونتاج قبل الحفظ")
-		result = studio_price(plan, dict(cut=bool(options.get("cut")), speed=options.get("speed",14)), context)
+		result = studio_price(plan, dict(billed=line.qty, cut=bool(options.get("cut")), speed=options.get("speed",14)), context)
 		saved.append(dict(row=line.name, signature=hashlib.sha256(line.atelier_montage.encode()).hexdigest(), result=result))
 	if saved:
 		_store_archive(_key("rollquote",order), saved)
