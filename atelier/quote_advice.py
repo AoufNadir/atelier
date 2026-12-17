@@ -1,8 +1,9 @@
 """Negotiation and margin checks, applied after parsing and allocating discounts."""
 import re
-from decimal import Decimal as D, ROUND_CEILING, ROUND_HALF_UP
+from decimal import Decimal as D, ROUND_HALF_UP
 
 from atelier.quote_bundle import quote
+from atelier.pricing_math import unit_price, summary
 
 BID = re.compile(r"(?:(?:الزبون|العميل)\s*(?:عرض|عطاني|قال|يدفع|حابها|ميزانيته|طلبها)|ميزاني(?:ته|ة الزبون)|نبيع(?:ها|هم)?|نقدر نبيع(?:ها|هم)?|بيع|سعر البيع|خلي السعر|خلي المجموع|المجموع|offre|budget)\s*(?:بـ?|هو|:)?\s*([\d ]+(?:[.,]\d+)?)\s*(?:دج|da|dzd)?\s*(للقطعة|للحبة|للوحدة)?[؟?!.]*")
 DETAILS = re.compile(r"كيفاش حسبتها|كيف حسبت|التفاصيل|شحال نربح|شحال الربح|كم الربح|كم أربح|واش نربح")
@@ -84,10 +85,8 @@ def recommend(messages, data, config=None):
 		target = D(str(data["margins"]["Company" if row["customer"]=="شركة" else "Individual"]))
 		if not 0 < target <= 90:
 			return dict(answer="حدّد هامش ربح موجبًا في الحاسبة أولاً.")
-		minimum_price = cost/(1-target/100)
-		if row.get("estimated"):
-			minimum_price = (minimum_price/row["qty"]).quantize(D(".01"),rounding=ROUND_CEILING)*row["qty"]
-		floors.append(minimum_price.quantize(D(".01"),rounding=ROUND_CEILING))
+		billable = row["qty"] if row.get("estimated") else 1
+		floors.append(unit_price(cost, target, billable) * billable)
 	floor = sum(floors)
 	base = sum(costs)
 	requested = D(str(result["total"]))
@@ -128,5 +127,7 @@ def recommend(messages, data, config=None):
 		note += f" التكلفة {base:,.2f} دج، والربح المتوقع {total-base:,.2f} دج ({(total-base)*100/total:.1f}٪)."
 	for row,cost in zip(rows,costs):
 		row["costBasis"] = float(cost)
-	result.update(answer=note,blocked=False)
+	result.update(answer=note, blocked=False, economics=summary(base, 1, {}, total))
+	if bid:
+		result["offerCheck"] = summary(base, 1, {}, requested)
 	return result

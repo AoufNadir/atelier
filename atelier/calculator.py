@@ -45,7 +45,7 @@ def _summary(row):
 
 
 def _listed(row):
-	return {**_summary(row), "versions": [_summary(v) for v in row.get("history", [])]}
+	return {**_summary(row), "service": row.get("data",{}).get("item_code"), "qty": row.get("data",{}).get("qty"), "versions": [_summary(v) for v in row.get("history", [])]}
 
 
 def _versioned(row, previous):
@@ -147,12 +147,25 @@ def _clean(data):
 	d = frappe.parse_json(data) or {}
 	from atelier.montage import _options
 
+	if d.get("estimate_qty") and flt(d.get("estimate_qty")) != flt(d.get("qty")):
+		frappe.throw(_("أعد حساب تقدير الكمية الجديدة."))
+	if flt(d.get("qty", 1)) <= 0 or min(flt(d.get("width")), flt(d.get("height"))) < 0:
+		frappe.throw(_("راجع الكمية والمقاس"))
 	lines = []
 	for l in d.get("lines") or []:
 		text = (l.get("description") or "").strip()[:140]
 		if not text:
 			continue
 		rate = l.get("rate")
+		if rate not in ("", None):
+			from atelier.pricing_math import amount
+			try:
+				if amount(rate) < 0:
+					raise ValueError
+			except (ArithmeticError, ValueError):
+				frappe.throw(_("راجع ثمن البند"))
+		if not flt(rate) and l.get("source") in ("stock","recipe") and not (l.get("manual_rate") or l.get("edited")):
+			rate = None
 		line = {"cost_type": l.get("cost_type") or "Autre", "description": text, "item": l.get("item") or None,
 			"qty": flt(l.get("qty")), "rate": None if rate in (None, "") else flt(rate), "source": (l.get("source") or "")[:40]}
 		if line["source"] in ("stock", "recipe"):
@@ -170,11 +183,34 @@ def _clean(data):
 			line.update(montage={"input": plan}, purchase_date=l.get("purchase_date"), uom="م²")
 		lines.append(line)
 	return {
+		"estimate_qty": flt(d.get("estimate_qty")) or None,
 		"item_code": d.get("item_code") or None, "title": (d.get("title") or "").strip()[:140],
-		"qty": flt(d.get("qty")) or 1, "width": flt(d.get("width")), "height": flt(d.get("height")),
+		"qty": flt(d.get("qty", 1)), "width": flt(d.get("width")), "height": flt(d.get("height")),
 		"waste_percent": max(0, min(100, flt(d.get("waste_percent")))), "lines": lines,
 		"margins": {k: max(0, min(90, flt((d.get("margins") or {}).get(k, v)))) for k, v in margins().items()},
 	}
+
+
+@frappe.whitelist(methods=["POST"])
+def pricing_preview(data, bid=None):
+	"""Read only. The caller may inspect a saved version or the calculator draft."""
+	_manager()
+	from atelier.pricing_math import calculation, summary
+	from atelier.simple import material_cost_types
+
+	raw = frappe.parse_json(data)
+	if not isinstance(raw, dict) or not isinstance(raw.get("lines"), list) or len(raw["lines"]) > 250:
+		frappe.throw(_("راجع بنود التكلفة"))
+	calc = _clean(raw)
+	uom = frappe.db.get_value("Item", calc["item_code"], "stock_uom") if calc["item_code"] else ""
+	try:
+		total, units, missing, operations = calculation(calc, bool(AREA.search(uom or "")), material_cost_types())
+		if not total or missing:
+			return {"missing": missing or ["التكلفة"], "partial": float(total)}
+		result = summary(total, units, calc["margins"], bid if bid not in (None, "") else None)
+		return dict(result, materialsOnly=not operations, uom=uom or "قطعة")
+	except (ArithmeticError, ValueError, TypeError):
+		frappe.throw(_("راجع الكمية والمقاس وثمن العرض"))
 
 
 def _match_stock(lines):
@@ -247,11 +283,17 @@ def calc_order(data, customer=None, rate=None, column=None):
 	calc = _clean(data)
 	if not calc["item_code"] and not calc["title"]:
 		frappe.throw(_("اختر الخدمة"))
-	if not calc["lines"] or any(not (line["rate"] and line["rate"] > 0 and line["qty"] > 0) for line in calc["lines"]):
+	if not calc["lines"] or any(not (line["rate"] is not None and line["rate"] >= 0 and line["qty"] > 0) for line in calc["lines"]):
 		frappe.throw(_("أكمل كميات وأسعار بنود التكلفة قبل إنشاء الطلب."))
 	service_uom = frappe.db.get_value("Item", calc["item_code"], "stock_uom") if calc["item_code"] else None
 	area = bool(AREA.search(service_uom or ""))
-	units = calc["qty"] * calc["width"] * calc["height"] if area and calc["width"] and calc["height"] else calc["qty"]
+	from atelier.pricing_math import calculation
+	from atelier.simple import material_cost_types
+	try:
+		_, units, _, _ = calculation(calc, area, material_cost_types())
+		units = float(units)
+	except (ArithmeticError, ValueError):
+		frappe.throw(_("أكمل الكمية والمقاس قبل إنشاء الطلب."))
 	text = calc["title"]
 	if area and calc["width"] and calc["height"]:
 		text = "%s — %s قطعة %g×%g م" % (text or frappe.db.get_value("Item", calc["item_code"], "item_name"), cint(calc["qty"]), calc["width"], calc["height"])

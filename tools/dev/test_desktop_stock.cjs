@@ -96,7 +96,7 @@ const fixture = {
     fixture.stock.items = [{item_code:"ROLL",item_name:"Vinyl",family:"roll",qty:63.6,uom:"م²",
       cfg:{width:1.06,length:50,pack_qty:53,closed:1,roll_id:"QA123"}}];
     await page.reload();
-    await page.locator('tr:has([data-item="ROLL"]) .stk-act').first().click();
+    await page.locator('tr:has([data-item="ROLL"])').getByRole("button",{name:"صرف",exact:true}).click();
     const dialog = page.locator(".operations-dialog");
     for (const name of ["تنظيف","تلف","اختبار طابعة"]) {
       await dialog.getByRole("button",{name,exact:true}).click();
@@ -121,12 +121,13 @@ const fixture = {
     assert.ok(await dialog.locator("button[type=submit]").isDisabled());
     await dialog.getByRole("button",{name:"إلغاء"}).click();
     await page.getByRole("button",{name:/TEST/}).click();
-    await dialog.getByRole("button",{name:/آخر اختبار/}).click();
-    assert.equal(await dialog.locator("#st-qty").inputValue(),"15");
-    await dialog.getByRole("button",{name:"20 سم"}).click();
-    assert.match(await dialog.locator(".stk-calc").innerText(),/0[.,]212/);
-    assert.equal(await dialog.locator("select").first().inputValue(),"P");
-    await dialog.getByRole("button",{name:"إلغاء"}).click();
+    const quick = page.locator(".test-editor");
+    await quick.locator("#st-qty").fill("15");
+    assert.equal(await quick.locator("#st-qty").inputValue(),"15");
+    await quick.getByRole("button",{name:"20 سم"}).click();
+    assert.match(await quick.locator(".test-preview").innerText(),/0[.,]212/);
+    assert.match(await quick.locator(".test-meta").innerText(),/QA printer/);
+    await quick.getByRole("button",{name:"إلغاء"}).click();
     fixture.stock.items[0].qty = 52.5;
     fixture.stock.items[0].cfg.parked = {};
     await page.reload();

@@ -1634,7 +1634,8 @@ def _cycle_allowances():
 def _selling_price(cost, margin, qty=1):
 	if not cost or not 0 <= margin < 100:
 		return None
-	return math.ceil(round(cost * 100 / (1 - margin / 100) / qty, 8)) / 100
+	from atelier.pricing_math import unit_price
+	return float(unit_price(cost, margin, qty))
 
 
 def _offset_key(company, press_id):
@@ -1856,7 +1857,7 @@ def _services_overview(*, include_stock):
 		price = i.price_company if i.price_company is not None else i.price_individual
 		margin = round((flt(price) - cost) / flt(price) * 100, 1) if cost is not None and flt(price) > 0 else None
 		out.append({**i, "cost": cost, "parts": parts, "margin": margin,
-			"min_price": round(cost / (1 - target / 100), 2) if cost and target < 100 else None,
+			"min_price": _selling_price(cost, target),
 			"sales": sales.get(i.item_code), "months": [months.get(i.item_code, {}).get(k, 0) for k in keys], "top": top.get(i.item_code)})
 	return {"stock_prices": _stock_prices(info) if include_stock else None, "items": out, "target": target, "months": keys, "can_edit": api._can("Item Price", "write"), "lists": {k: api._price_list(k) for k in PRICE_LISTS}}
 

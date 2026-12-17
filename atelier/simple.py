@@ -555,6 +555,14 @@ def board2():
 	rows = api._order_rows({"docstatus": ["<", 2], "status": ["not in", ["Closed"]]}, limit=500)
 	worker, me = is_worker(), _member_of(frappe.session.user)
 	names = [r.name for r in rows] or [""]
+	needs_cost, pending_item = set(), {}
+	if _is_manager() and api._can("GL Entry", "read"):
+		needs_cost = set(frappe.get_all("Cost Estimate", filters={"sales_order": ["in", names],
+			"missing_count": [">", 0]}, pluck="sales_order"))
+	if not worker:
+		for line in frappe.get_all("Sales Order Item", filters={"parent": ["in", names],
+			"atelier_price_pending": 1}, fields=["parent", "item_name"], order_by="idx asc"):
+			pending_item.setdefault(line.parent, line.item_name)
 	extra = {r.name: r for r in frappe.get_all("Sales Order", filters={"name": ["in", names]},
 		fields=["name", "atelier_column", "atelier_labels", "atelier_members", "atelier_checklist", "atelier_cover", "atelier_assignee", "atelier_due_time", "atelier_archived", "atelier_pos",
 			"atelier_status", "atelier_cover_color"])}
@@ -588,6 +596,8 @@ def board2():
 			"grand_total": r.grand_total, "paid": r.paid, "price_pending": r.price_pending, "docstatus": r.docstatus,
 			"per_delivered": r.per_delivered, "comments": comments.get(r.name, 0), "files": files.get(r.name, 0),
 			"check": [sum(1 for c in checklist if c.get("done")), len(checklist)],
+			"next_task": next((c.get("text") for c in checklist if not c.get("done")), None),
+			"missing_cost": r.name in needs_cost, "pending_item": pending_item.get(r.name),
 			"status": _status_of(e, labels, cfg), "cover_color": e.get("atelier_cover_color"),
 		})
 	return {"config": cfg, "cards": cards, "manager": _is_manager(), "worker": worker, "me": me, "calendar": calendar_settings()}
@@ -2501,12 +2511,14 @@ def _cost_view(name):
 	estimate = frappe.db.get_value("Cost Estimate", {"sales_order": name})
 	so = frappe.get_doc("Sales Order", name)
 	has_print_plan = bool(print_plans(so.items))
-	base = {"production_costs": order_costs(so), "selling_price": None if any(i.atelier_price_pending for i in so.items) else flt(so.net_total),
+	from atelier.calculator import margins
+	kind = frappe.db.get_value("Customer", so.customer, "customer_type")
+	base = {"target": margins().get(kind or "Individual", 40), "production_costs": order_costs(so), "selling_price": None if any(i.atelier_price_pending for i in so.items) else flt(so.net_total),
 		"default_qty": sum(flt(i.qty) for i in so.items) or 1}
 	if not estimate:
 		return {**base, "name": None, "qty": base["default_qty"], "waste_percent": 0, "lines": []}
 	doc = frappe.get_doc("Cost Estimate", estimate)
-	return {**base, "name": doc.name, "qty": doc.qty, "waste_percent": flt(doc.waste_percent), "total_cost": doc.total_cost,
+	return {**base, "name": doc.name, "revision": str(doc.modified), "qty": doc.qty, "waste_percent": flt(doc.waste_percent), "total_cost": doc.total_cost,
 		"unit_cost": doc.unit_cost, "estimated_margin": doc.estimated_margin, "margin_percent": doc.margin_percent,
 		"missing_count": doc.missing_count,
 		"lines": [{"cost_type": l.cost_type, "description": l.description, "qty": l.qty, "rate": l.rate if l.rate or l.zero_confirmed else None,
@@ -2528,6 +2540,8 @@ def save_card_cost(name, data):
 		frappe.throw(_("هذا الطلب ملغى"))
 	estimate = frappe.db.get_value("Cost Estimate", {"sales_order": name})
 	doc = frappe.get_doc("Cost Estimate", estimate) if estimate else frappe.new_doc("Cost Estimate")
+	if "revision" in d and (d.get("revision") or "") != (str(doc.modified) if estimate else ""):
+		frappe.throw(_("تغيرت التكلفة في نافذة أخرى. أعد فتح الطلب لمراجعتها."))
 	old_lines = list(doc.get("lines") or [])  # a type removed from the list stays valid on old lines
 	known_types = {c["value"] for c in custom_list("cost_types")} | {l.cost_type for l in old_lines}
 	lines = []

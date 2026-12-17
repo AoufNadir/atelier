@@ -2,13 +2,21 @@ const {BlockExport,marks,frameError}=await import(`./skycut.js${new URL(import.m
 export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
   return {
     components:{BlockExport},
-    props:{workshop:Boolean,embedded:Boolean},
-    emits:["open","apply","close"],
-    data:()=>({machine:{mode:"auto",limit:0,printer:""},turns:[],applied:null,input:"",busy:false,configured:false,online:false,model:"",error:"",canOrder}),
+    props:{workshop:Boolean,embedded:Boolean,desk:String,pricing:Object},
+    emits:["open","apply","close","use-calc"],
+    data:()=>({machine:{mode:"auto",limit:0,printer:""},turns:[],applied:null,localBid:"",input:"",busy:false,configured:false,online:false,model:"",error:"",canOrder}),
     computed:{
+      evaluation(){
+        if(!this.pricing||!this.localBid)return "";
+        const profit=this.localBid-this.pricing.cost;
+        const hit=Object.values(this.pricing.tiers).filter(t=>this.localBid>=t.total).map(t=>t.target+"٪");
+        return "عرض "+this.money(this.localBid)+" · الربح "+this.money(profit)+" ("+(profit/this.localBid*100).toFixed(2)+"٪). "+
+          (profit<0?"أقل من التكلفة.":hit.length?"يغطي هامش "+hit.join(" و "):"دون الهامش المستهدف.");
+      },
       latestQuote(){return this.turns.filter(t=>!t.reply?.sections && !t.reply?.retry).at(-1)?.reply;},
       tokens(){return this.turns.reduce((sum,t)=>sum+(t.reply?.usage?.total_tokens||0),0);},
     },
+    watch:{pricing(){this.localBid="";}},
     async mounted(){
       try {Object.assign(this,await api("ai_status"));}
       catch {this.error="تعذّر التحقق من إعدادات الذكاء الاصطناعي.";}
@@ -21,7 +29,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
         if(this.applied===r)return;
         this.$emit("apply",r);this.applied=r;
       },
-      reset(){this.machine={mode:"auto",limit:0,printer:""};this.turns=[];this.input="";this.error="";this.$refs.box.focus();},
+      reset(){this.localBid="";this.machine={mode:"auto",limit:0,printer:""};this.turns=[];this.input="";this.error="";this.$refs.box.focus();},
       scroll(){this.$nextTick(()=>{const log=this.$refs.log;if(log)log.scrollTop=log.scrollHeight;});},
       paperLayout(row,anchor){
         openMontage({kind:"sheet",label:row.title,back:"العودة إلى الدردشة",target:"sheet-preview",input:{qty:row.qty,kind:"digital",width_mm:row.sheet_mm?.[0],height_mm:row.sheet_mm?.[1]}},anchor);
@@ -29,7 +37,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
       openLayout(reply,index,anchor){
         const messages=this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text);
         openMontage({target:"quote-layout",consult:signals=>api("advise_workshop",{signals},true),reply,index,machine:{...this.machine},
-          calculate:(machine,command)=>api("quote_chat",{messages:command?[...messages,command]:messages,online:0,machine},true),
+          calculate:(machine,command)=>api("quote_chat",{costing:Number(!!this.desk),messages:command?[...messages,command]:messages,online:0,machine},true),
           image:(reply.items?.[index]||reply).approvedArt,
           accept:(updated,machine,command,image)=>{
             const rows=updated.items||[updated];
@@ -55,10 +63,18 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
 
         const text=label||this.input.trim();
         if(!text || this.busy)return;
+        if(this.pricing&&!this.turns.length){
+          const offer=text.match(/^(?:الزبون عرض|عرض الزبون|عرض العميل|عرض|نبيعها|budget|offre)\s*([0-9 ]+(?:[.,]\d+)?)\s*(?:دج|da)?[؟?]?$/i);
+          if(offer){
+            const n=Number(offer[1].replaceAll(" ","").replace(",","."));
+            if(n>0){this.localBid=n;this.input="";return;}
+          }
+        }
+        this.localBid="";
         this.busy=true;this.error="";this.input="";
         this.turns.push({text,command:label?command:null});this.scroll();
         try{
-          const r=await api("quote_chat",{context:this.turns.at(-2)?.reply?.context||"",machine:this.machine,messages:this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text),online:Number(this.online)},true);
+          const r=await api("quote_chat",{costing:Number(!!this.desk),context:this.turns.at(-2)?.reply?.context||"",machine:this.machine,messages:this.turns.filter(t=>!t.reply?.retry&&!t.reply?.sections&&!t.review).map(t=>t.reply?.normalized||t.command||t.text),online:Number(this.online)},true);
           const previous=this.turns.slice(0,-1).filter(t=>!t.reply?.sections&&!t.reply?.retry).at(-1)?.reply;
           if(previous && !r.sections){
             const old=previous.items||[previous];
@@ -79,15 +95,19 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
     },
     template:`
     <section class="qc" dir="rtl" :role="embedded?'dialog':undefined" :aria-modal="embedded||undefined" aria-label="الدردشة">
-      <header><button class="cl-btn" @click="embedded?$emit('close'):back()">{{embedded?'العودة للنموذج':'رجوع'}}</button><h1>{{workshop?'مساعد نسق':'دردشة الدوفي'}}</h1>
+      <header><button v-if="!desk" class="cl-btn" @click="embedded?$emit('close'):back()">{{embedded?'العودة للنموذج':'رجوع'}}</button><h1>{{desk==='calc'?'تكلفة المنتجات':desk==='prices'?'التسعير والتفاوض':workshop?'مساعد نسق':'دردشة الدوفي'}}</h1>
         <button class="cl-btn" :disabled="busy" @click="reset">طلب جديد</button></header>
       <div class="qc-log" role="log" ref="log">
         <div v-if="!turns.length" class="qc-start">
+          <div v-if="pricing" class="ns-figure">التكلفة الحالية {{money(pricing.cost)}} · اكتب «الزبون عرض 9000» لتقييم المبلغ على هذا الحساب.
+            <b v-if="evaluation" role="status">{{evaluation}}</b>
+          </div>
           <h2>{{workshop?'وش حاب تعرف على الورشة؟':'وش طلب الزبون؟'}}</h2>
           <div v-if="workshop">
             <button v-for="q in ['ملخص الورشة هذا الشهر','واش لازم نشري؟','طلبات التسليم','شكون مازال ما خلصنيش؟','قارن واش ربحت هذا الشهر','رتب الأولويات']" @click="input=q;send()">{{q}}</button>
           </div>
-          <p>اكتب الطلب بكلامك. نعطيك سعر البيع، وإذا نقصت معلومة نسقسيك عليها.</p>
+          <p v-if="desk">اكتب المقاس والعدد والخدمة. تابع مثل «خليها 2000» أو «الزبون عرض 9000».</p>
+          <p v-else>اكتب الطلب بكلامك. نعطيك سعر البيع، وإذا نقصت معلومة نسقسيك عليها.</p>
           <button v-for="s in ['1000 ملصق 4 × 5 سم و500 بطاقة زيارة + تصميم','500 بطاقة زيارة خارج الورشة','خدمة تصميم واحدة، الكمية 1 تكلفة 3000 دج']" @click="input=s;$refs.box.focus()">{{s}}</button>
         </div>
         <article v-for="({text,reply:r},i) in turns" :key="i">
@@ -106,6 +126,8 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
             <template v-if="r.total">
               <small>{{r.blocked?"تقدير يحتاج تكلفة كاملة":r.estimated?"سعر البيع المقترح · تقديري":"سعر البيع المقترح"}} · {{r.customer}}</small>
               <strong>{{money(r.total)}}</strong>
+              <div v-if="r.economics" class="ns-figure">التكلفة {{money(r.economics.cost)}} · الربح المتوقع {{money(r.economics.profit)}} · {{r.economics.margin}}٪</div>
+              <div v-if="r.offerCheck">عند قبول {{money(r.offerCheck.bid)}} يكون الربح {{money(r.offerCheck.profit)}} · {{r.offerCheck.margin}}٪</div>
               <div v-if="!r.items">{{r.title}} · العدد {{r.qty}} <span v-if="r.qty>1">· حوالي {{money(r.unit)}} للواحدة</span></div>
             </template>
             <section v-for="(row,j) in (r.items||[r])" :key="j" class="qc-job" v-show="r.items||row.production||row.options?.length||row.costBasis">
@@ -117,6 +139,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
                 <button v-if="r.items&&i===turns.length-1&&!busy" class="cl-btn" @click="input='البند '+(j+1)+' ';$refs.box.focus()">تعديل</button>
               </div>
               <button v-if="row.production==='sheet'&&i===turns.length-1&&row.qty" class="cl-btn" @click="paperLayout(row,$event.currentTarget)">معاينة مونتاج الورق</button>
+              <button v-if="desk==='calc' && row.costBasis && r===latestQuote && !r.blocked" class="cl-btn" type="button" @click="$emit('use-calc',row)">نقل تكلفة هذا المنتج للحاسبة</button>
               <details v-if="row.costBasis && !row.options?.length" class="qc-audit">
                 <summary>مراجعة حساب {{row.title}}</summary>
                 <div>التكلفة {{money(row.costBasis)}} · العدد {{row.qty}} · السعر {{money(row.total)}}</div>

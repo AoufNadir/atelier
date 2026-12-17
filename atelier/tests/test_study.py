@@ -272,12 +272,12 @@ class TestStudy(unittest.TestCase):
 			post.return_value.json.return_value = dict(status="completed",usage={"total_tokens":180},output=[dict(content=[
 				dict(type="output_text",text="P0 N0 N1 T\nP1 N2 N3 E\nP2 - N4 T\nP3 - N5 T")])])
 			r = chat([raw],d,cfg)
-			self.assertEqual(r["total"],20010)
+			self.assertEqual(r["total"],20000.01)  # Round each complete service up to the cent.
 			self.assertEqual(r["items"][3]["title"],"توصيل")
 			self.assertEqual(r["usage"]["total_tokens"],180)
 			self.assertNotIn("6000",post.call_args.kwargs["json"]["input"])
 			self.assertEqual(chat([r["normalized"],"الزبون عرض 17000"],d,cfg)["total"],20000.01)
-			self.assertEqual(chat([r["normalized"],"شحال نربح؟"],d,cfg)["total"],20010)
+			self.assertEqual(chat([r["normalized"],"شحال نربح؟"],d,cfg)["total"],20000.01)  # Round each complete service up to the cent.
 			self.assertEqual(post.call_count,1)
 			post.return_value.json.return_value["output"][0]["content"][0]["text"]="P0 N0 N99 T"
 			self.assertTrue(chat([raw],d,cfg)["fallback"])

@@ -5,6 +5,7 @@ from decimal import Decimal as D, ROUND_CEILING
 
 from atelier.roll_optimizer import alternatives, camera_options, manual_plan, grid_plan, edit_lanes
 from atelier.study_text import extract
+from atelier.pricing_math import unit_price
 
 
 def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
@@ -164,14 +165,14 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 			continue
 		total,parts=workshop_cost(plan,qty,speed,cut,D(str(m["rate"])),ink,overhead)
 		total+=extra or 0
-		sale=(total/(1-margin/100)/qty).quantize(D(".01"),rounding=ROUND_CEILING)*qty
+		sale=unit_price(total,margin,qty)*qty
 		net=D(str(width))*D(str(height))*qty/1000000
 		plan.update(net=net,unused=area-net,utilization=net/area*100,cut_m=plan["cut_m"] if cut else 0)
 		row["comparisons"]=[]
 		for mode,variant in choices:
 			cost,times=workshop_cost(variant,qty,speed,cut,D(str(m["rate"])),ink,overhead)
 			cost+=extra or 0
-			price=(cost/(1-margin/100)/qty).quantize(D(".01"),rounding=ROUND_CEILING)*qty
+			price=unit_price(cost,margin,qty)*qty
 			row["comparisons"].append(dict(mode=mode,area=float(variant["area"]),unused=float(variant["area"]-net),
 				groups=variant["groups"],templates=len(variant["patterns"]),changes=times["changes"],
 				max_pitch=max(p["pitch"] for p in variant["patterns"]),length=float(variant["length"]),
@@ -352,11 +353,8 @@ def estimate(lines, data):
 	if not selling:
 		if not 0 <= margin <= 90:
 			return dict(answer="راجع هامش البيع المحفوظ في الحاسبة.")
-		raw_sale = amount / (1 - margin/100)
-		if estimated:
-			amount = (raw_sale/qty).quantize(D(".01"),rounding=ROUND_CEILING)*qty
-		else:
-			amount = (raw_sale/10).to_integral_value(rounding=ROUND_CEILING)*10
+		billable = qty if estimated else 1
+		amount = unit_price(amount, margin, billable) * billable
 	if not D(".01") <= amount <= 999999999 or amount != amount.quantize(D(".01")) and manual:
 		return dict(answer="راجع المبلغ بالدينار واكتب رقمًا موجبًا بمنزلتين عشريتين كحد أقصى.")
 	amount = amount.quantize(D(".01"))
@@ -369,6 +367,6 @@ def estimate(lines, data):
 			if "cost" in option:
 				option["cost"] = float(D(str(option["cost"]))+remaining)
 				option["extra"] = float(D(str(option["extra"]))+remaining)
-				option["sale"] = float((D(str(option["cost"]))/(1-margin/100)/qty).quantize(D(".01"),rounding=ROUND_CEILING)*qty)
+				option["sale"] = float(unit_price(D(str(option["cost"])),margin,qty)*qty)
 	return dict(**audit,_usage=usage, _cost=cost, estimated=estimated, complete=bool((manual or estimated or remaining is not None) and not selling), answer=note, margin=None if selling else float(margin), title=title, qty=qty, total=float(amount), unit=float((amount/qty).quantize(D(".01"))),
 		customer="شركة" if company else "فرد")

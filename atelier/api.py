@@ -1772,6 +1772,8 @@ from atelier.folders import pull_files, save_settings as save_folders, sync_all 
 from atelier.montage import calculate_montage, montage_data, save_montage_machine  # noqa: E402, F401
 from atelier.layout_library import layout_library, revise_layout, preview_layout, advise_workshop  # noqa: E402, F401
 from atelier.study_settings import ai_models, ai_status, save_ai_settings, test_ai_connection  # noqa: E402, F401
+from atelier.market import market_google, market_search  # noqa: E402, F401
+from atelier.calculator import pricing_preview  # noqa: E402, F401
 from atelier.calculator import roll_versions, save_roll_version, study_dimensions, study_text, study_roll, overhead_history, save_overhead, calc_data, calc_order, delete_calc, get_calc, save_calc, save_margins  # noqa: E402, F401
 from atelier.simple import card_templates, save_card_template, delete_card_template  # noqa: E402, F401
 from atelier.simple import set_ui_scale, ui_scale  # noqa: E402, F401
@@ -1835,7 +1837,7 @@ from atelier.studio_production import manage_studio_option, save_studio_press, r
 from atelier.workshop_audit import workshop_audit  # noqa: E402, F401
 
 @frappe.whitelist(methods=["POST"])
-def quote_chat(messages, online=0, context="", machine=None):
+def quote_chat(messages, online=0, context="", machine=None, costing=0):
 	from atelier.calculator import calc_data
 	from atelier.materials import store_for
 	from atelier.quote_economy import chat
@@ -1865,6 +1867,11 @@ def quote_chat(messages, online=0, context="", machine=None):
 		return result
 	from atelier.calculator import overhead
 	data = calc_data()
+	if str(costing) == "1":
+		# A sale tariff is not evidence of manufacturing cost.
+		for service in data["services"]:
+			service.pop("price_individual", None)
+			service.pop("price_company", None)
 	data["overhead"] = overhead()
 	if machine:
 		if not isinstance(machine,dict) or machine.get("mode") not in ("auto","fixed","mixed") or (type(machine.get("limit"))!=int or machine["limit"]!=0 and not 100<=machine["limit"]<=660):
