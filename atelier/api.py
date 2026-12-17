@@ -1951,3 +1951,5 @@ def quote_chat(messages, online=0, context="", machine=None, costing=0):
 		return chat(messages, data, online_config)
 	except (ValueError, ArithmeticError):
 		return {"answer": "راجع العدد والمقاس والمبلغ ثم أعد المحاولة."}
+
+from atelier.labour import line_time, work_settings  # noqa: E402, F401

@@ -1,0 +1,47 @@
+import unittest
+from unittest.mock import patch
+
+import frappe
+
+from atelier import api, labour, simple
+
+
+class TestLabour(unittest.TestCase):
+	def setUp(self):
+		frappe.db.savepoint("wage_test")
+		self.addCleanup(self.rollback)
+		self.settings = dict(designer=60000, operator=40000, days=20, hours=8, workers=2)
+
+	def rollback(self):
+		frappe.db.rollback(save_point="wage_test")
+		frappe.local.atelier_wage_key = None
+
+	def test_rates(self):
+		data = api.work_settings(self.settings)
+		self.assertEqual(data["designRate"], 375)
+		self.assertEqual(data["printRate"], 500)
+		from atelier.quote_chat import _hourly
+		self.assertEqual(_hourly("printRate"), 500)
+		for field in ("days", "hours", "workers"):
+			with self.assertRaises(frappe.ValidationError):
+				api.work_settings({**self.settings,field:0})
+
+	def test_time_and_revision(self):
+		api.work_settings(self.settings)
+		customer = frappe.db.get_value("Customer",{"disabled":0},"name")
+		row = dict(text="تصميم",qty=1,rate=3000,unit="قطعة",work=dict(minutes=120))
+		order = simple.quick_order(dict(customer=customer,lines=[row]))["sales_order"]
+		work = simple.card_cost(order)["work"]
+		line = work["items"][0]
+		self.assertEqual(line["minutes"],120)
+		api.work_settings({**self.settings,"designer":80000})
+		with patch.object(labour,"time") as clock:
+			clock.time.return_value = 1000
+			api.line_time(order,dict(work,start=line["row"]))
+			clock.time.return_value = 4600
+			labour.pause(order)
+		updated = simple.card_cost(order)["work"]["items"][0]
+		self.assertEqual(updated["seconds"],3600)
+		self.assertEqual(updated["hourly"],375)
+		with self.assertRaises(frappe.ValidationError):
+			api.line_time(order,work)

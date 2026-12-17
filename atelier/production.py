@@ -208,6 +208,9 @@ def step_action(task, action):
 	else:
 		frappe.throw(_("إجراء غير معروف"))
 	t.save()
+	if (action=="done" and t.atelier_kind=="تصميم") or (action=="start" and t.atelier_kind=="موافقة العميل"):
+		from atelier.labour import pause
+		pause(so.name)
 	so.reload()
 	sync_stage(so)
 	return t.status

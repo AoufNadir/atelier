@@ -163,7 +163,7 @@ def freeze_roll_costs(order, rows):
 		if not plan or not plan["input"].get("studio"):
 			frappe.throw("راجع المونتاج قبل الحفظ")
 		result = studio_price(plan, dict(billed=line.qty, cut=bool(options.get("cut")), speed=options.get("speed",14)), context)
-		saved.append(dict(row=line.name, signature=hashlib.sha256(line.atelier_montage.encode()).hexdigest(), result=result))
+		saved.append(dict(row=line.name, material=line.get("atelier_material"), signature=hashlib.sha256(line.atelier_montage.encode()).hexdigest(), result=result))
 	if saved:
 		_store_archive(_key("rollquote",order), saved)
 

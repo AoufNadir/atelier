@@ -281,17 +281,17 @@ def order_costs(so):
 		label = frappe.utils.strip_html(line.description or line.item_name)
 		snap = saved.get(line.name)
 		if snap and snap["signature"] == hashlib.sha256(line.atelier_montage.encode()).hexdigest():
-			costs.append({"label": label, "type": _("تكلفة الرولو عند الحفظ شاملة التشغيل"), "amount": snap["result"]["cost"]})
+			costs.append({"row": line.name, "label": label, "type": _("تكلفة الرولو عند الحفظ شاملة التشغيل"), "amount": snap["result"]["cost"], "reserve": round(snap["result"]["parts"].get("reserve",0),2)})
 			continue
 		prices = studio.purchase(plan, so.company)
 		if prices:
-			costs.append({"label": label, "type": _("خامات المونتاج"), "amount": (
+			costs.append({"row": line.name, "label": label, "type": _("خامات المونتاج"), "amount": (
 				round(sum(p["cost"] for p in prices), 2) if all(p["cost"] is not None for p in prices) else None)})
 		if setup["mode"] == "outside":
 			if charge := print_costs.get(line.name):
-				costs.append({"label": label, **charge})
+				costs.append({"row": line.name, "label": label, **charge})
 		elif (amount := ink.estimate(plan, models)) is not None:
-			costs.append({"label": label, "type": _("حبر الطباعة"), "amount": amount})
+			costs.append({"row": line.name, "label": label, "type": _("حبر الطباعة"), "amount": amount})
 	return costs + [{"label": r["invoice"], **r} for r in extras]
 
 

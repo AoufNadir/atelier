@@ -188,9 +188,10 @@ def delete_sales_offer(name, modified):
 	doc.delete()
 
 
-def _consumption(rows, rolls, *, availability=False):
+def _consumption(rows, rolls, *, availability=False, checked=False):
 	"""Return confirmed amounts, along with lines that lack an input for costing."""
-	simple._check_finishes(rows)
+	if not checked:
+		simple._check_finishes(rows)
 	required, missing, production_costs = defaultdict(float), [], []
 	store = materials.store_for(api._company())
 	sheets = materials._sheets(store)
@@ -296,7 +297,9 @@ def sales_offer_cost(lines, customer_type=None):
 					cut=bool(options.get("cut")),speed=options.get("speed",14)), context)
 				continue
 		other.append(row)
-	store, required, missing, production_costs = _consumption(other, montage._rolls(api._company()))
+	simple._check_finishes(rows)
+	catalog = montage._rolls(api._company())
+	store, required, missing, production_costs = _consumption(other, catalog, checked=True)
 	costs = []
 	for code, qty in required.items():
 		item = frappe.db.get_value("Item", code, ["item_name", "stock_uom", "disabled", "last_purchase_rate"], as_dict=True)
@@ -321,7 +324,19 @@ def sales_offer_cost(lines, customer_type=None):
 			profile = materials.offset_profile(api._company(), plan["execution"]["press"])
 			setups.append((profile or {}).get("total"))
 	suggestion = flt(sum(setups), 2) if setups and None not in setups else None
-	return {"rolls": rolls, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	from atelier.labour import rates
+	individual = {}
+	for idx,row in enumerate(rows):
+		if str(idx) in rolls:
+			continue
+		if len(other)==1:
+			need, absent, services = required,missing,production_costs
+		else:
+			_,need,absent,services = _consumption([row],catalog,checked=True)
+		unit = {r["item_code"]:r["unit_cost"] for r in costs}
+		valid = not absent and all(unit.get(k) for k in need) and all(r["amount"] is not None for r in services)
+		individual[str(idx)] = round(sum(unit[k]*v for k,v in need.items())+sum(r["amount"] for r in services),2) if valid else None
+	return {"individual":individual, "hourly":rates()["designRate"], "rolls": rolls, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])

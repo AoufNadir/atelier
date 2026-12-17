@@ -2132,25 +2132,39 @@ const BoardPanel = {
     const priorRoll=l=>l.montage?.input?.studio&&pieceRoll(l)&&l.montage.kind==='roll'&&!validMontage(l);
     const pricedRoll=l=>validMontage(l)&&pieceRoll(l)&&l.montage.kind==='roll'&&l.montage.execution?.mode==='inside';
     const rollCost=l=>quoteCost.value?.rolls?.[filled.value.indexOf(l)];
+    const workInput=l=>({minutes:+l.workMinutes||0,other:+l.workOther||0});
+    const fee=l=>workFee(workInput(l).minutes,quoteCost.value?.hourly||0,quoteCost.value?.overhead,workInput(l).other);
+    const fees=computed(()=>filled.value.reduce((a,l)=>a+fee(l),0));
+    const reserve=computed(()=>Object.values(quoteCost.value?.rolls||{}).reduce((a,r)=>a+cents(r.parts.reserve),0));
+    const lineStudy=l=>{
+      const q=quoteCost.value,i=filled.value.indexOf(l);
+      if(!q||i<0)return [];
+      const base=q.individual?.[i],sale=lineTotal(l);
+      if(base==null&&!rollCost(l)&&(!fee(l)||l.material||l.montage))return [];
+      const share=cents((effectiveExtra.value||0)*(1+(q.overhead||0)/100)*(priced.value?(sale||0)/priced.value:1/filled.value.length));
+      const cost=cents(fee(l)+(base||0)*(1+(q.overhead||0)/100)+share);
+      return [{cost,share,profit:sale==null?null:cents(sale-cost),target:priceFor(cost,margin.value)}];
+    };
     const rollSum=computed(()=>Object.values(quoteCost.value?.rolls||{}).reduce((a,r)=>a+r.cost,0));
     const rollCard=l=>{
       const r=rollCost(l); if(!r)return [];
-      const sale=lineTotal(l), cost=filled.value.length===1?estimate.value:r.cost;
+      const sale=lineTotal(l); let cost=filled.value.length===1?estimate.value:cents(r.cost+fee(l)+(lineStudy(l)[0]?.share||0));
       if(cost==null)return [];
-      const unit=priceFor(cost,margin.value,+l.qty),gain=sale==null?null:cents(sale-cost);
+      const unit=priceFor(cost,margin.value,+l.qty); cost=cents(cost-cents(r.parts.reserve));
+      const gain=sale==null?null:cents(sale-cost);
       return [{...r,cost,unit,sale,gain,even:priceFor(cost,0,+l.qty),
         pct:sale>0?+(100*gain/sale).toFixed(2):null,goal:unit?cents(unit*l.qty):null}];
     };
     const costPayload = () => ({ customer_type: customerType.value || null,
       lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); if(pricedRoll(l))spec.rollQuote={cut:l.includeCut??!!spec.montage.block_count,speed:l.rollSpeed||14}; return spec; }) });
-    const costKey = computed(()=>JSON.stringify(costPayload(),(k,v)=>k==='text'?undefined:compact(k,v)));
+    const costKey = computed(()=>JSON.stringify([costPayload(),filled.value.map(l=>!!(l.workMinutes||l.workOther))],(k,v)=>k==='text'?undefined:compact(k,v)));
     let costTimer, costRequest = 0;
     watch(costKey, () => {
       clearTimeout(costTimer);
       costRequest++;
       quoteCost.value = null; costError.value = ""; costBusy.value = false;
       if (!props.edit && canQuoteCost.value && canChangeOffer.value && !montageProblem() &&
-          filled.value.some((l) => validMontage(l) || l.material || l.item_code)) {
+          filled.value.some((l) => validMontage(l) || l.material || l.item_code || l.workMinutes || l.workOther)) {
         costTimer = setTimeout(calculateCost, 350);
       }
     });
@@ -2170,7 +2184,7 @@ const BoardPanel = {
       } catch (e) { if (request === costRequest && costKey.value === key) { quoteCost.value = null; costError.value = e.message; } }
       finally { if (request === costRequest) costBusy.value = false; }
     };
-    const unknownCosts = computed(() => quoteCost.value ? [...quoteCost.value.missing, ...quoteCost.value.materials.filter((r) => r.amount === null).map((r) => r.name)] : []);
+    const unknownCosts = computed(() => quoteCost.value ? [...(quoteCost.value.individual?filled.value.filter((l,i)=>!rollCost(l)&&quoteCost.value.individual[i]==null&&(!fee(l)||l.material||l.montage)).map(l=>l.text):quoteCost.value.missing), ...quoteCost.value.materials.filter((r) => r.amount === null).map((r) => r.name)] : []);
     const direct = computed(() => {
       const additional = effectiveExtra.value ?? 0;
       return quoteCost.value && !unknownCosts.value.length && additional !== null && additional >= 0
@@ -2185,12 +2199,12 @@ const BoardPanel = {
     };
     const operating = computed(() => direct.value != null && quoteCost.value?.overhead != null
       ? cents(direct.value * quoteCost.value.overhead / 100) : null);
-    const estimate = computed(() => direct.value == null ? null : cents(direct.value + (operating.value || 0)+rollSum.value));
+    const estimate = computed(() => direct.value == null ? null : cents(direct.value + (operating.value || 0)+rollSum.value+fees.value));
     const hasOffset = computed(() => filled.value.some(l =>
       l.montage?.kind === "offset" && l.montage.execution?.mode === "inside"));
     const setupMissing = computed(() => effectiveExtra.value == null && hasOffset.value);
     const recommended = computed(() => setupMissing.value || quoteCost.value?.ink_pending ? null : filled.value.length===1 && rollSum.value ? (cents(priceFor(estimate.value,margin.value,+filled.value[0].qty)*filled.value[0].qty)||null) : sellingPrice(estimate.value));
-    const profit = computed(() => !quoteCost.value?.ink_pending && !unpriced.value && filled.value.length && estimate.value !== null ? cents(priced.value - estimate.value) : null);
+    const profit = computed(() => !quoteCost.value?.ink_pending && !unpriced.value && filled.value.length && estimate.value !== null ? cents(priced.value - estimate.value + reserve.value) : null);
     const unitSuggestion = computed(() => {
       if (!quoteCost.value || quoteCost.value.ink_pending || operating.value === null ||
           !recommended.value || filled.value.length !== 1 || costBusy.value) return null;
@@ -2212,6 +2226,7 @@ const BoardPanel = {
       }
       if (!f.customer && !validCustomerType(f.type)) return (error.value = "اختر نوع العميل");
       if (isOffer.value) return saveOffer();
+      if(filled.value.some(l=>+l.workMinutes<0||+l.workOther<0))return (error.value="راجع وقت التصميم والمصاريف، لا تقبل القيم السالبة");
       if (montageProblem()) { error.value = "راجع كمية المونتاج أو اختر اللفة وأدخل طول السحب."; return; }
       if (!f.customer && !validPhone(f.phone)) return (error.value = "أدخل رقم هاتف صالحًا للتواصل");
       if (!filled.value.length) {
@@ -2233,7 +2248,8 @@ const BoardPanel = {
       try {
         const res = await call("quick_order", { data: JSON.stringify({
           customer: f.customer?.name || null, subject: f.subject.trim(), new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, type: f.type },
-          lines: filled.value.map(l=>({...lineData(l),...(rollCost(l)?{rollQuote:{cut:l.includeCut??!!l.montage.input.block_count,speed:l.rollSpeed||14}}:{})})),proofs:approvedProofs(),
+          workExtra:canQuoteCost.value?effectiveExtra.value||0:0,
+          lines: filled.value.map(l=>({...lineData(l),...(canQuoteCost.value&&(l.workMinutes||l.workOther||l.material||l.item_code)?{work:workInput(l)}:{}),...(canQuoteCost.value&&pricedRoll(l)?{rollQuote:{cut:l.includeCut??!!l.montage.input.block_count,speed:l.rollSpeed||14}}:{})})),proofs:approvedProofs(),
           from_archive: f.from_archive || null, status: f.status, labels: f.labels, checklist: (f.checklist || []).map((c) => c.text), description: f.description || "", advance, mode: advance > 0 ? f.mode : null, delivery_date: f.due, assignee: f.assignee, tags: f.tags, column: f.column,
         }) }, true);
         let coverUrl = "";
@@ -2347,12 +2363,13 @@ const BoardPanel = {
         const updated = await call("update_lines", { name: props.edit, lines: p }, true);
         const unchanged = linesPayload() === p;
         updated.lines?.forEach((row, i) => { if (submitted[i]) submitted[i].row = row.row; });
-        lastLines = unchanged ? linesPayload() : p;
+        lastLines = unchanged ? linesPayload() : p; lineVersion.value++;
       });
     };
     watch(() => [f.subject, f.due, f.due_time, JSON.stringify(f.status), JSON.stringify(f.labels), JSON.stringify(members.value), f.description, JSON.stringify(f.checklist)], () => { if (ready.value) later("meta", saveMeta, 600); });
     // checklist, attachments, cover (same window for a new order and an opened card)
     // optional sections: null = automatic (open when they hold something), true/false = the person's choice
+    const lineVersion=ref(0);
     const secOpen = reactive({ desc: null, ck: null, files: null, cost: null });
     const allActs = ref(false);
     const newItem = ref(""), queued = ref([]), fileIn = ref(null), uploading = ref(false), ckTpls = ref(null);
@@ -2533,7 +2550,7 @@ const BoardPanel = {
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
-      priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
+      lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
@@ -2691,15 +2708,15 @@ const BoardPanel = {
                             {{ r.gain<0?'خسارة متوقعة':'ربح متوقع' }} {{ money(Math.abs(r.gain)) }} <template v-if="r.pct!=null"> · {{ r.pct }}٪</template>
                             <template v-if="r.sale<r.goal"> · أقل من المقترح بـ {{ money(r.goal-r.sale) }}</template>
                           </div>
-                          <small v-if="filled.length>1">قبل المصاريف المشتركة للطلب</small>
-                          <details class="ns-breakdown"><summary>تفاصيل التكلفة <span>سعر التعادل {{ r.even }} دج للقطعة</span></summary>
+                          <small v-if="filled.length>1">يشمل حصة البند من المصاريف المشتركة حسب سعر البيع</small>
+                          <details class="ns-breakdown"><summary>تفاصيل التكلفة والاحتياطي <span>سعر التعادل {{ r.even }} دج للقطعة</span></summary>
                             <div class="ns-break-grid"><div class="ns-break-list">
                             <div v-for="(title,k) in {material:'الخامة',ink:'الحبر',printing:'الطباعة',cutting:'القص',labour:'العمل والتجهيز',operating:'المصاريف',reserve:'الاحتياطي'}" class="ns-break-row"><span>{{ title }}</span><b>{{ money(r.parts[k]) }}</b></div></div><div class="ns-break-info">
                             <strong>بيانات التشغيل</strong>
                             <div>مساحة التصاميم <b>{{ num(r.parts.printed) }} م²</b></div>
                             <div>الحبر المقدّر <b>{{ num(r.parts.ink_ml) }} مل</b></div>
                             <div v-if="r.parts.cut_m">طول القص المقدّر <b>{{ num(r.parts.cut_m) }} م</b></div>
-                            <small v-if="r.cost!==rollSum && filled.length===1">إضافات الطلب مع التشغيل {{ money(r.cost-rollSum) }}</small>
+                            <small v-if="(fees || r.cost>rollSum) && filled.length===1">إضافات الطلب مع التشغيل {{ money(r.cost-rollSum+reserve) }}</small>
                             <label>سرعة الطباعة <select @change="l.rollSpeed=+$event.target.value" :value="l.rollSpeed||14"><option v-for="v in [10,14,20]" :value="v">{{v}} م² / ساعة</option></select></label></div></div>
                           </details>
                         </section>
@@ -2732,6 +2749,17 @@ const BoardPanel = {
                   <div v-if="validMontage(l) && matInfo(l) && !matInfo(l).ok" class="lb-price low">المخزون المتوفر أقل من الكمية المطلوبة.</div>
                 </template>
                 <RollMontage v-if="!pieceRoll(l) && !validMontage(l) && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
+                <template v-if="canQuoteCost && !editing && !isOffer && l.text.trim()">
+                  <details class="nw-panel nw-inline" :open="/تصميم|design|conception/i.test(l.text) && !l.material">
+                    <summary>وقت التصميم ومصاريف البند <b v-if="fee(l)">{{money(fee(l))}}</b></summary>
+                    <div class="nw-fields"><label>تصميم البند كاملًا (دقيقة)<input type="number" class="input" min="0" v-model.number="l.workMinutes" placeholder="0"></label>
+                    <label>مصاريف إضافية (دج)<input type="number" class="input" min="0" v-model.number="l.workOther" placeholder="0"></label></div>
+                    <p>سجّل وقت التصميم مرة واحدة مهما كان عدد النسخ. أضف تكلفة المورد فقط إذا لم تدخل في المونتاج.</p>
+                    <p v-if="quoteCost?.hourly">ساعة التصميم {{money(quoteCost.hourly)}} · التشغيل {{quoteCost.overhead??0}}٪</p>
+                  </details>
+                  <template v-if="!pricedRoll(l)"><div v-for="r in lineStudy(l)" class="nw-bar nw-inline"><span>التكلفة <b>{{money(r.cost)}}</b></span><span>بيع مقترح للبند <b>{{money(r.target)}}</b></span>
+                    <strong :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'صافي تقديري'}} {{money(r.profit)}}</strong></div></template>
+                </template>
               </div></fieldset>
             <section v-if="canQuoteCost && (archive.length||archiveError||f.lines.some(l=>l.proof))" class="ns-advice">
               <b>المونتاج والتصميم</b>
@@ -2818,7 +2846,7 @@ const BoardPanel = {
               <div v-if="ed.folder" class="od-folder"><span class="od-k">المجلد</span><div class="od-path"><code dir="ltr" :title="ed.folder">{{ ed.folder }}</code><button type="button" class="od-pbtn" title="نسخ المسار" @click="copyPath">نسخ</button><a class="od-pbtn pri" :href="folderLink(ed.folder)" title="يفتح المجلد في مستكشف Windows" @click="folderHint">فتح المجلد</a></div></div></div></div></section>
 
           <section v-if="editing && ed && canQuoteCost && isOpen('cost')" class="od-card"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة</b><button type="button" class="od-fold" aria-label="طي التكلفة" title="طي" @click="secOpen.cost = false"><Icon name="x" :size="14"/></button><span class="m od-r">للمدير فقط</span></div>
-            <div class="od-pad"><CostSection :name="ed.name" :key="ed.name" :units="billable" :selling="unpriced?null:priced" @use-price="acceptPrice"/></div></section>
+            <div class="od-pad"><CostSection :name="ed.name" :version="lineVersion" :key="ed.name" :units="billable" :selling="unpriced?null:priced" @use-price="acceptPrice"/></div></section>
         </div>
 
         <aside class="od-side">
@@ -2833,10 +2861,11 @@ const BoardPanel = {
               <p v-if="costBusy" role="status">جارٍ حساب التكلفة…</p>
               <div v-if="costError" class="alert error" role="alert">{{ costError }}</div>
               <template v-if="quoteCost">
-                <div v-if="rollSum" class="r3-sl"><span>إنتاج الرولو شامل التشغيل</span><b>{{ money(rollSum) }}</b></div>
+                <div v-if="rollSum" class="r3-sl"><span>الرولو مع التشغيل والاحتياطي</span><b>{{ money(rollSum) }}</b></div>
+                <div v-if="fees" class="r3-sl"><span>التصميم والإضافات</span><b>{{money(fees)}}</b></div>
                 <div v-if="direct !== null && (!rollSum||direct)" class="r3-sl"><span>التكلفة المباشرة</span><b>{{ money(direct) }}</b></div>
                 <div v-if="operating !== null && (!rollSum || operating)" class="r3-sl"><span>التشغيل ({{ quoteCost.overhead }}٪)</span><b>{{ money(operating) }}</b></div>
-                <div v-if="operating !== null" class="r3-sl production-total"><span>تكلفة الإنتاج المقدّرة</span><b>{{ money(estimate) }}</b></div>
+                <div v-if="operating !== null" class="r3-sl production-total"><span>التكلفة دون الاحتياطي</span><b>{{ money(estimate-reserve) }}</b></div>
                 <div v-if="setupMissing" class="m">أكمل تجهيز الأوفست في إعدادات التسعير، أو أدخل صفرًا إذا كان مشمولًا.</div>
                 <div v-if="quoteCost.ink_pending" class="m">التقدير جزئي حتى تكتمل دورة الحبر.</div>
                 <div v-if="quoteCost.overhead == null" class="m">حدّد نسبة التشغيل في إعدادات التسعير لإكمال التقدير.</div>
@@ -3161,45 +3190,157 @@ const CostLinks={
   <button type="button" class="cl-btn" :disabled="busy||!selected[r.row]" @click="load(r,false)">ربط النسخة</button></div></div>
   <p role="alert" v-if="error">{{error}}</p></details>`
 };
+const WorkSettings = {
+  setup(){
+    const form=ref(null), busy=ref(false), error=ref("");
+    async function sync(save){
+      busy.value=true; error.value="";
+      try {
+        form.value=await call("work_settings",save?{data:JSON.stringify(form.value)}:{},true);
+        if(save){toast("حُفظت الأجور للطلبات الجديدة");document.querySelectorAll(".nw-fields .st2-changed").forEach(el=>{el.dataset.orig=el.value;el.classList.remove("st2-changed");});}
+      } catch(e){error.value=e.message;} finally{busy.value=false;}
+    }
+    sync(false);
+    return {form,busy,error,sync,money};
+  },
+  template:`<section class="st2-card nw-panel">
+    <p v-if="error" class="alert error">{{error}}</p>
+    <template v-if="form">
+      <h3>كم تكلّف ساعة العمل؟</h3>
+      <p>اكتب تكلفة موظف واحد في الشهر، بما فيها الأعباء التي تتحملها المطبعة. أدخل ساعات الإنتاج الفعلية بعد خصم الاستراحات.</p>
+      <div class="nw-fields"><label v-for="(title,k) in {designer:'أجر المصمم شهريًا (دج)',operator:'أجر عامل الطباعة شهريًا (دج)',workers:'عمال الطباعة في نفس الوقت',days:'أيام العمل في الشهر',hours:'ساعات الإنتاج في اليوم'}">{{title}}
+        <input type="number" class="input" min="1" :step="k==='workers'?1:0.01" v-model.number="form[k]"></label></div>
+      <div v-if="form.days*form.hours>0" class="nw-bar"><span>{{form.days*form.hours}} ساعة شهريًا</span>
+        <b>تصميم {{money(form.designer/(form.days*form.hours))}} / سا</b>
+        <b>فريق الطباعة {{money(form.operator*form.workers/(form.days*form.hours))}} / سا</b></div>
+      <p>تُحفظ تعرفة الساعة مع الطلب. لا تضف الأجور مرة أخرى ضمن المصاريف العامة.</p>
+      <button type="button" class="cl-btn primary" :disabled="busy" @click="sync(true)">حفظ الأجور والساعات</button>
+    </template>
+  </section>`
+};
+
+const workFee=(minutes,hourly,overhead,other)=>cents(1e-9+minutes*hourly/60*(1+(+overhead||0)/100)+(+other||0));
+function setWork(d,work){
+  work.anchor=Date.now();
+  work.items.forEach(x=>{x.actual=cents(x.seconds/60);});
+  d.work=work;
+}
+function workSummary(d,shared,now){
+  const w=d?.work;
+  if(!w)return {rows:[],cost:0,reserve:0};
+  const pool=cents(+w.shared+shared), sales=w.items.reduce((a,x)=>a+(x.sale||0),0);
+  let assigned=0, weight=0;
+  const rows=w.items.map(x=>{
+    const elapsed=x.started?Math.max(0,w.now-x.started+(now-w.anchor)/1000)/60:0;
+    const actual=(+x.actual===cents(x.seconds/60)?x.seconds/60:+x.actual)+elapsed+(+x.revisions||0);
+    const minutes=actual||+x.minutes;
+    const fee=workFee(minutes,x.hourly,x.overhead,x.other);
+    weight+=sales>0?(x.sale||0):1;
+    const next=cents(pool*weight/(sales||w.items.length));
+    const share=cents(next-assigned); assigned=next;
+    const cost=cents(x.base-x.reserve+fee+share);
+    const missing=x.incomplete||(!x.production&&!fee&&!share)||(!x.production&&x.material&&!x.other);
+    const gain=x.sale==null||missing?null:cents(x.sale-cost);
+    return {x,minutes,actual,fee,share,cost,gain,missing};
+  });
+  return {rows,cost:cents(rows.reduce((s,r)=>s+r.fee,+w.shared)),reserve:cents(rows.reduce((s,r)=>s+r.x.reserve,0))};
+}
+const WorkRows={
+  props:["summary","readonly","busy"],emits:["commit"],
+  setup(){ return {money,num}; },
+  template:`<section class="nw-panel">
+    <h3>صافي الربح التشغيلي لكل بند</h3>
+    <p>تقدير قبل الضرائب، دون احتياطي التسعير. يتوزع المصروف المشترك حسب قيمة البيع.</p>
+    <article v-for="r in summary.rows" :key="r.x.row">
+      <div class="nw-title"><b>{{r.x.label}}</b><strong :class="{bad:r.gain<0}">{{r.missing?'أكمل التكلفة':r.gain==null?'بانتظار السعر':(r.gain<0?'خسارة ':'ربح ')+money(Math.abs(r.gain))}}</strong></div>
+      <div class="nw-bar"><span>البيع <b>{{money(r.x.sale)}}</b></span><span>التكلفة <b>{{r.missing?'—':money(r.cost)}}</b></span><span v-if="r.x.sale && r.gain!=null">الهامش <b>{{num(+(100*r.gain/r.x.sale).toFixed(2))}}٪</b></span></div>
+      <p v-if="r.share">نصيب البند من المشترك {{money(r.share)}}</p>
+      <p v-if="r.x.reserve">الاحتياطي {{money(r.x.reserve)}} للتسعير فقط</p>
+      <p v-if="r.minutes">{{r.actual?'وقت مسجّل':'وقت متوقّع'}} · {{num(+r.minutes.toFixed(2))}} دقيقة · الساعة {{money(r.x.hourly)}} <template v-if="r.gain!=null && !r.x.production">· الربح بالساعة {{money(r.gain*60/r.minutes)}}</template></p>
+      <details v-if="!readonly" :open="!!r.x.started"><summary>{{r.x.started?'المؤقت يعمل · '+Math.floor(r.actual*60)+' ثانية':'وقت التصميم ومصاريف البند'}}</summary>
+        <fieldset :disabled="busy" class="nw-fields">
+          <label>الوقت المتوقع (دقيقة)<input class="input" type="number" min="0" v-model.number="r.x.minutes"></label>
+          <label>وقت التنفيذ (دقيقة)<input class="input" type="number" min="0" :disabled="!!r.x.started" v-model.number="r.x.actual"></label>
+          <label>مراجعات إضافية (دقيقة)<input class="input" type="number" min="0" v-model.number="r.x.revisions"></label>
+          <label>مصاريف أخرى (دج)<input class="input" type="number" min="0" v-model.number="r.x.other"></label>
+        </fieldset>
+        <p>يحل الوقت المسجل محل المتوقع. أضف فقط المراجعات والمصاريف التي لم تُحسب سابقًا.</p>
+        <p>التصميم مع التشغيل {{r.x.overhead}}٪ والإضافات <b>{{money(r.fee)}}</b></p>
+        <div class="nw-title"><button type="button" class="cl-btn" :disabled="busy" @click="$emit('commit',r.x.started?'pause':'start',r.x.row)">{{r.x.started?'إيقاف وحفظ الوقت':'تشغيل المؤقت'}}</button>
+          <button type="button" class="cl-btn primary" :disabled="busy" @click="$emit('commit')">حفظ بيانات البنود</button></div>
+      </details>
+    </article>
+  </section>`
+};
 const CostSection = {
-  props: ["name","units","selling"], emits: ["use-price"], components: { CostLinks, Icon, get ListPicker() { return ListPicker; } },
+  props: ["name","units","selling","version"], emits: ["use-price"], components: { WorkRows, CostLinks, Icon, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const d = ref(null), error = ref(null), busy = ref(false), open = ref(true), target = ref(null);
-    const load = async () => { try { d.value = await call("card_cost", { name: props.name }); target.value = d.value.target; } catch (e) { error.value = e.message; } };
+    const load = async () => { try { d.value = await call("card_cost", { name: props.name }); target.value = d.value.target; if(d.value.work)setWork(d.value,d.value.work); } catch (e) { error.value = e.message; } };
     const add = () => { d.value.lines.push({ cost_type: costTypes.value[0].value, description: "", qty: 1, rate: "" }); open.value = true; };
     const costTypes = computed(() => state.boot.lists.cost_types);
     const typeOptions = (l) => (costTypes.value.some((c) => c.value === l.cost_type) ? costTypes.value : [...costTypes.value, { value: l.cost_type, label: l.cost_type }]);
     const isMaterial = (l) => l.cost_type === "Matière" || costTypes.value.some((c) => c.value === l.cost_type && c.material);
     const amount = (l) => l.superseded ? 0 : (+l.qty || 0) * (moneyValue(l.rate) || 0) * (isMaterial(l) && l.source !== "montage" ? 1 + (+d.value.waste_percent || 0) / 100 : 1);
-    const total = computed(() => d.value.lines.reduce((sum, l) => sum + amount(l), 0)
+    const now=ref(Date.now());
+    const clock=setInterval(()=>{if(d.value?.work?.items.some(x=>x.started))now.value=Date.now();},1000);
+    onBeforeUnmount(()=>clearInterval(clock));
+    const work=computed(()=>workSummary(d.value,d.value?d.value.lines.reduce((a,l)=>a+amount(l),0)+d.value.production_costs.filter(x=>!x.row).reduce((a,x)=>a+(x.amount||0),0):0,now.value));
+    const commit=async(action,row)=>{
+      busy.value=true; error.value=null;
+      try{
+        const w=d.value.work;
+        const data={rev:w.rev,shared:w.shared,items:w.items.map(({row,minutes,actual,other,revisions})=>({row,minutes,actual,other,revisions})),...(action?{[action]:row}:{})};
+        setWork(d.value,await call("line_time",{name:props.name,data:JSON.stringify(data)},true));
+        now.value=Date.now();toast("حُفظ وقت العمل وتكلفة البنود");
+      }catch(e){error.value=e.message;}finally{busy.value=false;}
+    };
+    const total = computed(() => work.value.cost-work.value.reserve+d.value.lines.reduce((sum, l) => sum + amount(l), 0)
       + (d.value.production_costs || []).reduce((sum, l) => sum + (l.amount || 0), 0));
     const unit = computed(() => (+d.value.qty ? total.value / +d.value.qty : 0));
-    const missing = computed(() => Number(!(d.value.qty>0) || !(+d.value.waste_percent>=0 && +d.value.waste_percent<=100)) + d.value.lines.filter((l) => !l.superseded && (!l.description.trim() || readAmount(l.rate)==null || !(readAmount(l.rate)>=0) || !(+l.qty>0))).length
+    const missing = computed(() => Number(work.value.rows.some(r=>r.missing))+Number(!(d.value.qty>0) || !(+d.value.waste_percent>=0 && +d.value.waste_percent<=100)) + d.value.lines.filter((l) => !l.superseded && (!l.description.trim() || readAmount(l.rate)==null || !(readAmount(l.rate)>=0) || !(+l.qty>0))).length
       + (d.value.production_costs || []).filter((l) => l.amount === null).length);
     const profit = computed(() => (missing.value || props.selling == null ? null : props.selling - total.value));
     const margin = computed(() => (props.selling && profit.value !== null ? Math.round(profit.value / props.selling * 1000)/10 : null));
-    const rate = computed(()=>missing.value ? null : priceFor(total.value,target.value,props.units));
-    const suggested = computed(()=>rate.value ? cents(rate.value*props.units) : missing.value ? null : priceFor(total.value,target.value));
+    const rate = computed(()=>missing.value || work.value.rows.length>1 ? null : priceFor(total.value+work.value.reserve,target.value,props.units));
+    const suggested = computed(()=>rate.value ? cents(rate.value*props.units) : missing.value ? null : priceFor(total.value+work.value.reserve,target.value));
     const save = async () => {
       busy.value = true; error.value = null;
       try {
+        const previous=d.value.work;
         if (d.value.lines.some((l) => !(moneyValue(l.rate) >= 0) || !(+l.qty>0))) throw new Error("سعر غير صحيح");
         const lines = d.value.lines.map((l) => ({ ...l, rate: readAmount(l.rate) }));
         d.value = await call("save_card_cost", { name: props.name, data: JSON.stringify({ revision:d.value.revision||"", qty: d.value.qty, waste_percent: d.value.waste_percent, lines }) }, true);
+        if(previous)d.value.work=previous;
         toast("حُفظت التكلفة");
       }
       catch (e) { error.value = e.message; } finally { busy.value = false; }
     };
+    watch(()=>props.version,async()=>{
+      const previous=d.value?.work;
+      await load();
+      if(previous && d.value?.work) {
+        for(const x of d.value.work.items){
+          const old=previous.items.find(i=>i.row===x.row);
+          if(old && old.seconds===x.seconds && old.started===x.started)
+            for(const key of ["actual","minutes","revisions","other"])x[key]=old[key];
+        }
+      }
+    });
     load();
-    return { d, error, busy, open, target, add, total, unit, missing, profit, margin, suggested, rate, save, money, typeOptions, emit };
+    return { work,commit,d, error, busy, open, target, add, total, unit, missing, profit, margin, suggested, rate, save, money, typeOptions, emit };
   },
   template: `
   <div class="tm-money tm-cost"><CostLinks :order="name"/>
     <div v-if="error" class="alert error">{{ error }}</div>
     <template v-if="d && open">
+      <WorkRows v-if="d.work" :summary="work" :busy="busy" @commit="commit"/>
+      <details v-if="d.work" class="nw-panel"><summary>مصاريف مشتركة للطلب · {{money(d.work.shared)}}</summary>
+        <label>المبلغ شامل التشغيل (دج)<input class="input" type="number" min="0" v-model.number="d.work.shared"></label>
+        <button type="button" class="cl-btn" :disabled="busy" @click="commit()">حفظ المصاريف والوقت</button></details>
       <div v-for="(l, i) in d.production_costs" :key="i" class="cost-production">
         <span>{{ l.label }} · {{ l.type }} <small v-if="l.invoice">{{ l.invoice }}</small></span>
-        <b>{{ l.amount === null ? 'سعر الشراء غير متوفر' : money(l.amount) }}</b>
+        <b>{{ l.amount === null ? 'سعر الشراء غير متوفر' : money(l.amount-(l.reserve||0)) }}</b>
       </div>
       <template v-if="true">
         <div v-for="(l, i) in d.lines" :key="i" class="cost-line">
@@ -3213,10 +3354,10 @@ const CostSection = {
           <label><span class="m">تلف المواد %</span><input class="input num" inputmode="decimal" v-model="d.waste_percent"></label></div>
       </template>
       <button type="button" class="cl-btn sm" @click="add">+ إضافة بند</button>
-      <template v-if="d.lines.length || d.production_costs?.length">
-        <div v-if="missing" class="m bd-late">الحساب غير مكتمل. راجع الوصف والكمية والسعر ونسبة التلف.</div>
+      <template v-if="d.work || d.lines.length || d.production_costs?.length">
+        <div v-if="missing" class="m bd-late">أكمل تكلفة كل بند بإضافة وقت التصميم أو المصاريف، وراجع الكميات والأسعار.</div>
         <div class="bd-line"><span class="m">التكلفة الكلية</span><b class="money">{{ money(total) }}</b></div>
-        <div class="bd-line"><span class="m">تكلفة الوحدة</span><span class="money">{{ money(unit) }}</span></div>
+        <div v-if="work.rows.length<=1" class="bd-line"><span class="m">تكلفة الوحدة</span><span class="money">{{ money(unit) }}</span></div>
         <template v-if="profit !== null"><div class="bd-line"><span class="m">الربح المتوقع</span><b class="money" :class="{'bd-late': profit < 0}">{{ money(profit) }}</b></div>
           <div v-if="margin !== null" class="bd-line"><span class="m">الهامش</span><span class="money">{{ margin }}%</span></div></template>
         <div class="cost-opts"><label><span class="m">الهامش المستهدف %</span><input class="input num" inputmode="decimal" v-model="target"></label>
@@ -6377,11 +6518,12 @@ const SETTINGS_GROUPS = [
   ["المطبعة", [["profile", "printer", "بيانات المطبعة"], ["docs", "invoice", "الوثائق والضريبة"], ["setup", "check", "معالج التجهيز"]]],
   ["فريق العمل والطلبات", [["team", "users", "الفريق والحسابات"], ["columns", "grid", "أعمدة اللوحة"], ["statuses", "tag", "الحالات والوسوم"], ["calendar", "calendar", "التقويم"],
     ["prices", "tag", "الخدمات والأسعار"], ["lists", "grid", "القوائم"]]],
-  ["المال", [["funds", "wallet", "الدفع والصناديق"], ["year", "calendar", "السنة المالية والإقفال"]]],
+  ["المال", [["wages","wallet","الأجور وساعات العمل"], ["funds", "wallet", "الدفع والصناديق"], ["year", "calendar", "السنة المالية والإقفال"]]],
   ["النظام والبيانات", [["alerts", "bell", "التنبيهات"], ["mail", "invoice", "البريد"], ["openai", "settings", "OpenAI"], ["folders", "file", "المجلدات"], ["import", "file", "استيراد من Excel"], ["backup", "box", "النسخ الاحتياطي"]]],
 ];
 // settings search: what people type, and where it lives
 const SETTINGS_INDEX = [
+  ["أجور رواتب ساعات المصمم العمال","wages","تكلفة ساعة العمل"],
   ["ذكاء اصطناعي مفتاح Open AI API", "openai", "مفتاح OpenAI"],
   ["اسم المطبعة الشعار logo", "profile", "الشعار والاسم"], ["العنوان المدينة الهاتف البريد email", "profile", "العنوان والاتصال"],
   ["RC السجل التجاري NIF الرقم الجبائي NIS AI المادة RIB الحساب البنكي", "profile", "البيانات القانونية"],
@@ -7697,7 +7839,7 @@ const AISettings = {
 };
 
 const SettingsPage = {
-  props: ["start"], components: { AISettings, Icon, Avatar, BoardSettings, PricesPage, TeamPage, ListEditor, OpeningGroup, YearPanel, ImportPanel, SetupPanel },
+  props: ["start"], components: { WorkSettings, AISettings, Icon, Avatar, BoardSettings, PricesPage, TeamPage, ListEditor, OpeningGroup, YearPanel, ImportPanel, SetupPanel },
   setup(props) {
     const { s, load } = useLoad(() => call("settings"));
     onMounted(load);
@@ -7799,7 +7941,7 @@ const SettingsPage = {
     const syncFolders = () => run("foldsync", async () => { foldDone.value = await call("sync_folders", {}, true); });
     const foldSample = computed(() => { const d = "2026-11-08", t = "لافتة واجهة"; return (fold.order === "title_first" ? `${t} — ${d}` : `${d} — ${t}`) + " (00012)"; });
     const testMail = () => run("mailtest", () => call("test_email", { to: mailTo.value || mail.email_id }, true), "أُرسلت رسالة تجريبية — تحقق من صندوق الوارد");
-    const META = { profile: ["بيانات المطبعة", "تظهر في رأس كل بون وفاتورة وكشف حساب", saveProfile], docs: ["الوثائق والضريبة", "الضريبة ونص أسفل الوثائق ومهلة الدفع", saveDocs],
+    const META = { wages:["الأجور وساعات العمل","تُستخدم لحساب التصميم والطباعة في الطلبات الجديدة"], profile: ["بيانات المطبعة", "تظهر في رأس كل بون وفاتورة وكشف حساب", saveProfile], docs: ["الوثائق والضريبة", "الضريبة ونص أسفل الوثائق ومهلة الدفع", saveDocs],
       team: ["الفريق والحسابات", "من يدخل إلى البرنامج وبأي صلاحية"], columns: ["أعمدة اللوحة", "مراحل الطلب كما يراها الفريق في اللوحة"], statuses: ["الحالات والوسوم", "حالات البطاقة ووسومها وألوانها"], calendar: ["التقويم", "الحد اليومي للطلبات وأيام العطلة"], prices: ["الخدمات والأسعار", "سعر الأفراد وسعر المؤسسات لكل خدمة"],
       lists: ["القوائم", "وحدات البيع والأوسام ومواعيد التسليم وأنواع التكلفة والأدوار"], funds: ["الدفع والصناديق", "أسماء الصناديق وطرق الدفع"], alerts: ["التنبيهات", "ما يصل إلى جرس كل عضو", saveAlerts],
       openai: ["OpenAI", "مفتاح ونموذج تصنيف طلبات الطباعة"],
@@ -8000,6 +8142,7 @@ const SettingsPage = {
         </template>
 
         <div v-else-if="tab === 'columns' || tab === 'statuses' || tab === 'calendar'" class="st2-card st2-embed"><BoardSettings :embedded="true" :only="tab" :key="tab"/></div>
+        <WorkSettings v-else-if="tab === 'wages'"/>
         <div v-else-if="tab === 'prices'" class="st2-card st2-embed"><PricesPage :embedded="true"/></div>
         <div v-else-if="tab === 'lists'" class="st2-card"><ListEditor v-for="l in LIST_DEFS" :key="l.key" :def="l"/></div>
 
@@ -8198,18 +8341,41 @@ const MaterialsReport = {
 };
 // reports → profit: each priced order, what it really cost, lowest margin first
 const ProfitReport = {
+  components:{WorkRows},
   props: ["period", "from", "to"],
   setup(props) {
     const d = ref(null), err = ref(null), sel = ref(null), filt = ref("all");
     const load = async () => { err.value = null; d.value = null;
       try { d.value = await call("profit_report", props.period === "custom" ? { period: "custom", start: props.from, end: props.to } : { period: props.period }); } catch (e) { err.value = e.message; } };
     watch(() => [props.period, props.from, props.to], load, { immediate: true });
-    const PARTS = [["materials", "مواد", "#9B87F5"], ["supplier", "مورد خارجي", "#F79009"], ["ink", "حبر (تقدير)", "#2E90FA"], ["recipes", "وصفات", "#12B76A"], ["other", "أخرى", "#98A2B3"]];
+    const PARTS = [["materials", "مواد", "#9B87F5"], ["supplier", "مورد خارجي", "#F79009"], ["ink", "حبر (تقدير)", "#2E90FA"], ["recipes", "وصفات", "#12B76A"], ["other", "أخرى", "#98A2B3"], ["work","التصميم والإنتاج غير المصروف","#21658b"]];
     const rows = computed(() => (d.value?.rows || []).filter((r) => filt.value === "all" || (filt.value === "under" ? r.margin !== null && r.margin < d.value.target : filt.value === "loss" ? r.profit !== null && r.profit < 0 : r.margin === null)));
     const tone = (r) => (r.margin === null ? "" : r.margin < 0 ? "bad" : r.margin < d.value.target ? "warn" : "ok");
     const minPrice = (r) => priceFor(r.cost,d.value.target);
     const variance=computed(()=>{const paired=(d.value?.rows||[]).filter(r=>r.stock_estimate>0&&r.stock_actual!=null);const expected=paired.reduce((s,r)=>s+r.stock_estimate,0),actual=paired.reduce((s,r)=>s+r.stock_actual,0);return {n:paired.length,diff:actual-expected,pct:expected?((actual/expected-1)*100).toFixed(1):0};});
-    return { variance, d, err, load, sel, filt, PARTS, rows, tone, minPrice, money, num, date, go };
+    const detail=ref(null),note=ref("");
+    watch(sel,async r=>{
+      detail.value=null; note.value="";
+      if(!r||state.boot.role!=="manager"||!state.boot.can.finance)return;
+      try{
+        const data=await call("card_cost",{name:r.order});
+        if(sel.value!==r||!data.work)return;
+        setWork(data,data.work);
+        const extra=data.production_costs.filter(x=>!x.row).reduce((a,x)=>a+(x.amount||0),0);
+        const manual=data.lines.filter(x=>!x.superseded).reduce((a,x)=>a+(x.amount||0),0);
+        detail.value=workSummary(data,extra+manual,Date.now());
+      }catch(e){if(sel.value===r)note.value=e.message;}
+    });
+    const byClient=computed(()=>{
+      const groups=new Map();
+      for(const r of rows.value){
+        if(!r.minutes||r.profit==null)continue;
+        const c=groups.get(r.customer)||{name:r.customer,count:0,minutes:0,profit:0};
+        c.count++;c.minutes+=r.minutes;c.profit+=r.profit;groups.set(r.customer,c);
+      }
+      return [...groups.values()].sort((a,b)=>b.profit-a.profit);
+    });
+    return { byClient,detail,note,variance, d, err, load, sel, filt, PARTS, rows, tone, minPrice, money, num, date, go };
   },
   template: `
   <div class="mr">
@@ -8221,6 +8387,9 @@ const ProfitReport = {
         <div><span>التكلفة</span><b class="money">{{ money(d.cost) }}</b><small>مواد {{ num(Math.round(d.parts.materials)) }} · مورد {{ num(Math.round(d.parts.supplier)) }} · حبر ≈ {{ num(Math.round(d.parts.ink)) }}</small></div>
         <div><span>الربح التقديري للبونات</span><b class="money" :class="d.profit < 0 ? 'bad' : 'ok'">{{ money(d.profit) }}</b><small>هامش {{ d.margin !== null ? d.margin + '%' : '—' }} · الهدف {{ d.target }}%</small></div>
         <div><span>تحت الهدف</span><b :class="{bad: d.under}">{{ d.under }} بونات</b><small>{{ d.under ? 'نقص الهامش ≈ ' + num(Math.round(d.lost)) + ' دج' : 'كل البونات فوق الهدف' }}</small></div></div>
+      <details v-if="byClient.length" class="nw-panel"><summary>طلبات فيها تصميم حسب العميل</summary>
+        <p>الوقت المسجّل أو المتوقع عند غيابه. الربح يشمل جميع بنود الطلب بما فيها الطباعة.</p>
+        <div class="nw-bar" v-for="c in byClient" :key="c.name"><b>{{c.name}}</b><span>{{c.count}} طلب</span><span>{{num(+(c.minutes/60).toFixed(2))}} ساعة تصميم</span><strong :class="{bad:c.profit<0}">{{money(c.profit)}}</strong></div></details>
       <div class="mr-grid mr-pf">
         <section class="mn-card mr-scroll"><div class="mn-card-h"><b>البونات</b><span class="muted">الأقل هامشًا أولًا</span><span class="spacer"></span>
             <button v-for="x in [['all', 'الكل', d.rows.length], ['under', 'تحت الهدف', d.under], ['loss', 'بخسارة', d.losses], ['none', 'بلا تكلفة', d.rows.length - d.costed]]" :key="x[0]" type="button" class="bd-chip mr-chip" :aria-pressed="filt === x[0]" @click="filt = x[0]">{{ x[1] }} <span class="cl-quick-n">{{ x[2] }}</span></button></div>
@@ -8234,6 +8403,7 @@ const ProfitReport = {
               <tr v-if="!rows.length"><td colspan="7" class="muted" style="text-align:center;padding:20px">لا بونات في هذه التصفية.</td></tr></tbody></table>
           <div class="mr-legend"><span v-for="p in PARTS" :key="p[0]"><i :style="{background: p[2]}"></i>{{ p[1] }}</span></div></section>
         <section v-if="sel" class="mn-card"><div class="mn-card-h"><b>{{ sel.title }}</b><span class="muted">{{ sel.profit !== null && sel.profit < 0 ? 'لماذا خسارة؟' : 'التفصيل' }}</span></div>
+          <WorkRows v-if="detail" :summary="detail" readonly/><p v-if="detail">تفصيل البنود حسب تقدير الطلب. الأرقام أدناه تأخذ الصرف المسجّل في الحسبان.</p><p v-if="note">{{note}}</p>
           <div class="mr-br"><div class="r"><span>البيع</span><b>{{ money(sel.sale) }}</b></div>
             <div v-if="sel.stock_estimate != null" class="r"><span>بعد الخامات المتوقعة</span><b>{{ money(sel.sale - sel.stock_estimate) }}</b></div>
             <div v-if="sel.stock_actual != null" class="r"><span>بعد الخامات المصروفة</span><b>{{ money(sel.sale - sel.stock_actual) }}</b></div>

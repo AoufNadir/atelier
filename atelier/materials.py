@@ -1379,6 +1379,7 @@ def profit_report(period="month", start=None, end=None):
 	a, b = _period(period, start, end)[:2]
 	target = target_margin()
 	info = pricing_info()
+	issued_codes = {}
 	actual_stock = {}
 	sos = frappe.get_all("Sales Order", filters={"docstatus": ["<", 2], "transaction_date": ["between", [a, b]]},
 		fields=["name", "atelier_subject", "customer_name", "net_total", "project", "transaction_date", "atelier_expected_stock"], order_by="transaction_date desc", limit=500)
@@ -1392,6 +1393,7 @@ def profit_report(period="month", start=None, end=None):
 	mat, rec, m2 = {}, {}, {}
 	for proj, code, qty, amount, uom_, way in issues:
 		so = projects.get(proj)
+		issued_codes.setdefault(so,set()).add(code)
 		actual_stock[so] = actual_stock.get(so, 0) + flt(amount)
 		real = info["real"].get(code)
 		cost = flt(qty) * real if real else flt(amount)
@@ -1441,13 +1443,17 @@ def profit_report(period="month", start=None, end=None):
 		charges, extras = subcontract_costs(order.project, plans)
 		sup[order.name] = sum(r["amount"] for r in charges.values()) + sum(r["amount"] for r in extras if r["scope"] != "other")
 		other[order.name] = other.get(order.name, 0) + sum(r["amount"] for r in extras if r["scope"] == "other")
+	from atelier.labour import period_costs
+	work = period_costs(sos,issued_codes,ink_cost,by_order)
 	rows = []
 	for s in sos:
 		parts = {"materials": round(mat.get(s.name, 0), 2), "supplier": round(sup.get(s.name, 0), 2), "recipes": round(rec.get(s.name, 0), 2),
 			"ink": round(ink_cost.get(s.name, 0), 2), "other": round(other.get(s.name, 0), 2)}
+		if s.name in work:
+			parts["work"] = work[s.name]["work"]
 		cost = sum(parts.values())
 		sale = flt(s.net_total)
-		rows.append({"order": s.name, "title": s.atelier_subject or s.name, "customer": s.customer_name, "date": str(s.transaction_date), "sale": sale,
+		rows.append({"minutes":work.get(s.name,{}).get("minutes",0), "order": s.name, "title": s.atelier_subject or s.name, "customer": s.customer_name, "date": str(s.transaction_date), "sale": sale,
 			"stock_estimate": flt(s.atelier_expected_stock) if s.atelier_expected_stock else None,
 			"stock_variance": round(actual_stock[s.name] - flt(s.atelier_expected_stock), 2)
 				if s.atelier_expected_stock and s.name in actual_stock else None,
@@ -1460,7 +1466,7 @@ def profit_report(period="month", start=None, end=None):
 	under = [r for r in costed if r["margin"] < target]
 	return {"target": target, "ink_per_m2": info["ink_per_m2"], "rows": rows,
 		"sales": round(sum(r["sale"] for r in rows), 2), "orders": len(rows), "costed": len(costed), "sales_costed": round(sale_c, 2),
-		"cost": round(cost_c, 2), "parts": {k: round(sum(r["parts"][k] for r in costed), 2) for k in ("materials", "supplier", "recipes", "ink", "other")},
+		"cost": round(cost_c, 2), "parts": {k: round(sum(r["parts"].get(k,0) for r in costed), 2) for k in ("materials", "supplier", "recipes", "ink", "other","work")},
 		"profit": round(sale_c - cost_c, 2), "margin": round((sale_c - cost_c) / sale_c * 100, 1) if sale_c else None,
 		"under": len(under), "lost": round(sum(r["sale"] * target / 100 - (r["sale"] - r["cost"]) for r in under), 2), "losses": sum(1 for r in costed if r["profit"] < 0)}
 

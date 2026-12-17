@@ -8,9 +8,20 @@ from atelier.study_text import extract
 from atelier.pricing_math import unit_price
 
 
+def _hourly(key):
+	try:
+		import frappe
+	except ImportError:
+		frappe = None
+	if frappe and getattr(getattr(frappe,"local",None),"site",None):
+		from atelier.labour import rates
+		return D(str(rates()[key]))
+	return D(625 if key=="printRate" else "312.5")
+
+
 def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 	"""Provisional rates in DZD. Estimate motion, handling and setup separately."""
-	hourly = D(2*50000)/160
+	hourly = _hourly("printRate")
 	print_hours = plan["area"]/speed
 	# Effective travel 100 mm/s, one second per contour and two minutes per batch.
 	patterns=plan["patterns"]
@@ -302,11 +313,11 @@ def estimate(lines, data):
 			title = "تصميم احترافي" if pro else "تصميم بسيط"
 			# Provisional one-designer time per distinct artwork, including revisions.
 			hours = D(6 if pro else 2)
-			rate = D(50000)/160
+			rate = _hourly("designRate")
 			pct = D(str(data["overhead"] if data.get("overhead") is not None else 20))
 			amount = (qty*hours*rate*(1+pct/100)*D("1.15")).quantize(D(".01"),rounding=ROUND_CEILING)
 			estimated = True
-			note = "تقدير وقت التصميم والمراجعة."
+			note = f"لكل تصميم {hours} ساعة مع المراجعة، بسعر {rate:.2f} دج للساعة قبل التشغيل والاحتياطي."
 		elif re.search("ملصق|ستيكر|اوتوكولون|أوتوكولون|autocollant|sticker|étiquette|لاصقات", full):
 			if not width or not height:
 				return dict(answer="المقاس بالمليمتر أم بالسنتيمتر؟" if pending else "ما مقاس الملصق؟ مثلاً 4 × 5 سم.")

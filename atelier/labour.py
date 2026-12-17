@@ -1,0 +1,237 @@
+"""Private workshop costing. Rates are scoped to company and frozen on each job."""
+import math
+import time
+
+import frappe
+from atelier import api
+from atelier.calculator import _archive_rows, _store_archive, overhead
+from atelier.pricing_followup import _key
+from atelier.simple import _cost_manager
+
+
+DEFAULTS = dict(designer=50000, operator=50000, workers=2, days=20, hours=8)
+
+
+def number(value, maximum=100000000, minimum=0):
+	try:
+		n = float(value)
+	except (TypeError, ValueError):
+		n = -1
+	if not math.isfinite(n) or not minimum <= n <= maximum:
+		frappe.throw(f"أدخل قيمة بين {minimum} و{maximum}")
+	return n
+
+
+def rates():
+	key = _key("wages", api._company())
+	cache = frappe.local
+	if getattr(cache,"atelier_wage_key",None) != key:
+		cache.atelier_wage_data = (_archive_rows(key) or [DEFAULTS])[0]
+		cache.atelier_wage_key = key
+	p = cache.atelier_wage_data
+	h = p["hours"] * p["days"]
+	return dict(p, designRate=p["designer"]/h, printRate=p["operator"]*p["workers"]/h)
+
+
+@frappe.whitelist(methods=["POST"])
+def work_settings(data=None):
+	_cost_manager()
+	if data:
+		d = frappe.parse_json(data)
+		p = {k:number(d.get(k), maximum, 1) for k, maximum in
+			[("designer",1e8), ("operator",1e8), ("workers",100), ("days",31), ("hours",24)]}
+		if not p["workers"].is_integer():
+			frappe.throw("عدد عمال الطباعة يجب أن يكون صحيحًا")
+		_store_archive(_key("wages", api._company()), [p])
+		frappe.local.atelier_wage_key = None
+	return rates()
+
+
+def values(d):
+	return dict(minutes=number(d.get("minutes",0),600000), other=number(d.get("other",0)),
+		revisions=number(d.get("revisions",0),600000))
+
+
+def new_row(line, data):
+	return dict(row=line.name, hourly=rates()["designRate"], overhead=overhead() or 0,
+		seconds=0, started=0, **values(data))
+
+
+def signature(line):
+	return [line.item_code,float(line.qty),line.get("atelier_material"),line.get("atelier_unit"),
+		*[float(line.get(k) or 0) for k in ("atelier_width","atelier_height","atelier_length","atelier_per_sheet")]]
+
+
+def freeze(order, rows, extra):
+	_cost_manager()
+	doc = frappe.get_doc("Sales Order", order)
+	if len(doc.items) != len(rows):
+		frappe.throw("راجع ترتيب البنود")
+	items = [new_row(line, row.get("work") or {}) for line,row in zip(doc.items,rows)]
+	from atelier.offers import sales_offer_cost
+	for entry,row,line in zip(items,rows,doc.items):
+		if not row.get("montage") and (row.get("material") or row.get("item_code")):
+			base = sales_offer_cost([{**row,"stock_role":"sale"} if row.get("stock_role")=="finish" else row])["individual"]["0"]
+			if base is not None:
+				entry.update(stock=round(base*(1+entry["overhead"]/100),2),spec=signature(line))
+	_store_archive(_key("time",order), [dict(items=items, shared=round(number(extra)*(1+(overhead() or 0)/100),2), rev=1)])
+
+
+def record(name, lock=False):
+	return (_archive_rows(_key("time",name), lock) or [dict(items=[],shared=0,rev=0)])[0]
+
+
+def save(name, rec):
+	rec["rev"] += 1
+	_store_archive(_key("time",name), [rec])
+
+
+def stop(row):
+	row["seconds"] += max(0,int(time.time())-row["started"])
+	row["started"] = 0
+
+
+def waiting(doc):
+	from atelier.simple import get_config, _jl, _status_of
+	cfg = get_config()
+	labels = _jl(doc.get("atelier_labels"))
+	status = _status_of(doc,labels,cfg)
+	return (doc.get("atelier_column")=="c-approve" or "l-approve" in labels
+		or any(s["id"] in status and s["name"] in ("ننتظر العميل","En validation","موافقة العميل") for s in cfg["statuses"])
+		or any(c["id"]==doc.get("atelier_column") and c["name"] in ("موافقة العميل","بانتظار موافقة العميل") for c in cfg["columns"]))
+
+
+def pause(name):
+	rec = record(name, True)
+	running = [x for x in rec["items"] if x["started"]]
+	for x in running:
+		stop(x)
+	if running:
+		save(name,rec)
+
+
+def remap(name, rows):
+	# Draft saves recreate child IDs. Follow the submitted identity, never the title.
+	keys = [r.get("row") for r in rows if r.get("item_code") or (r.get("text") or "").strip()]
+	doc = frappe.get_doc("Sales Order",name)
+	for kind in ("time","rollquote"):
+		key = _key(kind,name)
+		data = _archive_rows(key,True)
+		if not data:
+			continue
+		old = {r["row"]:r for r in (data[0]["items"] if kind=="time" else data)}
+		items = []
+		for k,line in zip(keys,doc.items):
+			if k in old:
+				entry = dict(old.pop(k),row=line.name)
+				if kind=="time" and entry.get("spec")!=signature(line):
+					entry.pop("stock",None)
+				items.append(entry)
+		if kind=="time":
+			data[0]["items"]=items
+			save(name,data[0])
+		else:
+			_store_archive(key,items)
+
+
+def view(doc, costs):
+	rec = record(doc.name)
+	old = {x["row"]:x for x in rec["items"]}
+	items = []
+	for line in doc.items:
+		row = old.get(line.name) or new_row(line,{})
+		parts = [x for x in costs if x.get("row")==line.name]
+		if not parts and row.get("spec")==signature(line) and not line.get("atelier_montage"):
+			part=dict(row=line.name,label=frappe.utils.strip_html(line.description or line.item_name),type="خامة وتشغيل",amount=row["stock"])
+			costs.append(part)
+			parts.append(part)
+		items.append(dict(row, label=frappe.utils.strip_html(line.description or line.item_name),
+			sale=None if line.atelier_price_pending else float(line.net_amount),
+			base=round(sum(x["amount"] or 0 for x in parts),2),
+			reserve=sum(x.get("reserve",0) for x in parts),
+			incomplete=any(x["amount"] is None for x in parts),
+			production=bool(parts), material=bool(line.get("atelier_material"))))
+	return dict(rec,items=items,now=int(time.time()))
+
+
+@frappe.whitelist(methods=["POST"])
+def line_time(name, data):
+	_cost_manager()
+	api.lock_order(name)
+	doc = frappe.get_doc("Sales Order", name)
+	doc.check_permission("write")
+	if doc.docstatus==2 or doc.company!=api._company():
+		frappe.throw("راجع الطلب")
+	d = frappe.parse_json(data)
+	rec = record(name,True)
+	if rec["rev"] != d.get("rev"):
+		frappe.throw("تغيّر الوقت في نافذة أخرى. أعد فتح الطلب")
+	by_id = {x["row"]:x for x in rec["items"]}
+	incoming = {x["row"]:x for x in d["items"]}
+	if set(incoming) != {line.name for line in doc.items}:
+		frappe.throw("تغيّرت البنود. أعد فتح الطلب")
+	for line in doc.items:
+		x = incoming[line.name]
+		row = by_id.setdefault(line.name,new_row(line,{}))
+		row.update(values(x))
+		if not row["started"]:
+			actual = number(x.get("actual",0),600000)
+			if round(row["seconds"]/60,2)!=actual:
+				row["seconds"] = round(actual*60)
+		if row["started"] and d.get("pause")==line.name:
+			stop(row)
+		if d.get("start")==line.name:
+			if waiting(doc):
+				frappe.throw("الطلب ينتظر موافقة العميل")
+			if any(i["started"] for i in by_id.values()):
+				frappe.throw("أوقف المؤقت الحالي أولًا")
+			row["started"]=int(time.time())
+	rec.update(items=list(by_id.values()),shared=number(d.get("shared",0)))
+	save(name,rec)
+	from atelier.studio_production import order_costs
+	return view(doc,order_costs(doc))
+
+
+def period_costs(orders, issued, ink, by_order):
+	"""Use posted consumption in preference to the corresponding quote component."""
+	import hashlib
+	from atelier.calculator import archive_batch
+	from atelier.simple import app_role
+
+	if app_role() != "manager":
+		return {}
+	keys = [_key(kind,s.name) for s in orders for kind in ("time","rollquote")]
+	batch = archive_batch(keys)
+	results = {}
+	for s in orders:
+		name = s.name
+		recorded = batch.get(_key("time",name))
+		if not recorded:
+			continue
+		rec = recorded[0]
+		rolls = {r["row"]:r for r in batch.get(_key("rollquote",name),[])}
+		signatures = {l.name:hashlib.sha256(l.atelier_montage.encode()).hexdigest() for l in by_order.get(name,[])}
+		amount = rec["shared"]
+		minutes = 0
+		for x in rec["items"]:
+			elapsed = max(0,int(time.time())-x["started"]) if x["started"] else 0
+			duration = (x["seconds"]+elapsed)/60+x["revisions"] or x["minutes"]
+			minutes += duration
+			amount += round(duration*x["hourly"]/60*(1+x["overhead"]/100)+x["other"]+1e-9,2)
+			snap = rolls.get(x["row"])
+			if snap and snap["signature"]==signatures.get(x["row"]):
+				r = snap["result"]
+				p = r["parts"]
+				amount += r["cost"]-round(p["reserve"],2)
+				if snap.get("material") in issued.get(name,set()) or (not snap.get("material") and name in issued):
+					amount -= p["material"]
+				if name in ink:
+					amount -= p["ink"]
+			elif x.get("stock"):
+				code = x["spec"][2]
+				if name not in issued or (code and code not in issued[name]):
+					amount += x["stock"]
+				else:
+					amount += x["stock"]*x["overhead"]/(100+x["overhead"])
+		results[name] = dict(work=round(amount,2),minutes=round(minutes,2))
+	return results

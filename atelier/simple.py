@@ -256,6 +256,9 @@ def quick_order(data):
 	if any(r.get("rollQuote") for r in d.get("lines") or []):
 		from atelier.pricing_followup import freeze_roll_costs
 		freeze_roll_costs(so, d["lines"])
+	if any(r.get("work") or r.get("rollQuote") for r in d.get("lines") or []) or d.get("workExtra"):
+		from atelier.labour import freeze
+		freeze(so,d["lines"],d.get("workExtra") or 0)
 	column = d.get("column")
 	if column:
 		cfg = get_config()
@@ -840,6 +843,9 @@ def move_card(name, column):
 		if start:
 			so.db_set("atelier_status", start)
 	frappe.db.set_value("Sales Order", name, "atelier_column", column)
+	if column=="c-approve" or col.get("deliver") or col.get("name") in ("موافقة العميل","بانتظار موافقة العميل","جاهز"):
+		from atelier.labour import pause
+		pause(name)
 	_log(name, _("نقل البطاقة إلى «{0}»").format(col["name"]))
 	return column
 
@@ -940,6 +946,10 @@ def update_card(name, changes):
 		for x in before:
 			if x not in want:
 				_log(name, _("أزال الحالة «{0}»").format(st[x]["name"]))
+	if "status" in ch or "labels" in ch:
+		from atelier.labour import waiting, pause
+		if waiting(so):
+			pause(name)
 	if "final" in ch:
 		url = ch["final"] or None
 		if url and not frappe.db.exists("File", {"attached_to_doctype": "Sales Order", "attached_to_name": name, "file_url": url}):
@@ -1144,6 +1154,8 @@ def update_lines(name, lines):
 				update_modified=False)
 	from atelier.materials import snapshot_materials
 	snapshot_materials(name)
+	from atelier.labour import remap
+	remap(name,frappe.parse_json(lines))
 	_log(name, _("عدّل البنود"))
 	return card(name)
 
@@ -1230,6 +1242,9 @@ def reorder(column, names):
 	for i, n in enumerate(frappe.parse_json(names) or []):
 		if frappe.has_permission("Sales Order", "write", n):
 			frappe.db.set_value("Sales Order", n, {"atelier_pos": i + 1, "atelier_column": column}, update_modified=False)
+			if column=="c-approve":
+				from atelier.labour import pause
+				pause(n)
 	return True
 
 
@@ -2614,6 +2629,8 @@ def _cost_view(name):
 	kind = frappe.db.get_value("Customer", so.customer, "customer_type")
 	base = {"target": margins().get(kind or "Individual", 40), "production_costs": order_costs(so), "selling_price": None if any(i.atelier_price_pending for i in so.items) else flt(so.net_total),
 		"default_qty": sum(flt(i.qty) for i in so.items) or 1}
+	from atelier.labour import view
+	base["work"] = view(so,base["production_costs"])
 	if not estimate:
 		return {**base, "name": None, "qty": base["default_qty"], "waste_percent": 0, "lines": []}
 	doc = frappe.get_doc("Cost Estimate", estimate)

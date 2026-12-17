@@ -73,6 +73,17 @@ def _archive_rows(key, lock=False):
 	return json.loads(zlib.decompress(raw))
 
 
+def archive_batch(keys):
+	"""Same wire format as _archive_rows, without one query per report row."""
+	parents = {_archive_parent(k):k for k in keys}
+	if not parents:
+		return {}
+	buffers = {}
+	for parent,part in frappe.db.sql("select parent,defvalue from tabDefaultValue where parent in %s order by parent,defkey", (list(parents),)):
+		buffers.setdefault(parents[parent], []).append(part)
+	return {k:json.loads(zlib.decompress(base64.b64decode("".join(parts),validate=True))) for k,parts in buffers.items()}
+
+
 def _store_archive(key, rows):
 	raw = json.dumps(rows, ensure_ascii=False, separators=(",", ":" )).encode()
 	encoded = base64.b64encode(zlib.compress(raw)).decode("ascii")
