@@ -29,6 +29,7 @@ interface StudioContext {
     width_mm?: number;
     height_mm?: number;
     qty?: number;
+    orderGrid?: boolean;
     side_mm?: number;
     lead_mm?: number;
     trail_mm?: number;
@@ -77,7 +78,9 @@ function initJob({ job, media, machine, saved, target, readOnly, tech: kind }: S
       ...initialStudioState().stickers[0], widthMm: job.width_mm || 0, heightMm: job.height_mm || 0,
       quantity: job.qty || 1, bleed: zero, intraGapMm: job.gap_mm || 0, orientation,
     }],
-    rollBlocks: { ...initial.rollBlocks, ...(!saved ? { enabled: false } : {}), widthMm: width },
+    rollBlocks: { ...initial.rollBlocks, ...(!saved ? (roll && job.orderGrid && Math.min(job.width_mm||0,job.height_mm||0)>0 &&
+      Math.max(job.width_mm||0,job.height_mm||0)<=150 && width-margins.left-margins.right>=Math.max(job.width_mm||0,job.height_mm||0)+60
+      ? { enabled:true, columns:1, lengthMm:480, fillLast:true } : { enabled:false }) : {}), widthMm: width },
   };
   const placed = saved?.pieces?.map(([i, x, y, w, h, right, bottom, rotated, left, top]) => ({
     x, y, w, h, rotated, groupId: state.stickers[i].id, color: GROUP_COLORS[i % GROUP_COLORS.length],

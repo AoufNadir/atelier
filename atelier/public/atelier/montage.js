@@ -345,7 +345,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           booklet.value = message.booklet;
         }
         if (message?.type === "raqmi-studio-ready" && medium.value) {
-          const design = { ...input, ...compareOptions, regularLabels:!!props.context?.pricing?.cut, width_mm:+job.width, height_mm:+job.height, qty:+job.qty };
+          const design = { ...input, ...compareOptions, orderGrid: ["order","offer"].includes(props.context?.target) && tech.value==="roll" && +job.qty>=1000, regularLabels:!!props.context?.pricing?.cut, width_mm:+job.width, height_mm:+job.height, qty:+job.qty };
           reply("raqmi-studio-job", { context: {
             job: design, tech: tech.value, media: medium.value,
             machine: press.value && mode.value === "inside" ? press.value :

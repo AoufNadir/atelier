@@ -3319,8 +3319,8 @@ const FollowClients = {
   },
   template:`
   <button class="cl-btn" @click="show">متابعة العملاء <b v-if="count">{{count}}</b></button>
-  <Teleport to="body"><dialog ref="dialog" dir="rtl" class="follow-dialog" aria-label="متابعة العملاء">
-    <header><strong>متابعة العملاء</strong><button class="cl-btn" @click="notify">{{alerts?'إيقاف التنبيه اليومي':'تنبيه يومي عند فتح الطلبات'}}</button><button class="cl-btn" @click="dialog.close()">إغلاق</button></header>
+  <Teleport to="body"><dialog ref="dialog" dir="rtl" class="follow-dialog dialog-surface" aria-label="متابعة العملاء">
+    <header class="sh-head"><strong>متابعة العملاء</strong><button class="cl-btn" @click="notify">{{alerts?'إيقاف التنبيه اليومي':'تنبيه يومي عند فتح الطلبات'}}</button><button class="cl-btn" @click="dialog.close()">إغلاق</button></header>
     <p role="alert" v-if="error">{{error}}</p>
     <p v-if="busy" role="status">جارٍ تحديث المتابعة…</p>
     <div class="follow-body" v-else>
@@ -3344,7 +3344,7 @@ const FollowClients = {
           <footer><a v-if="link" class="cl-btn primary" :href="link" target="_blank" rel="noopener noreferrer">فتح واتساب</a>
           <button class="cl-btn" @click="copy">نسخ</button></footer>
           <p>سجّل النتيجة بعد التواصل. يعود التذكير بعد 3 أيام.</p>
-          <footer><button class="cl-btn" @click="refresh('sent')">أرسلت الرسالة</button><button class="cl-btn" @click="refresh('called')">اتصلت</button>
+          <footer class="sh-foot btn-row"><button class="cl-btn" @click="refresh('sent')">أرسلت الرسالة</button><button class="cl-btn" @click="refresh('called')">اتصلت</button>
           <button class="cl-btn" @click="refresh('later')">غدًا</button><button class="cl-btn" @click="refresh('stop')">إيقاف</button></footer>
         </template>
       </section>
