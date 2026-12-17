@@ -7,6 +7,13 @@ from atelier import api, materials, montage, simple, studio, studio_production
 
 
 class TestRollGrid(unittest.TestCase):
+	def test_closed_cut_contours(self):
+		path = [["M",0,0],["L",1,0],["C",1,0.5,0.5,1,0,1],["Z"]]
+		studio._check_trace(dict(cutShape="trace",trace=path))
+		for bad in (path[:-1], [["M",0,0],["L",3,2],["Z"]], [["M",0,0],["S","x"],["Z"]]):
+			with patch.object(studio,"_invalid",side_effect=ValueError), self.assertRaises(ValueError):
+				studio._check_trace(dict(cutShape="trace",trace=bad))
+
 	def test_local_margin_does_not_relax_neighbour(self):
 		cfg = dict(enabled=True, columns=2, lengthMm=200, gapMm=0, paddingMm=15, markOffsetMm=10,
 			markLengthMm=10, byBlock={"0":{"paddingMm":10,"markOffsetMm":5,"intraGapMm":3}})

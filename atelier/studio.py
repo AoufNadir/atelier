@@ -275,6 +275,40 @@ def _booklet(raw, width, height, item, cover):
 	return (w, h, copies), [_sheet_row(item, per_book * copies), *rows]
 
 
+def _check_trace(sticker):
+	shape = sticker.get("cutShape")
+	if shape not in (None, "rect", "ellipse", "trace"):
+		_invalid()
+	trace = sticker.get("trace")
+	if trace is None and shape != "trace":
+		return
+	if not isinstance(trace, list) or not 3 <= len(trace) <= 6000:
+		_invalid()
+	opened = False
+	segments = 0
+	for command in trace:
+		if not isinstance(command, list) or not command:
+			_invalid()
+		op, *coords = command
+		if not isinstance(op, str) or len(coords) != {"M": 2, "L": 2, "C": 6, "Z": 0}.get(op):
+			_invalid()
+		if any(type(v) not in (int, float) or not -4 <= v <= 4 for v in coords):
+			_invalid()
+		if any(not -0.0001 <= v <= 1.0001 for v in coords[-2:]):
+			_invalid()
+		if (op == "M") == opened:
+			_invalid()
+		if op == "Z":
+			if not segments:
+				_invalid()
+			segments = 0
+		elif op != "M":
+			segments += 1
+		opened = op != "Z"
+	if opened:
+		_invalid()
+
+
 def _check_print_image(raw):
 	import base64
 	import io
@@ -288,6 +322,7 @@ def _check_print_image(raw):
 	for sticker in stickers:
 		if not isinstance(sticker,dict):
 			_invalid()
+		_check_trace(sticker)
 		image = sticker.get("printImage")
 		if image is None:
 			continue
@@ -367,6 +402,10 @@ def plan(raw, company):
 			primary, runs, _bottom = _geometry(raw, width, height)
 			rows = [_sheet_row(item, runs)]
 	w, h, qty = primary
+	if kind == "roll" and raw.get("roll_design_version") == 2 and all(
+		d[0] == w and d[1] == h for d in raw["designs"]
+	):
+		qty = sum(int(d[2]) for d in raw["designs"])
 	fee = None
 	if execution and execution["mode"] == "outside":
 		pieces = qty if kind == "booklet" else sum(g[2] for g in raw["designs"])

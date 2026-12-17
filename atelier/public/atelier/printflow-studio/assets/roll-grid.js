@@ -1,3 +1,4 @@
+import {printRaster,readTrace,artOf,previewArt} from './roll-art.js?v=18';
 // Physical millimetres, independent of the display unit.
 export function grid(config,width){
   const count=config.columns||1, gap=config.acrossGap||0;
@@ -195,6 +196,30 @@ function scopedChange(state,index,one,key,value){
   return {rollBlocks};
 }
 
+// Equal media footprints can share the exact solver template without
+// searching for a new layout for every remaining quantity.
+function footprint(s){
+  return JSON.stringify([s.widthMm,s.heightMm,s.bleedMm,s.bleedLayoutMode,s.intraGapMm||0,s.orientation||'auto']);
+}
+export function batchFor(groups,c){
+  if(groups.length>1&&groups.every(s=>!s.groupGapMm&&footprint(s)===footprint(groups[0])))
+    return limit([{...groups[0],quantity:groups.reduce((n,s)=>n+s.quantity,0)}],c);
+  return limit(groups,c);
+}
+export function allocate(batch,groups,placed){
+  if(groups.length===1||batch.length!==1)return placed;
+  const used=groups.map(()=>0),total=groups.reduce((n,s)=>n+s.quantity,0);
+  return placed.map((piece,i)=>{
+    let best=-1,score=-Infinity;
+    groups.forEach((s,k)=>{
+      const deficit=(i+1)*s.quantity/total-used[k];
+      if(used[k]<s.quantity&&deficit>score){score=deficit;best=k}
+    });
+    if(best<0)return piece;
+    used[best]++;
+    return {...piece,groupId:groups[best].id,color:groups[best].color};
+  });
+}
 export function limit(groups,c){
   if(groups.length!==1)return groups;
   const [g]=groups;
@@ -220,7 +245,7 @@ function useDragPlan(P,state,machine,index,blocks){
     const send=()=>{
       if(waiting||!pending)return;
       if(!worker){
-        worker=new Worker(new URL('./montage.worker-CDPqAYZS.js?drag=16',import.meta.url),{type:'module'});
+        worker=new Worker(new URL('./montage.worker-CDPqAYZS.js?drag=18',import.meta.url),{type:'module'});
         worker.onmessage=({data})=>{
           waiting=false;
           if(data.id>cancelled&&(data.preview||data.id===version))setDraft(data.preview||{error:true});
@@ -255,45 +280,62 @@ export async function readArtwork(file){
   });
 }
 
-function BlockFiles({v,P,state,patch,block,items,marks,locked,edited,readOnly}){
+function BlockFiles({v,P,choice,pick,state,patch,block,items,marks,locked,edited,readOnly}){
   const {jsx:e,jsxs:g}=v;
   const [error,fail]=P.useState(''),[busy,setBusy]=P.useState(false);
-  const sticker=state.stickers[0],data=sticker?.asset?sticker.asset.printImage:sticker?.printImage;
-  const image=typeof data==='string'&&/^data:image\/(png|jpeg);base64,/.test(data)?data:null;
-  if(state.stickers.length!==1||sticker.customContour||sticker.cutContour||sticker.asset?.hasEmbeddedCutContour)
-    return e('small',{children:'تصدير البلوك متاح لتصميم واحد بقص مستطيل.'});
+  const used=state.stickers.filter(s=>items.some(p=>p.groupId===s.id));
+
+  const sticker=used.find(s=>s.id===choice)||used[0];
+  if(!sticker)return null;
+  const image=artOf(sticker);
+  const pending=used.filter(s=>!artOf(s)).length;
+  const change=values=>{
+    if(edited&&!confirm('قد تؤدي إعادة الحساب إلى فقد التحريك اليدوي. متابعة؟'))return;
+    pick(sticker.id);
+    patch({stickers:state.stickers.map(s=>s.id===sticker.id?{...s,...values}:s)});
+  };
+  const fileInput=(label,cut)=>e('label',{children:[label,e('input',{type:'file',disabled:busy||locked,
+    accept:cut?'.svg,.pdf,.ai':'.png,.jpeg,.jpg,.svg,.pdf,.ai,.tif,.tiff',
+    onChange:event=>{
+      const file=event.target.files[0];event.target.value='';
+      if(file)run(async()=>{
+        if(cut)change({cutShape:'trace',trace:await readTrace(file,sticker)});
+        else change({printImage:await printRaster(file),asset:undefined});
+      });
+    }})]});
   const run=async action=>{
     setBusy(true);fail('');
     try{await action()}catch(err){fail(err.message)}finally{setBusy(false)}
   };
   const save=mode=>run(async()=>{
-    const {studioBlockPDF}=await import('../../skycut.js?studio=17');
-    const blob=await studioBlockPDF(block,items,{...sticker,printImage:image},mode,marks);
+    const {studioBlockPDF}=await import('../../skycut.js?studio=18');
+    const blob=await studioBlockPDF(block,items,used,mode,marks);
     const link=document.createElement('a');link.href=URL.createObjectURL(blob);
     link.download='NASAQ-'+block.index+'-'+mode+'.pdf';link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   });
-  return g('details',{className:'ns-files',children:[
-    e('summary',{children:'تصميم وتصدير البلوك '+block.index+(image?' · صورة مرفقة':'')}),
+  return g('details',{className:'ns-files',open:!!choice,onToggle:ev=>{if(!ev.currentTarget.open)pick(null)},children:[
+    e('summary',{children:'تصميم وتصدير البلوك '+block.index+(pending?' · ينقص '+pending+' تصميم':' · جاهز للطباعة')}),
     g('div',{children:[
-      image&&e('img',{src:image,alt:'تصميم الطباعة',width:54,height:54}),
-      !readOnly&&e('label',{children:[image?'تغيير صورة الطباعة':'إرفاق صورة الطباعة',e('input',{type:'file',accept:'image/png,image/jpeg',disabled:busy||locked,onChange:ev=>{
-        const file=ev.target.files[0];ev.target.value='';
-        if(file)run(async()=>{
-          const printImage=await readArtwork(file);
-          if(edited&&!confirm('قد تؤدي إعادة الحساب إلى فقد التحريك اليدوي. متابعة؟'))return;
-          patch({stickers:[{...sticker,printImage,asset:undefined}]});
-        });
-      }})]}),
-      e('button',{type:'button',disabled:busy||locked||!image,onClick:()=>save('print'),children:'طباعة PDF'}),
+      used.length>1&&e('select',{'aria-label':'التصميم في البلوك',value:sticker.id,disabled:busy,onChange:ev=>pick(ev.target.value),
+        children:used.map(s=>e('option',{value:s.id,children:'تصميم '+(state.stickers.indexOf(s)+1)+' · '+items.filter(p=>p.groupId===s.id).length+' قطعة'+(artOf(s)?' ✓':'')},s.id))}),
+      typeof image==='string'&&/^data:image\/(png|jpeg);base64,/.test(image)&&e('img',{src:image,alt:'تصميم الطباعة',width:54,height:54}),
+      !readOnly&&fileInput(image?'تغيير صورة الطباعة':'إرفاق صورة الطباعة',false),
+      !readOnly&&e('label',{children:['شكل القص',e('select',{'aria-label':'شكل القص',disabled:locked||busy,
+        value:sticker.cutShape||((sticker.customContour||sticker.cutContour||sticker.asset?.hasEmbeddedCutContour)?'missing':'rect'),
+        onChange:ev=>change({cutShape:ev.target.value}),
+        children:[['rect','مستطيل'],['ellipse','دائري أو بيضاوي'],...(sticker.trace?[['trace','المسار المرفق']]:[['missing','أرفق مسار القص']])].map(([value,children])=>e('option',{value,disabled:value==='missing',children},value))
+      })]}),
+      !readOnly&&fileInput('مسار قص مغلق · SVG / PDF / AI',true),
+      e('button',{type:'button',disabled:busy||locked||!!pending,onClick:()=>save('print'),children:'طباعة PDF'}),
       e('button',{type:'button',disabled:busy||locked,onClick:()=>save('cut'),children:'ديكوب PDF'}),
-      e('small',{children:'الصورة لكل البلوكات · قص مستطيل · PNG أو JPEG حتى 2 ميغابايت. '+(readOnly?'':'اعتمد المخطط واحفظ الطلب للاحتفاظ بالصورة والتعديلات. ')+'جرّب بلوكًا قبل الإنتاج.'}),
+      e('small',{children:'الوردي مسار القص. أرفق لكل تصميم صورة PNG أو JPEG أو TIFF أو SVG أو PDF أو AI متوافقًا مع PDF. صفحة واحدة، ومسار مغلق منفصل بمقاس القطعة. تُحفظ نسخة صورة للطباعة حتى 2 ميغابايت لكل تصميم. '+(readOnly?'':'اعتمد المخطط واحفظ الطلب للاحتفاظ بالصورة والتعديلات. ')+'جرّب بلوكًا قبل الإنتاج.'}),
       error&&e('small',{role:'alert',children:error})
     ]})
   ]});
 }
 
-export function BlockView({v,P,readOnly,one,setOne,blocks,pieces,chosen,choose,unit,marks,state,machine,patch,edited,computing,full,fullScreen}){
+export function BlockView({v,P,choice,pick,readOnly,one,setOne,blocks,pieces,chosen,choose,unit,marks,state,machine,patch,edited,computing,full,fullScreen}){
   const cfg=state.rollBlocks;
   const [proposal,setProposal]=P.useState(null);
   const [busy,setBusy]=P.useState(false);
@@ -301,7 +343,7 @@ export function BlockView({v,P,readOnly,one,setOne,blocks,pieces,chosen,choose,u
   P.useEffect(()=>{setProposal(null);setBusy(false);return ()=>worker.current?.terminate()},[blocks]);
   const trial=()=>{
     setBusy(true);setProposal(null);
-    const w=worker.current=new Worker(new URL('./montage.worker-CDPqAYZS.js?space=16',import.meta.url),{type:'module'});
+    const w=worker.current=new Worker(new URL('./montage.worker-CDPqAYZS.js?space=18',import.meta.url),{type:'module'});
     const finish=result=>{w.terminate();setProposal(result);setBusy(false)};
     w.onerror=()=>finish({message:"تعذرت المقارنة. بقي المخطط كما هو."});
     w.onmessage=event=>finish(event.data);
@@ -362,6 +404,7 @@ export function BlockView({v,P,readOnly,one,setOne,blocks,pieces,chosen,choose,u
       el('rect',{x:inset,y:inset,width:actual.w-2*inset,height:b.h-2*inset,fill:'white',stroke:'#d08932',strokeDasharray:'2 2',strokeWidth:.4}),
       el('path',{className:'ns-single-pieces',fill:'#d3eeea',stroke:'#186861',strokeWidth:.35,
         d:layoutPath(actual,items)}),
+      ...previewArt(v,actual,items,state.stickers),
       marks&&el('path',{stroke:'#111',strokeWidth:b.stroke||1,fill:'none',d:outline(actual,m,l)})]}),el(Grips,{v,P,state,blocks,block:b,items:original,preview,one,index:i,marks,patch,edited,zoom:scale,locked:readOnly||computing||busy})
     ]})}),
     group('div',{className:'ns-panel',children:[
@@ -372,7 +415,7 @@ export function BlockView({v,P,readOnly,one,setOne,blocks,pieces,chosen,choose,u
       group('div',{className:'ns-simple',children:[
         !fullScreen&&el('button',{type:'button',className:'ns-edit-marks',onClick:openMarks,children:'ضبط علامات القص'}),
         el('small',{children:(one?'يتغيّر البلوك '+(i+1)+' فقط ويُعاد توزيع الباقي.':'يتغيّر الإعداد المسحوب في جميع البلوكات.')+' Esc للإلغاء'}),
-        el(BlockFiles,{v,P,state,patch,block:b,items:original,marks,locked:computing||busy||!!draft,edited,readOnly}),
+        el(BlockFiles,{v,P,choice,pick,state,patch,block:b,items:original,marks,locked:computing||busy||!!draft,edited,readOnly}),
         group('details',{className:'ns-compare',children:[
           el('summary',{children:'استهلاك اللفّة'}),
           el('small',{children:'نبحث عن طول أقل لنفس الكمية. لا يتغيّر المخطط حتى توافق.'}),

@@ -297,3 +297,8 @@
 .ns-files button{min-height:42px;border:1px solid #aacac9;border-radius:7px}
 .ns-files small{flex-basis:100%}
 .ns-files [role=alert]{color:#9e3611}
+
+.ns-files select{height:42px;border-radius:7px;padding:0 8px;border:1px solid #bed1db;background:white;font-size:14px}
+.ns-files label{display:grid;gap:4px;color:#234560}
+.ns-files input::file-selector-button{height:40px;border:1px solid #bed1db;background:#f3f8fa;color:#163454;border-radius:7px}
+.ns-files[open]>div{max-height:235px;overflow:auto;padding:6px}

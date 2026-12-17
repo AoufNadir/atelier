@@ -75,12 +75,12 @@ function pdf(W,H,cells,image,mode,plan){
     }else for(const pts of marks(W,H,plan.lanes,plan.registration,plan.widths,plan))content.push(pts.map(([x,y],i)=>x+" "+y+(i?" l":" m")).join(" ")+" h f");
   }
   if(mode!=="cut"){
-    for(const {x,y,w,h,rotated} of cells){
+    for(const {x,y,w,h,rotated,art=0,bleed} of cells){
       if(image){
         const rotate=plan.block?rotated:(image.width>image.height)!==(w>h);
-        const b=plan.registration?.bleed||0,W=w+2*b,H=h+2*b;
+        const b=bleed??plan.registration?.bleed??0,W=w+2*b,H=h+2*b;
         const matrix=rotate?[0,H,W,0,x-b,y-b]:[W,0,0,-H,x-b,y+h+b];
-        content.push("q "+matrix.map(num).join(" ")+" cm /Art Do Q");
+        content.push("q "+matrix.map(num).join(" ")+" cm /Art"+art+" Do Q");
       }else{
         // Two inset witness lines reveal drift along every edge.
         content.push("0 0 0 1 K 0.15 w "+rect(x+.5,y+.5,w-1,h-1)+" S",
@@ -92,11 +92,23 @@ function pdf(W,H,cells,image,mode,plan){
   }
   if(mode!=="print"){
     content.push("/Cut CS 1 SCN 0.035 w");
-    for(const c of cells)content.push(rect(c.x,c.y,c.w,c.h)+" S");
+    for(const c of cells){
+      if(!c.trace){content.push(rect(c.x,c.y,c.w,c.h)+" S");continue;}
+      for(const [op,...coords] of c.trace){
+        const points=[];
+        for(let j=0;j<coords.length;j+=2){
+          const u=coords[j],v=coords[j+1];
+          points.push(num(c.x+c.w*(c.rotated?1-v:u)),num(c.y+c.h*(c.rotated?u:v)));
+        }
+        content.push(points.join(" ")+" "+({M:"m",L:"l",C:"c",Z:"h"})[op]);
+      }
+      content.push("S");
+    }
   }
   const stream=encoder.encode(content.join("\n")+"\n");
   const useArt=image&&mode!=="cut";
-  const resources="<< /ColorSpace << /Cut [/Separation /CutContour /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>] >> "+(useArt?"/XObject << /Art 5 0 R >>":"")+" >>";
+  const assets=useArt?(Array.isArray(image)?image:[image]):[];
+  const resources="<< /ColorSpace << /Cut [/Separation /CutContour /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>] >> "+(useArt?"/XObject << "+assets.map((_,i)=>"/Art"+i+" "+(5+i)+" 0 R").join(" ")+" >>":"")+" >>";
   const chunks=[],offsets=[0];let length=0;
   function write(x){const bytes=typeof x==="string"?encoder.encode(x):x;chunks.push(bytes);length+=bytes.length;}
   function obj(value,bytes){
@@ -109,7 +121,7 @@ function pdf(W,H,cells,image,mode,plan){
   obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
   obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+num(W*scale)+" "+num(H*scale)+"] /Resources "+resources+" /Contents 4 0 R >>");
   obj("<< /Length "+stream.length+" >>",stream);
-  if(useArt)obj("<< /Type /XObject /Subtype /Image /Width "+image.width+" /Height "+image.height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+image.data.length+" >>",image.data);
+  for(const image of assets)obj("<< /Type /XObject /Subtype /Image /Width "+image.width+" /Height "+image.height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "+image.data.length+" >>",image.data);
   const start=length;
   write("xref\n0 "+offsets.length+"\n0000000000 65535 f \n");
   offsets.slice(1).forEach(n=>write(String(n).padStart(10,"0")+" 00000 n \n"));
@@ -117,21 +129,37 @@ function pdf(W,H,cells,image,mode,plan){
   return new Blob(chunks,{type:"application/pdf"});
 }
 
-export async function studioBlockPDF(block,items,design,mode,showMarks){
-  const cells=items.map(p=>({...p,x:p.x-block.x,y:p.y-block.y}));
-  let art=null,bleed=0;
-  if(mode==='print'){
-    if(!/^data:image\/(png|jpeg);base64,/.test(design.printImage||''))throw Error('أرفق صورة الطباعة أولًا.');
-    const all=cells.flatMap(p=>['left','right','top','bottom'].map(k=>p.bleed?.[k]||0));
-    bleed=all[0]||0;
-    if(all.some(v=>v!==bleed))throw Error('يتطلب تصدير الصورة امتداد لون متساويًا حول كل قطعة.');
-    const [prefix,data]=design.printImage.split(',');
-    const file=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:prefix.slice(5,-7)});
-    const w=design.widthMm+2*bleed,h=design.heightMm+2*bleed;
-    art=await artwork(file,{w,h});
-    if(Math.abs(art.width*h/(art.height*w)-1)>.005)throw Error('راجع اتجاه الصورة ومقاسها مع امتداد اللون.');
+export async function studioBlockPDF(block,items,designs,mode,showMarks){
+  const {traceFor,artOf}=await import('./printflow-studio/assets/roll-art.js?v=18');
+  if(!Array.isArray(designs))designs=[designs];
+  const cells=[],assets=[],selected=new Map();
+  let nodes=0;
+  for(const p of items){
+    const design=designs.find(s=>s.id===p.groupId);
+    if(!design)throw Error('راجع ربط القطع بالتصاميم.');
+    const bleed=p.bleed?.left||0;
+    if(!selected.has(design)){
+      const trace=traceFor(design);
+      selected.set(design,{trace,art:assets.length,bleed});
+      if(mode==='print'){
+        const image=artOf(design);
+        if(!/^data:image\/(png|jpeg);base64,/.test(image||''))throw Error('أرفق صورة لكل تصميم في البلوك.');
+        const [prefix,data]=image.split(',');
+        const file=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:prefix.slice(5,-7)});
+        const w=design.widthMm+2*bleed,h=design.heightMm+2*bleed;
+        const art=await artwork(file,{w,h});
+        if(Math.abs(art.width*h/(art.height*w)-1)>.005)throw Error('راجع نسبة الصورة مع امتداد اللون للتصميم '+(designs.indexOf(design)+1));
+        assets.push(art);
+      }
+    }
+    const entry=selected.get(design);
+    if(mode==='print'&&['left','right','top','bottom'].some(k=>(p.bleed?.[k]||0)!==entry.bleed))
+      throw Error('يجب توحيد امتداد اللون على جوانب كل تصميم.');
+    nodes+=entry.trace.length;
+    if(mode==='cut'&&nodes>1200000)throw Error('بسّط المسار أو قلّل عدد القطع في البلوك.');
+    cells.push({...entry,x:p.x-block.x,y:p.y-block.y,w:p.w,h:p.h,rotated:p.rotated});
   }
-  return pdf(block.w,block.h,cells,art,mode,{block:showMarks?block:null,registration:{hidden:!showMarks,bleed}});
+  return pdf(block.w,block.h,cells,mode==='print'?assets:null,mode,{block:showMarks?block:null,registration:{hidden:!showMarks}});
 }
 
 export async function blockFile(plan,group,qty,file,mode){

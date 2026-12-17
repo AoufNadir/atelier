@@ -36,7 +36,9 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       const pressId = ref(prior.press || (calculator ? "roll" : "")), source = ref(prior.source || "");
       const suppliers = ref([]), supplier = ref(prior.supplier || ""), basis = ref(prior.basis || ""), rate = ref(prior.rate ?? "");
       const dim = reactive({ width: prior.media_width || input.sheet_width || "", height: prior.media_height || input.sheet_height || "" });
-      const job = reactive({ width: input.width_mm || input.designs?.[0]?.[0] || "", height: input.height_mm || input.designs?.[0]?.[1] || "", qty: input.qty || input.designs?.[0]?.[2] || 1 });
+      const savedQty = input.roll_design_version===2 && input.designs?.every(d=>d[0]===input.designs[0][0]&&d[1]===input.designs[0][1])
+        ? input.designs.reduce((n,d)=>n+d[2],0) : input.designs?.[0]?.[2];
+      const job = reactive({ width: input.width_mm || input.designs?.[0]?.[0] || "", height: input.height_mm || input.designs?.[0]?.[1] || "", qty: input.qty || savedQty || 1 });
       const u = ref(props.context?.target==="sheet-preview" ? "mm" : localStorage.getItem("raqmi-studio-display-unit") || "mm");
       const scale = computed(() => ({ mm: 1, cm: 10, m: 1000 })[u.value] || 1);
       const display = (n) => n ? +(n / scale.value).toFixed(6) : "";
@@ -339,7 +341,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
             machine: press.value && mode.value === "inside" ? press.value :
               { name: supplier.value || input.machine || "الماكينة المسجّلة", width_mm: medium.value.width_mm },
             target: props.context?.target, readOnly,
-            saved: carried.value || (input.studio && input.item_code === medium.value.item_code && (!prior.tech || prior.tech===tech.value) && job.width===input.designs?.[0]?.[0] && job.height===input.designs?.[0]?.[1] && job.qty===input.designs?.[0]?.[2] ? input : null),
+            saved: carried.value || (input.studio && input.item_code === medium.value.item_code && (!prior.tech || prior.tech===tech.value) && job.width===input.designs?.[0]?.[0] && job.height===input.designs?.[0]?.[1] && +job.qty===savedQty ? input : null),
           } });
         } else if (message?.type === "raqmi-studio-adopt") void adopt(message);
         else if (message?.type === "raqmi-studio-close") {

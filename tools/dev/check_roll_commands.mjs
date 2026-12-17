@@ -1,7 +1,8 @@
 ﻿import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const file=new URL("../../atelier/public/atelier/printflow-studio/assets/roll-grid.js",import.meta.url);
-const {parseRoll,grid,centerBlocks,fillTail,fitMarks}=await import("data:text/javascript;base64,"+(await readFile(file)).toString("base64"));
+const art="data:text/javascript;base64,"+(await readFile(new URL("./roll-art.js",file))).toString("base64");
+const {allocate,batchFor,parseRoll,grid,centerBlocks,fillTail,fitMarks}=await import("data:text/javascript;base64,"+Buffer.from((await readFile(file,"utf8")).replace(/\.\/roll-art\.js\?v=\d+/,art)).toString("base64"));
 const c={lengthMm:200,gapMm:20,markOffsetMm:8,paddingMm:12,markLengthMm:12};
 const change=parseRoll("قسم على ٣ بطول 48 سم وفاصل عرضي 6 مم",c,1060,0);
 const plan={...c,...change.changes};
@@ -48,3 +49,18 @@ ink[0].bleed={left:2,bottom:1};
 const protectedBox=fitMarks({rollBlocks:{hugInk:true}},original,ink).rollBlocks[0];
 assert.equal(protectedBox.padX,13.5);
 assert.equal(protectedBox.padY,7.5);
+
+// Identical sizes use one geometry while every copy keeps its own design.
+const designs=['a','b'].map(id=>({id,widthMm:39,heightMm:48,quantity:9000}));
+const batch=batchFor(designs,{widthMm:343,lengthMm:200});
+assert.equal(batch.length,1);
+const slots=Array.from({length:24},(_,x)=>({x,groupId:'a'}));
+const mixed=allocate(batch,designs,slots);
+assert.equal(mixed.filter(p=>p.groupId==='b').length,12);
+assert.equal(slots[1].groupId,'a');
+assert.equal(batchFor([designs[0],{...designs[1],widthMm:42}],c).length,2);
+const {traceFor}=await import(art);
+assert.equal(traceFor({cutShape:'ellipse'}).filter(row=>row[0]==='C').length,4);
+assert.throws(()=>traceFor({cutShape:'trace',trace:[['M',0,0],['L',1,1]]}));
+assert.throws(()=>traceFor({customContour:true}));
+console.log("Multiple designs and closed contour checks OK");
