@@ -97,7 +97,10 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 	for row in rows:
 		if api._amount(row.get("qty")) <= 0 or api._amount(row.get("rate")) < 0:
 			frappe.throw(_("تحقّق من الكمية وسعر البيع في كل بند."))
-		if not row.get("stock_role") and row.get("montage") is None and row.get("material") and materials._cfg_family(row["material"]) == "roll":
+		if (not row.get("stock_role") and not row.get("montage") and row.get("material")
+				and materials._cfg_family(row["material"]) == "roll"
+				and not (flt(row.get("length")) > 0 and any(
+					u["name"] == row.get("unit") and u["calc"] == "count" for u in simple.units()))):
 			frappe.throw(_("اعتمد مونتاج اللفّة في البند «{0}».").format(row.get("text")))
 	old_plans = [r.get("montage") for r in (previous or {}).get("lines", [])]
 	rows = [{**r, "montage": montage.restore_private_rate(r.get("montage"), old_plans)} for r in rows]
@@ -252,6 +255,10 @@ def _consumption(rows, rolls, *, availability=False):
 				frappe.throw(_("راجع مونتاج «{0}» واختر لفّة تكفي للطباعة.").format(row.get("text")))
 			planned[line.name] = plan
 			required[plan["item_code"]] += plan["need" if availability else "draw"]
+		if line.get("atelier_length") and line.get("atelier_width") and not row.get("montage"):
+			feed = materials.piece_feed(row["material"], line.atelier_width / 1000, line.atelier_length)
+			planned[line.name] = feed
+			required[row["material"]] += feed["need"]
 		recipe = materials._recipe(line.item_code) if line.item_code else []
 		sheet = sheets.get(row.get("material"))
 		if sheet and line.name not in planned and not any(c["item_code"] == row["material"] for c in recipe):

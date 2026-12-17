@@ -7,6 +7,22 @@ from atelier import api, materials, montage, simple, studio, studio_production
 
 
 class TestRollGrid(unittest.TestCase):
+	def test_piece_roll_total_feed(self):
+		for width, expected in [(1.06, 19.08), (1.27, 22.86)]:
+			with patch.object(simple, "units", return_value=[dict(name="قطعة", calc="count")]), patch.object(
+				materials, "_cfg_family", return_value="roll"
+			), patch.object(materials, "_cfg_of", return_value=dict(width=width)):
+				data = simple._measure(dict(unit="قطعة", material="R", length=18), 7040)
+				self.assertNotIn("qty", data)
+				self.assertEqual(materials.piece_feed("R", data["atelier_width"]/1000, data["atelier_length"])["need"], expected)
+
+	def test_piece_roll_overrun(self):
+		with patch.object(simple, "units", return_value=[dict(name="قطعة", calc="count")]):
+			plan = dict(kind="roll", input=dict(item_code="R"), width_mm=39, height_mm=48, qty=7200)
+			line = dict(atelier_unit="قطعة", atelier_material="R", atelier_width=39, atelier_height=48, qty=7040)
+			self.assertTrue(studio.fits_line(plan, line))
+			self.assertFalse(studio.fits_line(plan, dict(line, qty=7201)))
+
 	def test_closed_cut_contours(self):
 		path = [["M",0,0],["L",1,0],["C",1,0.5,0.5,1,0,1],["Z"]]
 		studio._check_trace(dict(cutShape="trace",trace=path))

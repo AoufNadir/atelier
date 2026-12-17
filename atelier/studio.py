@@ -446,6 +446,10 @@ def fits_line(plan, line):
 		return False
 	if plan["kind"] != "roll":
 		return unit["calc"] == "count" and flt(line.get("qty")) == plan["qty"]
+	if unit["calc"] == "count":
+		return (0 < flt(line.get("qty")) <= plan["qty"]
+			and flt(line.get("atelier_width")) == plan["width_mm"]
+			and flt(line.get("atelier_height")) == plan["height_mm"])
 	scale = 10 if unit.get("scale") == "cm" else 1000
 	return (unit["calc"] == "area" and flt(line.get("atelier_pieces")) == plan["qty"]
 		and round(flt(line.get("atelier_width")) * scale, 3) == plan["width_mm"]

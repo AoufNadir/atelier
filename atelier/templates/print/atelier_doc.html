@@ -147,10 +147,10 @@
   {%- if dt == "Quotation" and doc.get("atelier_kind") == "proforma" and c.company.rib %}
     <div class="box" style="margin-top:14px"><b>{{ c.t.pay_info }} :</b> RIB <bdi dir="ltr" class="num">{{ c.company.rib }}</bdi></div>
   {%- endif %}
-  {%- if dt in ("Delivery Note", "Payment Entry", "Sales Order", "Quotation") %}
+  {%- if dt == "Delivery Note" %}
     <table class="sign" style="margin-top:24px"><tr>
       <td>{{ c.t.sign_receiver if dt == "Delivery Note" else (c.t.sign_quote if dt == "Quotation" else c.t.sign_customer) }}</td><td>{{ c.t.stamp }}</td></tr></table>
   {%- endif %}
-  {%- set foot = [c.footer, (c.t.phone ~ " : " ~ c.company.phone) if c.company.phone else None, c.company.address] | select | list %}
+  {%- set foot = [("Merci de votre confiance" if c.lang == "fr" and c.footer and "لثقتكم" in c.footer else c.footer), (c.t.phone ~ " : " ~ c.company.phone) if c.company.phone else None, c.company.address] | select | list %}
   {%- if foot or c.company.rib %}<div class="muted" style="margin-top:14px;border-top:1px solid #D9DDE2;padding-top:6px;text-align:center">{{ foot | join(" · ") }}{% if c.company.rib %} · <bdi dir="ltr" class="num">RIB: {{ c.company.rib }}</bdi>{% endif %}</div>{% endif %}
 </div>

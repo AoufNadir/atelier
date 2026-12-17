@@ -206,6 +206,16 @@ def _measure(row, qty):
 	out = {"atelier_unit": unit["name"], "atelier_category": (row.get("category") or "").strip()[:60] or None}
 	sym = "سم" if unit.get("scale") == "cm" else "م"
 	pieces = flt(row.get("pieces")) or 1
+	if unit["calc"] == "count":
+		options = row.get("montage") or {}
+		if isinstance(options, dict) and options.get("studio") and options.get("kind") == "roll":
+			out.update(atelier_width=flt(row.get("width")), atelier_height=flt(row.get("height")))
+		elif row.get("material") and not options and flt(row.get("length")) > 0:
+			from atelier import materials
+			if materials._cfg_family(row["material"]) == "roll":
+				width = materials._cfg_of(row["material"])["width"]
+				feed = materials.piece_feed(row["material"], width, row["length"])
+				out.update(atelier_length=feed["length"], atelier_width=width * 1000)
 	if unit["calc"] == "area":
 		w, h = flt(row.get("width")), flt(row.get("height"))
 		if w <= 0 or h <= 0:

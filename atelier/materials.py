@@ -850,6 +850,15 @@ def snapshot_materials(order):
 		str(round(total, 2)) if rows and total is not None else None, update_modified=False)
 
 
+def piece_feed(code, width, metres):
+	"""Whole job feed in metres, including gaps and spoilage."""
+	width, length = flt(width), round(flt(metres), 3)
+	need = round(width * length, 3)
+	if not math.isfinite(need) or min(width, length, need) <= 0:
+		frappe.throw(_("راجع طول السحب وعرض اللفّة."))
+	return {"item_code": code, "item_name": code, "length": length, "roll_width": width, "need": need}
+
+
 def _order_materials(so):
 	from atelier import montage, studio
 	store, rows = store_for(so.company), []
@@ -872,6 +881,10 @@ def _order_materials(so):
 				planned[line.name] = {**plan, "stale": True}
 		elif plan := montage.saved(line.get("atelier_montage")):
 			planned[line.name] = plan
+		elif line.get("atelier_length") and line.get("atelier_width") and line.get("atelier_material") and not line.get("atelier_montage"):
+			from atelier.simple import units
+			if any(u["name"] == line.get("atelier_unit") and u["calc"] == "count" for u in units()):
+				planned[line.name] = piece_feed(line.atelier_material, line.atelier_width / 1000, line.atelier_length)
 	current = montage._rolls(so.company) if planned else {}
 	codes = {row["item_code"] for p in planned.values() for row in p.get("stock", ())}
 	studio_media = studio.catalog(so.company, sorted(codes)) if codes else {}

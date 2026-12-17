@@ -7782,3 +7782,9 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .operations-stock.stock-workspace .overlay .dialog-surface {border-radius:14px;box-shadow:0 16px 56px #132e4833}
 .operations-stock.stock-workspace .overlay :is(header,footer) {gap:10px;align-items:center}
 .operations-stock.stock-workspace .stk-side .stock-montage-actions {display:flex;gap:8px;flex-wrap:wrap}
+
+.od-lines .job-feed {display:flex;gap:12px;align-items:end;flex-wrap:wrap;background:#f4f8fa;border-radius:10px;padding:12px;margin-block:10px}
+.od-lines .job-feed label {display:grid;gap:5px;flex:1 1 180px;font-weight:650}
+.od-lines .job-feed .input {height:42px;width:100%;background:white}
+.od-lines .job-feed small {flex-basis:100%;color:#305470}
+.od-lines :is(.montage-line-tools,.lb-mat) {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-block:8px}
