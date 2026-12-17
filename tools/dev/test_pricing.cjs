@@ -64,6 +64,11 @@ const fixture = {
     page.on("console", m=>{if(m.type()==="error"&&!m.text().includes("net::"))errors.push(m.text().slice(0,300));});
     const show=async path=>{await page.goto(base+"/atelier/"+path);await page.locator(".sidebar").waitFor();};
     await show("calc");
+    assert.equal(await page.locator(".calc-pricing").count(),0);
+    await page.getByText("أدوات الرولو والمونتاج").click();
+    await page.getByText("دراسة الرولو",{exact:true}).click();
+    await page.getByText("إغلاق الدراسة",{exact:true}).click();
+    await page.getByText("أدوات الرولو والمونتاج").click();
     assert.equal(await page.evaluate(()=>window.testPricing(39753.37,40,18000)),3.69);
     await page.locator(".ns-coach-top button").click();
     await page.locator(".ns-coach textarea").fill("1000 ملصق 4 في 5 سم");
@@ -90,6 +95,12 @@ const fixture = {
     await page.getByText(/اعتمدت المونتاج/).waitFor();
     assert.match(await page.locator(".qc-answer").innerText(),/4,460/);
     await show("prices");
+    await page.setViewportSize({width:960,height:768});
+    assert.equal(await page.locator(".sv-side").count(),0);
+    await page.locator(".sv-nm").first().click();
+    await page.locator(".sv-side .catalog-back").click();
+    await page.locator(".ns-filter").selectOption("under");
+    await page.locator(".ns-filter").selectOption("all");
     await page.getByText("التسعير من حساب محفوظ").click();
     const select=page.locator(".ns-coach>details:first-of-type select");
     await select.first().selectOption("X");

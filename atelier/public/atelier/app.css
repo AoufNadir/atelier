@@ -7675,3 +7675,24 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .ns-coach .ns-sources a{color:#005caa;text-decoration:underline;overflow-wrap:anywhere}
 .ns-sources>a{display:block}
 .ns-sources iframe{width:100%;border:0}
+
+.operations-workspace .ns-coach{margin:0;border-radius:10px;background:#f7fcfb;border-color:#c4e4dc}
+.operations-workspace .ns-coach-top small{font-size:14px}
+.operations-workspace .ns-coach>details{margin-top:8px;padding-top:8px}
+.operations-workspace .ns-coach>details>summary,.ns-fold>summary{font-weight:600;cursor:pointer;color:#125780}
+.ns-fold{padding:12px 16px;border:1px solid #dbe4ed;border-radius:10px;background:white}
+.ns-fold[open]>summary{margin-bottom:12px}
+.calc-pricing .ns-fold{border:0;border-top:1px solid #e3eaf1;border-radius:0}
+.ns-estimates{padding:0 16px 10px}
+.ns-estimates>div{display:grid;grid-template-columns:1fr auto;align-items:center;padding:10px 0;gap:4px}
+.ns-estimates>div+div{border-top:1px solid #e6eef1}
+.ns-estimates b{color:#006957;font-size:19px}
+.ns-estimates small{grid-column:1/-1;text-align:end;color:#49647a}
+.ns-note{color:#4d667e;padding:12px 16px;margin:0;line-height:1.7;font-size:14px}
+.operations-prices .catalog-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.operations-prices .catalog-tools .cl-search{flex:1 1 210px;min-width:0}
+.operations-prices .ns-filter{width:auto;max-width:100%}
+.operations-prices .catalog-detail .catalog-back{display:inline-flex!important;margin:10px}
+.operations-calc .calc-main>.ns-fold{margin-block:4px}
+.operations-calc .calc-work-actions{flex-wrap:wrap}
+.operations-calc .calc-result>button{margin:12px 16px}
