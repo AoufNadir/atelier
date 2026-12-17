@@ -86,6 +86,7 @@ const fixture = {
     await page.getByText("مقارنة أسعار السوق").click();
     await page.locator(".ns-market .input").first().fill("1000 stickers Alger");
     assert.match(await page.locator(".ns-market a").first().getAttribute("href"),/google.com\/search/);
+    await page.locator(".ns-market select").selectOption("web");
     await page.getByText("ابحث في السوق",{exact:true}).click();
     await page.getByText("نتيجة الاختبار").waitFor();
     for(const width of [1366,960]){

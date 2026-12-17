@@ -38,3 +38,10 @@ class TestPricingMath(unittest.TestCase):
 				self.assertEqual(result["total"], pricing["tiers"]["Individual"]["total"])
 				self.assertGreaterEqual(result["economics"]["margin"], 40)
 				self.assertEqual(result["total"], option["sale"])
+
+	def test_calibration(self):
+		from atelier.pricing_followup import _profile
+		samples = [dict(quality="14", area=10, ml=60), dict(quality="14", area=20, ml=150)]
+		self.assertFalse(_profile(samples))
+		self.assertEqual(_profile(samples + [dict(quality="14", area=10, ml=70)]), {"14":7})
+		self.assertFalse(_profile(samples + [dict(quality="10", area=10, ml=70)]))

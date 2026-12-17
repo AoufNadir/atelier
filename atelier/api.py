@@ -1772,7 +1772,8 @@ from atelier.folders import pull_files, save_settings as save_folders, sync_all 
 from atelier.montage import calculate_montage, montage_data, save_montage_machine  # noqa: E402, F401
 from atelier.layout_library import layout_library, revise_layout, preview_layout, advise_workshop  # noqa: E402, F401
 from atelier.study_settings import ai_models, ai_status, save_ai_settings, test_ai_connection  # noqa: E402, F401
-from atelier.market import market_google, market_search  # noqa: E402, F401
+from atelier.pricing_followup import ink_profile, cost_links
+from atelier.market import read_offer, test_google, market_google, market_search  # noqa: E402, F401
 from atelier.calculator import pricing_preview  # noqa: E402, F401
 from atelier.calculator import roll_versions, save_roll_version, study_dimensions, study_text, study_roll, overhead_history, save_overhead, calc_data, calc_order, delete_calc, get_calc, save_calc, save_margins  # noqa: E402, F401
 from atelier.simple import card_templates, save_card_template, delete_card_template  # noqa: E402, F401
@@ -1867,6 +1868,7 @@ def quote_chat(messages, online=0, context="", machine=None, costing=0):
 		return result
 	from atelier.calculator import overhead
 	data = calc_data()
+	data["ink_rates"] = ink_profile()["rates"]
 	if str(costing) == "1":
 		# A sale tariff is not evidence of manufacturing cost.
 		for service in data["services"]:

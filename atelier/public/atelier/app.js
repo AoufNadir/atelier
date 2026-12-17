@@ -1090,7 +1090,7 @@ function priceFor(cost, margin, units=1) {
 }
 const MarketPanel={
   props:["seed"],
-  data:()=>({google:false,channel:"web",query:"",result:null,error:"",loading:false,comparison:"",quote:"",confirmed:false}),
+  data:()=>({google:false,channel:"direct",picture:null,query:"",result:null,error:"",loading:false,comparison:"",quote:"",confirmed:false}),
   computed:{
     url(){return "https://www.google.com/search?q="+encodeURIComponent(this.query.trim()+(this.channel==="social"?" (site:facebook.com OR site:instagram.com OR site:tiktok.com)":""));},
     valid(){return this.query.trim().length>=3&&!/@|https?:|(?:\d[ .-]?){9}|sk-/i.test(this.query);},
@@ -1099,8 +1099,23 @@ const MarketPanel={
   watch:{channel(){this.result=null;this.error="";},query(){this.result=null;this.error="";this.confirmed=false;}},
   async mounted(){try{this.google=(await call("market_google",{},true)).google;}catch{}},
   methods:{
+    async scan(e){
+      const file=e.target.files[0];e.target.value="";
+      if(!file||this.loading)return;
+      this.picture=null;this.error="";this.confirmed=false;this.quote="";
+      if(file.size>12000000){this.error="اختر صورة أصغر من 12 ميغابايت";return;}
+      if(!await ask("ستُرسل الصورة المصغّرة إلى OpenAI للقراءة برسوم محتملة. تأكّد من إخفاء الأسماء وأرقام الاتصال. متابعة؟"))return;
+      this.loading=true;
+      try{
+        const bmp=await createImageBitmap(file),canvas=document.createElement("canvas");
+        const k=Math.min(1,1200/Math.max(bmp.width,bmp.height));
+        canvas.width=Math.round(bmp.width*k);canvas.height=Math.round(bmp.height*k);
+        const ctx=canvas.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bmp,0,0,canvas.width,canvas.height);bmp.close();
+        this.picture=await call("read_offer",{image:canvas.toDataURL("image/jpeg",.88).split(",")[1]},true);
+      }catch(err){this.error=err.message;}finally{this.loading=false;}
+    },
     async search(){
-      if(!this.valid||this.loading)return;
+      if(!this.valid||this.loading||this.channel==="direct")return;
       this.loading=true;this.error="";this.result=null;
       try{this.result=await call("market_search",{query:this.query.trim(),channel:this.channel},true);}
       catch(e){this.error=e.message;}finally{this.loading=false;}
@@ -1110,10 +1125,11 @@ const MarketPanel={
     <p>اكتب المنتج والكمية والمقاس والمدينة فقط. يُرسل نص البحث عند طلبك وقد يستهلك البحث آلاف التوكنز. الرابط المباشر لا يستهلك توكنز نسق.</p>
     <div class="ns-fields">
       <label>مواصفات البحث<input class="input" :disabled="loading" v-model="query" maxlength="180" placeholder="1000 ملصق 4×5 سم مع القص، الجزائر"></label>
-      <label>أين نبحث؟<select class="input" v-model="channel" :disabled="loading"><option value="web">الويب · OpenAI</option><option value="social">منشورات عامة · Facebook وInstagram وTikTok</option><option value="google">Google داخل نسق</option></select></label>
+      <label>أين نبحث؟<select class="input" v-model="channel" :disabled="loading"><option value="direct">Google مباشر · دون توكنز</option><option value="web">الويب · OpenAI</option><option value="social">منشورات عامة · Facebook وInstagram وTikTok</option><option value="google">Google داخل نسق</option></select></label>
     </div>
-    <div class="btn-row"><button type="button" class="cl-btn primary" :disabled="!valid||loading" v-if="channel!=='google'||google" @click="search">{{loading?'جارٍ البحث…':'ابحث في السوق'}}</button>
-      <small v-else>فعّل مفتاح Google في الإعدادات أو افتح البحث المباشر.</small>
+    <div class="btn-row"><button type="button" class="cl-btn primary" :disabled="!valid||loading" v-if="channel!=='direct'&&(channel!=='google'||google)" @click="search">{{loading?'جارٍ البحث…':'ابحث في السوق'}}</button>
+      <small v-else-if="channel==='direct'">اكتب المواصفات ثم افتح الرابط دون استدعاء الذكاء الاصطناعي.</small>
+      <small v-else-if="channel==='google'">فعّل مفتاح Google في الإعدادات أو افتح البحث المباشر.</small>
       <a v-if="valid" :href="url" target="_blank" rel="noopener noreferrer">فتح البحث في Google ↗</a>
     </div>
     <p v-if="query&&!valid">راجع المواصفات واحذف أرقام الاتصال والروابط.</p>
@@ -1125,7 +1141,10 @@ const MarketPanel={
       <iframe v-if="result.entry" title="اقتراحات Google" sandbox="allow-popups allow-popups-to-escape-sandbox" :srcdoc="result.entry" referrerpolicy="no-referrer"></iframe>
       <small>راجع المصدر والتاريخ قبل المقارنة. لا يغيّر البحث سعر البيع. {{result.tokens?result.tokens+' توكن':''}}</small>
     </section>
-    <details><summary>مقارنة مع عرض عندي</summary>
+    <details><summary>مقارنة عرض عندي أو قراءة صورة</summary>
+      <label>صورة العرض فقط<input type="file" accept="image/jpeg,image/png,image/webp" :disabled="loading" @change="scan"></label>
+      <p v-if="picture">{{picture.product}} · العدد {{picture.quantity||'؟'}} · الوحدة {{picture.unit||'؟'}} · الإجمالي {{picture.total||'غير واضح'}} · {{picture.tokens}} توكن
+      <button v-if="picture.total" class="cl-btn" type="button" @click="quote=picture.total;confirmed=false">استخدام الإجمالي بعد المراجعة</button></p>
       <div class="ns-fields"><label>سعري الإجمالي<input class="input" v-model="comparison" inputmode="decimal"></label><label>إجمالي عرض السوق<input class="input" v-model="quote" inputmode="decimal"></label></div>
       <label><input type="checkbox" v-model="confirmed"> الكمية والخامة والتشطيب والتوصيل والضريبة متطابقة</label>
       <p v-if="delta">{{delta}}</p>
@@ -3011,8 +3030,37 @@ const cardActions = {
 const WEEK = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+const CostLinks={
+  props:["order"],
+  data:()=>({rows:[],saved:[],busy:false,error:"",selected:{}}),
+  methods:{
+    money,
+    async load(row,clear){
+      if(this.busy)return;
+      this.error="";
+      const item=this.saved.find(s=>s.id===this.selected[row?.row]);
+      if(row&&!clear&&!item)return;
+      if(row&&!await ask(clear?"فصل الحساب عن البند؟":"تأكد من تطابق المقاس والخامة ووحدة البيع. حفظ نسخة التكلفة لهذا البند؟"))return;
+      this.busy=true;
+      try{
+        if(!row)this.saved=(await call("calc_data")).saved;
+        this.rows=await call("cost_links",{order:this.order,row:row?.row,calc:clear?null:item?.id,revision:item?.revision,previous:row?.link?.stamp},true);
+      }catch(e){this.error=e.message;}finally{this.busy=false;}
+    }
+  },
+  template:`<details class="ns-advice" @toggle.self="$event.target.open&&load()"><summary>حساب مستقل لكل بند</summary>
+  <small>نسخة للمراجعة فقط. لا تُضاف إلى إجمالي التكلفة تجنبًا للتكرار. احفظ تعديلات الطلب أولًا.</small>
+  <div v-for="r in rows" :key="r.row"><b>{{r.title}} · {{r.qty}} {{r.unit}}</b>
+  <details v-if="r.link"><summary>{{r.link.title}} · {{money(r.link.cost)}} · إصدار {{r.link.revision}}</summary>
+  <div v-for="l in r.link.data.lines">{{l.description}} · {{l.qty}} × {{money(l.rate)}}</div>
+  <button type="button" class="cl-btn" :disabled="busy" @click="load(r,true)">فصل الحساب</button></details>
+  <p v-if="r.stale" class="bad">تغيّر البند. راجع الحساب قبل استخدامه.</p>
+  <div class="btn-row"><select class="input" v-model="selected[r.row]" aria-label="الحساب المحفوظ"><option :value="undefined">اختر حسابًا</option><option v-for="s in saved" :value="s.id">{{s.title}} · {{s.qty}} · {{s.at}}</option></select>
+  <button type="button" class="cl-btn" :disabled="busy||!selected[r.row]" @click="load(r,false)">ربط النسخة</button></div></div>
+  <p role="alert" v-if="error">{{error}}</p></details>`
+};
 const CostSection = {
-  props: ["name","units","selling"], emits: ["use-price"], components: { Icon, get ListPicker() { return ListPicker; } },
+  props: ["name","units","selling"], emits: ["use-price"], components: { CostLinks, Icon, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const d = ref(null), error = ref(null), busy = ref(false), open = ref(true), target = ref(null);
     const load = async () => { try { d.value = await call("card_cost", { name: props.name }); target.value = d.value.target; } catch (e) { error.value = e.message; } };
@@ -3044,7 +3092,7 @@ const CostSection = {
     return { d, error, busy, open, target, add, total, unit, missing, profit, margin, suggested, rate, save, money, typeOptions, emit };
   },
   template: `
-  <div class="tm-money tm-cost">
+  <div class="tm-money tm-cost"><CostLinks :order="name"/>
     <div v-if="error" class="alert error">{{ error }}</div>
     <template v-if="d && open">
       <div v-for="(l, i) in d.production_costs" :key="i" class="cost-production">
@@ -7322,6 +7370,11 @@ const AISettings = {
       }catch{this.error="تعذّر اختبار الاتصال الآن.";}
       finally{this.busy=false;}
     },
+    async verifyGoogle(){
+      this.error="";this.message="";this.busy=true;
+      try{const r=await call("test_google",{},true);this.message=r.ok?"نجح الوصول للنموذج "+r.model+" · اختبر البحث من التسعير":"تعذر الوصول. رمز "+r.code;}
+      catch(e){this.error=e.message;}finally{this.busy=false;}
+    },
     async googleKey(clear=false){
       if(clear && !await ask("حذف مفتاح بحث Google لهذه الشركة؟"))return;
       const field=this.$refs.googleKey;
@@ -7367,7 +7420,7 @@ const AISettings = {
       <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="testConnection">اختبار الاتصال</button>
       <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="save(true)">حذف المفتاح وتعطيل الاستشارة</button></div>
       <details><summary>بحث Google داخل التسعير · {{google?'مفتاح محفوظ':'اختياري'}}</summary>
-        <label>مفتاح Gemini API<input ref="googleKey" type="password" autocomplete="new-password" class="input" dir="ltr"></label>
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">إنشاء مفتاح Google</a> <button class="cl-btn" type="button" v-if="google" :disabled="busy" @click="verifyGoogle">اختبار المفتاح دون توليد</button><label>مفتاح Gemini API<input ref="googleKey" type="password" autocomplete="new-password" class="input" dir="ltr"></label>
         <button type="button" class="cl-btn" :disabled="busy" @click="$refs.googleKey.value.trim()&&googleKey()">حفظ مفتاح Google</button>
         <button type="button" v-if="google" class="cl-btn" :disabled="busy" @click="googleKey(true)">حذف مفتاح Google</button></details>
       <p v-if="error" role="alert" class="alert error">{{error}}</p><p v-if="message" role="status">{{message}}</p>
@@ -8838,9 +8891,33 @@ const QuoteChat = makeQuoteChat((...args)=>call(...args), r=>{
   const lines=quoteLinesFor(r);
   if(lines?.length)state.sheet={type:"order",offerMode:true,fill:{montage:lines[0],quoteLines:lines}};
 },()=>go("/calc"),()=>!!state.boot.can.order,openMontage);
+const InkHistory={
+  data:()=>({quality:"14",area:"",ml:"",batch:"",result:null,busy:false,error:""}),
+  methods:{
+    async load(action,id){
+      if(this.busy)return;
+      if(action==="remove"&&!await ask("حذف هذه القراءة من المعايرة؟"))return;
+      this.error="";this.busy=true;
+      try{
+        this.result=await call("ink_profile",action==="save"?{quality:this.quality,area:this.area,ml:this.ml,ref:this.batch}:id?{remove:id}:{},true);
+        if(action==="save")this.area=this.ml=this.batch="";
+      }catch(e){this.error=e.message;}finally{this.busy=false;}
+    }
+  },
+  template:`<details class="ns-advice" @toggle.self="$event.target.open&&load()"><summary>معايرة حبر ملصقات الرولو</summary>
+    <p>سجّل كامل السحب واستهلاك الألوان مجتمعة من تقرير الطابعة. بعد 3 قراءات للجودة نفسها تستخدم الدردشة مجموع الحبر ÷ مجموع المساحة لآخر 10 طبعات. لا يُخصم المخزون.</p>
+    <div class="btn-row"><select aria-label="الجودة" class="input" v-model="quality"><option value="14">عادية</option><option value="10">عالية</option><option value="20">اقتصادية</option></select>
+    <label>مرجع الطبعة<input class="input" v-model.trim="batch"></label><label>السحب م²<input class="input" type="number" step="any" v-model="area"></label>
+    <label>الحبر مل<input class="input" type="number" step="any" v-model="ml"></label>
+    <button type="button" class="cl-btn" :disabled="busy||!batch||!(area>0&&ml>0)" @click="load('save')">سجّل القراءة</button></div>
+    <p v-if="error" role="alert">{{error}}</p>
+    <template v-if="result"><b>{{result.rates[quality]??'6.6 تقديري'}} مل/م² · يطبق عند الحساب القادم</b>
+    <div v-for="r in result.rows.filter(x=>x.quality===quality)" :key="r.id">{{r.ref}} · {{r.area}} م² · {{r.ml}} مل <button type="button" class="cl-btn" :disabled="busy" @click="load('remove',r.id)">حذف</button></div></template>
+  </details>`
+};
 const CalcPage = {
   emits: ["back"],
-  components: { PricingCoach, RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
+  components: { InkHistory, PricingCoach, RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
   setup() {
     const showStudy = ref(false);
     async function useEstimate(row){
@@ -9028,6 +9105,7 @@ const CalcPage = {
     <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الحاسبة…</div>
     <div v-if="err" class="alert error" role="alert">{{ err }}</div>
     <PricingCoach v-if="s.data && state.boot.role==='manager'" :draft="c" @use-calc="useEstimate" :cost="unitCost" :units="units" :margin="c.margins" :missing="missing||staleMontage" :rates="[current('Individual'),current('Company')]" :materials-only="matTotal>0&&matTotal===total"/>
+    <InkHistory v-if="s.data&&state.boot.role==='manager'"/>
     <RollStudy @transfer="draftStudy" :can-offer="!!state.boot.can.order" v-if="s.data" v-show="showStudy" :materials="s.data.materials"/>
     <section v-if="list && s.data" class="mn-card calc-saved" id="calc-saved" aria-labelledby="calc-saved-title">
       <div class="operations-panel-head"><h2 id="calc-saved-title">الحسابات المحفوظة</h2><span class="muted">{{ s.data.saved.length }} حساب · آخر 10 إصدارات لكل حساب</span></div>

@@ -52,7 +52,7 @@ def paired(plan,qty,width,height,roll,widths=None):
 		area=plan["length"]*D(str(roll))/1000,cut_m=2*(D(str(width))+D(str(height)))*qty/1000)
 
 
-def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,machine=None,job_index=0):
+def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,machine=None,job_index=0,density=D("6.6")):
 	machine=machine or {}
 	options=[]
 	for m in mats:
@@ -164,6 +164,7 @@ def material_options(mats,qty,width,height,cut,speed,ink,overhead,margin,extra,m
 			row["reason"]="سعر الخامة غير متاح"
 			continue
 		total,parts=workshop_cost(plan,qty,speed,cut,D(str(m["rate"])),ink,overhead)
+		parts.update(ink_ml=area*density,ink_rate=ink/density,density=density)
 		total+=extra or 0
 		sale=unit_price(total,margin,qty)*qty
 		net=D(str(width))*D(str(height))*qty/1000000
@@ -310,7 +311,8 @@ def estimate(lines, data):
 			if len(inks)<4 or not 0<=margin<=90:
 				return dict(ask="cost",answer="راجع الأحبار المسعّرة وهامش البيع. "+needs_cost)
 			speed = 10 if "عالية" in full else 20 if "اقتصادية" in full else 14
-			ink = sum(inks)/len(inks) * D("0.0066")
+			density = D(str(data.get("ink_rates",{}).get(str(speed),6.6)))
+			ink = sum(inks)/len(inks) * density/1000
 			title = "ملصقات لاصقة لامعة"
 			other = re.search("تغليف|تركيب|توصيل|لامين|pelliculage|قص خاص|قص معقد|تفريغ|قص دقيق|قص كونتور معقد",full)
 			if other and extra is None:
@@ -323,7 +325,7 @@ def estimate(lines, data):
 			cuts=(data.get("machine") or {}).get("cuts")
 			if isinstance(cuts,dict) and type(cuts.get(str(data.get("job_index",0)))) is bool:
 				cut=cuts[str(data.get("job_index",0))]
-			options=material_options(mats,qty,width,height,cut and not (other and other[0].startswith("قص")),speed,ink,data.get("overhead"),margin,extra,data.get("machine"),data.get("job_index",0))
+			options=material_options(mats,qty,width,height,cut and not (other and other[0].startswith("قص")),speed,ink,data.get("overhead"),margin,extra,data.get("machine"),data.get("job_index",0),density)
 			valid=[x for x in options if not x.get("reason")]
 			picks=re.findall(r"اختيار الخامة ([a-f0-9]{16})",full)
 			chosen=next((x for x in valid if picks and x["token"]==picks[-1]),None)

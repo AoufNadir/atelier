@@ -1120,7 +1120,7 @@ export const QuoteMontage={
                           <dt v-if="o.extra">إضافات</dt><dd v-if="o.extra">{{money(o.extra)}}</dd>
                           <dt>التكلفة الكاملة المقدّرة</dt><dd>{{money(o.cost)}}</dd>
                         </dl>
-                        <small>فرضيات الحساب · حبر 6.6 مل/م² مسحوب · طباعة {{c.speed}} م²/سا · أجور 625 دج/سا · القص العادي 100 مم/ث + ثانية للقطعة ودقيقتان للمجموعة.</small>
+                        <small>فرضيات الحساب · حبر {{c.density??6.6}} مل/م² مسحوب · طباعة {{c.speed}} م²/سا · أجور 625 دج/سا · القص العادي 100 مم/ث + ثانية للقطعة ودقيقتان للمجموعة.</small>
                         <div>سعر القطعة قبل التفاوض {{money(o.sale/row.qty)}} × {{row.qty}} = {{money(o.sale)}}</div>
                         <div>هامش مستهدف {{row.margin??o.margin}}٪ من البيع · نقرّب سعر القطعة للأعلى إلى السنتيم ثم نضرب في العدد.</div>
                         <b v-if="row.chosen===o.token && row.total">الربح المتوقع {{money(row.total-o.cost)}} · الهامش {{((1-o.cost/row.total)*100).toFixed(2)}}٪</b>
