@@ -1,4 +1,4 @@
-import {printRaster,readTrace,artOf,previewArt} from './roll-art.js?v=18';
+import {printRaster,readTrace,artOf,previewArt} from './roll-art.js?v=19';
 // Physical millimetres, independent of the display unit.
 export function grid(config,width){
   const count=config.columns||1, gap=config.acrossGap||0;
@@ -288,6 +288,9 @@ function BlockFiles({v,P,choice,pick,state,patch,block,items,marks,locked,edited
   const sticker=used.find(s=>s.id===choice)||used[0];
   if(!sticker)return null;
   const image=artOf(sticker);
+  const source=sticker.asset||sticker;
+  const shape=sticker.cutShape||source.cutShape;
+  const trace=sticker.trace||source.trace;
   const pending=used.filter(s=>!artOf(s)).length;
   const change=values=>{
     if(edited&&!confirm('قد تؤدي إعادة الحساب إلى فقد التحريك اليدوي. متابعة؟'))return;
@@ -299,8 +302,12 @@ function BlockFiles({v,P,choice,pick,state,patch,block,items,marks,locked,edited
     onChange:event=>{
       const file=event.target.files[0];event.target.value='';
       if(file)run(async()=>{
-        if(cut)change({cutShape:'trace',trace:await readTrace(file,sticker)});
-        else change({printImage:await printRaster(file),asset:undefined});
+        if(cut)change({cutShape:'trace',trace:await readTrace(file,sticker),autoSource:'manual'});
+        else {
+          const {importArt}=await import('./auto-trace.js?v=19');
+          const result=await importArt(file);
+          change({...result,asset:undefined,customContour:false,cutContour:undefined});
+        }
       });
     }})]});
   const run=async action=>{
@@ -308,7 +315,8 @@ function BlockFiles({v,P,choice,pick,state,patch,block,items,marks,locked,edited
     try{await action()}catch(err){fail(err.message)}finally{setBusy(false)}
   };
   const save=mode=>run(async()=>{
-    const {studioBlockPDF}=await import('../../skycut.js?studio=18');
+    const {studioBlockPDF}=await import('../../skycut.js?studio=19');
+    if(used.some(d=>(d.asset||d).autoSource==='alpha'&&(d.cutShape||d.asset?.cutShape)==='trace')&&!confirm('المسار مستخرج من الشفافية وقد يحتاج تصحيحًا. هل راجعت الحواف الوردية؟'))return;
     const blob=await studioBlockPDF(block,items,used,mode,marks);
     const link=document.createElement('a');link.href=URL.createObjectURL(blob);
     link.download='NASAQ-'+block.index+'-'+mode+'.pdf';link.click();
@@ -322,14 +330,17 @@ function BlockFiles({v,P,choice,pick,state,patch,block,items,marks,locked,edited
       typeof image==='string'&&/^data:image\/(png|jpeg);base64,/.test(image)&&e('img',{src:image,alt:'تصميم الطباعة',width:54,height:54}),
       !readOnly&&fileInput(image?'تغيير صورة الطباعة':'إرفاق صورة الطباعة',false),
       !readOnly&&e('label',{children:['شكل القص',e('select',{'aria-label':'شكل القص',disabled:locked||busy,
-        value:sticker.cutShape||((sticker.customContour||sticker.cutContour||sticker.asset?.hasEmbeddedCutContour)?'missing':'rect'),
-        onChange:ev=>change({cutShape:ev.target.value}),
-        children:[['rect','مستطيل'],['ellipse','دائري أو بيضاوي'],...(sticker.trace?[['trace','المسار المرفق']]:[['missing','أرفق مسار القص']])].map(([value,children])=>e('option',{value,disabled:value==='missing',children},value))
+        value:shape||((sticker.customContour||sticker.cutContour||sticker.asset?.hasEmbeddedCutContour)?'missing':'rect'),
+        onChange:ev=>change({cutShape:ev.target.value,trace}),
+        children:[['rect','مستطيل'],['ellipse','دائري أو بيضاوي'],...(trace?[['trace','مسار التصميم']]:[['missing','أرفق مسار القص']])].map(([value,children])=>e('option',{value,disabled:value==='missing',children},value))
       })]}),
-      !readOnly&&fileInput('مسار قص مغلق · SVG / PDF / AI',true),
+      e('small',{role:'status',children:source.importError||(
+        shape==='trace'?(sticker.autoSource==='manual'?'تم اختيار مسار يدوي.':source.autoSource==='embedded'?'فُصل القص عن الطباعة. عدد المسارات '+(trace||[]).filter(row=>row[0]==='M').length+' · راجعها باللون الوردي.':source.autoSource==='alpha'?'مسار تقريبي من الشفافية. راجع الحواف الوردية قبل القص.':'مسار مرفق'):
+        image&&!shape?'لم نجد مسارًا واضحًا. راجع القص المستطيل أو اختر شكلًا آخر.':'الوردي يوضح مكان القص.')}),
+      !readOnly&&g('details',{children:[e('summary',{children:'اختيار مسار بديل'}),fileInput('مسار قص مغلق · SVG / PDF / AI',true)]}),
       e('button',{type:'button',disabled:busy||locked||!!pending,onClick:()=>save('print'),children:'طباعة PDF'}),
       e('button',{type:'button',disabled:busy||locked,onClick:()=>save('cut'),children:'ديكوب PDF'}),
-      e('small',{children:'الوردي مسار القص. أرفق لكل تصميم صورة PNG أو JPEG أو TIFF أو SVG أو PDF أو AI متوافقًا مع PDF. صفحة واحدة، ومسار مغلق منفصل بمقاس القطعة. تُحفظ نسخة صورة للطباعة حتى 2 ميغابايت لكل تصميم. '+(readOnly?'':'اعتمد المخطط واحفظ الطلب للاحتفاظ بالصورة والتعديلات. ')+'جرّب بلوكًا قبل الإنتاج.'}),
+      e('small',{children:'الوردي مسار القص. أرفق لكل تصميم صورة PNG أو JPEG أو TIFF أو SVG أو PDF أو AI متوافقًا مع PDF. سمِّ طبقة القص CutContour داخل الملف. صفحة واحدة حتى 2 ميغابايت بعد التجهيز. '+(readOnly?'':'اعتمد المخطط واحفظ الطلب للاحتفاظ بالصورة والتعديلات. ')+'جرّب بلوكًا قبل الإنتاج.'}),
       error&&e('small',{role:'alert',children:error})
     ]})
   ]});

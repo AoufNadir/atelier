@@ -130,7 +130,7 @@ function pdf(W,H,cells,image,mode,plan){
 }
 
 export async function studioBlockPDF(block,items,designs,mode,showMarks){
-  const {traceFor,artOf}=await import('./printflow-studio/assets/roll-art.js?v=18');
+  const {traceFor,artOf}=await import('./printflow-studio/assets/roll-art.js?v=19');
   if(!Array.isArray(designs))designs=[designs];
   const cells=[],assets=[],selected=new Map();
   let nodes=0;
@@ -141,25 +141,18 @@ export async function studioBlockPDF(block,items,designs,mode,showMarks){
     if(!selected.has(design)){
       const trace=traceFor(design);
       selected.set(design,{trace,art:assets.length,bleed});
-      if(mode==='print'){
-        const image=artOf(design);
-        if(!/^data:image\/(png|jpeg);base64,/.test(image||''))throw Error('أرفق صورة لكل تصميم في البلوك.');
-        const [prefix,data]=image.split(',');
-        const file=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:prefix.slice(5,-7)});
-        const w=design.widthMm+2*bleed,h=design.heightMm+2*bleed;
-        const art=await artwork(file,{w,h});
-        if(Math.abs(art.width*h/(art.height*w)-1)>.005)throw Error('راجع نسبة الصورة مع امتداد اللون للتصميم '+(designs.indexOf(design)+1));
-        assets.push(art);
-      }
     }
     const entry=selected.get(design);
     if(mode==='print'&&['left','right','top','bottom'].some(k=>(p.bleed?.[k]||0)!==entry.bleed))
       throw Error('يجب توحيد امتداد اللون على جوانب كل تصميم.');
     nodes+=entry.trace.length;
     if(mode==='cut'&&nodes>1200000)throw Error('بسّط المسار أو قلّل عدد القطع في البلوك.');
-    cells.push({...entry,x:p.x-block.x,y:p.y-block.y,w:p.w,h:p.h,rotated:p.rotated});
+    cells.push({...entry,groupId:p.groupId,x:p.x-block.x,y:p.y-block.y,w:p.w,h:p.h,rotated:p.rotated});
   }
-  return pdf(block.w,block.h,cells,mode==='print'?assets:null,mode,{block:showMarks?block:null,registration:{hidden:!showMarks}});
+  const template=pdf(block.w,block.h,mode==='print'?[]:cells,null,mode,{block:showMarks?block:null,registration:{hidden:!showMarks}});
+  if(mode!=='print')return template;
+  const {printBlock}=await import('./printflow-studio/assets/auto-trace.js?v=19');
+  return printBlock(template,block,cells,designs);
 }
 
 export async function blockFile(plan,group,qty,file,mode){

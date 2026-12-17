@@ -323,6 +323,16 @@ def _check_print_image(raw):
 		if not isinstance(sticker,dict):
 			_invalid()
 		_check_trace(sticker)
+		master = sticker.get("printMaster")
+		if master is not None:
+			try:
+				if not isinstance(master,str) or not master.startswith("data:application/pdf;base64,") or len(master)>2796300:
+					raise ValueError
+				content = base64.b64decode(master.split(",",1)[1],validate=True)
+				if not content.startswith(b"%PDF-") or b"%%EOF" not in content[-1024:]:
+					raise ValueError
+			except ValueError:
+				frappe.throw(_("راجع أصل الطباعة PDF وحجمه."))
 		image = sticker.get("printImage")
 		if image is None:
 			continue

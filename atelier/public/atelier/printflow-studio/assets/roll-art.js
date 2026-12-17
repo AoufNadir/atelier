@@ -17,13 +17,13 @@ function ext(file){
   if(!file||file.size>24000000)fail('اختر ملفًا حتى 24 ميغابايت.');
   return file.name.split('.').pop().toLowerCase();
 }
-export async function printRaster(file){
+export async function printRaster(file,dpi=300){
   const kind=ext(file);
   let c;
   if(kind==='pdf'||kind==='ai'){
     const {doc,page}=await pageOf(file);
     try{
-      const view=page.getViewport({scale:300/72});
+      const view=page.getViewport({scale:dpi/72});
       c=canvas(Math.ceil(view.width),Math.ceil(view.height));
       await page.render({canvasContext:c.getContext('2d'),viewport:view}).promise;
     }finally{await doc.loadingTask.destroy()}
@@ -189,6 +189,7 @@ export async function readTrace(file,sticker){
   fail('مسار القص يحتاج SVG أو PDF أو AI متوافقًا مع PDF.');
 }
 export function traceFor(s){
+  if(!s.cutShape&&s.asset?.trace)return valid(s.asset.trace);
   if(s.cutShape==='trace')return valid(s.trace||[]);
   if(s.cutShape==='ellipse'){
     const a=.223858,b=1-a;
