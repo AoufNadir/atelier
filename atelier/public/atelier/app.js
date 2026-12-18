@@ -2757,10 +2757,6 @@ const BoardPanel = {
                     <option value="" disabled>اختر نوع العمل</option><option value="design">تصميم</option><option value="print">طباعة</option><option value="other">خدمة أخرى</option>
                   </select>
                   <button v-if="f.lines.length > 1 || l.stock_role" type="button" class="lb-del" :aria-label="'حذف البند ' + (i + 1)" @click="dropLine(i)"><Icon name="x" :size="14"/></button></div>
-                <div v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()" class="ns-route">
-                  <button type="button" class="cl-link" v-if="!l.service&&!l.item_code&&!hasPlan(l)&&inferJob(l.text).mixed" @click="splitJob(l,i)">فصل التصميم والطباعة إلى بندين</button>
-                  <button type="button" class="cl-link" v-if="kindOf(l)&&!hasPlan(l)&&!worker" @click="setKind(l,kindOf(l),null,!outside(l))">{{outside(l)?'عند مورد · العودة للتنفيذ الداخلي':'تنفيذ عند مورد'}}</button>
-                </div>
                 <small v-if="!editing&&!isOffer&&!l.stock_role&&hasPlan(l)&&inferJob(l.text).kind&&inferJob(l.text).kind!=='print'&&!inferJob(l.text).mixed" role="status">الوصف تغيّر. بقيت الطباعة لحماية الخامة والمونتاج. لتغيير الخدمة اختر نوع العمل بجانب الوصف.</small>
                 <div v-if="(kindOf(l)||isOffer||editing)&&!simpleDesign(l)" class="lb-f">
                   <label class="lb-c"><span>الوحدة</span><b v-if="l.stock_role" class="stock-unit">{{ uom(l.unit) }}</b><ListPicker v-else class="lb-in" :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="(v) => { const o = l.unit; if (v === o) return; if(pieceRoll(l) || (calcOf(l) !== unitOfName(v).calc && (l.material || l.montage))) changeProduction(l,''); l.unit = v; unitChanged(l, o); }"/></label>
@@ -2776,6 +2772,10 @@ const BoardPanel = {
                   <button v-if="!ro && filled.length > 1 && stockPrice(l) && l.rate === ''" type="button" class="cl-link" @click="l.rate=stockPrice(l)">اعتماد {{ money(stockPrice(l)) }} للوحدة</button>
                   <span>المتاح {{ num(available(materialOf(l))) }} {{ uom(l.unit) }}</span>
                   <b :class="stockLeft(materialOf(l)) < 0 ? 'bad' : ''">بعد صرف الطلب {{ num(stockLeft(materialOf(l))) }}</b>
+                </div>
+                <div v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()" class="ns-route">
+                  <button type="button" class="cl-link" v-if="!l.service&&!l.item_code&&!hasPlan(l)&&inferJob(l.text).mixed" @click="splitJob(l,i)">فصل التصميم والطباعة إلى بندين</button>
+                  <button type="button" class="cl-link" v-if="kindOf(l)&&!hasPlan(l)&&!worker" @click="setKind(l,kindOf(l),null,!outside(l))">{{outside(l)?'عند مورد · العودة للتنفيذ الداخلي':'تنفيذ عند مورد'}}</button>
                 </div>
                 <div v-if="!worker && !ro && !l.stock_role && l.text.trim() && kindOf(l)==='print' && !outside(l)" class="line-options">
                   <span v-if="calcOf(l) === 'area' && +l.width && +l.height">مساحة البيع {{ num(+l.width * +l.height * +l.qty) }} {{ l.unit }}</span>
@@ -2794,8 +2794,8 @@ const BoardPanel = {
                       </select>
                     </label>
                     <template v-if="pieceRoll(l) && !l.montage">
-                      <label>طول السحب الكلي (م)<input class="input" type="number" step="0.001" min="0.001" placeholder="مثال 18" v-model="l.length"></label>
-                      <small>اختر اللفّة وأدخل الطول شاملًا الفراغات، أو اعتمد المونتاج. يبقى البيع بالقطعة.</small>
+                      <label>طول السحب (م)<input class="input" type="number" step="0.001" min="0.001" placeholder="مثال 18" v-model="l.length"></label>
+                      <small>أدخل طول السحب شاملًا الفواصل، أو احسبه بالمونتاج.</small>
                     </template>
                   </div>
                   <div v-if="state.boot.can.montage && (l.montage || !l.material || matKind(l) === 'roll' || paper(materialOf(l)))" class="montage-line-tools">
