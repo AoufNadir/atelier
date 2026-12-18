@@ -1763,7 +1763,7 @@ def _commercial_balance(customer, company, cutoff, ledger):
 
 
 @frappe.whitelist()
-def supplier_statement_pdf(name, lang="ar"):
+def supplier_statement_pdf(name, lang="fr"):
 	from frappe.utils.pdf import get_pdf
 	from atelier.simple import _need_buying
 
@@ -1827,7 +1827,7 @@ def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
 	from frappe.utils.pdf import get_pdf
 
 	doc, company, from_date, to_date = _statement_scope(name, from_date, to_date, mode)
-	lang = "ar" if frappe.form_dict.get("lang") == "ar" else "fr"
+	lang = frappe.form_dict.get("lang") or frappe.db.get_value("Customer", name, "atelier_doc_lang") or "fr"
 	opening = flt(frappe.db.sql("""select sum(debit - credit) from `tabGL Entry` where party_type='Customer' and party=%s
 		and company=%s and is_cancelled=0 and posting_date < %s""", (name, company, from_date))[0][0])
 	rows, running = [], opening
@@ -1890,7 +1890,7 @@ from atelier.simple import add_to_team, team_accounts  # noqa: E402, F401
 from atelier.simple import save_calendar  # noqa: E402, F401
 from atelier.simple import set_file_kind  # noqa: E402, F401
 from atelier.simple import delete_customer_file  # noqa: E402, F401
-from atelier.sharing import create_share, revoke_share  # noqa: E402, F401
+from atelier.sharing import create_share, revoke_share, share_customer_pdf, customer_language  # noqa: E402, F401
 from atelier.cashbox import my_box, hand_over, boxes, confirm_handover, reject_handover  # noqa: E402, F401
 from atelier.simple import owner_move  # noqa: E402, F401
 from atelier.simple import save_stock_section, delete_stock_section  # noqa: E402, F401

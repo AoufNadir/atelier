@@ -7944,26 +7944,54 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .shop-logo button.cl-link {min-height:var(--ns-field-size);margin-inline:0 10px}
 
 /* Customer files and order-specific PDF shortcuts */
-.smart-finance {margin:0 0 12px;padding:12px}
-.smart-finance header,.smart-file,.smart-links,.smart-other {display:flex;align-items:center;gap:6px}
-.smart-finance header,.smart-file {justify-content:space-between}
-.smart-finance header {margin-bottom:8px}
-.smart-finance .customer-finance-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:8px}
-.smart-finance .doc-line {align-content:start;background:#f6faff;border:1px solid #d6e5f2;border-radius:8px;padding:6px 8px}
-.smart-finance .smart-file {flex:1;min-width:0;color:#014b6c;text-decoration:none;font-weight:700;min-height:var(--ns-field-size)}
-.smart-file b {font-size:12px;white-space:nowrap}
-.smart-finance button,.smart-links .cl-btn,.smart-other a {min-height:var(--ns-field-size)}
-.smart-finance .doc-options {flex-wrap:wrap}
-.smart-table .c4-work-col {width:24%}
-.smart-table .c4-state-col {width:14%}
-.smart-table .c4-date-col {width:11%}
-.smart-table .c4-money-col {width:10%}
-.smart-table .doc-col {width:31%}
-.smart-table .smart-cell {white-space:normal;cursor:default;grid-column:1/-1}
-.smart-links,.smart-other {flex-wrap:wrap}
-.smart-links .cl-btn {padding-inline:7px;font-size:13px;border-color:#cbdce8;color:#014b6c}
-.smart-links>a:first-child {background:#014b6c;color:white}
-.smart-links>a:first-child:hover {background:#006491}
-.smart-other {flex-basis:100%;border-top:1px solid #d6e5f2}
-.smart-other a {display:inline-flex;align-items:center;padding-inline:6px;font-size:13px}
-.smart-file:hover,.smart-other a:hover {text-decoration:underline}
+/* Customer profile: one language across documents and a single order shortcut. */
+.customers-page .smart-finance {overflow:visible;padding:0;margin-block:12px}
+.smart-finance header,.smart-finance footer,.smart-finance label,.file-actions,.smart-links,.profile-totals {display:flex;align-items:center;gap:8px}
+.smart-finance header,.smart-finance footer {justify-content:space-between;padding:10px 16px}
+.smart-finance label {font-weight:600}
+.smart-finance select.input {width:auto;min-width:112px;height:var(--ns-field-size)}
+.profile-files {width:100%;border-collapse:collapse;text-align:start}
+.profile-files :is(th,td) {padding:8px 14px;border-top:1px solid var(--workspace-line,#dce6ef);text-align:right;font-size:14px;font-weight:600}
+.profile-files th {background:#f4f8fc;color:#455e78;font-weight:700}
+.profile-files td:nth-child(2) {overflow-wrap:anywhere}
+.profile-files td:last-child {width:1%}
+.file-actions,.smart-links {position:relative;white-space:nowrap}
+.smart-finance button,.smart-links .cl-btn,.profile-options>* {min-height:var(--ns-field-size)}
+.customers-page .file-actions .cl-btn {padding-inline:10px;gap:6px}
+.customers-page .file-actions .file-wa {color:#08694f;background:#edf9f4;border-color:#bce5d7}
+.smart-table .doc-col {width:20%}
+.smart-table .c4-work-col {width:30%}
+.smart-table .smart-cell {cursor:default;grid-column:1/-1;overflow:visible}
+.smart-links {gap:0}
+.smart-links>a.cl-btn {background:#eef7ff;color:#005789;border-color:#c6e1f7;padding-inline:9px}
+.smart-links>a:not(:only-child) {border-radius:0 8px 8px 0}
+.smart-links button.cl-btn {border-radius:8px 0 0 8px;margin-inline-start:-1px}
+.customers-page .profile-options {display:grid;position:absolute;z-index:40;inset-inline-end:0;top:100%;padding:5px;border:1px solid #dce6ef;border-radius:10px;background:white;box-shadow:0 5px 20px #15386524;max-height:230px;overflow:auto}
+.profile-options>* {display:flex;align-items:center;text-align:start;padding:4px 12px;background:white;border:0;color:#084669;font:600 14px Cairo;cursor:pointer;text-decoration:none}
+.profile-options>*:hover {background:#edf5fc}
+.customers-page .cp-hist:has(.profile-options),.customers-page .cp-hist :has(.profile-options) {overflow:visible}
+.smart-links .profile-options {bottom:100%;top:auto}
+.profile-totals {justify-content:space-around;font-size:13px;color:#536881;flex-wrap:wrap}
+.profile-totals b {display:block;color:#112f47;font-size:16px}
+.profile-totals+.c4-why {display:none}
+@media(min-width:1250px){
+.customers-page .profile-head {display:flex;align-items:center;flex-wrap:wrap}
+.customers-page .profile-head .c4-banner {flex:1 1 560px;grid-template-columns:minmax(210px,1fr) minmax(300px,auto);border:0}
+.customers-page .profile-head .cp-acts {margin-inline-start:auto;flex-wrap:wrap}
+}
+.customers-page .smart-finance {margin-block:0;border-radius:10px}
+.customers-page .smart-finance .file-actions .cl-btn.file-wa {color:#076b51!important;background:#ecfaf5!important;border-color:#bce5d7!important}
+.customers-page .smart-table .smart-links>a.cl-btn {background:#eff7ff!important;color:#075783!important;border-color:#c6ddf7!important}
+.customers-page .c4-work-head {display:flex;justify-content:space-between;flex-wrap:wrap}
+.customers-page .c4-work-tools {justify-content:flex-end;flex:1 1 420px}
+.customers-page .c4-work-tools .cl-search {max-width:250px}
+.customers-page .c4-work-title {gap:18px}
+.customers-page .cp-hist-head .c4-views:last-child {margin:0}
+.customers-page .smart-table .smart-links {justify-content:flex-start}
+.customers-page .profile-files td:first-child {color:#064a68}
+.customers-page .profile-files th:last-child {min-width:238px}
+@media(max-width:1400px){
+.customers-page .profile-files :is(th,td) {padding-inline:7px;font-size:13px}
+.customers-page .profile-files th:last-child {min-width:210px}
+.customers-page .smart-finance .file-actions .cl-btn {padding-inline:7px!important}
+}

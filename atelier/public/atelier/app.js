@@ -580,7 +580,7 @@ const pdfUrl = (doctype, name, format) =>
   (format ? `&format=${encodeURIComponent(format + " — " + doctype)}&no_letterhead=1` : "") + (state.pdfLang ? `&lang=${state.pdfLang}` : "");
 
 
-function previewTradeDocument(kind, name, phone, offerUrl="") {
+function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, preferred="") {
   const dialog=document.createElement("dialog");
   dialog.className="trade-preview";
   dialog.dir="rtl";
@@ -596,7 +596,7 @@ function previewTradeDocument(kind, name, phone, offerUrl="") {
   const [download,chat]=dialog.querySelectorAll("a");
   const contact=validPhone(phone||"") && waLink(phone);
   el("bdi").textContent=name;
-  language.value=state.pdfLang||"";
+  language.value=preferred||state.pdfLang||"";
   el("header button").onclick=()=>dialog.close();
   let controller;
   function clear(){
@@ -611,7 +611,7 @@ function previewTradeDocument(kind, name, phone, offerUrl="") {
     el("footer").hidden=frame.hidden=true;
     status.hidden=false;
     status.textContent="جارٍ تجهيز المستند…";
-    const url=new URL(offerUrl||pdfUrl(kind==="order"?"Sales Order":"Quotation",name,"الورشة — عربي"),location.origin);
+    const url=new URL(offerUrl||pdfUrl(profileDoc?.doctype || (kind==="order"?"Sales Order":"Quotation"),name,"الورشة — عربي"),location.origin);
     if(offerUrl)url.searchParams.set("download","1");
     if(lang)url.searchParams.set("lang",lang);else url.searchParams.delete("lang");
     try{
@@ -625,11 +625,11 @@ function previewTradeDocument(kind, name, phone, offerUrl="") {
       frame.srcdoc=html+'<style>@media screen{body{background:#edf2f7;margin:0;padding:12px}.atl{margin:auto;max-width:210mm;background:white;padding:12mm;box-sizing:border-box}.atl .muted{font-weight:600}}</style>';
       download.href=url.href;
       download.download=name+"-"+(lang||"client")+".pdf";
-      const [ar,fr]={order:["بون الطلب","bon de commande"],devis:["عرض السعر","devis"],proforma:["الفاتورة الشكلية","document pro forma"]}[kind];
+      const [ar,fr]={profile:["المستند","document"],order:["بون الطلب","bon de commande"],devis:["عرض السعر","devis"],proforma:["الفاتورة الشكلية","document pro forma"]}[kind];
       const msg=lang==="fr"?"Bonjour, voici votre "+fr:lang==="ar"?"السلام عليكم، إليكم "+ar:"السلام عليكم / Bonjour — "+ar+" / "+fr;
-      chat.hidden=!contact;
+      chat.hidden=!!profileDoc || !contact;
       if(contact)chat.href=contact+"?text="+encodeURIComponent(msg+" "+name);
-      el("small").textContent=contact?"حمّل الملف وأرفقه في محادثة واتساب.":"لا يوجد رقم صالح للواتساب.";
+      el("small").textContent=profileDoc?"":contact?"حمّل الملف وأرفقه في محادثة واتساب.":"لا يوجد رقم صالح للواتساب.";
       status.hidden=true;
       frame.hidden=el("footer").hidden=false;
     }catch(e){
@@ -4865,7 +4865,50 @@ const SimpleCustomers = {
         doc.payment_type === "Receive" ? "وصل الدفع" : financeDocLabels[doc.doctype];
       return label + " " + (doc.name.split("-").pop().replace(/^0+(?=\d)/,""));
     };
-    const docLink = doc => pdfUrl(doc.doctype,doc.name,"الورشة — عربي");
+    const langBusy=ref(false), sendingDoc=ref("");
+    const saveLanguage=async e=>{
+      const profile=d.value, lang=e.target.value;
+      e.target.value=profile.doc_lang || "fr";
+      if(!profile.can_edit || langBusy.value)return;
+      langBusy.value=true;
+      try {
+        profile.doc_lang=await call("customer_language",{customer:profile.name,lang},true);
+        if(profile===d.value)stLang.value=profile.doc_lang;
+        toast("حُفظت لغة المستندات");
+      } catch(error){toast(error.message,"error");}
+      finally{langBusy.value=false;}
+    };
+    const docLink = doc => {
+      const url=new URL(pdfUrl(doc.doctype,doc.name,"الورشة — عربي"),location.origin);
+      url.searchParams.set("lang",d.value.doc_lang || "fr");
+      return url.href;
+    };
+    const previewDoc=doc=>previewTradeDocument("profile",doc.name,d.value.mobile_no,"",doc,d.value.doc_lang||"fr");
+    const sendDoc=async doc=>{
+      const profile=d.value, lang=profile.doc_lang||"fr";
+      if(state.boot.role!=="manager" || !doc.printable || sendingDoc.value || !validPhone(profile.mobile_no||""))return;
+      const chat=window.open("about:blank","_blank");
+      if(!chat){toast("اسمح بفتح نافذة واتساب","error");return;}
+      chat.opener=null;
+      sendingDoc.value=doc.name;
+      try{
+        const r=await call("share_customer_pdf",{customer:profile.name,doctype:doc.doctype,name:doc.name,lang},true);
+        if(profile!==d.value){chat.close();return;}
+        let msg=lang==="fr"?"Bonjour, voici votre document ":"السلام عليكم، إليكم المستند ";
+        msg+=doc.name;
+        if(r.url) msg+="\n"+r.url+(lang==="fr"?"\nLien valable 24 h.":"\nالرابط صالح لمدة 24 ساعة.");
+        else {
+          const res=await fetch(docLink(doc),{cache:"no-store"});
+          if(!res.ok||!res.headers.get("content-type")?.includes("application/pdf"))throw Error("تعذّر تحميل ملف PDF");
+          const a=document.createElement("a");
+          a.href=URL.createObjectURL(await res.blob());a.download=doc.name+".pdf";a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+          toast("أرفق ملف PDF المنزّل في المحادثة. المشاركة برابط تتطلب عنوانًا عامًا آمنًا.");
+        }
+        chat.location.replace(waLink(profile.mobile_no)+"?text="+encodeURIComponent(msg));
+      } catch(error){chat.close();toast(error.message,"error");}
+      finally{sendingDoc.value="";}
+    };
     const orderDocs = computed(() => {
       const result = Object.create(null);
       for (const o of d.value?.orders || []) {
@@ -4879,10 +4922,11 @@ const SimpleCustomers = {
         const receipt = group.docs.find(x=>x.doctype==="Payment Entry");
         const invoice = group.docs.find(x=>x.doctype==="Sales Invoice");
         if (state.boot.can.order && o.print_order && o.docstatus!==2 && !o.price_pending)
-          group.docs.push({doctype:"Sales Order",name:o.name,date:o.transaction_date});
+          group.docs.push({doctype:"Sales Order",name:o.name,date:o.transaction_date,printable:o.docstatus===1});
         const first = receipt || invoice || group.docs[0];
         if (first) group.primary.push(first);
-        if (receipt && invoice) group.primary.push(invoice);
+
+        group.order = group.docs.find(x=>x.doctype==="Sales Order" && x.printable && state.boot.role==="manager");
         group.more = group.docs.filter(x=>!group.primary.includes(x));
       }
       return result;
@@ -4891,7 +4935,7 @@ const SimpleCustomers = {
     const editCustomerReceipt = (doc) => { state.sheet = { type: "payment", edit: doc.name }; };
     // profile
     const pmenu = ref(false), merging = ref(null), editNote = ref(false), note = ref(""), remind = ref(null), phOpen = ref(false), jobLimit = ref(20);
-    const closeMenus = () => { pmenu.value = false; more.value = false; stOpen.value = false; fmenu.value = null; phOpen.value = false; };
+    const closeMenus = () => { docMore.value=expandedDocs.value=""; pmenu.value = false; more.value = false; stOpen.value = false; fmenu.value = null; phOpen.value = false; };
     onMounted(() => window.addEventListener("click", closeMenus));
     onBeforeUnmount(() => window.removeEventListener("click", closeMenus));
     const startNote = () => { note.value = d.value.note; editNote.value = true; };
@@ -4936,7 +4980,7 @@ const SimpleCustomers = {
       let saved={};
       try{saved=JSON.parse(localStorage.getItem(prefKey()))||{};}catch{}
       stMode.value=Object.hasOwn(stHelp,saved.mode)?saved.mode:"commercial";
-      stLang.value=saved.lang==="ar"?"ar":"fr";
+      stLang.value=d.value?.doc_lang || "fr";
       setPeriod("q");
       if(saved.period==="custom" && saved.from && saved.to){
         setPeriod("custom");stFrom.value=saved.from;stTo.value=saved.to;
@@ -4944,7 +4988,7 @@ const SimpleCustomers = {
     };
     const statementUrl = computed(() => (d.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(d.value.name)}&from_date=${stFrom.value}&to_date=${stTo.value}&mode=${stMode.value}&lang=${stLang.value || "fr"}` : "#"));
     const sendStatement = () => { window.open(statementUrl.value, "_blank", "noopener");
-      const text = `السلام عليكم ${d.value.customer_name}،\nنرسل لكم كشف حسابكم من ${date(stFrom.value)} إلى ${date(stTo.value)}.\n${state.boot.company_label || ""}`;
+      const text = stLang.value==="fr" ? `Bonjour, voici votre relevé de compte du ${stFrom.value} au ${stTo.value}.` : `السلام عليكم ${d.value.customer_name}،\nنرسل لكم كشف حسابكم من ${date(stFrom.value)} إلى ${date(stTo.value)}.\n${state.boot.company_label || ""}`;
       window.open(waLink(d.value.mobile_no) + "?text=" + encodeURIComponent(text), "_blank", "noopener"); };
     const STATE_DOT = (o) => (o.archived ? "#98A2B3" : o.per_delivered >= 100 ? "#12B76A" : o.docstatus === 0 ? "#F79009" : "#2E90FA");
     const owesNow = computed(() => d.value && d.value.balance > 0.005);
@@ -5151,7 +5195,7 @@ const SimpleCustomers = {
     const ageBar = computed(() => { const tot = ageing.value.reduce((a, r) => a + r[2], 0) || 1;
       return ageing.value.map((r, i) => ({ k: r[0], t: r[1], v: r[2], w: (r[2] / tot) * 100, c: ["#94A3B8", "#F59E0B", "#EA580C", "#C0174C"][i] })); });
     if (sel.value) open(sel.value);
-    return { docMore, expandedDocs, allDocs, orderDocs, docLabel, docLink, undoLabel, pdfUrl, customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
+    return { saveLanguage,langBusy,sendingDoc,sendDoc,previewDoc,validPhone,docMore, expandedDocs, allDocs, orderDocs, docLabel, docLink, undoLabel, pdfUrl, customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
       s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
       doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, stMode, ST_PERIODS, setPeriod, stPeriod, stHelp, stAmounts, stError, statementUrl, sendStatement, STATE_DOT,
@@ -5219,7 +5263,7 @@ const SimpleCustomers = {
       <div v-if="err" class="alert error" role="alert">{{ err }} <button type="button" class="cl-btn sm" @click="open(sel, !!d)">إعادة المحاولة</button></div>
       <div v-else-if="!d" class="ws-loading">جارٍ التحميل…</div>
       <template v-else>
-        <header class="cp-card cp-head">
+        <header class="cp-card cp-head profile-head">
           <div class="c4-banner">
             <div class="c4-identity">
               <button type="button" class="cl-btn icon ghost cp-back" aria-label="العودة إلى العملاء" title="العملاء" @click="closeCustomer"><Icon name="back" :size="16"/></button>
@@ -5241,7 +5285,11 @@ const SimpleCustomers = {
               </div>
             </div>
             <div v-if="d.balance != null || account.total > 0.005" class="c4-bal">
-              <div v-if="account.invoices > 0.005" class="c4-big c4-owed"><small>{{ account.unbilled ? "المتبقي على الفواتير" : "الباقي على العميل" }}</small>{{ money(account.invoices) }}</div>
+              <div v-if="d.received != null && !account.unbilled && !d.overdue_days && !d.credit_limit" class="profile-totals">
+                <span>إجمالي الطلبات<b>{{money(account.all)}}</b></span><span>المدفوع<b>{{money(d.received)}}</b></span>
+                <span>{{account.invoices<0?'له عندنا':'الباقي'}}<b :class="account.invoices>0?'bad':'c4-paid'">{{money(Math.abs(account.invoices))}}</b></span>
+              </div>
+              <div v-else-if="account.invoices > 0.005" class="c4-big c4-owed"><small>{{ account.unbilled ? "المتبقي على الفواتير" : "الباقي على العميل" }}</small>{{ money(account.invoices) }}</div>
               <div v-else-if="account.invoices < -0.005" class="c4-big c4-credit"><small>له عندنا</small>{{ money(-account.invoices) }}</div>
               <div v-else class="c4-big c4-settled">لا رصيد مفوتر مستحق</div>
               <div v-if="balParts.length" class="c4-why"><template v-for="x in balParts" :key="x.t"><button v-if="x.k" type="button" class="c4-pick" @click="showFrom(x.k)">{{ x.t }}</button><b v-else-if="x.b">{{ x.t }}</b><span v-else :class="{'c4-owed': x.cls === 'bad'}">{{ x.t }}</span></template></div>
@@ -5306,22 +5354,27 @@ const SimpleCustomers = {
           <div class="row" style="gap:8px"><button type="button" class="cl-btn primary" @click="sendRemind">فتح في واتساب</button><button type="button" class="cl-btn ghost" @click="remind = null">إلغاء</button></div></div>
 
         <div class="cp-2col"><div class="cp-main">
-        <section v-if="customerFinance.length" class="cp-card customer-finance smart-finance">
-          <header><b>مستندات العميل · {{ customerFinance.length }}</b>
-            <button type="button" class="cl-link" v-if="customerFinance.length>3" :aria-expanded="allDocs" @click="allDocs=!allDocs;docMore=''">{{allDocs?'عرض الأحدث':'عرض الكل'}}</button>
-            <small v-else>الأحدث أولًا</small></header>
-          <ul class="customer-finance-list">
-            <li v-for="doc in customerFinance.slice(0,allDocs?customerFinance.length:3)" :key="doc.name" class="doc-line">
-              <component :is="doc.printable?'a':'div'" :href="doc.printable?docLink(doc):null" class="smart-file" target="_blank" rel="noopener" :title="doc.name">
-                <span>{{docLabel(doc)}}<small>{{date(doc.date)}} · {{money(doc.amount)}}</small></span><b v-if="doc.printable">PDF ↓</b>
-              </component>
-              <button class="cl-btn" type="button" :aria-expanded="docMore===doc.name" :aria-label="'إجراءات ' + doc.name" @click="docMore=docMore===doc.name?'':doc.name">•••</button>
-              <div v-if="docMore===doc.name" class="doc-options">
-                <button v-if="doc.payment_type==='Receive'" type="button" class="cl-btn" @click="docMore='';editCustomerReceipt(doc)">تعديل الدفعة</button>
-                <button type="button" class="cl-btn" @click="docMore='';correctCustomerDoc(doc)">{{undoLabel(doc.doctype)}}</button>
-              </div>
-            </li>
-          </ul>
+        <section v-if="customerFinance.length || (state.boot.can.order && d.orders?.length)" class="cp-card smart-finance">
+          <header><b>{{customerFinance.length?"مستندات العميل":"مستندات الطلبات في جدول الأعمال"}} <span v-if="customerFinance.length" class="cl-quick-n">{{customerFinance.length}}</span></b>
+            <label>لغة المستندات <select class="input" :value="d.doc_lang||'fr'" :disabled="!d.can_edit||langBusy||!!sendingDoc" @change="saveLanguage">
+              <option value="fr">Français</option><option value="ar">العربية</option></select></label></header>
+          <table v-if="customerFinance.length" class="profile-files">
+            <thead><tr><th>المستند</th><th>المرجع</th><th>التاريخ</th><th>المبلغ</th><th>الإجراءات</th></tr></thead>
+            <tbody><tr v-for="doc in customerFinance.slice(0,allDocs?customerFinance.length:3)" :key="doc.name">
+              <td><b>{{docLabel(doc)}}</b></td><td><bdi>{{doc.name}}</bdi></td><td>{{date(doc.date)}}</td><td>{{money(doc.amount)}}</td>
+              <td><div class="file-actions">
+                <button class="cl-btn" v-if="doc.printable" @click="previewDoc(doc)"><Icon name="file" :size="16"/>معاينة</button>
+                <button class="cl-btn file-wa" v-if="doc.printable" :disabled="!!sendingDoc||langBusy||!validPhone(d.mobile_no||'')" :title="validPhone(d.mobile_no||'')?'مشاركة عبر واتساب':'أضف رقم هاتف صالحًا'" @click="sendDoc(doc)"><Icon name="msg" :size="16"/>{{sendingDoc===doc.name?'تجهيز…':'واتساب'}}</button>
+                <button class="cl-btn icon" :aria-label="'إجراءات '+doc.name" :aria-expanded="docMore===doc.name" @click.stop="docMore=docMore===doc.name?'':doc.name;expandedDocs=''">•••</button>
+                <div v-if="docMore===doc.name" class="profile-options">
+                  <a v-if="doc.printable" :href="docLink(doc)" download>تحميل PDF</a>
+                  <button v-if="doc.payment_type==='Receive'" @click="editCustomerReceipt(doc)">تعديل الدفعة</button>
+                  <button @click="correctCustomerDoc(doc)">{{undoLabel(doc.doctype)}}</button>
+                </div>
+              </div></td>
+            </tr></tbody>
+          </table>
+          <footer v-if="customerFinance.length>3"><small>الأحدث أولًا</small><button class="cl-link" :aria-expanded="allDocs" @click="allDocs=!allDocs">{{allDocs?'عرض الأحدث':'عرض جميع المستندات'}}</button></footer>
         </section>
         <section class="cp-card cp-hist" aria-label="أعماله">
           <div class="cp-hist-head c4-work-head" :class="{'cpg-head': hview === 'gallery'}">
@@ -5395,9 +5448,10 @@ const SimpleCustomers = {
                   <td class="smart-cell" @click.stop>
                     <div class="smart-links" v-if="orderDocs[o.name]?.primary.length">
                       <a v-for="doc in orderDocs[o.name].primary" :key="doc.name" class="cl-btn" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}}</a>
-                      <button type="button" v-if="orderDocs[o.name].more.length" class="cl-btn" :aria-expanded="expandedDocs===o.name" @click="expandedDocs=expandedDocs===o.name?'':o.name">{{orderDocs[o.name].more.every(x=>['Sales Order','Delivery Note'].includes(x.doctype))?'البونات':'المزيد'}} {{expandedDocs===o.name?'⌃':'⌄'}}</button>
-                      <div class="smart-other" v-if="expandedDocs===o.name">
+                      <button type="button" v-if="orderDocs[o.name].more.length || orderDocs[o.name].order" aria-label="بقية المستندات" class="cl-btn icon" :aria-expanded="expandedDocs===o.name" @click="docMore='';expandedDocs=expandedDocs===o.name?'':o.name"><Icon name="down" :size="14"/></button>
+                      <div class="profile-options" v-if="expandedDocs===o.name">
                         <a v-for="doc in orderDocs[o.name].more" :key="doc.name" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}} · {{date(doc.date)}}</a>
+                        <button type="button" v-if="orderDocs[o.name].order" :disabled="!!sendingDoc||langBusy||!validPhone(d.mobile_no||'')" @click="sendDoc(orderDocs[o.name].order);expandedDocs=''">بون الطلب عبر واتساب</button>
                       </div>
                     </div>
                     <span v-else>—</span>
@@ -5497,7 +5551,7 @@ const CustomerSheet2 = {
   setup(props) {
     const editing = !!props.opts.name;
     const f = reactive({ name: props.opts.name || null, customer_name: "", customer_type: "", mobile_no: "", email_id: "", address: "", city: "",
-      nif: "", rc: "", nis: "", ai: "", contacts: [], credit_limit: "", tags: [], note: "", tva_exempt: 0, doc_lang: "ar" });
+      nif: "", rc: "", nis: "", ai: "", contacts: [], credit_limit: "", tags: [], note: "", tva_exempt: 0, doc_lang: "fr" });
     const dialog = ref(null), heading = ref(null);
     const tags = ref([]), loading = ref(editing), loadError = ref(null), tagsError = ref(null);
     const saving = ref(false), error = ref(null), attempted = ref(false);
@@ -5511,7 +5565,7 @@ const CustomerSheet2 = {
         const d = await call("customer2", { name: f.name });
         Object.assign(f, { image:d.image, customer_name: d.customer_name, customer_type: d.customer_type, mobile_no: d.mobile_no || "", email_id: d.email_id || "",
           address: d.address || "", city: d.city || "", nif: d.legal.nif || "", rc: d.legal.rc || "", nis: d.legal.nis || "", ai: d.legal.ai || "",
-          contacts: d.contacts.map((c) => ({ ...c })), credit_limit: d.credit_limit || "", tags: [...d.tags], note: d.note || "", tva_exempt: d.tva_exempt || 0, doc_lang: d.doc_lang || "ar" });
+          contacts: d.contacts.map((c) => ({ ...c })), credit_limit: d.credit_limit || "", tags: [...d.tags], note: d.note || "", tva_exempt: d.tva_exempt || 0, doc_lang: d.doc_lang || "fr" });
         tags.value = d.customer_tags;
       } catch (e) { loadError.value = e.message; } finally { loading.value = false; }
     };
@@ -6773,7 +6827,7 @@ const SuppliersPage = {
                   <div class="cl-pop-host c4-profile-more">
                     <button type="button" class="cl-btn icon" aria-label="خيارات المورد" :aria-expanded="menu === 'profile'" @click.stop="toggleMenu('profile')"><Icon name="more" :size="18"/></button>
                     <div v-if="menu === 'profile'" class="cl-pop cl-menu mx-pop" data-guide-window="supplier-actions" @click.stop>
-                      <a v-if="d.can_statement" class="tm-pop-row mx-row" target="_blank" rel="noopener" :href="supplierStatement(d.name)+'&lang=fr'">Relevé fournisseur · FR</a>
+                      <a v-if="d.can_statement" class="tm-pop-row mx-row" target="_blank" rel="noopener" :href="supplierStatement(d.name)+'&lang=ar'">كشف حساب المورد · عربي</a>
                       <button v-if="state.boot.can.expense" type="button" class="sp-po-menu" @click="closeMenus(); newPO()">أمر شراء</button>
                       <button v-if="d.can_edit" type="button" @click="edit"><Icon name="edit" :size="16"/>تعديل بيانات المورد</button>
                       <button v-if="state.boot.role === 'manager'" type="button" class="tm-pop-row mx-row" @click="closeMenus(); state.sheet = {type: 'opening', party_type: 'Supplier', party: d.name, title: d.supplier_name || d.name}"><Icon name="wallet" :size="16"/><span class="mx-t"><b>دين سابق</b><small>ما علينا له من قبل استعمال البرنامج</small></span></button>
@@ -7956,7 +8010,7 @@ const ProjectsPage = {
       const c = sel.value;
       state.sheet = c ? { type: "order", customer: { name: c.customer, customer_name: c.name } } : { type: "order" };
     };
-    const statementUrl = computed(() => `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(cust.value)}&lang=fr`);
+    const statementUrl = computed(() => `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(cust.value)}`);
     const payNow = () => {
       const c = sel.value;
       if (c) state.sheet = { type: "payment", customer: { name: c.customer, customer_name: c.name } };

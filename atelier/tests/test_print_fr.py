@@ -1,4 +1,4 @@
-"""French documents: title, amount in words, the service's French name; Arabic stays the default."""
+"""French documents: title, amount in words, the service's French name; French is the default."""
 
 import unittest
 
@@ -23,6 +23,9 @@ class TestPrintFr(unittest.TestCase):
 
 	def test_invoice_french(self):
 		inv = frappe.get_doc("Sales Invoice", _deliver(_order(1000)))
+		frappe.db.set_value("Customer", inv.customer, "atelier_doc_lang", "")
+		self.assertEqual(printing.doc_lang(inv), "fr")
+		frappe.form_dict.lang = "ar"
 		self.assertEqual(printing.doc_lang(inv), "ar")
 		frappe.form_dict.lang = "fr"
 		c = printing.print_context(inv)

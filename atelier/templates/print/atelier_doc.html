@@ -69,10 +69,10 @@
   <table class="head"><tr>
     <td style="width:60%">
       {%- if c.company.logo %}<img src="{{ c.company.logo }}" style="{{ c.company.logo_style }};margin-bottom:6px">{% endif %}
-      {% if (not compact and dt not in ("Payment Entry", "Sales Invoice")) or not c.company.logo %}<div class="brand">{{ c.company.name }}</div>{% endif %}
+      {% if not c.company.logo %}<div class="brand">{{ c.company.name }}</div>{% endif %}
       {%- if c.company.address %}<div class="muted">{{ c.company.address }}</div>{% endif %}
       <div class="muted">{% if c.company.phone %}{{ c.t.phone }}: <bdi dir="ltr" class="num">{{ c.company.phone }}</bdi>{% endif %}{% if c.company.email %} · <bdi dir="ltr" class="num">{{ c.company.email }}</bdi>{% endif %}</div>
-      {%- if c.company.name_fr and ((not compact and dt not in ("Payment Entry", "Sales Invoice")) or not c.company.logo) %}<div class="muted"><bdi dir="ltr" class="num">{{ c.company.name_fr }}</bdi></div>{% endif %}
+      {%- if c.company.name_fr and (not c.company.logo) %}<div class="muted"><bdi dir="ltr" class="num">{{ c.company.name_fr }}</bdi></div>{% endif %}
       {%- set ids = [("RC", c.company.rc), ("NIF", c.company.tax_id), ("NIS", c.company.nis), ("AI", c.company.ai)] | selectattr(1) | list %}
       {%- if ids %}<div class="muted">{% for k, v in ids %}<bdi dir="ltr" class="num">{{ k }}: {{ v }}</bdi>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
     </td>

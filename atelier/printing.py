@@ -132,14 +132,14 @@ TITLES_FR = {"Quotation": "Devis", "Sales Order": "Bon de commande", "Delivery N
 
 
 def doc_lang(doc):
-	"""French or Arabic: asked for this one document (?lang=fr), else the customer's choice, else Arabic."""
+	"""French or Arabic: asked for this one document (?lang=fr), else the customer's choice, else French."""
 	asked = (frappe.form_dict.get("lang") or "") if getattr(frappe.local, "form_dict", None) else ""
 	if asked in WORDS:
 		return asked
 	party = {"Payment Entry": doc.get("party"), "Quotation": doc.get("party_name")}.get(doc.doctype) or doc.get("customer")
 	if party and frappe.db.has_column("Customer", "atelier_doc_lang"):
-		return frappe.db.get_value("Customer", party, "atelier_doc_lang") or "ar"
-	return "ar"
+		return frappe.db.get_value("Customer", party, "atelier_doc_lang") or "fr"
+	return "fr"
 
 
 def item_name(row, lang):
@@ -199,8 +199,12 @@ def trade_preview(doctype, name):
 	from frappe.www.printview import get_print_format_doc, get_print_style, get_rendered_template
 	from werkzeug.wrappers import Response
 
-	if doctype not in ("Sales Order", "Quotation"):
+	if doctype not in ("Sales Order", "Quotation", "Sales Invoice", "Delivery Note", "Payment Entry"):
 		frappe.throw("نوع مستند غير صالح", frappe.PermissionError)
+	if doctype not in ("Sales Order", "Quotation"):
+		from atelier.simple import app_role
+		if app_role() != "manager":
+			raise frappe.PermissionError
 	doc = frappe.get_doc(doctype, name)
 	doc.check_permission("read")
 	doc.check_permission("print")
@@ -248,7 +252,7 @@ def custom_fields():
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 	create_custom_fields({
-		"Customer": [{"fieldname": "atelier_doc_lang", "label": "لغة الوثائق", "fieldtype": "Select", "options": "ar\nfr", "default": "ar",
+		"Customer": [{"fieldname": "atelier_doc_lang", "label": "لغة الوثائق", "fieldtype": "Select", "options": "ar\nfr", "default": "fr",
 			"insert_after": "atelier_tva_exempt", "module": "Atelier"}],
 		"Item": [{"fieldname": "atelier_name_fr", "label": "الاسم بالفرنسية", "fieldtype": "Data", "insert_after": "item_name", "module": "Atelier"}],
 	}, update=True)

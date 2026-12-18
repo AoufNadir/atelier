@@ -145,3 +145,69 @@ figcaption{{padding:8px 10px;font-size:13px}}figcaption b{{display:block}}figcap
 footer{{text-align:center;color:#667085;font-size:12px;padding:6px 0 20px}}.gone{{text-align:center;padding:60px 20px}}.gone p{{color:#667085}}</style></head>
 <body><header>{logo}<div><b>{e(p.get("name_ar") or "")}</b><small>نماذج من أعمالنا{" · " + e(sub) if sub else ""}</small></div></header>{body}</body></html>"""
 	_binary("samples.html", page.encode("utf-8"))
+
+
+@frappe.whitelist(methods=["POST"])
+def customer_language(customer, lang):
+	from atelier.simple import no_worker
+
+	no_worker()
+	doc = frappe.get_doc("Customer", customer)
+	doc.check_permission("read")
+	doc.check_permission("write")
+	if lang not in ("fr", "ar"):
+		frappe.throw(_("لغة غير صالحة"))
+	doc.atelier_doc_lang = lang
+	doc.save()
+	return lang
+
+
+@frappe.whitelist(methods=["POST"])
+def share_customer_pdf(customer, doctype, name, lang):
+	"""Share one immutable PDF for 24 hours. Never send a local URL."""
+	from urllib.parse import urlsplit
+	from atelier import api
+	from atelier.simple import app_role, _is_local
+
+	if app_role() != "manager" or lang not in ("ar", "fr") or doctype not in (
+		"Sales Invoice", "Payment Entry", "Delivery Note", "Sales Order"
+	):
+		raise frappe.PermissionError
+	frappe.get_doc("Customer", customer).check_permission("read")
+	doc = frappe.get_doc(doctype, name)
+	doc.check_permission("read")
+	doc.check_permission("print")
+	party = doc.get("customer")
+	if doctype == "Payment Entry":
+		if doc.party_type != "Customer" or doc.payment_type != "Receive":
+			raise frappe.PermissionError
+		party = doc.party
+	if party != customer or doc.company != api._company() or doc.docstatus != 1 or doc.get("is_return"):
+		raise frappe.PermissionError
+	if doctype == "Sales Order" and any(row.get("atelier_price_pending") for row in doc.items):
+		raise frappe.PermissionError
+	base = urlsplit(frappe.conf.get("atelier_pdf_url") or frappe.db.get_default("atelier_public_url") or frappe.conf.host_name or "")
+	if base.scheme != "https" or not base.hostname or _is_local(base.netloc) or base.username:
+		return {"url": None}
+	frappe.local.form_dict.lang = lang
+	pdf = frappe.get_print(doctype, name, print_format=f"{api.PRINT_FORMAT} — {doctype}",
+		doc=doc, no_letterhead=1, as_pdf=True)
+	if not pdf.startswith(b"%PDF"):
+		frappe.throw(_("تعذر إنشاء الملف"))
+	token = secrets.token_urlsafe(32)
+	frappe.cache.set_value("atelier.pdf." + token, (doctype, name, str(doc.modified), pdf), expires_in_sec=86400)
+	return {"url": f"https://{base.netloc}/api/method/atelier.sharing.customer_pdf?t={token}"}
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def customer_pdf(t):
+	from werkzeug.wrappers import Response
+
+	headers = {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
+	data = frappe.cache.get_value("atelier.pdf." + t) if isinstance(t, str) and len(t) == 43 else None
+	if data:
+		dt, name, modified, pdf = data
+		current = frappe.db.get_value(dt, name, ["docstatus", "modified"], as_dict=True)
+		if current and current.docstatus == 1 and str(current.modified) == modified:
+			return Response(pdf, mimetype="application/pdf", headers=headers)
+	return Response("Document indisponible", status=404, headers=headers)
