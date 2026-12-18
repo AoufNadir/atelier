@@ -38,3 +38,24 @@ class TestManagerMasterRoles(unittest.TestCase):
 		manager_master_roles.execute()
 		self.assertIn("Purchase Master Manager", frappe.get_roles(self.user))
 		self.assertIn("Stock Manager", frappe.get_roles(self.user))
+
+	def test_order_creation_matches_the_role_on_all_entry_points(self):
+		from atelier import api
+
+		for role in simple.ROLE_GRANTS:
+			with self.subTest(role=role):
+				frappe.set_user("Administrator")
+				user = f"mmr_{role}_check@test.local"
+				simple.save_user(user, "Desktop Role", role)
+				frappe.set_user(user)
+				allowed = role in ("manager", "sales")
+				self.assertEqual(api.boot()["can"]["order"], allowed)
+				if allowed:
+					api._require_order_creation()
+				else:
+					with self.assertRaises(frappe.PermissionError):
+						api.create_order("{}")
+					with self.assertRaises(frappe.PermissionError):
+						simple.quick_order("{}")
+					with self.assertRaises(frappe.PermissionError):
+						simple.add_card("", "test")

@@ -9256,7 +9256,7 @@ const SupplierPaySheet = {
         state.rev++;
         if (state.sheet === o) state.sheet = null; }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
-    return { o, left, amount, modes, mode, out, problem, busy, err, close, save, money };
+    return { o, left, amount, modes, mode, out, problem, amountError: computed(() => String(amount.value).trim() ? problem.value : null), busy, err, close, save, money };
   },
   components: { Icon },
   template: `
@@ -9264,7 +9264,7 @@ const SupplierPaySheet = {
     <div class="sh-head"><span class="pay-icon"><Icon name="wallet" :size="19"/></span><div><h2 id="spay-title">دفع للمورد</h2><span class="muted">{{ o.supplier_name }}<template v-if="o.ref"> · {{ o.ref }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body solo"><div class="f2-main">
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-      <div class="field f2-amt"><label for="sp-a">المبلغ</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="sp-a" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="!!problem" :aria-describedby="problem ? 'sp-problem' : null"><span class="pay-currency" aria-hidden="true">دج</span></div><span v-if="problem" id="sp-problem" class="error-text">{{ problem }}</span></div>
+      <div class="field f2-amt"><label for="sp-a">المبلغ</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="sp-a" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="!!amountError" :aria-describedby="amountError ? 'sp-problem' : null"><span class="pay-currency" aria-hidden="true">دج</span></div><span v-if="amountError" id="sp-problem" class="error-text">{{ amountError }}</span></div>
       <div class="field"><span class="label" id="sp-mode">طريقة الدفع</span>
         <div v-if="modes.length" class="pay-methods" role="group" aria-labelledby="sp-mode">
           <button v-for="m in modes" :key="m.value" type="button" :aria-pressed="mode === m.value" :disabled="busy" @click="mode = m.value">{{ m.label }}</button>
@@ -11251,7 +11251,11 @@ const App = {
         <MontagePage v-else :boot="state.boot" :context="state.montageContext" @close="closeMontage"/>
       </main>
       <main v-show="!state.montageContext" :id="state.montageContext ? null : 'main'" tabindex="-1" style="outline:none">
-        <TodayPage v-if="route.name==='today'"/>
+        <div v-if="(route.name==='order-new' && !state.boot.can.order) || (['customer','customers','projects'].includes(route.name) && !state.boot.can.customer) || (route.name==='stock' && !state.boot.can.stock) || (route.name==='box' && !state.boot.can.box) || (route.name==='today' && state.boot.role!=='manager') || (route.name==='purchase-requests' && !state.boot.can.purchase_requests)" class="noaccess">
+          <h1>هذه الصفحة غير متاحة لحسابك</h1>
+          <button type="button" class="cl-btn primary" @click="go('/orders')">العودة إلى الطلبيات</button>
+        </div>
+        <TodayPage v-else-if="route.name==='today'"/>
         <Board v-else-if="['home', 'orders', 'order-new'].includes(route.name)" :key="route.name === 'order-new' ? state.path : 'board'" :start-new="route.name === 'order-new'"/>
         <Board v-else-if="route.name==='order'" :key="'order-' + route.id" :open-card="route.id"/>
         <SimpleCustomers v-else-if="route.name==='customers' || route.name==='customer'" :key="state.path + state.query" :open-id="route.id"/>

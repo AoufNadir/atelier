@@ -776,7 +776,14 @@ def create_order(data):
 	return _create_order(frappe.parse_json(data))
 
 
+def _require_order_creation():
+	_no_worker()
+	if not _can("Sales Order", "create"):
+		frappe.throw(_("لا تملك صلاحية إنشاء طلب."), frappe.PermissionError)
+
+
 def _create_order(data, *, with_montage=False):
+	_require_order_creation()
 	company = _company()
 	errors = {}
 

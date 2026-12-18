@@ -242,6 +242,7 @@ def _order_subject(lines):
 def quick_order(data):
 	"""One short form: customer, what, price, advance, due date, who works on it, tags."""
 	d = frappe.parse_json(data)
+	api._require_order_creation()
 	lines = _order_lines(d)
 	mode = d.get("mode")
 	res = api._create_order({
@@ -812,6 +813,7 @@ def _cash_customer():
 @frappe.whitelist(methods=["POST"])
 def add_card(column, title):
 	"""«+ إضافة بطاقة»: just a title in a column; customer, price and the rest come later from the card."""
+	api._require_order_creation()
 	title = (title or "").strip()
 	if not title:
 		frappe.throw(_("اكتب عنوان البطاقة"))
