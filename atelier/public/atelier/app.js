@@ -3200,8 +3200,8 @@ const BoardPanel = {
             <div class="od-pad"><textarea class="input od-desc" v-model="f.description" rows="3" placeholder="المقاسات، الورق، الكمية، ملاحظات العميل…" aria-label="الوصف"></textarea></div></section>
 
           <section v-if="!isOffer && isOpen('ck')" class="od-card"><div class="od-ch"><Icon name="check" :size="18"/><b>قائمة المهام</b><button type="button" class="od-fold" aria-label="طي قائمة المهام" title="طي (يبقى المحتوى)" @click="secOpen.ck = false"><Icon name="x" :size="14"/></button><span v-if="f.checklist.length" class="m">{{ f.checklist.filter((c) => c.done).length }} / {{ f.checklist.length }}</span>
-              <span class="od-r od-pop-host"><button type="button" class="cl-link" @click.stop="openCkTpls">من قالب ▾</button>
-                <div v-if="ckTpls" class="tm-pop od-pop" data-guide-window="checklist-template" @click.stop><button v-for="tp in ckTpls" :key="tp.title" type="button" class="tm-pop-row" @click="useCkTpl(tp)">{{ tp.title }} <span class="m">· {{ tp.items.length }}</span></button>
+              <span class="od-r od-pop-host"><button type="button" class="cl-btn ns-dropdown-trigger" :aria-expanded="!!ckTpls" @click.stop="openCkTpls">من قالب</button>
+                <div v-if="ckTpls" class="tm-pop od-pop ns-dropdown-menu" data-guide-window="checklist-template" @click.stop><button v-for="tp in ckTpls" :key="tp.title" type="button" class="tm-pop-row" @click="useCkTpl(tp)">{{ tp.title }} <span class="m">· {{ tp.items.length }}</span></button>
                   <span v-if="!ckTpls.length" class="m tm3-hint">لا قوالب بعد.</span>
                   <button v-if="f.checklist.length" type="button" class="tm-pop-row" @click="ckTpls = null; saveCkTpl()">+ احفظ هذه القائمة كقالب</button></div></span></div>
             <div class="od-pad od-ck">
@@ -3257,8 +3257,8 @@ const BoardPanel = {
             <div v-if="!ed.price_pending" class="tm-paybar"><span :style="{width: Math.min(100, ed.grand_total ? ed.paid / ed.grand_total * 100 : 0) + '%'}"></span></div>
             <span class="m">المدفوع: {{ money(ed.paid) }}</span>
             <button v-if="state.boot.can.payment && !ed.price_pending && ed.grand_total - ed.paid > 0.005" type="button" class="cl-btn primary" data-g="card-pay" @click="payNow">استلمت دفعة</button>
-                      <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn" :aria-expanded="hdPop === 'docs'" @click.stop="hdPop = hdPop === 'docs' ? null : 'docs'"><Icon name="file" :size="16"/>المستندات<Icon name="down" :size="14"/></button>
-            <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop" data-guide-window="order-docs" @click.stop>
+                      <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn ns-dropdown-trigger" :aria-expanded="hdPop === 'docs'" @click.stop="hdPop = hdPop === 'docs' ? null : 'docs'"><Icon name="file" :size="16"/>المستندات</button>
+            <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop ns-dropdown-menu" data-guide-window="order-docs" @click.stop>
               <div class="doc-top">مستندات الطلب
                 <select class="input" aria-label="لغة المستند" v-model="orderDocLang"><option value="fr" lang="fr">Français</option><option value="ar">العربية</option></select>
               </div>
@@ -4015,8 +4015,8 @@ const MorningPanel = {
   <section class="mp" aria-label="ملخص الصباح">
     <div class="mp-head" :class="{line: closed}"><h2 v-if="!closed">صباح الخير — {{ dayName }}</h2>
       <div v-if="closed && d" class="mp-strip" role="group" aria-label="ما يحتاج انتباهك">
-        <span v-if="waiting" class="mp-pop-host"><button type="button" class="mp-pill warn" :aria-expanded="pop" @click.stop="pop = !pop">{{ plural(waiting, 'أمر ينتظر قرارك', 'أمران ينتظران قرارك', 'أمور تنتظر قرارك') }} ▾</button>
-          <div v-if="pop" class="mp-pop" data-guide-window="morning-actions" @click.stop><div class="mp-pop-h">ينتظر قرارك</div>
+        <span v-if="waiting" class="mp-pop-host"><button type="button" class="mp-pill warn ns-dropdown-trigger" :aria-expanded="pop" @click.stop="pop = !pop">{{ plural(waiting, 'أمر ينتظر قرارك', 'أمران ينتظران قرارك', 'أمور تنتظر قرارك') }}</button>
+          <div v-if="pop" class="mp-pop ns-dropdown-menu" data-guide-window="morning-actions" @click.stop><div class="mp-pop-h">ينتظر قرارك</div>
             <div v-for="(x, i) in d.decisions" :key="i" class="mp-dec" :class="x.tone"><i aria-hidden="true"></i><span class="mp-dec-t"><b>{{ x.title || x.text }}</b><small v-if="x.detail">{{ x.detail }}</small></span>
               <button type="button" class="cl-btn sm" @click="pop = false; go(x.go)">{{ x.action || 'فتح' }}</button></div>
             <div v-if="d.books.differences" class="mp-dec bad"><i aria-hidden="true"></i><span class="mp-dec-t"><b>أرقام لا تتطابق في الحسابات</b><small>{{ d.books.differences }} فروق — يلزم مراجعتها</small></span></div></div></span>
@@ -4552,8 +4552,8 @@ const Board = {
             <Avatar :name="l.by" :size="28"/><span style="flex:1;min-width:0"><span>{{ l.subject }}</span><span class="m">{{ ago(l.creation) }}</span></span></button>
           <p v-if="!notes.due.length && !notes.logs.length" class="m">لا تنبيهات.</p>
           </div></section></div>
-      <div class="cl-pop-host"><button type="button" class="cl-btn" :aria-expanded="more" @click.stop="more = !more; fopen = false; bell = false">اللوحة ▾</button>
-        <div v-if="more" class="cl-pop cl-menu" @click.stop>
+      <div class="cl-pop-host"><button type="button" class="cl-btn ns-dropdown-trigger" :aria-expanded="more" @click.stop="more = !more; fopen = false; bell = false">اللوحة</button>
+        <div v-if="more" class="cl-pop cl-menu ns-dropdown-menu" @click.stop>
           <button v-if="productionGuide" type="button" @click="more = false; boardTour()"><Icon name="help" :size="16"/>جولة هذه الصفحة</button>
           <button type="button" @click="more = false; showArchive()"><Icon name="box" :size="16"/>الأرشيف</button>
           <button v-if="state.boot.role === 'manager'" type="button" @click="more = false; go('/today')"><Icon name="home" :size="16"/>الرئيسية: ملخص اليوم</button>
@@ -5285,7 +5285,7 @@ const SimpleCustomers = {
                   <span>{{ d.customer_type === 'Company' ? 'مؤسسة' : 'فرد' }}</span><span v-if="d.since">عميل منذ {{ date(d.since) }}</span><span v-for="id in d.tags.filter(x => ctags[x])" :key="id">{{ ctags[id].name }}</span>
                 </div>
                 <div v-if="d.mobile_no" class="cl-pop-host">
-                  <button type="button" class="c4-phone" :aria-expanded="phOpen" @click.stop="phOpen = !phOpen; pmenu = false; stOpen = false"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ d.mobile_no }}</bdi><Icon name="down" :size="12"/></button>
+                  <button type="button" class="c4-phone ns-dropdown-trigger" :aria-expanded="phOpen" @click.stop="phOpen = !phOpen; pmenu = false; stOpen = false"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ d.mobile_no }}</bdi></button>
                   <div v-if="phOpen" class="cl-pop cl-menu c4-phmenu" data-guide-window="contact-menu" @click.stop>
                     <a :href="'tel:' + d.mobile_no" @click="phOpen = false"><Icon name="phone" :size="15"/>اتصال</a>
                     <a v-if="waLink(d.mobile_no)" target="_blank" rel="noopener" :href="waLink(d.mobile_no)" @click="phOpen = false"><Icon name="msg" :size="15"/>واتساب</a>
@@ -6067,7 +6067,7 @@ const SimpleMoney = {
         <button v-if="state.boot.can.payment" type="button" class="cl-btn primary" data-g="money-in" data-guide-open="payment" @click="pay()">تسجيل دخل</button>
         <button v-if="state.boot.can.expense" type="button" class="cl-btn" data-guide-open="expense" @click="state.sheet = {type: 'expense'}">مصروف</button>
         <div v-if="d && !s.error && funds.length && state.boot.can.expense" class="cl-pop-host">
-          <button ref="actionTrigger" type="button" class="cl-btn" data-g="money-move" :aria-expanded="actionsOpen" aria-controls="mn-actions" @click.stop="actionsOpen = !actionsOpen">حركة أخرى <Icon name="down" :size="14"/></button>
+          <button ref="actionTrigger" type="button" class="cl-btn ns-dropdown-trigger" data-g="money-move" :aria-expanded="actionsOpen" aria-controls="mn-actions" @click.stop="actionsOpen = !actionsOpen">حركة أخرى</button>
           <div v-show="actionsOpen" id="mn-actions" class="tm-pop money-menu" data-guide-window="money-menu" @click.stop>
             <button v-for="movement in movements" :key="movement.value" type="button" class="tm-pop-row" :disabled="movement.value === 'transfer' && funds.length < 2" @click="openMovement(movement.value)">{{ movement.title }}</button>
           </div>
@@ -6812,7 +6812,7 @@ const SuppliersPage = {
                       <h2 ref="title" tabindex="-1">{{ d.supplier_name }}</h2>
                       <div class="c4-sub"><span>{{ d.supplies || 'مورد' }}</span><span v-if="d.disabled">موقوف</span></div>
                       <div v-if="d.phone" class="cl-pop-host">
-                        <button type="button" class="c4-phone" :aria-expanded="menu === 'phone'" @click.stop="toggleMenu('phone')"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ d.phone }}</bdi><Icon name="down" :size="12"/></button>
+                        <button type="button" class="c4-phone ns-dropdown-trigger" :aria-expanded="menu === 'phone'" @click.stop="toggleMenu('phone')"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ d.phone }}</bdi></button>
                         <div v-if="menu === 'phone'" class="cl-pop cl-menu c4-phmenu" data-guide-window="contact-menu" @click.stop>
                           <a :href="'tel:' + d.phone" @click="closeMenus"><Icon name="phone" :size="15"/>اتصال</a>
                           <a v-if="waLink(d.phone)" target="_blank" rel="noopener" :href="waLink(d.phone)" @click="closeMenus"><Icon name="msg" :size="15"/>واتساب</a>
@@ -8062,9 +8062,9 @@ const ProjectsPage = {
             <input ref="search" type="search" name="project" v-model="q" autocomplete="off" placeholder="ابحث باسم المشروع أو العميل…"></label>
           <div class="pj-tool-filters">
             <div class="cl-pop-host pj-cp-host">
-              <button ref="clientButton" type="button" class="cl-btn pj-client-trigger" :class="{on: cust || cpOpen}" :aria-expanded="cpOpen" :aria-controls="cpOpen ? 'pj-client-menu' : null" @click.stop="toggleClients">
-                <span>{{ sel ? sel.name : 'كل العملاء' }}</span><Icon name="down" :size="14"/></button>
-              <div v-if="cpOpen" id="pj-client-menu" class="cl-pop pj-cpop" data-guide-window="projects-customer" @click.stop>
+              <button ref="clientButton" type="button" class="cl-btn pj-client-trigger ns-dropdown-trigger" :class="{on: cust || cpOpen}" :aria-expanded="cpOpen" :aria-controls="cpOpen ? 'pj-client-menu' : null" @click.stop="toggleClients">
+                <span>{{ sel ? sel.name : 'كل العملاء' }}</span></button>
+              <div v-if="cpOpen" id="pj-client-menu" class="cl-pop pj-cpop ns-dropdown-menu" data-guide-window="projects-customer" @click.stop>
                 <input ref="clientSearch" type="search" class="input" v-model="cq" name="customer" placeholder="ابحث عن عميل…" aria-label="ابحث عن عميل" autocomplete="off">
                 <button v-if="cust" type="button" class="pj-crow" @click="pickCustomer('', true)"><span class="pj-av all"><Icon name="grid" :size="15"/></span><span class="pj-cn"><b>كل العملاء</b></span></button>
                 <div class="pj-clist"><button v-for="c in customers" :key="c.customer" type="button" class="pj-crow" :class="{on: cust === c.customer}" @click="pickCustomer(c.customer, true)">
@@ -10493,8 +10493,8 @@ const ListPicker = {
   },
   template: `
   <div ref="root" class="lp" :class="{'lp-up': up}">
-    <button type="button" class="input lp-box" :disabled="disabled" :aria-expanded="open" @click="open = !open; ed = null"><i v-if="modelValue && withColor" class="lp-dot" :style="{background: color(modelValue)}"></i><span :class="{'lp-ph': !modelValue}">{{ modelValue ? label : emptyLabel || placeholder }}</span><span class="lp-car" aria-hidden="true"></span></button>
-    <div v-if="open && !ed" class="lp-pop" data-guide-window="list-options">
+    <button type="button" class="input lp-box ns-dropdown-trigger" :disabled="disabled" :aria-expanded="open" @click="open = !open; ed = null"><i v-if="modelValue && withColor" class="lp-dot" :style="{background: color(modelValue)}"></i><span :class="{'lp-ph': !modelValue}">{{ modelValue ? label : emptyLabel || placeholder }}</span></button>
+    <div v-if="open && !ed" class="lp-pop ns-dropdown-menu" data-guide-window="list-options">
       <div class="lp-s"><input class="input" v-model="q" placeholder="ابحث أو اكتب اسمًا جديدًا" aria-label="بحث" @keydown.enter.prevent="shown.length === 1 ? pick(shown[0]._v) : (canEdit && q.trim() && !exact ? edit(null) : null)"></div>
       <div v-if="emptyLabel && !q" class="lp-row" :class="{on: !modelValue}"><span class="lp-ck">{{ !modelValue ? '✓' : '' }}</span><button type="button" class="lp-pill lp-none" @click="pick('')">{{ emptyLabel }}</button></div>
       <div v-for="x in (q ? [] : fixed || [])" :key="'f' + x._v" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>

@@ -8,6 +8,8 @@
   --ns-field-size: 38px;
   --ns-field-radius: 8px;
   --ns-field-border: #91a5bb;
+  --ns-dropdown-border: #a9bfd5;
+  --ns-dropdown-arrow-size: calc(var(--ns-field-size) - 2px);
   --control-h: var(--ns-field-size);
   --ns-control-height: var(--ns-field-size);
   --ns-control-radius: var(--ns-field-radius);
@@ -67,10 +69,89 @@ html body .cl-btn.icon{width:var(--ns-field-size)!important}
 html body :is(select:not([multiple],[size]),input.input,input[type=number],.ns-count-step input):not(:disabled,:focus,[aria-invalid=true],.miss,.invalid,.box input){
   border-color:var(--ns-field-border)!important;
 }
-html body select:not([multiple],[size]){
-  appearance:auto!important;background-image:none!important;
-  padding-inline:10px 6px!important;
+/* One frame and a separated caret for single-value dropdowns. */
+@layer atelierControls {
+  @media screen {
+    html body :is(select:not([multiple]):is(:not([size]),[size="1"]),.ns-dropdown-trigger) {
+      --ns-caret-edge:left;
+      --ns-caret-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2319354f' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+      box-sizing:border-box;
+      appearance:none!important;
+      min-height:var(--ns-field-size)!important;
+      border-radius:var(--ns-field-radius)!important;
+      background-color:#fff!important;
+      background-image:var(--ns-caret-image),linear-gradient(var(--ns-dropdown-border),var(--ns-dropdown-border))!important;
+      background-repeat:no-repeat!important;
+      background-position:var(--ns-caret-edge) calc((var(--ns-dropdown-arrow-size) - 14px) / 2) center,var(--ns-caret-edge) var(--ns-dropdown-arrow-size) center!important;
+      background-size:14px 14px,1px 100%!important;
+      padding-inline:10px calc(var(--ns-dropdown-arrow-size) + 9px)!important;
+      text-overflow:ellipsis;
+      cursor:pointer;
+    }
+    html body :is(select:not([multiple]):is(:not([size]),[size="1"]),.ns-dropdown-trigger):dir(ltr) {
+      --ns-caret-edge:right;
+    }
+    html body :is(select:not([multiple]):is(:not([size]),[size="1"]),.ns-dropdown-trigger):not(:focus,[aria-invalid=true],.invalid,.miss) {
+      border:1px solid var(--ns-dropdown-border)!important;
+    }
+    html body :is(select,.ns-dropdown-trigger):disabled { cursor:default }
+    html body .ns-dropdown-trigger:is(:focus-visible,[aria-expanded=true]) { border:1px solid #4989b7!important }
+    html body select :is(option,optgroup) {
+      background-color:#fff;
+      color:#19354f;
+    }
+    html body select option:disabled { color:#64748b }
+    html body :is(.ns-dropdown-menu,[role=listbox]) { background-color:#fff!important }
+  }
 }
+
+/* Keep native selection, focus and keyboard handling. Browsers with a styleable picker
+   also show the white popup and selection checkmark. */
+@supports (appearance:base-select) and selector(::picker(select)) {
+  @layer atelierControls {
+    @media screen and (forced-colors:none) {
+      html body select:not([multiple]):is(:not([size]),[size="1"]),
+      select:not([multiple]):is(:not([size]),[size="1"])::picker(select) {
+        appearance:base-select!important;
+      }
+      select { align-items:center }
+      select::picker-icon { display:none }
+      html body :is(select:not([multiple]):is(:not([size]),[size="1"]):open,.ns-dropdown-trigger[aria-expanded=true]) { --ns-caret-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2319354f' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 10 4-4 4 4'/%3E%3C/svg%3E") }
+      select::picker(select) {
+        color:#19354f;
+        background:#fff;
+        border:1px solid var(--ns-dropdown-border);
+        border-radius:var(--ns-field-radius);
+        padding:4px;
+        margin-block:4px;
+        box-shadow:0 6px 18px #142e491a;
+        max-inline-size:calc(100vw - 24px);
+        max-block-size:min(360px,60dvh);
+        overflow:auto;
+      }
+      select option {
+        padding:6px 9px;
+        border-radius:5px;
+        min-height:var(--ns-field-size);
+        gap:8px;
+        white-space:normal;
+        overflow-wrap:anywhere;
+      }
+      select option:checked { color:#075984;font-weight:700 }
+      select option:is(:hover,:focus-visible):not(:disabled) { background:#f2f7fc }
+      select option::checkmark { order:1;margin-inline-start:auto }
+    }
+  }
+}
+
+@layer atelierControls {
+  @media (forced-colors:active) {
+    html body select:not([multiple]):is(:not([size]),[size="1"]) {
+      appearance:auto!important;background-image:none!important;padding-inline:8px!important;
+    }
+  }
+}
+
 html body input[type=number] {appearance:auto;font-variant-numeric:tabular-nums}
 html body input[type=number]::-webkit-inner-spin-button{opacity:1;cursor:pointer}
 html body :is(select,input.input,input[type=number],.ns-count-step input):focus-visible{
@@ -620,3 +701,14 @@ html body button.amount-max:hover:not(:disabled){background:#cce8fc}
 html body button.amount-max:disabled{cursor:default;background:#eff3f7;color:#64748b}
 html body button.amount-max:focus-visible{outline:2px solid #00649c;outline-offset:1px}
 html body .unit-wrap:has(>.amount-max)>.u{position:absolute;top:50%;transform:translateY(-50%);pointer-events:none}
+
+/* PrintFlow's machine selector also carries a thumbnail and a second line. */
+.ns-machine-picker > img { width:44px;height:calc(var(--ns-field-size) - 10px) }
+.ns-machine-picker > span { line-height:1.25 }
+
+@layer atelierControls {
+  html body .smart-doc-control > :is(a,button).cl-btn { border-radius:0!important }
+  html body .smart-doc-control > a.cl-btn { border-start-start-radius:var(--ns-field-radius)!important;border-end-start-radius:var(--ns-field-radius)!important }
+  html body .smart-doc-control > a.cl-btn:only-child { border-radius:var(--ns-field-radius)!important }
+  html body .smart-doc-control > button.cl-btn { border-start-end-radius:var(--ns-field-radius)!important;border-end-end-radius:var(--ns-field-radius)!important }
+}
