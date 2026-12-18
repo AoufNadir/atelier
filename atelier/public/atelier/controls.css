@@ -1,4 +1,9 @@
 /* Shared form controls for Atelier, authentication and embedded PrintFlow. */
+/* Keep Cairo readable across the app, authentication and PrintFlow. */
+@media screen {
+  body, .font-normal { font-weight: var(--fw-regular, 500); }
+  :where(button, input, select, textarea) { font-weight: inherit; }
+}
 :root {
   --ns-field-size: 38px;
   --ns-field-radius: 8px;

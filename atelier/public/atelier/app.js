@@ -3298,7 +3298,7 @@ const StatusMenu = {
     const flip = (id) => emit("pick", has(id) ? props.current.filter((x) => x !== id) : [...(props.current || []), id]);
     return { has, flip, inkOn, go, state };
   },
-  template: `<div class="st-menu"><b>الحالات <span class="m hint" style="font-weight:400">— اختر واحدة أو أكثر</span></b>
+  template: `<div class="st-menu"><b>الحالات <span class="m hint" style="font-weight:var(--fw-regular)">— اختر واحدة أو أكثر</span></b>
     <label v-for="x in statuses" :key="x.id" class="tm-pop-row st-row"><input type="checkbox" :checked="has(x.id)" @change="flip(x.id)">
       <span class="st-pill" :style="{background: x.color, color: inkOn(x.color)}">{{ x.name }}</span></label>
     <button v-if="(current || []).length" type="button" class="tm-pop-row" @click="$emit('pick', [])"><i class="st-sw st-none"></i><span style="flex:1">إزالة كل الحالات</span></button>
