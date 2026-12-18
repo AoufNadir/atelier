@@ -57,7 +57,7 @@
   {%- if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
   <table class="head"><tr>
     <td style="width:60%">
-      {%- if c.company.logo %}<img src="{{ c.company.logo }}" style="max-height:{{ 110 if compact else 100 if dt == "Sales Invoice" else 90 if dt == "Payment Entry" else 60 }}px;max-width:210px;margin-bottom:6px"><br>{% endif %}
+      {%- if c.company.logo %}<img src="{{ c.company.logo }}" style="max-height:{{ 66 if dt == "Payment Entry" else 72 if compact or dt == "Sales Invoice" else 60 }}px;max-width:128px;margin-bottom:6px"><br>{% endif %}
       {% if (not compact and dt not in ("Payment Entry", "Sales Invoice")) or not c.company.logo %}<div class="brand">{{ c.company.name }}</div>{% endif %}
       {%- if c.company.address %}<div class="muted">{{ c.company.address }}</div>{% endif %}
       <div class="muted">{% if c.company.phone %}{{ c.t.phone }}: <bdi dir="ltr" class="num">{{ c.company.phone }}</bdi>{% endif %}{% if c.company.email %} · <bdi dir="ltr" class="num">{{ c.company.email }}</bdi>{% endif %}</div>

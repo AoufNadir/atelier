@@ -7906,3 +7906,34 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .od .ns-service details{align-self:center}
 .od .ns-service summary{cursor:pointer;color:#086495;font-weight:650}
 @media(max-width:580px){.od .lb-top{flex-wrap:wrap}.od .lb-top .ol2-desc{flex-basis:75%}.od .lb-top .ns-kind{flex:1}.od .ns-service .nw-fields{grid-template-columns:1fr 1fr}}
+
+/* Order documents only. Keep the project and customer menus independent. */
+.od-docs [data-guide-window="order-docs"] {
+  box-sizing:border-box; padding:10px!important; gap:6px; max-height:min(620px,76vh);
+  border:1px solid #d5e0ed; border-radius:12px; text-align:start; white-space:normal;
+}
+.od-docs .mx-pop > * {flex:none}
+.od-docs .doc-top,.od-docs .doc-id,.od-docs .mx-pop .mx-row,.od-docs .mx-foot .mx-t {
+  display:flex; align-items:center; justify-content:space-between; gap:6px;
+}
+.od-docs .doc-top {font-size:16px;font-weight:800}
+.od-docs .doc-top button {background:none;border:0;font-size:20px;color:#50657d;cursor:pointer;min-width:var(--ns-field-size)}
+.od-docs .mx-pop button,.od-docs .mx-pop .mx-row,.od-docs .mx-pop .cl-btn {min-height:var(--ns-field-size)!important}
+.od-docs .mx-quick button,.od-docs .tm-pop-lang button,.od-docs .mx-pop .cl-btn {
+  height:auto;padding:0 4px;font-size:13px;font-weight:700;border:1px solid #cfdaea;color:#164264;border-radius:7px
+}
+.od-docs .tm-pop-lang {padding:3px 0;flex-wrap:wrap;gap:3px}
+.od-docs .tm-pop-lang button {background:#eef3f8;border-color:transparent}
+.od-docs .tm-pop-lang button.on,.od-docs .doc-invoice .cl-btn:first-child {background:#066aa6;color:white}
+.od-docs .mx-grp {background:white;padding:0;border-radius:0}
+.od-docs .mx-grp.doc-invoice {background:#f1f8fd;border:1px solid #d6e9f8;padding:8px;border-radius:10px;gap:5px}
+.od-docs .doc-invoice .btn-row {display:flex;gap:5px;flex-wrap:wrap;margin:0}
+.od-docs .doc-invoice .cl-btn {flex:1 0 auto;justify-content:center;background:white;color:#067758}
+.od-docs .doc-id bdi,.od-docs .doc-invoice small {font-size:12px;color:#50657d;overflow-wrap:anywhere}
+.od-docs .mx-gh {color:var(--ink);font-size:14px;padding:2px}
+.od-docs .mx-grp .mx-row {border-bottom:1px solid #e0e8f1;border-radius:0;text-align:start}
+.od-docs .mx-pop .mx-row:hover,.od-docs .mx-quick button:hover {background:#eef6fc}
+.od-docs .doc-fix {border:1px solid #cfdaea;color:#164264;border-radius:7px;padding:3px 10px}
+.od-docs .mx-foot {border:0;padding:0}
+.od-docs .mx-foot .mx-t {width:100%;flex-direction:row;flex-wrap:wrap}
+.od-docs .mx-foot b {color:#b32140}

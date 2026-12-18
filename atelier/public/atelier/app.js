@@ -3232,27 +3232,28 @@ const BoardPanel = {
             <button v-if="state.boot.can.payment && !ed.price_pending && ed.grand_total - ed.paid > 0.005" type="button" class="cl-btn primary" data-g="card-pay" @click="payNow">استلمت دفعة</button>
                       <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn" :aria-expanded="hdPop === 'docs'" @click.stop="hdPop = hdPop === 'docs' ? null : 'docs'"><Icon name="file" :size="16"/>المستندات<Icon name="down" :size="14"/></button>
             <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop" data-guide-window="order-docs" @click.stop>
+              <div class="doc-top">مستندات الطلب<button type="button" aria-label="إغلاق المستندات" @click="hdPop=null">×</button></div>
               <div class="mx-quick">
-                <button type="button" :disabled="unpriced > 0" @click="quoteDoc('devis')"><Icon name="file" :size="18"/>عرض سعر</button>
-                <button type="button" :disabled="unpriced > 0" @click="quoteDoc('proforma')"><Icon name="file" :size="18"/>Pro forma</button>
-                <button type="button" @click="quoteDoc('order')"><Icon name="printer" :size="18"/>بون الطلب</button></div>
+                <button type="button" :disabled="unpriced > 0" @click="quoteDoc('devis')">عرض سعر</button>
+                <button type="button" :disabled="unpriced > 0" @click="quoteDoc('proforma')">Pro forma</button>
+                <button type="button" @click="quoteDoc('order')">بون الطلب</button></div>
               <span v-if="unpriced > 0" class="m tm3-hint hint">سعّر كل البنود لإصدار عرض السعر أو Pro forma.</span>
               <div class="tm-pop-lang"><span>لغة المستند</span><button type="button" :class="{on: !state.pdfLang}" @click="state.pdfLang = ''">حسب العميل</button><button type="button" :class="{on: state.pdfLang === 'ar'}" @click="state.pdfLang = 'ar'">العربية</button><button type="button" :class="{on: state.pdfLang === 'fr'}" @click="state.pdfLang = 'fr'">Français</button></div>
-              <div v-for="inv in correctionDocs.filter(d=>d.doctype==='Sales Invoice' && d.grand_total>=0)" :key="inv.name" class="mx-grp">
-                <bdi>{{inv.name}}</bdi>
+              <div v-for="inv in correctionDocs.filter(d=>d.doctype==='Sales Invoice' && d.grand_total>=0)" :key="inv.name" class="mx-grp doc-invoice">
+                <div class="doc-id"><b>الفاتورة</b><bdi dir="ltr">{{inv.name}}</bdi></div>
                 <div class="btn-row"><a class="cl-btn" target="_blank" rel="noopener" :href="pdfUrl('Sales Invoice',inv.name,'الورشة — عربي')">تحميل الفاتورة PDF</a>
                 <a v-if="invoiceChat(inv.name)" class="cl-btn" target="_blank" rel="noopener" :href="invoiceChat(inv.name)">فتح واتساب</a></div>
-                <small>{{invoiceChat(inv.name)?'أرفق ملف الفاتورة في المحادثة بعد تنزيله.':'أضف رقم العميل لفتح واتساب.'}}</small>
+                <small>{{invoiceChat(inv.name)?'بعد التحميل، أرفق الملف في محادثة العميل.':'أضف رقم العميل لفتح واتساب.'}}</small>
               </div>
               <div v-if="editing && state.boot.can.deliver && !ed.price_pending && !(ed.per_delivered >= 100)" class="mx-grp"><span class="mx-gh">التسليم</span>
-                <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'partial', order: ed.name, title: f.subject || ed.title}"><Icon name="check" :size="15"/><span class="mx-t"><b>تسليم جزء من الطلب</b><small>يُصدر بون تسليم وفاتورة للجزء المسلَّم فقط</small></span></button></div>
+                <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'partial', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>تسليم جزء من الطلب</b><small>يُصدر بون تسليم وفاتورة للجزء المسلَّم فقط</small></span></button></div>
               <template v-if="state.boot.role === 'manager' && editing">
                 <div v-if="correctionDocs.length" class="mx-grp"><span class="mx-gh">المستندات المسجّلة</span>
                   <button v-for="doc in correctionDocs" :key="doc.name" type="button" class="tm-pop-row mx-row" @click="correctCard(doc.kind, doc.name)">
-                    <Icon name="edit" :size="15"/><span class="mx-t"><b>تصحيح {{ doc.title }}</b><small><bdi>{{ doc.name }}</bdi> · {{ date(doc.posting_date) }}</small></span></button></div>
-                <div class="mx-grp"><span class="mx-gh">بعد التسليم</span>
-                  <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'return', order: ed.name, title: f.subject || ed.title}"><Icon name="back" :size="15"/><span class="mx-t"><b>إرجاع / فاتورة دائنة</b><small>يُنقص دين العميل بقيمة المُرجَع</small></span></button></div>
-                <div class="mx-foot"><button type="button" class="tm-pop-row mx-row tm3-danger" @click="hdPop = null; state.sheet = {type: 'cancel', order: ed.name, title: f.subject || ed.title}"><Icon name="x" :size="15"/><span class="mx-t"><b>إلغاء الطلب</b><small>تراجع العميل: تُعرض عليك قبل التأكيد كل الآثار</small></span></button></div></template></div></span>
+                    <span class="mx-t"><b>{{ doc.title }} · {{ date(doc.posting_date) }}</b><small><bdi dir="ltr">{{ doc.name }}</bdi></small></span><span class="doc-fix">تصحيح</span></button></div>
+                <div class="mx-grp">
+                  <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'return', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>إرجاع / فاتورة دائنة</b><small>يُخصم مبلغ الإرجاع من دين العميل.</small></span><span aria-hidden="true">‹</span></button></div>
+                <div class="mx-foot"><button type="button" class="tm-pop-row mx-row tm3-danger" @click="hdPop = null; state.sheet = {type: 'cancel', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>إلغاء الطلب</b><small>ستراجع أثر الإلغاء قبل التأكيد</small></span></button></div></template></div></span>
             <button v-if="ed.materials_pending" type="button" class="cl-btn sm" @click="materials">مراجعة المواد وصرفها</button></div></section>
 
           <section v-else-if="state.boot.can.payment" class="od-card order-payment"><div class="od-ch"><span v-if="editing" class="r3-k">4</span><b>التسبيق</b></div><div class="od-pad">
