@@ -4849,6 +4849,7 @@ const SimpleCustomers = {
       sel.value = name;
       err.value = null;
       if (!keep) {
+        profileDocLang.value = "fr";
         tab.value = "log"; d.value = null; logOpen.value = false; logText.value = ""; logAll.value = false;
         jq.value = ""; hview.value = "list"; fq.value = ""; fsel.value = null; endShare(); closeMenus();
         merging.value = null; editNote.value = false; remind.value = null;
@@ -4890,27 +4891,11 @@ const SimpleCustomers = {
         doc.payment_type === "Receive" ? "وصل الدفع" : financeDocLabels[doc.doctype];
       return label + " " + (doc.name.split("-").pop().replace(/^0+(?=\d)/,""));
     };
-    const langBusy=ref(false), sendingDoc=ref("");
-    const saveLanguage=async e=>{
-      const profile=d.value, lang=e.target.value;
-      e.target.value=profile.doc_lang || "fr";
-      if(!profile.can_edit || langBusy.value)return;
-      langBusy.value=true;
-      try {
-        profile.doc_lang=await call("customer_language",{customer:profile.name,lang},true);
-        if(profile===d.value)stLang.value=profile.doc_lang;
-        toast("حُفظت لغة المستندات");
-      } catch(error){toast(error.message,"error");}
-      finally{langBusy.value=false;}
-    };
-    const docLink = doc => {
-      const url=new URL(pdfUrl(doc.doctype,doc.name,"الورشة — عربي"),location.origin);
-      url.searchParams.set("lang",d.value.doc_lang || "fr");
-      return url.href;
-    };
-    const previewDoc=doc=>previewTradeDocument("profile",doc.name,d.value.mobile_no,"",doc,d.value.doc_lang||"fr");
+    const profileDocLang = ref("fr"), sendingDoc = ref("");
+    const docLink = (doc, lang = profileDocLang.value) => pdfUrl(doc.doctype, doc.name, "الورشة — عربي", lang);
+    const previewDoc = doc => previewTradeDocument("profile", doc.name, d.value.mobile_no, "", doc, profileDocLang.value);
     const sendDoc=async doc=>{
-      const profile=d.value, lang=profile.doc_lang||"fr";
+      const profile=d.value, lang=profileDocLang.value;
       if(state.boot.role!=="manager" || !doc.printable || sendingDoc.value || !validPhone(profile.mobile_no||""))return;
       const chat=window.open("about:blank","_blank");
       if(!chat){toast("اسمح بفتح نافذة واتساب","error");return;}
@@ -4923,7 +4908,7 @@ const SimpleCustomers = {
         msg+=doc.name;
         if(r.url) msg+="\n"+r.url+(lang==="fr"?"\nLien valable 24 h.":"\nالرابط صالح لمدة 24 ساعة.");
         else {
-          const res=await fetch(docLink(doc),{cache:"no-store"});
+          const res=await fetch(docLink(doc, lang),{cache:"no-store"});
           if(!res.ok||!res.headers.get("content-type")?.includes("application/pdf"))throw Error("تعذّر تحميل ملف PDF");
           const a=document.createElement("a");
           a.href=URL.createObjectURL(await res.blob());a.download=doc.name+".pdf";a.click();
@@ -5005,7 +4990,7 @@ const SimpleCustomers = {
       let saved={};
       try{saved=JSON.parse(localStorage.getItem(prefKey()))||{};}catch{}
       stMode.value=Object.hasOwn(stHelp,saved.mode)?saved.mode:"commercial";
-      stLang.value=d.value?.doc_lang || "fr";
+      stLang.value=profileDocLang.value;
       setPeriod("q");
       if(saved.period==="custom" && saved.from && saved.to){
         setPeriod("custom");stFrom.value=saved.from;stTo.value=saved.to;
@@ -5220,7 +5205,7 @@ const SimpleCustomers = {
     const ageBar = computed(() => { const tot = ageing.value.reduce((a, r) => a + r[2], 0) || 1;
       return ageing.value.map((r, i) => ({ k: r[0], t: r[1], v: r[2], w: (r[2] / tot) * 100, c: ["#94A3B8", "#F59E0B", "#EA580C", "#C0174C"][i] })); });
     if (sel.value) open(sel.value);
-    return { saveLanguage,langBusy,sendingDoc,sendDoc,previewDoc,validPhone,docMore, expandedDocs, allDocs, orderDocs, docLabel, docLink, undoLabel, pdfUrl, customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
+    return { profileDocLang,sendingDoc,sendDoc,previewDoc,validPhone,docMore, expandedDocs, allDocs, orderDocs, docLabel, docLink, undoLabel, pdfUrl, customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
       s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
       doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, stMode, ST_PERIODS, setPeriod, stPeriod, stHelp, stAmounts, stError, statementUrl, sendStatement, STATE_DOT,
@@ -5381,7 +5366,7 @@ const SimpleCustomers = {
         <div class="cp-2col"><div class="cp-main">
         <section v-if="customerFinance.length || (state.boot.can.order && d.orders?.length)" class="cp-card smart-finance">
           <header><b>{{customerFinance.length?"مستندات العميل":"مستندات الطلبات في جدول الأعمال"}} <span v-if="customerFinance.length" class="cl-quick-n">{{customerFinance.length}}</span></b>
-            <label>لغة المستندات <select class="input" :value="d.doc_lang||'fr'" :disabled="!d.can_edit||langBusy||!!sendingDoc" @change="saveLanguage">
+            <label>لغة المستندات <select class="input" v-model="profileDocLang" :disabled="!!sendingDoc">
               <option value="fr">Français</option><option value="ar">العربية</option></select></label></header>
           <table v-if="customerFinance.length" class="profile-files">
             <thead><tr><th>المستند</th><th>المرجع</th><th>التاريخ</th><th>المبلغ</th><th>الإجراءات</th></tr></thead>
@@ -5389,7 +5374,7 @@ const SimpleCustomers = {
               <td><b>{{docLabel(doc)}}</b></td><td><bdi>{{doc.name}}</bdi></td><td>{{date(doc.date)}}</td><td>{{money(doc.amount)}}</td>
               <td><div class="file-actions">
                 <button class="cl-btn" v-if="doc.printable" @click="previewDoc(doc)"><Icon name="file" :size="16"/>معاينة</button>
-                <button class="cl-btn file-wa" v-if="doc.printable" :disabled="!!sendingDoc||langBusy||!validPhone(d.mobile_no||'')" :title="validPhone(d.mobile_no||'')?'مشاركة عبر واتساب':'أضف رقم هاتف صالحًا'" @click="sendDoc(doc)"><Icon name="msg" :size="16"/>{{sendingDoc===doc.name?'تجهيز…':'واتساب'}}</button>
+                <button class="cl-btn file-wa" v-if="doc.printable" :disabled="!!sendingDoc||!validPhone(d.mobile_no||'')" :title="validPhone(d.mobile_no||'')?'مشاركة عبر واتساب':'أضف رقم هاتف صالحًا'" @click="sendDoc(doc)"><Icon name="msg" :size="16"/>{{sendingDoc===doc.name?'تجهيز…':'واتساب'}}</button>
                 <button class="cl-btn icon" :aria-label="'إجراءات '+doc.name" :aria-expanded="docMore===doc.name" @click.stop="docMore=docMore===doc.name?'':doc.name;expandedDocs=''">•••</button>
                 <div v-if="docMore===doc.name" class="profile-options">
                   <a v-if="doc.printable" :href="docLink(doc)" download>تحميل PDF</a>
@@ -5478,7 +5463,7 @@ const SimpleCustomers = {
                       </div>
                       <div class="profile-options" v-if="expandedDocs===o.name">
                         <a v-for="doc in orderDocs[o.name].more" :key="doc.name" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}} · {{date(doc.date)}}</a>
-                        <button type="button" v-if="orderDocs[o.name].order" :disabled="!!sendingDoc||langBusy||!validPhone(d.mobile_no||'')" @click="sendDoc(orderDocs[o.name].order);expandedDocs=''">بون الطلب عبر واتساب</button>
+                        <button type="button" v-if="orderDocs[o.name].order" :disabled="!!sendingDoc||!validPhone(d.mobile_no||'')" @click="sendDoc(orderDocs[o.name].order);expandedDocs=''">بون الطلب عبر واتساب</button>
                       </div>
                     </div>
                     <span v-else>—</span>
@@ -5747,7 +5732,6 @@ const CustomerSheet2 = {
             <details>
               <summary><Icon name="invoice" :size="16"/><span>لغة المستندات وإعدادات الفوترة</span><Icon name="down" :size="15" class="customer-caret"/></summary>
               <div class="customer-editor-detail customer-editor-fields billing-fields">
-                <label class="customer-editor-field"><span>لغة طباعة المستندات</span><select class="input" v-model="f.doc_lang"><option value="ar">العربية</option><option value="fr" lang="fr">Français</option></select></label>
                 <label v-if="+state.boot.tva_rate>0" class="customer-editor-check"><input type="checkbox" v-model="f.tva_exempt" :true-value="1" :false-value="0">إعفاء هذا العميل من TVA على الطلبات الجديدة عند وجود إعفاء موثّق</label>
               </div>
             </details>

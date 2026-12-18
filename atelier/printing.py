@@ -131,20 +131,10 @@ TITLES_FR = {"Quotation": "Devis", "Sales Order": "Bon de commande", "Delivery N
 	"Payment Entry": "Reçu de paiement", "Statement": "Relevé de compte", "Journal Entry": "Écriture"}
 
 
-def doc_lang(doc):
-	"""French or Arabic: asked for this one document (?lang=fr), else the customer's choice, else French."""
-	asked = (frappe.form_dict.get("lang") or "") if getattr(frappe.local, "form_dict", None) else ""
-	if asked in WORDS:
-		return asked
-	party = {"Payment Entry": doc.get("party"), "Quotation": doc.get("party_name")}.get(doc.doctype) or doc.get("customer")
-	if party and frappe.db.has_column("Customer", "atelier_doc_lang"):
-		return customer_doc_lang(party)
-	return "fr"
-
-
-def customer_doc_lang(customer):
-	lang = frappe.db.get_value("Customer", customer, "atelier_doc_lang")
-	return lang if lang in WORDS else "fr"
+def doc_lang(doc=None):
+	"""Default to French and honor an explicit language for the current request."""
+	asked = frappe.form_dict.get("lang") if getattr(frappe.local, "form_dict", None) else None
+	return asked if asked in WORDS else "fr"
 
 
 def item_name(row, lang):

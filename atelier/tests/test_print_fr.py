@@ -23,7 +23,7 @@ class TestPrintFr(unittest.TestCase):
 
 	def test_invoice_french(self):
 		inv = frappe.get_doc("Sales Invoice", _deliver(_order(1000)))
-		frappe.db.set_value("Customer", inv.customer, "atelier_doc_lang", "")
+		frappe.db.set_value("Customer", inv.customer, "atelier_doc_lang", "ar")
 		self.assertEqual(printing.doc_lang(inv), "fr")
 		frappe.form_dict.lang = "ar"
 		self.assertEqual(printing.doc_lang(inv), "ar")
