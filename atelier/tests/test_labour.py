@@ -56,10 +56,30 @@ class TestLabour(unittest.TestCase):
 		with self.assertRaises(frappe.ValidationError):
 			labour.device_input(dict(device,start="2027-13"))
 
+	def test_shared_expense_rules_and_override(self):
+		config = dict(self.settings,team=[dict(name="A",count=1,amount=50000)],
+			expenses=[dict(name=name,amount=2000,admin=100) for name in
+				("Électricité","Conection","الكراء","برامج","Other")])
+		data = api.work_settings(config)
+		self.assertEqual(data["allocated"],dict(design=3500,print=4500,finish=2000))
+		self.assertEqual(sum(data["shares"].values()),10000)
+		row = config["expenses"][0]
+		row.update(admin=0,print=100)
+		direct = api.work_settings(config)
+		self.assertEqual(direct["adminAmount"],8000)
+		row.update(admin=100,print=0,split=dict(design=0,print=100,finish=0))
+		custom = api.work_settings(config)
+		self.assertEqual(custom["shares"],direct["shares"])
+		frappe.local.atelier_wage_key = None
+		self.assertEqual(api.work_settings()["shares"],custom["shares"])
+		row["split"]["finish"] = 1
+		with self.assertRaises(frappe.ValidationError):
+			api.work_settings(config)
+
 	def test_admin_split_once(self):
 		config = dict(self.settings,team=[dict(name="A",count=1,amount=50000)],
 			devices=[dict(name="PC",amount=48000,months=48,design=75,admin=25)],
-			expenses=[dict(name="Rent",amount=10000,admin=100)],
+			expenses=[dict(name="General",amount=10000,admin=100)],
 			adminSplit=dict(design=20,print=50,finish=30))
 		data = api.work_settings(config)
 		self.assertEqual(data["shares"],dict(design=2800,print=5125,finish=3075,admin=0))

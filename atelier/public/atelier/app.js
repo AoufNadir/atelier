@@ -3458,7 +3458,7 @@ const WorkSettings = {
     },()=>sync(true));
     async function sync(save){
       if(save && !totals.value.valid){
-        error.value="راجع توزيع الإدارة. يجب أن يكون مجموع النسب 100٪.";
+        error.value="راجع توزيع المصاريف. يجب أن يكون مجموع النسب 100٪.";
         return false;
       }
       busy.value=true; error.value="";
@@ -3471,33 +3471,55 @@ const WorkSettings = {
       } catch(e){error.value=e.message;return false;} finally{busy.value=false;}
     }
     sync(false);
-    const groups={team:"فريق العمل",devices:"الأجهزة",expenses:"المصاريف الشهرية"};
-    const departments={design:"تصميم",print:"طباعة",finish:"تشطيب",admin:"إدارة"};
+    const groups={team:"فريق العمل",devices:"الأجهزة"};
+    const departments={design:"تصميم",print:"طباعة",finish:"تشطيب",admin:"مشترك"};
     function add(g){
+      if(g==="expenses"){
+        form.value.expenses.push({name:"",amount:0,design:0,print:0,finish:0,admin:100});
+        return;
+      }
       form.value[g].push(g==="team"?{name:"",amount:0,count:1}:
         {name:"",amount:0,...(g==="devices"?{months:48}:{}),design:100,print:0,finish:0,admin:0});
       edits.set(form.value[g].at(-1),null);
     }
     const sum=x=>Object.keys(departments).reduce((n,k)=>n+(+x[k]||0),0);
+    const labels={design:"التصميم",print:"الطباعة",finish:"التشطيب"};
+    const rule=x=>form.value.expenseRules.find(r=>r.words.some(w=>x.name.toLowerCase().includes(w)));
+    const ratios=x=>{
+      if(x.split)return x.split;
+      const r=rule(x);
+      return r?Object.fromEntries(Object.keys(labels).map((k,i)=>[k,r.ratios[i]])):form.value.adminSplit;
+    };
+    const target=x=>Object.keys(departments).find(k=>x[k]===100)||"mixed";
+    function assign(x,to){
+      if(to==="custom"){
+        x.split={...ratios(x)};
+        to="admin";
+      }else delete x.split;
+      for(const k in departments)x[k]=k===to?100:0;
+    }
+    const valid=r=>Object.values(r).every(n=>Number.isFinite(n)&&n>=0&&n<=100)&&Math.abs(sum(r)-100)<1e-7;
     const totals=computed(()=>{
-      const f=form.value, t={hours:0,pay:0,design:0,print:0,finish:0,admin:0};
+      const f=form.value, t={hours:0,pay:0,design:0,print:0,finish:0,admin:0,deviceShared:0,
+        valid:valid(f.adminSplit),allocated:{design:0,print:0,finish:0}};
       for(const x of f.team){
         t.pay+=x.amount*x.count;
         t.hours+=x.count*f.days*f.hours*f.productivePct/100;
       }
-      for(const x of [...f.devices,...f.expenses])
-        for(const k in departments)t[k]+=monthly(x.months!=null?"devices":"expenses",x)*x[k]/100;
-      const split=Object.values(f.adminSplit);
-      t.percent=+split.reduce((sum,n)=>sum+Number(n),0).toFixed(8);
-      t.valid=t.percent===100 && split.every(n=>Number.isFinite(n)&&n>=0&&n<=100);
-      t.allocated={};
-      for(const [k,n] of Object.entries(f.adminSplit)){
-        t.allocated[k]=t.admin*n/100;
-        t[k]+=t.allocated[k];
+      for(const g of ["devices","expenses"])for(const x of f[g]){
+        const amount=monthly(g,x), shared=amount*x.admin/100;
+        const r=g==="devices"?f.adminSplit:ratios(x);
+        if(!valid(r)||!valid(Object.fromEntries(Object.keys(departments).map(k=>[k,x[k]]))))t.valid=false;
+        if(g==="devices")t.deviceShared+=shared;
+        t.admin+=shared;
+        for(const k in labels){
+          t.allocated[k]+=shared*r[k]/100;
+          t[k]+=amount*x[k]/100+shared*r[k]/100;
+        }
       }
       return t;
     });
-    return {invalidParts,addPart,status,charge,edits,begin,cancel,monthly,total,form,busy,error,sync,money,groups,departments,add,sum,totals};
+    return {labels,rule,ratios,target,assign,valid,invalidParts,addPart,status,charge,edits,begin,cancel,monthly,total,form,busy,error,sync,money,groups,departments,add,sum,totals};
   },
   template:`<section class="op-layout" :inert="busy">
     <p v-if="error" role="alert" class="alert error">{{error}}</p>
@@ -3556,20 +3578,48 @@ const WorkSettings = {
           </div>
           <button class="cl-link" @click="add(g)">+ {{g==='team'?'إضافة مصمم':g==='devices'?'إضافة جهاز':'إضافة مصروف'}}</button>
         </details>
-        <article class="panel38" v-if="totals.admin || form.devices.length || form.expenses.length">
-          <h3>توزيع الإدارة <small>{{money(totals.admin)}} شهريًا</small></h3>
-          <div class="op-base">
-            <label v-for="(_,k) in form.adminSplit">{{departments[k]}} ٪
-              <input class="input" type="number" min="0" max="100" step="any" v-model.number="form.adminSplit[k]">
-              <small>{{money(totals.allocated[k])}}</small>
-            </label>
-            <b :class="{bad:!totals.valid}">المجموع {{totals.percent}}٪</b>
+        <article class="panel38 expense-panel">
+          <h3>المصاريف الشهرية <small>{{money(total('expenses'))}}</small></h3>
+          <div class="expense-line expense-head"><span>المصروف</span><span>شهريًا (دج)</span><span>من يستفيد منه؟</span></div>
+          <div v-for="(x,i) in form.expenses" :key="i" class="expense-row">
+            <div class="expense-line">
+              <input class="input" aria-label="اسم المصروف" v-model="x.name" placeholder="مثال: الكهرباء">
+              <input class="input" aria-label="المبلغ الشهري" type="number" min="0" step="any" v-model.number="x.amount">
+              <select class="input" aria-label="من يستفيد منه؟" :value="x.split?'custom':target(x)" @change="assign(x,$event.target.value)">
+                <option value="admin">مشترك بين الجميع</option>
+                <option v-for="(title,k) in labels" :value="k">{{title}}</option>
+                <option value="custom">تخصيص النسب</option>
+                <option v-if="target(x)==='mixed'" value="mixed" disabled>توزيع سابق</option>
+              </select>
+              <button type="button" class="cl-link bad" :aria-label="'حذف '+x.name" @click="form.expenses.splice(i,1)">حذف</button>
+            </div>
+            <div class="op-base" v-if="x.split||target(x)==='mixed'">
+              <label v-for="(title,k) in (x.split?labels:departments)">{{title}} ٪
+                <input v-if="x.split" class="input" type="number" min="0" max="100" step="any" v-model.number="x.split[k]">
+                <input v-else class="input" type="number" min="0" max="100" step="any" v-model.number="x[k]">
+              </label>
+              <small :class="{bad:Math.abs(sum(x.split||x)-100)>1e-7}">المجموع {{+sum(x.split||x).toFixed(4)}}٪</small>
+            </div>
           </div>
-          <small v-if="!totals.valid" role="alert">أدخل نسبًا بين 0 و100 مجموعها 100٪.</small>
-          <small v-else>تُضاف حصة الإدارة مرة واحدة إلى مصاريف كل قسم. لا تتغيّر الطلبات المحفوظة.</small>
+          <button class="cl-link" type="button" @click="add('expenses')">＋ إضافة مصروف</button>
+          <div class="expense-total"><b>المبلغ المشترك الذي يوزّع تلقائيًا</b><b>{{money(totals.admin)}}</b></div>
+          <small v-if="totals.deviceShared">يشمل {{money(totals.deviceShared)}} من الأجهزة. لا تُضفها مرة أخرى.</small>
+          <div v-if="totals.valid" class="expense-result">
+            <div v-for="(title,k) in labels">{{title}} <b>{{money(totals.allocated[k])}}</b>
+              <div><i :style="{width:(totals.admin?100*totals.allocated[k]/totals.admin:0)+'%'}"></i></div></div>
+          </div>
+          <p class="bad" role="alert" v-else>راجع النسب. يجب أن يكون مجموع كل توزيع 100٪.</p>
+          <details><summary>كيف حُسبت الحصص؟</summary>
+            <small>يُوزّع الجزء المشترك فقط. النسب بالترتيب تصميم، طباعة، تشطيب.</small>
+            <p v-for="x in form.expenses.filter(e=>e.admin)">{{x.name}} · {{x.split?'مخصص':rule(x)?.label||'عام'}} ·
+              <span v-for="(_,k) in labels">{{labels[k]}} {{ratios(x)[k]}}٪　</span></p>
+            <b>الحصة المشتركة للأجهزة والمصاريف غير المعروفة</b>
+            <div class="op-base"><label v-for="(title,k) in labels">{{title}} ٪
+              <input class="input" type="number" min="0" max="100" step="any" v-model.number="form.adminSplit[k]"></label>
+              <b>المجموع {{+sum(form.adminSplit).toFixed(4)}}٪</b></div>
+          </details>
           <details v-if="totals.valid"><summary>مصاريف الأقسام بعد التوزيع دون الأجور</summary>
-            <div class="op-base"><span v-for="(_,k) in form.adminSplit">{{departments[k]}} <b>{{money(totals[k])}}</b></span></div>
-            <small>حصة الطباعة أو التشطيب تحل محل تقدير تشغيل الآلة في الرولو. لا تُنشأ قيود مالية.</small>
+            <div class="expense-result"><span v-for="(title,k) in labels">{{title}} <b>{{money(totals[k])}}</b></span></div>
           </details>
         </article>
       </div>
@@ -3577,7 +3627,7 @@ const WorkSettings = {
         <section>تكلفة الساعة<strong>{{totals.hours?money((totals.pay+totals.design)/totals.hours):'—'}}</strong></section>
         <div>أجور التصميم<b>{{money(totals.pay)}}</b></div>
         <div v-for="g in ['devices','expenses']">{{g==='devices'?'استهلاك الأجهزة المباشر':'المصاريف المباشرة'}}<b>{{money(form[g].reduce((n,x)=>n+monthly(g,x)*x.design/100,0))}}</b></div>
-        <div>حصة التصميم من الإدارة<b>{{money(totals.allocated.design)}}</b></div>
+        <div>حصة التصميم من المشترك<b>{{money(totals.allocated.design)}}</b></div>
         <div>المجموع الشهري<b>{{money(totals.pay+totals.design)}}</b></div>
         <div>الساعات الإنتاجية<b>{{+totals.hours.toFixed(2)}} ساعة</b></div>
         <div v-if="totals.hours">الفرق لكل ساعة<b :class="{bad:form.saleHour*totals.hours<totals.pay+totals.design}">{{money(form.saleHour-(totals.pay+totals.design)/totals.hours)}}</b></div>

@@ -81,6 +81,8 @@ def operating_inputs(d):
 			else:
 				if group=="devices":
 					item.update(device_input(row))
+				elif row.get("split") is not None:
+					item["split"] = admin_split(row["split"])
 				item.update({k:number(row.get(k,0),100) for k in DEPTS})
 				if abs(sum(item[k] for k in DEPTS)-100)>1e-7:
 					frappe.throw(f"وزّع 100٪ من {name} بين الأقسام")
@@ -93,12 +95,31 @@ def operating_inputs(d):
 ADMIN_DEFAULT = dict(design=25, print=50, finish=25)
 
 
+EXPENSE_RULES = [
+	dict(label="الكهرباء", words=["كهرباء","كهربا","électricité","electricite","electricity","sonelgaz"], ratios=[15,65,20]),
+	dict(label="الإنترنت", words=["انترنت","إنترنت","internet","conection","connection","connexion","fibre","wifi"], ratios=[60,30,10]),
+	dict(label="البرامج", words=["برامج","برنامج","اشتراك برمج","logiciel","software","adobe","canva"], ratios=[50,30,20]),
+	dict(label="الكراء", words=["كراء","إيجار","ايجار","loyer","location","rent"], ratios=[25,50,25]),
+]
+
+
+def expense_split(row, fallback):
+	if row.get("split") is not None:
+		return admin_split(row["split"])
+	if "months" not in row:
+		name = row["name"].lower()
+		for rule in EXPENSE_RULES:
+			if any(word in name for word in rule["words"]):
+				return dict(zip(ADMIN_DEFAULT,rule["ratios"]))
+	return fallback
+
+
 def admin_split(raw):
 	if not isinstance(raw, dict):
-		frappe.throw("راجع توزيع الإدارة")
+		frappe.throw("راجع توزيع المصروف")
 	split = {k:number(raw.get(k),100) for k in ADMIN_DEFAULT}
 	if abs(sum(split.values())-100)>1e-7:
-		frappe.throw("يجب أن يكون مجموع نسب توزيع الإدارة 100٪")
+		frappe.throw("يجب أن يكون مجموع نسب التوزيع 100٪")
 	return split
 
 
@@ -110,20 +131,21 @@ def calculate(p, current=None):
 	wages = sum(x["amount"]*x["count"] for x in team)
 	shares = dict.fromkeys(DEPTS, 0)
 	parts = [dict(name="أجور التصميم", rate=wages/hours)]
+	split = admin_split(p.get("adminSplit", ADMIN_DEFAULT))
+	allocated = dict.fromkeys(split,0)
+	admin = 0
 	for x in p.get("devices", []) + p.get("expenses", []):
 		monthly = monthly_cost(x,current)+sum(monthly_cost(c,current) for c in x.get("components",[]))
-		for k in DEPTS:
-			shares[k] += monthly*x[k]/100
-		if x["design"]:
-			parts.append(dict(name=x["name"], rate=monthly*x["design"]/100/hours))
-	split = admin_split(p.get("adminSplit", ADMIN_DEFAULT))
-	admin = shares["admin"]
-	shares["admin"] = 0
-	allocated = {k:admin*pct/100 for k,pct in split.items()}
-	for k,value in allocated.items():
-		shares[k] += value
-	if allocated["design"]:
-		parts.append(dict(name="حصة التصميم من الإدارة",rate=allocated["design"]/hours))
+		shared = monthly*x["admin"]/100
+		admin += shared
+		ratios = expense_split(x,split)
+		for k in split:
+			indirect = shared*ratios[k]/100
+			allocated[k] += indirect
+			shares[k] += monthly*x[k]/100+indirect
+		design = monthly*x["design"]/100+shared*ratios["design"]/100
+		if design:
+			parts.append(dict(name=x["name"],rate=design/hours))
 	configured = {k:any(x[k] and x["amount"] for x in p.get("devices",[])) for k in ("print","finish")}
 	return dict(p, currentMonth=current, printConfigured=configured["print"], finishConfigured=configured["finish"], adminSplit=split, adminAmount=admin, allocated=allocated,
 		team=team, shares=shares, parts=parts, productiveHours=hours,
@@ -176,7 +198,7 @@ def work_settings(data=None):
 			frappe.throw("عدد عمال الطباعة يجب أن يكون صحيحًا")
 		_store_archive(_key("wages", api._company()), [p])
 		frappe.local.atelier_wage_key = None
-	return rates()
+	return dict(rates(),expenseRules=EXPENSE_RULES)
 
 
 def values(d):

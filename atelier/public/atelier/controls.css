@@ -562,3 +562,14 @@ html body :is(.sheet.order-operation,.sheet.quote-list,.tb-archive,.orders-works
 .od-ov .od.od-new .od-client .order-contact .od-section-title b,.od-ov .od.od-new .od-client .order-subject label{font-size:15px;line-height:1.5;margin:0}
 .settings-reference .op-edit .device-parts{grid-template-columns:repeat(4,minmax(0,1fr))}
 .settings-reference .op-edit .device-parts small{grid-column:span 2;align-self:center}
+.expense-line,.expense-result{display:grid;grid-template-columns:minmax(0,1fr) minmax(112px,.65fr) minmax(164px,.85fr) 46px;align-items:center;gap:12px;padding:8px}
+.expense-head{background:#f3f7fb;font-weight:700}
+.expense-row{border-bottom:1px solid #dae3ec}
+.settings-reference .expense-line .input{min-width:0;width:100%;max-width:none}
+.expense-total{display:flex;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:8px;background:#eaf6f4;color:#006658;margin:12px 0 4px}
+.expense-result{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.expense-result b{float:left}
+.expense-result>div>div{clear:both;background:#e2edf6;border-radius:6px}
+.expense-result i{display:block;height:5px;background:#1177ac;border-radius:6px}
+.expense-panel details{margin-top:12px}
+.expense-panel details p{margin:5px 0}
