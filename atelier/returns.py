@@ -200,7 +200,7 @@ def create_return(name, qtys, refund_mode=None, reason=""):
 	if refund_mode:
 		api._require_payment_mode(refund_mode)
 	api.lock_order(name)  # two returns at once must not both pass the «left to return» check
-	qtys = {k: flt(v) for k, v in (frappe.parse_json(qtys) or {}).items() if flt(v) > 0}
+	qtys = api._document_quantities(qtys)
 	if not qtys:
 		frappe.throw(_("اختر كمية بند واحد على الأقل"))
 	info = {l["row"]: l for l in return_info(name)["lines"]}

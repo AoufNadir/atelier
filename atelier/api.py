@@ -1049,6 +1049,25 @@ def _with_ref(name, reference_no=None, reference_date=None):
 	return name
 
 
+def _document_quantities(qtys):
+	"""Validate every row before a partial delivery or credit note is posted."""
+	rows = frappe.parse_json(qtys)
+	message = _("أدخل كمية صحيحة غير سالبة لكل بند")
+	if not isinstance(rows, dict):
+		frappe.throw(message)
+	selected = {}
+	for row, value in rows.items():
+		try:
+			number = float(value)
+		except (ValueError, TypeError, OverflowError):
+			frappe.throw(message)
+		if isinstance(value, bool) or not math.isfinite(number) or number < 0:
+			frappe.throw(message)
+		if number > 0:
+			selected[row] = number
+	return selected
+
+
 def lock_order(name):
 	"""Two people (or a double click) acting on the same order at once: the second waits for the first, then sees
 	what it did. A row lock for the rest of the request."""

@@ -9114,24 +9114,29 @@ const OpeningSheet = {
     <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !(moneyValue(amount) > 0)">تسجيل الدين السابق</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
+function lineQuantity(value) {
+  const text=String(value??"").trim().replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[٫,]/g,".");
+  if(!text)return 0;
+  return /^(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)$/.test(text)?Number(text):NaN;
+}
 const PartialSheet = {
   props: ["opts"], components: { Icon },
   setup(props) {
     const d = ref(null), err = ref(null), busy = ref(false);
     onMounted(async () => { try { d.value = await call("partial_info", { name: props.opts.order }); d.value.lines.forEach((l) => (l.now = 0)); } catch (e) { err.value = e.message; } });
-    const q = (l) => Math.max(0, parseAmount(l.now) || 0);
+    const q = (l) => Math.max(0, lineQuantity(l.now) || 0);
     const amount = computed(() => (d.value?.lines || []).reduce((a, l) => a + Math.min(l.left, q(l)) * l.rate, 0));
     const frac = computed(() => (d.value?.lines || []).some((l) => l.whole && !Number.isInteger(q(l))));
-    const bad = computed(() => frac.value || (d.value?.lines || []).some((l) => q(l) > l.left + 1e-9));
+    const bad = computed(() => frac.value || (d.value?.lines || []).some((l) => !Number.isFinite(lineQuantity(l.now)) || lineQuantity(l.now) < 0 || q(l) > l.left + 1e-9));
     const done = (l) => l.left <= 1e-9;
     const close = () => (state.sheet = null);
-    const save = async () => { busy.value = true; err.value = null;
+    const save = async () => { if (busy.value || !d.value || bad.value || !(amount.value > 0)) return; busy.value = true; err.value = null;
       try { const qtys = Object.fromEntries(d.value.lines.filter((l) => q(l) > 0).map((l) => [l.row, q(l)]));
         const r = await call("partial_deliver", { name: props.opts.order, qtys: JSON.stringify(qtys) }, true);
         toast(`سُلّم الجزء — فاتورة ${r.invoice}` + (r.outstanding > 0.005 ? ` · الباقي عليه ${money(r.outstanding)}` : " · مدفوعة") + (r.complete ? " · اكتمل الطلب" : ""));
         state.rev++; close(); }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
-    return { d, err, busy, amount, frac, bad, done, close, save, money, num, parseAmount };
+    return { d, err, busy, amount, frac, bad, done, close, save, money, num, lineQuantity };
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="part-title"><form class="sheet form2 aligned-form dialog-surface" @submit.prevent="save"><div class="sh-head"><span class="pay-icon"><Icon name="orders" :size="19"/></span><div><h2 id="part-title">تسليم جزء</h2><span class="muted">{{ opts.title }}<template v-if="d"> · {{ d.customer_name }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
@@ -9141,11 +9146,11 @@ const PartialSheet = {
       <table class="f2-tbl qty-review"><thead><tr><th>البند</th><th class="n">الكمية</th><th class="n">سُلّم</th><th class="n">الباقي</th><th class="n">يُسلَّم الآن</th><th class="n">المبلغ</th></tr></thead><tbody>
         <tr v-for="l in d.lines" :key="l.row"><td data-caption="البند">{{ l.item_name }}</td><td data-caption="الكمية" class="n">{{ num(l.qty) }}</td><td data-caption="سُلّم" class="n">{{ num(l.delivered) }}</td><td data-caption="الباقي" class="n">{{ num(l.left) }}</td>
           <td data-caption="يُسلَّم الآن" class="n"><span v-if="done(l)" class="m">اكتمل</span><input v-else class="input rt-qty" inputmode="decimal" v-model="l.now" :aria-label="'كمية تسليم ' + l.item_name"></td>
-          <td data-caption="المبلغ" class="n">{{ money(Math.min(l.left, Math.max(0, parseAmount(l.now) || 0)) * l.rate) }}</td></tr></tbody></table>
+          <td data-caption="المبلغ" class="n">{{ money(Math.min(l.left, Math.max(0, lineQuantity(l.now) || 0)) * l.rate) }}</td></tr></tbody></table>
       <div class="field pay-account"><span class="label" id="part-summary">ملخّص التسليم</span><dl class="pay-summary" aria-labelledby="part-summary">
         <div><dt>فاتورة هذا التسليم (قبل الضريبة)</dt><dd>{{ money(amount) }}</dd></div>
       </dl></div>
-      <p v-if="frac" class="err" role="alert">هذه الوحدة لا تقبل الكسور: اكتب عددًا صحيحًا.</p>
+      <p v-if="frac" class="err" role="alert">هذه الوحدة لا تقبل الكسور: اكتب عددًا صحيحًا.</p><p v-else-if="bad" class="err" role="alert">أدخل كمية من صفر إلى الكمية المتبقية لكل بند.</p>
     </template>
     </div></div>
     <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !d || !(amount > 0) || bad">تسليم وإصدار الفاتورة</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
@@ -9189,28 +9194,32 @@ const ReturnSheet = {
   props: ["opts"], components: { Icon },
   setup(props) {
     const d = ref(null), err = ref(null), busy = ref(false), keep = ref(null), mode = ref(""), reason = ref("");
-    onMounted(async () => { try { d.value = await call("return_info", { name: props.opts.order }); d.value.lines.forEach((l) => (l.back = l.left)); } catch (e) { err.value = e.message; } });
-    const amount = computed(() => (d.value?.lines || []).reduce((a, l) => a + Math.min(l.left, Math.max(0, parseAmount(l.back))) * l.rate, 0));
+    onMounted(async () => { try { d.value = await call("return_info", { name: props.opts.order }); d.value.lines.forEach((l) => (l.back = 0)); } catch (e) { err.value = e.message; } });
+    const amount = computed(() => (d.value?.lines || []).reduce((a, l) => a + Math.min(l.left, Math.max(0, lineQuantity(l.back)||0)) * l.rate, 0));
     const after = computed(() => (d.value ? d.value.outstanding - amount.value : 0));
-    const frac = computed(() => (d.value?.lines || []).some((l) => l.whole && !Number.isInteger(parseAmount(l.back) || 0)));
-    const bad = computed(() => frac.value || (d.value?.lines || []).some((l) => parseAmount(l.back) > l.left + 1e-9 || parseAmount(l.back) < 0));
+    const frac = computed(() => (d.value?.lines || []).some((l) => l.whole && !Number.isInteger(lineQuantity(l.back) || 0)));
+    const bad = computed(() => frac.value || (d.value?.lines || []).some((l) => !Number.isFinite(lineQuantity(l.back)) || lineQuantity(l.back) > l.left + 1e-9 || lineQuantity(l.back) < 0));
     const close = () => (state.sheet = null);
     const confirmReady = computed(() => d.value && amount.value > 0 && !bad.value && (after.value >= -0.005 || keep.value === true || (keep.value === false && validMode(mode.value))));
     const save = async () => { if (busy.value || !confirmReady.value) return; busy.value = true; err.value = null;
-      try { const qtys = Object.fromEntries(d.value.lines.filter((l) => parseAmount(l.back) > 0).map((l) => [l.row, parseAmount(l.back)]));
+      try { const qtys = Object.fromEntries(d.value.lines.filter((l) => lineQuantity(l.back) > 0).map((l) => [l.row, lineQuantity(l.back)]));
         const r = await call("create_return", { name: props.opts.order, qtys: JSON.stringify(qtys), refund_mode: after.value < -0.005 && keep.value === false ? mode.value : null, reason: reason.value }, true);
         toast(`سُجّل الإرجاع ${money(r.amount)}` + (r.refund ? " ورُدّ المبلغ" : r.credit > 0 ? ` — له ${money(r.credit)} رصيدًا` : "")); state.rev++; close(); }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
-    return { d, err, busy, keep, mode, reason, amount, after, confirmReady, frac, close, save, money, num, state, parseAmount };
+    return { d, err, bad, busy, keep, mode, reason, amount, after, confirmReady, frac, close, save, money, num, state, lineQuantity };
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="return-title"><form class="sheet form2 aligned-form dialog-surface" @submit.prevent="save"><div class="sh-head"><span class="pay-icon"><Icon name="back" :size="19"/></span><div><h2 id="return-title">إرجاع</h2><span class="muted">{{ opts.title }}<template v-if="d"> · {{ d.customer_name }} · فاتورة {{ d.invoice }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body solo"><div class="f2-main">
     <div v-if="err" class="alert error">{{ err }}</div>
     <template v-if="d">
+      <div class="return-choice">
+        <span>أدخل الكمية المراد إرجاعها فقط.</span>
+        <button type="button" class="cl-link" :disabled="busy" @click="d.lines.forEach(l=>l.back=Math.max(0,l.left))">تحديد كل الكميات المتبقية</button>
+      </div>
       <table class="f2-tbl qty-review"><thead><tr><th>البند</th><th class="n">في الفاتورة</th><th class="n">يُرجَع</th><th class="n">المبلغ</th></tr></thead><tbody>
-        <tr v-for="l in d.lines" :key="l.row"><td data-caption="البند">{{ l.item_name }}</td><td data-caption="في الفاتورة" class="n">{{ num(l.left) }}<small v-if="l.left < l.qty" class="m"> من {{ num(l.qty) }}</small></td>
-          <td data-caption="يُرجَع" class="n"><input class="input rt-qty" inputmode="decimal" v-model="l.back" :aria-label="'كمية إرجاع ' + l.item_name"></td><td data-caption="المبلغ" class="n">{{ money(Math.min(l.left, Math.max(0, parseAmount(l.back))) * l.rate) }}</td></tr></tbody></table>
+        <tr v-for="l in d.lines" :key="l.row"><td data-caption="البند">{{ l.item_name }}<small class="m" dir="ltr" style="display:block">{{ l.invoice }}</small></td><td data-caption="في الفاتورة" class="n">{{ num(l.left) }}<small v-if="l.left < l.qty" class="m"> من {{ num(l.qty) }}</small></td>
+          <td data-caption="يُرجَع" class="n"><input class="input rt-qty" inputmode="decimal" v-model="l.back" :disabled="l.left<=0" :aria-label="'كمية إرجاع ' + l.item_name + ' · ' + l.invoice"></td><td data-caption="المبلغ" class="n">{{ money(Math.min(l.left, Math.max(0, lineQuantity(l.back)||0)) * l.rate) }}</td></tr></tbody></table>
       <div class="field pay-account"><span class="label" id="return-summary">ملخّص الإرجاع</span><dl class="pay-summary" aria-labelledby="return-summary">
         <div><dt>كان عليه (هذه الفاتورة)</dt><dd>{{ money(d.outstanding) }}</dd></div><div><dt>يُنقص الإرجاع</dt><dd>{{ money(amount) }}</dd></div>
         <div><dt>{{ after < 0 ? 'صار له' : 'يبقى عليه' }}</dt><dd :class="{ok: after < 0}">{{ money(Math.abs(after)) }}</dd></div>
@@ -9223,7 +9232,7 @@ const ReturnSheet = {
           <div class="pay-methods" role="group" aria-label="طريقة الردّ"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></div>
         </div></template>
       <div class="field"><label for="rt-r">السبب</label><input id="rt-r" class="input" v-model="reason" placeholder="مثلًا: خطأ في الطباعة"></div></template>
-    <p v-if="frac" class="err" role="alert">هذه الوحدة لا تقبل الكسور: اكتب عددًا صحيحًا.</p>
+    <p v-if="frac" class="err" role="alert">هذه الوحدة لا تقبل الكسور: اكتب عددًا صحيحًا.</p><p v-else-if="bad" class="err" role="alert">أدخل كمية من صفر إلى الكمية المتبقية لكل بند.</p>
     </div></div>
     <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !confirmReady">تسجيل الإرجاع</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,

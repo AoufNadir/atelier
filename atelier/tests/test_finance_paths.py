@@ -55,6 +55,8 @@ class TestFinancePaths(unittest.TestCase):
 		from atelier import materials
 
 		cash = api._cash_account("Cash", api._company())
+		# Give this test its own cash float, including on a fresh site.
+		_order(120, advance=120)
 		balance = get_balance_on(cash)
 		expense = api.record_expense(api.expense_options()["accounts"][0].name, 120, "Cash", "مصروف اختباري")["name"]
 		review = api.correction_preview("expense", expense)
@@ -220,6 +222,25 @@ class TestFinancePaths(unittest.TestCase):
 		self.assertEqual(flt(frappe.db.get_value("Sales Order", so, "per_billed")), 100)
 		dn = frappe.db.get_value("Delivery Note Item", {"against_sales_order": so}, "parent")
 		self.assertEqual(frappe.db.get_value("Delivery Note", dn, "owner"), "seller-t@test.local")
+
+	def test_partial_quantities_and_single_invoice_return(self):
+		so = _order(1000, qty=10)
+		row = simple.partial_info(so)["lines"][0]["row"]
+		for invalid in (-1, "bad", "NaN", "inf", True):
+			with self.assertRaises(frappe.ValidationError):
+				simple.partial_deliver(so, json.dumps({row: 4, "other": invalid}))
+		self.assertEqual(simple.partial_info(so)["lines"][0]["left"], 10)
+		simple.partial_deliver(so, json.dumps({row: 4}))
+		simple.partial_deliver(so, json.dumps({row: 6}))
+		lines = returns.return_info(so)["lines"]
+		first, second = sorted(lines, key=lambda line: line["qty"])
+		with self.assertRaises(frappe.ValidationError):
+			returns.create_return(so, json.dumps({first["row"]: 2, second["row"]: -1}))
+		result = returns.create_return(so, json.dumps({first["row"]: 2}))
+		self.assertAlmostEqual(result["amount"], 200)
+		info = returns.return_info(so)
+		self.assertAlmostEqual(info["outstanding"], 800)
+		self.assertEqual(sorted(line["left"] for line in info["lines"]), [2, 6])
 
 	def test_return_across_two_invoices_of_a_partial_delivery(self):
 		so = self._two_lines(advance=500)

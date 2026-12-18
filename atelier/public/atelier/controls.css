@@ -196,3 +196,4 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
  .shell .party-page .cp-head .cp-acts.btn-row:has([data-g=cust-pay])>.c4-statement{flex:1 1 55%}
  .shell .party-page .cp-head .cp-acts.btn-row:has([data-g=cust-pay]) .c4-stl{width:100%}
 }
+.return-choice{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#385675;margin-bottom:8px}

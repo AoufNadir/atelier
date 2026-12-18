@@ -346,7 +346,7 @@ def partial_deliver(name, qtys):
 	if so.docstatus != 1:
 		frappe.throw(_("حدد سعر الطلب قبل تسليمه"))
 	info = {l["row"]: l for l in partial_info(name)["lines"]}
-	qtys = {k: flt(v) for k, v in (frappe.parse_json(qtys) or {}).items() if flt(v) > 0}
+	qtys = api._document_quantities(qtys)
 	if not qtys:
 		frappe.throw(_("اختر كمية بند واحد على الأقل"))
 	for row, q in qtys.items():

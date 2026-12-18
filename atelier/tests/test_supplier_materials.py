@@ -13,6 +13,9 @@ class TestSupplierMaterials(unittest.TestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		frappe.db.savepoint("sm_t")
+		# Fund payments inside the savepoint without relying on other tests.
+		from atelier.tests.test_finance_paths import _order
+		_order(11000, advance=11000)
 		self.sup = simple.save_supplier(json.dumps({"supplier_name": "SM Supplier ZZ"}))
 		self.code = materials.add_material("SM Vinyle ZZ", "م²", family="roll", packs=json.dumps({"width": 1, "length": 50, "pack": "لفّة", "pack_qty": 50}))
 
