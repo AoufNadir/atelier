@@ -1,5 +1,6 @@
 """Private workshop costing. Rates are scoped to company and frozen on each job."""
 import math
+from datetime import date
 from atelier.pricing_math import cash, amount as decimal_amount
 import time
 
@@ -11,6 +12,50 @@ from atelier.simple import _cost_manager
 
 
 DEPTS = ("design", "print", "finish", "admin")
+
+
+def month_index(month):
+	try:
+		d = date.fromisoformat(f"{month}-01")
+		if d.isoformat()[:7] == month:
+			return d.year*12+d.month
+	except ValueError:
+		pass
+	frappe.throw("راجع شهر بدء الاستخدام")
+
+
+def device_input(row):
+	start = row.get("start") or ""
+	if start:
+		month_index(start)
+	months = number(row.get("months"),600,1)
+	if not months.is_integer():
+		frappe.throw("المدة عدد صحيح من الأشهر")
+	items = row.get("components",[])
+	if not isinstance(items,list) or len(items)>200:
+		frappe.throw("راجع قائمة الصيانة")
+	components = []
+	for x in items:
+		if not isinstance(x,dict) or x.get("kind") not in ("part","repair"):
+			frappe.throw("حدّد نوع الصيانة")
+		name = x.get("name")
+		if not isinstance(name,str) or not name.strip() or len(name)>100:
+			frappe.throw("أدخل اسم القطعة أو الإصلاح")
+		month_index(x.get("start"))
+		n = 1 if x["kind"]=="repair" else number(x.get("months"),600,1)
+		if not float(n).is_integer():
+			frappe.throw("مدة القطعة عدد صحيح من الأشهر")
+		components.append(dict(name=name.strip(),kind=x["kind"],start=x["start"],
+			amount=number(x.get("amount"),minimum=0.01),months=int(n)))
+	return dict(start=start,months=int(months),components=components)
+
+
+def monthly_cost(row,current):
+	if row.get("start"):
+		age = month_index(current)-month_index(row["start"])
+		if not 0<=age<row["months"]:
+			return 0
+	return row["amount"]/row.get("months",1)
 
 
 def operating_inputs(d):
@@ -35,7 +80,7 @@ def operating_inputs(d):
 					frappe.throw("عدد المصممين يجب أن يكون صحيحًا")
 			else:
 				if group=="devices":
-					item["months"] = number(row.get("months"), 600, 1)
+					item.update(device_input(row))
 				item.update({k:number(row.get(k,0),100) for k in DEPTS})
 				if abs(sum(item[k] for k in DEPTS)-100)>1e-7:
 					frappe.throw(f"وزّع 100٪ من {name} بين الأقسام")
@@ -57,7 +102,8 @@ def admin_split(raw):
 	return split
 
 
-def calculate(p):
+def calculate(p, current=None):
+	current = current or frappe.utils.nowdate()[:7]
 	h = p["hours"] * p["days"]
 	team = p.get("team") or [dict(name="مصمم", count=1, amount=p["designer"])]
 	hours = h * p["productivePct"] / 100 * sum(x["count"] for x in team)
@@ -65,7 +111,7 @@ def calculate(p):
 	shares = dict.fromkeys(DEPTS, 0)
 	parts = [dict(name="أجور التصميم", rate=wages/hours)]
 	for x in p.get("devices", []) + p.get("expenses", []):
-		monthly = x["amount"]/x.get("months",1)
+		monthly = monthly_cost(x,current)+sum(monthly_cost(c,current) for c in x.get("components",[]))
 		for k in DEPTS:
 			shares[k] += monthly*x[k]/100
 		if x["design"]:
@@ -78,7 +124,8 @@ def calculate(p):
 		shares[k] += value
 	if allocated["design"]:
 		parts.append(dict(name="حصة التصميم من الإدارة",rate=allocated["design"]/hours))
-	return dict(p, adminSplit=split, adminAmount=admin, allocated=allocated,
+	configured = {k:any(x[k] and x["amount"] for x in p.get("devices",[])) for k in ("print","finish")}
+	return dict(p, currentMonth=current, printConfigured=configured["print"], finishConfigured=configured["finish"], adminSplit=split, adminAmount=admin, allocated=allocated,
 		team=team, shares=shares, parts=parts, productiveHours=hours,
 		designRate=p["manualHour"] or (wages+shares["design"])/hours,
 		printRate=p["operator"]*p["workers"]/h, machineRate=shares["print"]/h,

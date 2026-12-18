@@ -2854,6 +2854,7 @@ const BoardPanel = {
                   <select v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()" class="input ns-kind" aria-label="نوع العمل" :value="kindOf(l)" @change="setKind(l,$event.target.value,$event.target)">
                     <option value="" disabled>اختر نوع العمل</option><option value="design">تصميم</option><option value="print">طباعة</option><option value="other">خدمة أخرى</option>
                   </select>
+                  <button type="button" class="cl-link" v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()&&kindOf(l)&&!hasPlan(l)&&!worker" @click="setKind(l,kindOf(l),null,!outside(l))">{{outside(l)?'عند مورد · العودة للتنفيذ الداخلي':'تنفيذ عند مورد'}}</button>
                   <button v-if="f.lines.length > 1 || l.stock_role" type="button" class="lb-del" :aria-label="'حذف البند ' + (i + 1)" @click="dropLine(i)"><Icon name="x" :size="14"/></button></div>
                 <small v-if="!editing&&!isOffer&&!l.stock_role&&hasPlan(l)&&inferJob(l.text).kind&&inferJob(l.text).kind!=='print'&&!inferJob(l.text).mixed" role="status">الوصف تغيّر. بقيت الطباعة لحماية الخامة والمونتاج. لتغيير الخدمة اختر نوع العمل بجانب الوصف.</small>
                 <div v-if="(kindOf(l)||isOffer||editing)&&!simpleDesign(l)" class="lb-f">
@@ -2873,7 +2874,7 @@ const BoardPanel = {
                 </div>
                 <div v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()" class="ns-route">
                   <button type="button" class="cl-link" v-if="!l.service&&!l.item_code&&!hasPlan(l)&&inferJob(l.text).mixed" @click="splitJob(l,i)">فصل التصميم والطباعة إلى بندين</button>
-                  <button type="button" class="cl-link" v-if="kindOf(l)&&!hasPlan(l)&&!worker" @click="setKind(l,kindOf(l),null,!outside(l))">{{outside(l)?'عند مورد · العودة للتنفيذ الداخلي':'تنفيذ عند مورد'}}</button>
+
                 </div>
                 <div v-if="!worker && !ro && !l.stock_role && l.text.trim() && kindOf(l)==='print' && !outside(l)" class="line-options">
                   <span v-if="calcOf(l) === 'area' && +l.width && +l.height">مساحة البيع {{ num(+l.width * +l.height * +l.qty) }} {{ l.unit }}</span>
@@ -3432,14 +3433,24 @@ const WorkSettings = {
   setup(){
     const form=ref(null), busy=ref(false), error=ref("");
     const edits=reactive(new Map());
-    const begin=x=>edits.set(x,{...x});
+    const begin=x=>edits.set(x,JSON.parse(JSON.stringify(x)));
     function cancel(g,x){
       const draft=edits.get(x);
       if(draft) Object.assign(x,draft);
       else form.value[g].splice(form.value[g].indexOf(x),1);
       edits.delete(x);
     }
-    const monthly=(g,x)=>g==="team"?x.amount*x.count:x.amount/Math.max(1,x.months??1);
+    const index=m=>Number(m.slice(0,4))*12+Number(m.slice(5));
+    const elapsed=x=>x.start?index(form.value.currentMonth)-index(x.start):0;
+    const duration=x=>x.kind==="repair"?1:Math.max(1,x.months||1);
+    const status=x=>!x.start?"دون تاريخ":elapsed(x)<0?"لم يبدأ":elapsed(x)>=duration(x)?"اكتمل":"مضى "+elapsed(x)+" · متبقي "+(duration(x)-elapsed(x))+" شهر";
+    const charge=x=>elapsed(x)>=0&&elapsed(x)<duration(x)?x.amount/duration(x):0;
+    const monthly=(g,x)=>g==="team"?x.amount*x.count:g==="devices"?charge(x)+(x.components||[]).reduce((n,c)=>n+charge(c),0):+x.amount;
+    const invalidParts=x=>(x.components||[]).some(c=>!c.name.trim()||!c.start||!(c.amount>0)||
+      (c.kind==="part"&&(!Number.isInteger(c.months)||c.months<1||c.months>600)));
+    function addPart(x){
+      (x.components??=[]).push({name:"",amount:0,start:form.value.currentMonth,months:12,kind:"part"});
+    }
     const total=g=>form.value[g].reduce((a,x)=>a+monthly(g,x),0);
     let original;
     const tracker=useSettingsForm("wages",()=>form.value,()=>{
@@ -3475,7 +3486,7 @@ const WorkSettings = {
         t.hours+=x.count*f.days*f.hours*f.productivePct/100;
       }
       for(const x of [...f.devices,...f.expenses])
-        for(const k in departments)t[k]+=x.amount/Math.max(1,x.months??1)*x[k]/100;
+        for(const k in departments)t[k]+=monthly(x.months!=null?"devices":"expenses",x)*x[k]/100;
       const split=Object.values(f.adminSplit);
       t.percent=+split.reduce((sum,n)=>sum+Number(n),0).toFixed(8);
       t.valid=t.percent===100 && split.every(n=>Number.isFinite(n)&&n>=0&&n<=100);
@@ -3486,7 +3497,7 @@ const WorkSettings = {
       }
       return t;
     });
-    return {edits,begin,cancel,monthly,total,form,busy,error,sync,money,groups,departments,add,sum,totals};
+    return {invalidParts,addPart,status,charge,edits,begin,cancel,monthly,total,form,busy,error,sync,money,groups,departments,add,sum,totals};
   },
   template:`<section class="op-layout" :inert="busy">
     <p v-if="error" role="alert" class="alert error">{{error}}</p>
@@ -3501,22 +3512,39 @@ const WorkSettings = {
         </article>
         <details v-for="(title,g) in groups" class="panel38" :open="g==='team'">
           <summary>{{title}} <span>{{g==='team'?'':money(total(g))+' شهريًا'}}</span></summary>
-          <small v-if="g==='devices'">المدة ثابتة بالأشهر. يُقسم ثمن الجهاز عليها ولا يتوقف احتسابه تلقائيًا.</small>
+          <small v-if="g==='devices'">شهر الحساب {{form.currentMonth}} · شهر البدء يُحسب كاملًا. دون تاريخ يستمر الحساب كالسابق.</small>
           <div class="grid38" :class="{team38:g==='team'}">
             <div v-if="form[g].some(x=>!edits.has(x)) || g==='team'" class="head38"><span>{{g==='team'?'الوظيفة':'الاسم'}}</span><span>{{g==='team'?'العدد':g==='devices'?'المدة':'تصميم مباشر'}}</span><span>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'مباشر دج'}}</span><span>شهريًا</span><span></span></div>
             <template v-for="(x,i) in form[g]">
-              <div v-if="!edits.has(x)"><span>{{x.name}}</span><span>{{g==='team'?x.count:g==='devices'?x.months+' شهر':x.design+'٪'}}</span><span>{{money(g==='expenses'?x.amount*x.design/100:x.amount)}}</span><b>{{money(monthly(g,x))}}</b><button class="cl-link" @click="begin(x)">تعديل</button></div>
+              <div v-if="!edits.has(x)"><span>{{x.name}}<small v-if="g==='devices'" style="display:block">{{status(x)}}{{x.components?.length?' · صيانة وقطع: '+x.components.length:''}}</small></span><span>{{g==='team'?x.count:g==='devices'?x.months+' شهر':x.design+'٪'}}</span><span>{{money(g==='expenses'?x.amount*x.design/100:x.amount)}}</span><b>{{money(monthly(g,x))}}</b><button class="cl-link" @click="begin(x)">تعديل</button></div>
               <div v-else class="editor38 op-edit">
                 <div class="op-main" :class="{pair:g==='expenses'}"><label>الاسم<input class="input" v-model="x.name"></label>
                 <label>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'شهريًا'}} (دج)<input class="input" type="number" min="0" v-model.number="x.amount"></label>
                 <label v-if="g==='team'">العدد<input class="input" type="number" min="1" v-model.number="x.count"></label>
                 <label v-if="g==='devices'">المدة بالأشهر<input class="input" type="number" min="1" v-model.number="x.months"></label></div>
+                <template v-if="g==='devices'">
+                  <div class="op-main">
+                    <label>شهر بدء التشغيل<input class="input" type="month" v-model="x.start"></label>
+                    <small>{{status(x)}}</small><b>الجهاز {{money(charge(x))}} شهريًا</b>
+                  </div>
+                  <div class="device-parts" v-for="(part,j) in x.components" :key="j">
+                    <label>النوع<select class="input" v-model="part.kind"><option value="part">قطعة غيار</option><option value="repair">إصلاح لمرة واحدة</option></select></label>
+                    <label>الاسم<input class="input" v-model="part.name"></label>
+                    <label>المبلغ (دج)<input class="input" type="number" min="0.01" step="any" v-model.number="part.amount"></label>
+                    <label>شهر البدء<input class="input" type="month" v-model="part.start"></label>
+                    <label v-if="part.kind==='part'">المدة بالأشهر<input class="input" type="number" min="1" max="600" v-model.number="part.months"></label>
+                    <small>{{status(part)}} · {{money(charge(part))}} هذا الشهر</small>
+                    <button type="button" class="cl-link bad" @click="x.components.splice(j,1)">حذف</button>
+                  </div>
+                  <div class="op-actions"><button type="button" class="cl-link" @click="addPart(x)">＋ قطعة أو إصلاح</button>
+                    <small>بنفس توزيع الجهاز. لا تسجّل المبلغ في المصاريف مرة أخرى.</small><b>هذا الشهر {{money(monthly(g,x))}}</b></div>
+                </template>
                 <div v-if="g!=='team'" class="op-shares">
                   <label v-for="(label,k) in departments">{{label}} ٪<input type="number" min="0" max="100" class="input" v-model.number="x[k]"></label>
                 </div>
                 <div class="op-actions">
                   <small v-if="g!=='team'" :class="{bad:Math.abs(sum(x)-100)>1e-7}">{{Math.abs(sum(x)-100)>1e-7 ? "المجموع "+(+sum(x).toFixed(2))+"٪ · المطلوب 100٪" : "التوزيع مكتمل · 100٪"}}</small>
-                <button class="cl-btn primary" :disabled="!x.name.trim()||(g!=='team'&&Math.abs(sum(x)-100)>1e-7)" @click="edits.delete(x)">تم</button>
+                <button class="cl-btn primary" :disabled="!x.name.trim()||invalidParts(x)||(g!=='team'&&Math.abs(sum(x)-100)>1e-7)" @click="edits.delete(x)">تم</button>
                 <button class="cl-link" @click="cancel(g,x)">إلغاء</button>
                 <button v-if="edits.get(x)&&(g!=='team'||form.team.length>1)" class="cl-link bad" @click="edits.delete(x);form[g].splice(i,1)">حذف</button></div>
               </div>
@@ -4299,7 +4327,7 @@ const Board = {
         <div><dt>مفتوحة</dt><dd class="num">{{ openCount }}</dd></div>
         <div v-if="whenN.late"><dt>متأخرة</dt><dd class="num bad">{{ whenN.late }}</dd></div>
         <div v-if="whenN.today"><dt>للتسليم اليوم</dt><dd class="num orders-due-today">{{ whenN.today }}</dd></div>
-        <div v-if="!s.data.worker && openValue > 0.005"><dt>قيمة الطلبات المفتوحة</dt><dd class="num">{{ money(openValue) }}</dd></div>
+        <div v-if="!s.data.worker && openValue > 0.005"><dt class="sr-only">قيمة الطلبات المفتوحة</dt><dd class="num">{{ money(openValue) }}</dd></div>
       </dl>
       <span class="spacer"></span>
       <button class="cl-btn" v-if="state.boot.can.finance && state.boot.role==='manager'" @click="go('/calc?chat=1')">دردشة الدوفي</button>

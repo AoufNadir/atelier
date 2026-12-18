@@ -455,8 +455,8 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
 /* Order board and order dialogs share the desktop field scale. */
 #main .orders-workspace .tb-head.r3-ph{display:flex!important;flex-wrap:wrap!important;height:auto!important;align-items:center;gap:10px;padding-block:12px}
 #main .orders-workspace .tb-head .orders-create{order:1}
-#main .orders-workspace .tb-head .orders-summary{order:2;display:flex;flex:1 0 100%!important;box-sizing:border-box;margin:2px 0 0;padding:10px 14px;gap:12px;background:#f3f7fb;border:1px solid #dfe8f2;border-radius:10px}
-#main .orders-workspace .orders-summary>div{display:flex;align-items:center;gap:12px;flex:1;min-width:max-content;padding-block:0}
+#main .orders-workspace .tb-head .orders-summary{order:0;display:flex;flex:0 1 auto!important;align-items:center;flex-wrap:wrap;gap:10px;margin:0;padding:0;border:0;background:none}
+#main .orders-workspace .tb-head .orders-summary>div{display:flex;align-items:center;gap:6px;flex:none;padding:0 8px;border-inline-start:1px solid #d6e1eb}
 #main .orders-workspace .orders-summary dt{font-size:14px;font-weight:650;min-height:auto;color:#395570}
 #main .orders-workspace .orders-summary dd{font-size:17px;font-weight:750;margin:0}
 #main .orders-workspace .ph-bar.r3-tb{align-items:center;gap:10px;padding-block:9px;flex-wrap:wrap}
@@ -544,3 +544,21 @@ html body :is(.sheet.order-operation,.sheet.quote-list,.tb-archive,.orders-works
 .inv-sheet th{background:#f2f5f9}
 .inv-sheet tbody tr:last-child{background:#eaf6f4;color:#00614e;font-weight:800}
 .inv-sheet footer{text-align:center;padding-top:12px}
+
+.settings-reference .op-edit .device-parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;align-items:end;padding:10px;background:#f3f7fb;border-radius:8px}
+.od-ov .od .order-contact:not(:focus-within) .r3-recent{display:none}
+.od-ov .od .order-contact .r3-recent{margin-top:8px}
+.od-ov .od .order-contact .od-ch.od-section-title{border:0!important;margin:0!important;padding:0!important;min-height:0;font-size:15px;line-height:1.5}
+.od-ov .od .order-contact>.f{margin:0}
+.od-ov .od .order-subject>label{line-height:1.5}
+.od .order-row .row-editor .lb-top>.cl-link{flex:none}
+@media(min-width:1000px){
+.od .order-row .row-editor .ns-service:has(.nw-fields){grid-template-columns:minmax(285px,400px) minmax(140px,210px) minmax(110px,1fr)}
+.od .order-row .row-editor .ns-service:has(.nw-fields) .nw-fields{display:grid;grid-template-columns:1fr 1fr 1.6fr}
+.od .order-row .row-editor .ns-service:has(.nw-fields) details:not([open]){grid-column:auto;justify-self:end;align-self:end}
+}
+
+.od-ov .od.od-new .od-client .order-contact>.f:has(.cf){gap:0}
+.od-ov .od.od-new .od-client .order-contact .od-section-title b,.od-ov .od.od-new .od-client .order-subject label{font-size:15px;line-height:1.5;margin:0}
+.settings-reference .op-edit .device-parts{grid-template-columns:repeat(4,minmax(0,1fr))}
+.settings-reference .op-edit .device-parts small{grid-column:span 2;align-self:center}

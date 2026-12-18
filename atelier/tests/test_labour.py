@@ -40,6 +40,22 @@ class TestLabour(unittest.TestCase):
 		self.assertTrue(lines[1]["outside"])
 		self.assertEqual(labour.record(name)["items"][0]["minutes"],80)
 
+	def test_device_part_and_repair_month_boundaries(self):
+		device = dict(name="Printer", amount=2300000, start="2026-12", months=4, print=100,
+			components=[dict(name="Head",kind="part",start="2027-01",amount=180000,months=12),
+				dict(name="Repair",kind="repair",start="2027-02",amount=3500)])
+		config = dict(self.settings, manualHour=0, team=[dict(name="A",count=1,amount=50000)],
+			devices=[device])
+		config.update(labour.operating_inputs(config))
+		for month,expected in [("2026-11",0),("2026-12",575000),("2027-01",590000),
+				("2027-02",593500),("2027-03",590000),("2027-04",15000),("2028-01",0)]:
+			result = labour.calculate(config,month)
+			self.assertEqual(result["shares"]["print"],expected)
+			self.assertTrue(result["printConfigured"])
+		self.assertEqual(labour.monthly_cost(dict(amount=48000,months=48),"2030-01"),1000)
+		with self.assertRaises(frappe.ValidationError):
+			labour.device_input(dict(device,start="2027-13"))
+
 	def test_admin_split_once(self):
 		config = dict(self.settings,team=[dict(name="A",count=1,amount=50000)],
 			devices=[dict(name="PC",amount=48000,months=48,design=75,admin=25)],
