@@ -5,11 +5,12 @@
 {%- set priced = dt in ("Quotation", "Sales Order", "Sales Invoice") -%}
 <link href="{{ c.font_url }}" rel="stylesheet">
 <style>
-  .atl { direction: rtl; font-family: "Cairo", "Noto Sans Arabic", "DejaVu Sans", sans-serif; font-size: 12px; color: #17202A; line-height: 1.6; }
+  .print-format .atl, .atl { direction: rtl; font-family: "Cairo", "Noto Sans Arabic", "DejaVu Sans", sans-serif; font-size: 12px; color: #014B6C; line-height: 1.6; }
+  .atl .head td, .atl .lines td, .atl .doc-party td, .atl .totals td { color: #014B6C; }
   .atl table { width: 100%; border-collapse: collapse; }
   .atl .num { direction: ltr; unicode-bidi: isolate; display: inline-block; white-space: nowrap; }
   .atl .head td { vertical-align: top; }
-  .atl .brand { font-size: 18px; font-weight: 700; color: #0E1730; }
+  .atl .brand { font-size: 18px; font-weight: 700; color: #014B6C; }
   .atl .muted { color: #5F6872; font-size: 12px; }
   .atl .title { font-size: 20px; font-weight: 600; text-align: left; }
   .atl .box { border: 1px solid #D5D9DE; border-radius: 0; padding: 8px 10px; }
@@ -17,16 +18,16 @@
   .atl .lines td { padding: 7px 8px; border-bottom: 1px solid #E6E9EC; vertical-align: top; }
   .atl .lines .n { text-align: left; white-space: nowrap; }
   .atl .totals td { padding: 4px 8px; }
-  .atl .totals .grand td { font-size: 14px; font-weight: 700; border-top: 2px solid #0E1730; }
-  .atl .totals .grand td.e { color: #0E1730; }
+  .atl .totals .grand td { font-size: 14px; font-weight: 700; border-top: 2px solid #014B6C; }
+  .atl .totals .grand td.e { color: #014B6C; }
   .atl .pending { color: #8A5100; font-weight: 600; }
-  .atl .band { margin: 12px 0 0; padding: 8px 0; border-top: 2px solid #0E1730; border-bottom: 1px solid #E3E6EB; color: #0E1730; font-weight: 700; font-size: 14px; }
+  .atl .band { margin: 12px 0 0; padding: 8px 0; border-top: 2px solid #014B6C; border-bottom: 1px solid #E3E6EB; color: #014B6C; font-weight: 700; font-size: 14px; }
   .atl .band.proforma { border-top-color: #9A4A06; color: #9A4A06; }
   .atl .band small { display: block; font-weight: 400; font-size: 12px; color: #5B6678; }
   /* print identity: a thin CMYK strip on top of every document */
   .atl .cmyk { display: table; width: 100%; height: 4px; margin-bottom: 14px; table-layout: fixed; }
   .atl .cmyk i { display: table-cell; height: 4px; }
-  .atl .valid { font-weight: 600; color: #17202A; }
+  .atl .valid { font-weight: 600; color: #014B6C; }
   .atl .e { text-align: left; }
   /* French: the same page mirrored (left to right), amounts on the right */
   .atl.fr { direction: ltr; }
@@ -38,7 +39,7 @@
   .lines thead { display: table-header-group; }
   .lines tr, .totals, .due, .closing { page-break-inside: avoid; }
   .lines td, .totals td { font-variant-numeric: tabular-nums; }
-  .lines th { background: #edf3f8; color: #183c58; }
+  .lines th { background: #edf3f8; color: #014B6C; }
   .lines tr.doc { page-break-after: avoid; }
   .lines .what { overflow-wrap: anywhere; }
 {% if compact or dt in ("Payment Entry", "Sales Invoice") %}
@@ -51,9 +52,17 @@
   .atl .doc-party td {vertical-align:middle!important;padding:10px;word-wrap:break-word}
   .atl .doc-party .box {border:none;padding:0}
   .atl .cmyk {direction:ltr}
+  .atl .head td {padding-left:0!important;padding-right:0!important}
+  .atl .doc-party td,.atl .lines td,.atl .lines th,.atl .totals td,.atl .sign td {
+    padding-left:10px!important;padding-right:10px!important
+  }
+  .atl .doc-party,.atl .lines,.atl .totals,.atl .sign,.atl .head {width:100%!important;box-sizing:border-box}
+  .atl .head img {margin-right:0;margin-left:auto}
+  .atl.fr .head img {margin-left:0;margin-right:auto}
+  .atl p {padding:0 10px}
 </style>
 <div class="atl{{ ' fr' if c.lang == 'fr' else '' }}" {{ 'dir="ltr"' if c.lang == 'fr' else '' }}>
-  <div class="cmyk" dir="ltr"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#1A1A1A"></i></div>
+  <div class="cmyk" dir="ltr"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#014B6C"></i></div>
   {%- if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
   <table class="head"><tr>
     <td style="width:60%">
@@ -78,7 +87,7 @@
   {%- set proforma = doc.get("atelier_kind") == "proforma" %}
   {%- endif %}
 
-  <table style="margin:12px 0" {% if compact %}class="doc-party"{% endif %}><tr><td style="vertical-align:top">
+  <table style="margin:12px 0" class="doc-party"><tr><td style="vertical-align:top">
   <div class="box" style="height:100%">
     <div class="muted">{{ c.t.received_from if dt == "Payment Entry" else c.t.customer }}</div>
     <div style="font-weight:600;font-size:14px"><bdi>{{ c.customer.name }}</bdi></div>

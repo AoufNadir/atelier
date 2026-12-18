@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <link href="{{ c.font_url }}" rel="stylesheet">
 <style>
-  body { direction: {{ 'ltr' if fr else 'rtl' }}; font-family: "Cairo", "Noto Sans Arabic", "DejaVu Sans", sans-serif; font-size: 11px; color: #0E1730; margin: 22px; line-height: 1.5; }
+  body { direction: {{ 'ltr' if fr else 'rtl' }}; font-family: "Cairo", "Noto Sans Arabic", "DejaVu Sans", sans-serif; font-size: 11px; color: #014B6C; margin: 22px; line-height: 1.5; }
   table { width: 100%; border-collapse: collapse; }
   .num { direction: ltr; unicode-bidi: embed; white-space: nowrap; }
   .brand { font-size: 17px; font-weight: 700; }
@@ -28,25 +28,25 @@
   .lines tr.item td { color: #38425A; padding-top: 2px; padding-bottom: 2px; }
   .lines tr.item .what { padding-{{ 'left' if fr else 'right' }}: 16px; }
   .lines tr.open td, .lines tr.sum td { font-weight: 700; background: #FAF9F7; }
-  .lines tr.sum td { border-top: 2px solid #0E1730; }
+  .lines tr.sum td { border-top: 2px solid #014B6C; }
   .demo { background: #FFF4E5; color: #8A4B00; text-align: center; padding: 4px; margin-bottom: 10px; font-size: 10.5px; }
   .closing { font-size: 14px; font-weight: 700; margin-top: 12px; }
   .lines tr { page-break-inside: avoid; }
-  .lines.main tbody tr:last-child td { border-bottom: 2px solid #0E1730; }
+  .lines.main tbody tr:last-child td { border-bottom: 2px solid #014B6C; }
   .sub, .sub-note { page-break-after: avoid; }
   .sub { font-size: 13px; font-weight: 700; margin: 18px 0 2px; }
   .sub-note { color: #5B6680; font-size: 10.5px; margin-bottom: 4px; }
   .due td { border: 1px solid #DCD9D2; padding: 8px 10px; }
-  .due .grand td { border-top: 2px solid #0E1730; font-weight: 700; font-size: 13px; background: #FAF9F7; }
+  .due .grand td { border-top: 2px solid #014B6C; font-weight: 700; font-size: 13px; background: #FAF9F7; }
   .lines thead { display: table-header-group; }
   .lines tr, .totals, .due, .closing { page-break-inside: avoid; }
   .lines td, .totals td { font-variant-numeric: tabular-nums; }
-  .lines th { background: #edf3f8; color: #183c58; }
+  .lines th { background: #edf3f8; color: #014B6C; }
   .lines tr.doc { page-break-inside: avoid; }
   .lines .what { overflow-wrap: anywhere; }
-  body {font-size:12px;margin:6px 14px;color:#172d43}
+  body {font-size:12px;margin:6px 0;color:#014B6C}
   .title{font-size:25px}.muted,.kpis .k,.lines th{font-size:11px}
-  .lines th{background:#17384f;color:white}
+  .lines th{background:#014B6C;color:white}
   .lines td{padding:4px 7px}
   .lines .payment td{color:#00634f;background:#ecf8f3;font-weight:bold}
   .identity {background:#f1f6fa;margin:10px 0}
@@ -57,6 +57,9 @@
   .finish{page-break-inside:avoid;margin-top:10px}
   .signature{padding-top:26px;border-bottom:1px solid #a9bbca;height:28px}
   .lines.main tbody tr:last-child td{border-bottom:1px solid #ccd6df}
+  .mast td {padding-left:0;padding-right:0}
+  .mast img {margin-{{'left' if fr else 'right'}}:0;margin-{{'right' if fr else 'left'}}:auto}
+  .identity td,.lines td,.lines th,.due td,.kpis td {padding-left:10px;padding-right:10px}
 </style>
 </head>
 <body>
@@ -76,9 +79,9 @@
   "owes": "à régler par le client" if fr else "على العميل", "credit_word": "en faveur du client" if fr else "للعميل عندنا", "clear": "compte soldé" if fr else "الحساب خالص",
 } -%}
 {%- macro m(v) -%}<span class="num">{{ dz_money(v, c.lang) }}</span>{%- endmacro -%}
-<div class="cmyk"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#1A1A1A"></i></div>
+<div class="cmyk"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#014B6C"></i></div>
 {% if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
-<table><tr>
+<table class="mast"><tr>
   <td style="width:60%;vertical-align:top">
     {% if c.company.logo %}<img src="{{ c.company.logo }}" alt="{{ c.company.name|e }}" style="{{ c.company.logo_style }}">
     {% else %}<div class="brand">{{ c.company.name|e }}</div>{% endif %}

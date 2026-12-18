@@ -1763,7 +1763,7 @@ def _commercial_balance(customer, company, cutoff, ledger):
 
 
 @frappe.whitelist()
-def supplier_statement_pdf(name):
+def supplier_statement_pdf(name, lang="ar"):
 	from frappe.utils.pdf import get_pdf
 	from atelier.simple import _need_buying
 
@@ -1773,6 +1773,8 @@ def supplier_statement_pdf(name):
 	supplier = frappe.get_doc("Supplier", name)
 	supplier.check_permission("read")
 	company = _company()
+	kinds = ({"Purchase Invoice":"Facture fournisseur","Payment Entry":"Paiement","Journal Entry":"Régularisation"}
+		if lang == "fr" else {"Purchase Invoice":"فاتورة شراء","Payment Entry":"دفعة","Journal Entry":"تسوية"})
 	rows = frappe.get_all("GL Entry", filters={"party_type":"Supplier", "party": name, "company": company,
 		"is_cancelled":0, "posting_date":["<=",nowdate()]}, fields=["posting_date","voucher_type","voucher_no","debit","credit"],
 		order_by="posting_date asc, creation asc, name asc")
@@ -1780,10 +1782,12 @@ def supplier_statement_pdf(name):
 	for row in rows:
 		total = flt(total + flt(row.credit) - flt(row.debit), 2)
 		row.balance = total
-		row.kind = {"Purchase Invoice":"فاتورة شراء","Payment Entry":"دفعة","Journal Entry":"تسوية"}.get(row.voucher_type,row.voucher_type)
+		row.kind = kinds.get(row.voucher_type,row.voucher_type)
 	from atelier.logo import brand
 	from atelier.simple import workshop_profile
-	html = frappe.render_template("templates/print/supplier_account.html", dict(brand=brand(workshop_profile()),company=company, supplier=supplier.supplier_name,
+	profile = workshop_profile()
+	label = profile.get("name_fr" if lang == "fr" else "name_ar") or company
+	html = frappe.render_template("templates/print/supplier_account.html", dict(fr=lang == "fr", brand=brand(profile), company=label, supplier=supplier.supplier_name,
 		rows=rows,total=total,day=nowdate()))
 	frappe.local.response.filename = "Supplier-account.pdf"
 	frappe.local.response.filecontent = get_pdf(html, {"footer-right":"[page] / [topage]","margin-bottom":"16mm"})
