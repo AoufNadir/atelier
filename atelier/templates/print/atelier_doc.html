@@ -40,7 +40,7 @@
   .lines th { background: #edf3f8; color: #183c58; }
   .lines tr.doc { page-break-after: avoid; }
   .lines .what { overflow-wrap: anywhere; }
-{% if dt == "Payment Entry" %}
+{% if dt in ("Payment Entry", "Sales Invoice") %}
   .atl .totals .grand td {background:#e6f4f3;color:#075d58;font-size:19px;padding:10px 14px;border-bottom:2px solid #08756d}
   .atl .totals td {padding:6px 12px}
   .atl .head {margin-bottom:12px}
@@ -52,11 +52,11 @@
   {%- if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
   <table class="head"><tr>
     <td style="width:60%">
-      {%- if c.company.logo %}<img src="{{ c.company.logo }}" style="max-height:{{ 90 if dt == "Payment Entry" else 60 }}px;max-width:210px;margin-bottom:6px"><br>{% endif %}
-      {% if dt != "Payment Entry" or not c.company.logo %}<div class="brand">{{ c.company.name }}</div>{% endif %}
+      {%- if c.company.logo %}<img src="{{ c.company.logo }}" style="max-height:{{ 100 if dt == "Sales Invoice" else 90 if dt == "Payment Entry" else 60 }}px;max-width:210px;margin-bottom:6px"><br>{% endif %}
+      {% if dt not in ("Payment Entry", "Sales Invoice") or not c.company.logo %}<div class="brand">{{ c.company.name }}</div>{% endif %}
       {%- if c.company.address %}<div class="muted">{{ c.company.address }}</div>{% endif %}
       <div class="muted">{% if c.company.phone %}{{ c.t.phone }}: <bdi dir="ltr" class="num">{{ c.company.phone }}</bdi>{% endif %}{% if c.company.email %} · <bdi dir="ltr" class="num">{{ c.company.email }}</bdi>{% endif %}</div>
-      {%- if c.company.name_fr and (dt != "Payment Entry" or not c.company.logo) %}<div class="muted"><bdi dir="ltr" class="num">{{ c.company.name_fr }}</bdi></div>{% endif %}
+      {%- if c.company.name_fr and (dt not in ("Payment Entry", "Sales Invoice") or not c.company.logo) %}<div class="muted"><bdi dir="ltr" class="num">{{ c.company.name_fr }}</bdi></div>{% endif %}
       {%- set ids = [("RC", c.company.rc), ("NIF", c.company.tax_id), ("NIS", c.company.nis), ("AI", c.company.ai)] | selectattr(1) | list %}
       {%- if ids %}<div class="muted">{% for k, v in ids %}<bdi dir="ltr" class="num">{{ k }}: {{ v }}</bdi>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
     </td>
@@ -124,7 +124,7 @@
     </table>
     {%- if priced %}
       {%- set any_pending = doc.items | selectattr("atelier_price_pending") | list | length %}
-      <table class="totals" style="width:55%;margin-inline-start:auto;margin-top:8px">
+      <table class="totals" style="width:{{ 100 if dt == "Sales Invoice" else 55 }}%;margin-inline-start:auto;margin-top:8px">
         {%- if doc.discount_amount %}<tr><td>{{ c.t.total }}</td><td class="e">{{ dz_money(doc.total, c.lang) }}</td></tr>
           <tr><td>{{ c.t.discount }}</td><td class="e">− {{ dz_money(doc.discount_amount, c.lang) }}</td></tr>{% endif %}
         {%- for tx in doc.taxes %}<tr><td>{{ tx.description }}</td><td class="e">{{ dz_money(tx.tax_amount, c.lang) }}</td></tr>{% endfor %}

@@ -530,3 +530,17 @@ html body :is(.sheet.order-operation,.sheet.quote-list,.tb-archive,.orders-works
 .od-ov .od .od-side .order-status .od-o2b{white-space:normal;overflow-wrap:anywhere}
 .od-ov .od .od-side .order-status:has(.lp-ed) .od-opts2{grid-template-columns:1fr}
 @media(max-width:950px){.od-ov .od .order-row .lb-mat:has(.lb-matinfo){grid-template-columns:minmax(0,1fr)}}
+.settings-overlay .st2-preview.dialog-surface{width:min(760px,96vw);overflow:auto;max-height:92vh;background:white}
+.st2-preview .inv-tools,.inv-sheet .inv-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.st2-preview .inv-tools{margin:10px 20px}
+.inv-sheet{margin:0 20px 18px;color:#132640;font-weight:600;overflow-wrap:anywhere}
+.inv-sheet:before{content:"";display:block;height:4px;background:linear-gradient(to right,#00a8df 25%,#d00072 25% 50%,#ffc600 50% 75%,#191919 75%)}
+.inv-sheet img{width:190px;height:110px;object-fit:contain}
+.inv-sheet h2{font-size:22px;font-weight:800;margin:10px 0 4px}
+.inv-sheet p{border:1px solid #d3dee9;padding:10px}
+.inv-sheet table{width:100%;border-collapse:collapse}
+.inv-sheet :is(th,td){padding:10px;text-align:start;border-bottom:1px solid #d3dee9}
+.inv-sheet :is(th,td):last-child{text-align:end}
+.inv-sheet th{background:#f2f5f9}
+.inv-sheet tbody tr:last-child{background:#eaf6f4;color:#00614e;font-weight:800}
+.inv-sheet footer{text-align:center;padding-top:12px}

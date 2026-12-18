@@ -422,7 +422,7 @@ const SearchBox = {
     });
     const openQuick = () => { const k = quick.value; open.value = false; q.value = ""; quick.value = null; state.palette = false; state.sheet = { type: "order", fill: k }; };
     const quickItem = (k) => (k.item ? String(k.item.item_name).replace(/\s*\(.*?\)\s*/g, " ").split("/").pop().trim() : "");
-    const fig = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
+    const fig = (n) => Number(n).toLocaleString(invoiceFr.value ? "fr-FR" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const pick = (r) => { open.value = false; q.value = ""; state.palette = false; go(r.route); };
     const onKeyNav = (e) => {
       if (e.key === "ArrowDown") { active.value = Math.min(active.value + 1, res.value.length - 1); e.preventDefault(); }
@@ -2637,6 +2637,12 @@ const BoardPanel = {
         f.column = result.column;
       }
     };
+    const invoiceChat = name => {
+      const phone = validPhone(f.customer?.mobile_no || "") && waLink(f.customer.mobile_no);
+      if (!phone) return null;
+      const msg = state.pdfLang === 'fr' ? 'Bonjour, voici votre facture ' : state.pdfLang === 'ar' ? 'السلام عليكم، إليكم الفاتورة ' : 'فاتورة / Facture ';
+      return phone + '?text=' + encodeURIComponent(msg + name);
+    };
     const correctionDocs = computed(() => (ed.value?.correction_docs || []).map((d) => ({
       ...d, kind: d.doctype === "Sales Invoice" ? "sales_invoice" : d.doctype === "Delivery Note" ? "delivery_note" : "payment",
       title: d.doctype === "Sales Invoice" ? "فاتورة" : d.doctype === "Delivery Note" ? "بون تسليم" : "دفعة",
@@ -2731,7 +2737,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { designTerms,workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { designTerms,workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3101,6 +3107,12 @@ const BoardPanel = {
                 <a target="_blank" rel="noopener" :href="pdfUrl('Sales Order', ed.name, 'الورشة — عربي')" @click="hdPop = null"><Icon name="printer" :size="18"/>بون الطلب</a></div>
               <span v-if="unpriced > 0" class="m tm3-hint hint">سعّر كل البنود لإصدار عرض السعر أو Pro forma.</span>
               <div class="tm-pop-lang"><span>لغة المستند</span><button type="button" :class="{on: !state.pdfLang}" @click="state.pdfLang = ''">حسب العميل</button><button type="button" :class="{on: state.pdfLang === 'ar'}" @click="state.pdfLang = 'ar'">العربية</button><button type="button" :class="{on: state.pdfLang === 'fr'}" @click="state.pdfLang = 'fr'">Français</button></div>
+              <div v-for="inv in correctionDocs.filter(d=>d.doctype==='Sales Invoice' && d.grand_total>=0)" :key="inv.name" class="mx-grp">
+                <bdi>{{inv.name}}</bdi>
+                <div class="btn-row"><a class="cl-btn" target="_blank" rel="noopener" :href="pdfUrl('Sales Invoice',inv.name,'الورشة — عربي')">تحميل الفاتورة PDF</a>
+                <a v-if="invoiceChat(inv.name)" class="cl-btn" target="_blank" rel="noopener" :href="invoiceChat(inv.name)">فتح واتساب</a></div>
+                <small>{{invoiceChat(inv.name)?'أرفق ملف الفاتورة في المحادثة بعد تنزيله.':'أضف رقم العميل لفتح واتساب.'}}</small>
+              </div>
               <div v-if="editing && state.boot.can.deliver && !ed.price_pending && !(ed.per_delivered >= 100)" class="mx-grp"><span class="mx-gh">التسليم</span>
                 <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'partial', order: ed.name, title: f.subject || ed.title}"><Icon name="check" :size="15"/><span class="mx-t"><b>تسليم جزء من الطلب</b><small>يُصدر بون تسليم وفاتورة للجزء المسلَّم فقط</small></span></button></div>
               <template v-if="state.boot.role === 'manager' && editing">
@@ -3513,6 +3525,7 @@ const WorkSettings = {
         <div v-for="g in ['devices','expenses']">{{g==='devices'?'استهلاك الأجهزة':'حصة المصاريف'}}<b>{{money(form[g].reduce((n,x)=>n+monthly(g,x)*x.design/100,0))}}</b></div>
         <div>المجموع الشهري<b>{{money(totals.pay+totals.design)}}</b></div>
         <div>الساعات الإنتاجية<b>{{+totals.hours.toFixed(2)}} ساعة</b></div>
+        <small v-if="totals.admin">حصة الإدارة ({{money(totals.admin)}} شهريًا) خارج تكلفة الإنتاج. وزّع المصاريف المشتركة حسب استخدام كل قسم.</small>
         <div v-if="totals.hours">الفرق لكل ساعة<b :class="{bad:form.saleHour*totals.hours<totals.pay+totals.design}">{{money(form.saleHour-(totals.pay+totals.design)/totals.hours)}}</b></div>
       </aside>
     </template>
@@ -8255,7 +8268,7 @@ const SettingsPage = {
     const backup = () => run("backup", async () => { s.data.backups = await call("backup_now", {}, true); }, "أُنشئت نسخة احتياطية");
     const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.round(b / 1024) + " KB");
     const sample = computed(() => { const net = 18000, tax = docs.tva ? net * (+docs.tva_rate || 0) / 100 : 0; return { net, tax, total: net + tax }; });
-    const preview = ref(false), previewClose = ref(null);
+    const invoiceFr = ref(false), preview = ref(false), previewClose = ref(null);
     watch(preview, async (open) => { if (open) { await nextTick(); previewClose.value?.focus(); } });
     const mail = reactive({ email_id: "", smtp_server: "", smtp_port: 587, security: "tls", login_id: "", password: "" }), mailTo = ref("");
     watch(() => s.data, (v) => { if (v && v.email) Object.assign(mail, { ...v.email, password: "" }); }, { immediate: true });
@@ -8329,7 +8342,7 @@ const SettingsPage = {
       if (guardNavigation === guard) guardNavigation = null;
       window.removeEventListener("beforeunload", onUnload);
     });
-    return { changing,finishFund,keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, preview, previewClose, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
+    return { changing,finishFund,keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, invoiceFr, preview, previewClose, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
       LIST_DEFS, addToTeam, renameFund, setMode, newFund, newMode, addFund, removeFund, addMode, removeMode, backup, size, sample, fig, ago, state, go };
   },
   template: `
@@ -8584,19 +8597,21 @@ const SettingsPage = {
     <div v-if="preview" class="overlay tm-overlay settings-overlay" @keydown.tab="keepDialogFocus" @click.self="preview = false" @keydown.esc.stop="preview = false">
       <div class="st2-preview dialog-surface" role="dialog" aria-modal="true" aria-label="معاينة الفاتورة" data-guide-window="invoice-preview">
         <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="invoice" :size="19"/></span><h2>معاينة الفاتورة</h2><button ref="previewClose" type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="preview = false"><Icon name="x" :size="18"/></button></header>
-        <div class="st-paper" style="box-shadow:none;margin:18px">
-          <div class="st-ph"><div><b class="st-pn">{{ p.name_ar || 'اسم المطبعة' }}</b><span v-if="p.name_fr" dir="ltr">{{ p.name_fr }}</span><span v-if="p.address || p.city">{{ [p.address, p.city].filter(Boolean).join('، ') }}</span>
-              <span v-if="p.phone" dir="ltr">{{ p.phone }}<template v-if="p.phone2"> · {{ p.phone2 }}</template></span>
-              <span dir="ltr" class="st-legal">{{ [p.rc && 'RC ' + p.rc, p.nif && 'NIF ' + p.nif, p.nis && 'NIS ' + p.nis, p.ai && 'AI ' + p.ai].filter(Boolean).join(' · ') || 'RC · NIF · NIS · AI' }}</span></div>
-            <img v-if="p.logo" :src="p.logo" alt="" class="st-plogo"></div>
-          <div class="row" style="justify-content:space-between"><b>فاتورة</b><span dir="ltr" class="muted">ACC-SINV-2026-00007</span></div>
-          <div class="st-pbox"><b>مخبزة السعادة</b><span dir="ltr" class="muted">RC 19/00-1234567 B 22 · NIF 001919012345678</span></div>
-          <div class="st-plines"><div class="bd-line"><span>لافتة 3×1 م</span><b>6,000.00</b></div><div class="bd-line"><span>أكياس 2000</span><b>12,000.00</b></div></div>
-          <div class="bd-line"><span>{{ docs.tva ? 'المجموع خارج الرسم' : 'المجموع' }}</span><b>{{ fig(sample.net) }}</b></div>
-          <div v-if="docs.tva" class="bd-line"><span>TVA {{ docs.tva_rate }}%</span><b>{{ fig(sample.tax) }}</b></div>
-          <div class="st-ptotal"><b>المجموع</b><b>{{ fig(sample.total) }} دج</b></div>
-          <span class="st-pfoot">{{ docs.footer }}<template v-if="p.rib"> · RIB {{ p.rib }}</template></span>
-        </div>
+        <div class="inv-tools"><span>نموذج تجريبي</span><button class="cl-btn" type="button" @click="invoiceFr=!invoiceFr">{{invoiceFr?'العربية':'Français'}}</button></div>
+        <article class="inv-sheet" :dir="invoiceFr?'ltr':'rtl'" :lang="invoiceFr?'fr':'ar'">
+          <div class="inv-head"><div><h2>{{invoiceFr?'Facture':'فاتورة'}}</h2><bdi>ACC-SINV-2026-00007</bdi></div>
+            <img v-if="p.logo" :src="p.logo" :alt="p.name_ar"><b v-else>{{invoiceFr?p.name_fr||p.name_ar:p.name_ar||p.name_fr}}</b></div>
+          <div>{{[p.address,p.city,p.phone,p.phone2].filter(Boolean).join(' · ')}}</div>
+          <div dir="ltr">{{[p.rc && 'RC '+p.rc,p.nif && 'NIF '+p.nif,p.nis && 'NIS '+p.nis,p.ai && 'AI '+p.ai].filter(Boolean).join(' · ')}}</div>
+          <p>{{invoiceFr?'Client':'العميل'}}　<b>{{invoiceFr?'Boulangerie El Saada':'مخبزة السعادة'}}</b></p>
+          <table><thead><tr><th v-for="h in invoiceFr?['Article','Quantité','Prix unitaire','Total (DA)']:['البند','الكمية','سعر الوحدة','المجموع (دج)']">{{h}}</th></tr></thead>
+          <tbody><tr><td>{{invoiceFr?'Bâche 3 × 1 m':'لافتة ٣ × ١ م'}}</td><td>1</td><td>{{fig(6000)}}</td><td>{{fig(6000)}}</td></tr>
+          <tr><td>{{invoiceFr?'Sacs':'أكياس'}}</td><td>2000</td><td>{{fig(6)}}</td><td>{{fig(12000)}}</td></tr>
+          <template v-if="docs.tva"><tr><td colspan="3">{{invoiceFr?'Total HT':'المجموع خارج الرسم'}}</td><td>{{fig(sample.net)}}</td></tr>
+          <tr><td colspan="3">TVA {{docs.tva_rate}}%</td><td>{{fig(sample.tax)}}</td></tr></template>
+          <tr><td colspan="3">{{invoiceFr?'Total facture':'إجمالي الفاتورة'}}</td><td>{{fig(sample.total)}} {{invoiceFr?'DA':'دج'}}</td></tr></tbody></table>
+          <footer>{{invoiceFr && docs.footer?.includes('لثقتكم')?'Merci de votre confiance':docs.footer}} <bdi v-if="p.rib">RIB {{p.rib}}</bdi></footer>
+        </article>
       </div>
     </div>
     </Teleport>
