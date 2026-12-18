@@ -337,7 +337,7 @@ def partial_info(name):
 
 
 @frappe.whitelist(methods=["POST"])
-def partial_deliver(name, qtys):
+def partial_deliver(name, qtys, expected=None):
 	"""Deliver some lines now: a delivery note for them and an invoice for exactly what it delivered (the order's
 	advances deducted up to that invoice). The card stays on the board until the rest is delivered."""
 	api.lock_order(name)
@@ -348,6 +348,7 @@ def partial_deliver(name, qtys):
 		frappe.throw(_("حدد سعر الطلب قبل تسليمه"))
 	info = {l["row"]: l for l in partial_info(name)["lines"]}
 	qtys = api._document_quantities(qtys)
+	api._check_remaining(info, qtys, expected)
 	if not qtys:
 		frappe.throw(_("اختر كمية بند واحد على الأقل"))
 	for row, q in qtys.items():
@@ -898,6 +899,22 @@ def move_card(name, column):
 	return column
 
 
+def _edit_revision(so, lines=False):
+	import hashlib
+
+	if lines:
+		values = [(i.name, i.modified, i.qty, i.rate, i.description) for i in so.items]
+	else:
+		values = [so.get(k) for k in ("atelier_subject", "atelier_description", "atelier_status", "atelier_labels",
+			"atelier_members", "atelier_checklist", "delivery_date", "atelier_due_time", "customer")]
+	return hashlib.sha256(json.dumps(values, default=str).encode()).hexdigest()
+
+
+def _check_edit(so, revision, lines=False):
+	if revision is not None and revision != _edit_revision(so, lines):
+		frappe.throw(_("تغيّر الطلب عند مستخدم آخر. لم يُحفظ تعديلك. انسخ التعديل ثم أعد فتح الطلب."))
+
+
 @frappe.whitelist()
 def card(name):
 	so = frappe.get_doc("Sales Order", name)
@@ -923,6 +940,7 @@ def card(name):
 		row.grand_total = row.paid = None
 		client["owes"] = 0
 	return {
+		"meta_revision": _edit_revision(so), "lines_revision": _edit_revision(so, True) if not worker else None,
 		"name": name, "title": so.atelier_subject or name, "created": so.transaction_date, "customer": so.customer, "customer_name": so.customer_name,
 		"column": _column_for(so, cfg), "labels": labels,
 		"members": members,
@@ -943,10 +961,13 @@ def card(name):
 
 
 @frappe.whitelist(methods=["POST"])
-def update_card(name, changes):
+def update_card(name, changes, revision=None):
 	"""Edit card fields; each change is written to the card's activity."""
+	if revision is not None:
+		api.lock_order(name)
 	so = frappe.get_doc("Sales Order", name)
 	so.check_permission("write")
+	_check_edit(so, revision)
 	ch = frappe.parse_json(changes) or {}
 	cfg = get_config()
 	if "title" in ch:
@@ -1160,10 +1181,11 @@ def _card_lines(so):
 
 
 @frappe.whitelist(methods=["POST"])
-def update_lines(name, lines):
+def update_lines(name, lines, revision=None):
 	"""Edit the order's lines from the card, measured by their unit like a new order."""
 	api.lock_order(name)
 	so = _so_write(name)
+	_check_edit(so, revision, True)
 	if is_worker():
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	from atelier.studio_production import subcontract_bills

@@ -185,6 +185,43 @@ class TestFinancePaths(unittest.TestCase):
 		self.assertEqual(flt(inv2.grand_total), 600)
 		self.assertAlmostEqual(flt(inv2.outstanding_amount), 500, places=2)  # the remaining 100 of the advance
 
+	def test_stale_forms_cannot_apply_a_second_partial_operation(self):
+		order = _order(1000, qty=10)
+		row = simple.partial_info(order)["lines"][0]["row"]
+		simple.partial_deliver(order, {row: 6}, expected={row: 10})
+		with self.assertRaises(frappe.ValidationError):
+			simple.partial_deliver(order, {row: 2}, expected={row: 10})
+		api.record_payment(_customer(), 100, "Cash", order, expected_balance=1000)
+		with self.assertRaises(frappe.ValidationError):
+			api.record_payment(_customer(), 100, "Cash", order, expected_balance=1000)
+		line = returns.return_info(order)["lines"][0]["row"]
+		returns.create_return(order, {line: 1}, expected={line: 6})
+		with self.assertRaises(frappe.ValidationError):
+			returns.create_return(order, {line: 1}, expected={line: 6})
+		self.assertEqual(returns.return_info(order)["lines"][0]["left"], 5)
+
+	def test_customer_receipt_retry_and_stale_window(self):
+		customer = _customer()
+		token = api.customer(customer)["receipt_revision"]
+		args = dict(customer=customer, amount=250, mode_of_payment="Cash", receipt_revision=token,
+			request_id=frappe.generate_hash(length=24))
+		first = api.record_payment(**args)
+		self.assertEqual(api.record_payment(**args), first)
+		args["request_id"] = frappe.generate_hash(length=24)
+		with self.assertRaises(frappe.ValidationError):
+			api.record_payment(**args)
+		args["receipt_revision"] = api.customer(customer)["receipt_revision"]
+		self.assertNotEqual(api.record_payment(**args), first)
+
+	def test_card_revision_protects_edits(self):
+		order = _order(1000)
+		before = simple.card(order)
+		first = simple.update_card(order, {"title": "QA one"}, revision=before["meta_revision"])
+		with self.assertRaises(frappe.ValidationError):
+			simple.update_card(order, {"title": "QA two"}, revision=before["meta_revision"])
+		self.assertEqual(simple.card(order)["title"], "QA one")
+		self.assertEqual(first["lines_revision"], before["lines_revision"])
+
 	def test_opening_rejects_invalid_amounts_before_posting(self):
 		from atelier import opening
 

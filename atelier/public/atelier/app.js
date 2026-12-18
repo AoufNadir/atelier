@@ -646,7 +646,11 @@ const PaymentSheet = {
           ref: data.reference_no || "", refDate: data.reference_date || "" });
       } catch (e) { loadError.value = e.message; } finally { loading.value = false; }
     };
+    const readingBalance = ref(false);
+    let receiptRevision;
     watch(() => f.customer?.name, async (name, old, onCleanup) => {
+      receiptRevision = undefined;
+      readingBalance.value = !!name;
       orders.value = [];
       customerBalance.value = null;
       if (old && name !== old) f.order = "";
@@ -658,9 +662,14 @@ const PaymentSheet = {
         const balance = details.balance ?? null;
         if (name === original.value?.customer.name && (current || originalBalance === null)) originalBalance = balance;
         if (!current || f.customer?.name !== name) return;
+        receiptRevision = details.receipt_revision;
         customerBalance.value = balance;
         orders.value = details.orders.filter((o) => o.docstatus === 1 && (o.per_billed < 100 || o.paid < o.grand_total - 0.005));
-      } catch { /* optional context */ }
+      } catch {
+        if (current && !editing) error.value = "تعذّرت قراءة الرصيد. أعد اختيار العميل.";
+      } finally {
+        if (current) readingBalance.value = false;
+      }
     }, { immediate: true });
     const errs = computed(() => ({ customer: !f.customer ? t("err_pick_customer") : null, amount: !(moneyValue(f.amount) >= 0.005) ? t("err_amount") : null,
       mode: validMode(f.mode) ? null : "اختر طريقة الدفع",
@@ -697,6 +706,10 @@ const PaymentSheet = {
       return ask("تأكيد تعديل الدفعة\nسيُعكس القيد السابق وتُسجّل الدفعة المصحّحة في تاريخه.", { ok: "تأكيد التعديل",
         comparison: { reference: old.name, subject: sameCustomer.value ? old.customer.customer_name : "", rows } });
     }
+    const orderBalance = name => {
+      const order = orders.value.find(o => o.name === name);
+      return order ? cents(order.grand_total - order.paid) : undefined;
+    };
     const paymentAttempt = receiptAttempt();
     async function save() {
       attempted.value = true; error.value = null;
@@ -706,8 +719,11 @@ const PaymentSheet = {
       const submitted = { customer: f.customer.customer_name, amount: args.amount, mode: modeLabel(args.mode_of_payment) };
       saving.value = true;
       try {
+        if (!editing && (args.sales_order ? orderBalance(args.sales_order) == null : !receiptRevision)) {
+          error.value = "لم تكتمل قراءة الرصيد. راجع العميل والطلب قبل التحصيل."; return;
+        }
         if (editing && !(await confirmCorrection(args))) return;
-        const name = await call(editing ? "correct_customer_payment" : "record_payment", editing ? { ...args, name: original.value.name } : paymentAttempt(args), true);
+        const name = await call(editing ? "correct_customer_payment" : "record_payment", editing ? { ...args, name: original.value.name } : paymentAttempt({ ...args, receipt_revision: receiptRevision, expected_balance: orderBalance(args.sales_order) }), true);
         if (name) receipt.value = { name, ...submitted };
         state.rev++;
       } catch (e) { error.value = e.message; }
@@ -720,7 +736,7 @@ const PaymentSheet = {
     const showOriginalOrder = computed(() => sameCustomer.value && original.value.order && !orders.value.some((order) => order.name === original.value.order));
     const balanceLabel = (value) => value < -0.005 ? `${money(-value)} رصيد دائن` : money(value);
     return { editing, original, loading, loadError, loadOriginal, amountInput, owesNow, after, sameCustomer, showOriginalOrder, balanceLabel,
-      f, orders, saving, error, attempted, errs, save, close, receipt, t, money, state };
+      f, orders, readingBalance, saving, error, attempted, errs, save, close, receipt, t, money, state };
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="pay-h" @keydown.esc.stop="close">
@@ -793,7 +809,7 @@ const PaymentSheet = {
           </dl>
         </div>
         </div></div>
-        <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="saving">{{ saving ? t('of_saving') : editing ? 'حفظ التعديل' : t('p_save') }}</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+        <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="saving || readingBalance">{{ readingBalance ? 'قراءة الرصيد…' : saving ? t('of_saving') : editing ? 'حفظ التعديل' : t('p_save') }}</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
       </template>
     </form>
   </div>`,
@@ -2391,7 +2407,7 @@ const BoardPanel = {
         f.lines = (d.lines.length ? d.lines : [{}]).map((l) => { const unit = l.unit || (state.boot.units || [])[0]?.name || "قطعة", count = l.stock_role || unitOfName(unit).calc === "count";
           return { service:l.service, outside:l.outside,row: l.row, stock_role:l.stock_role, text: l.text || "", item_code: l.item_code && l.item_code !== "SRV-GENERAL" ? l.item_code : null, unit, width: l.width || "", height: l.height || "", length: l.length || "",
             qty: count ? (l.qty || 1) : (l.pieces || 1), rate: l.rate === null || l.rate === undefined ? "" : l.rate, category: l.category || "", auto: false, focus: false, material: l.material || "", per: l.per || 1, matOpen: !!l.material, approvedPieces:l.qty, montage: l.montage }; });
-        await nextTick(); lastLines = linesPayload(); ready.value = true;
+        await nextTick(); lastLines = linesPayload(); lastMeta = metaPayload(); metaRevision = d.meta_revision; linesRevision = d.lines_revision; ready.value = true;
       } catch (e) { error.value = e.message; }
     });
     onMounted(() => {
@@ -2445,18 +2461,39 @@ const BoardPanel = {
     const invalidLineRate = computed(() => filled.value.some((l) => !(moneyValue(l.rate) >= 0)));
     const linesPayload = () => JSON.stringify(filled.value.map(lineData));
     let lastLines = "";
-    const run = async (fn) => { sv.value = "saving"; try { await fn(); sv.value = "saved"; svMsg.value = ""; state.rev++; } catch (e) { sv.value = "error"; svMsg.value = e.message; } };
-    const saveMeta = () => run(() => call("update_card", { name: props.edit, changes: JSON.stringify({ title: f.subject.trim() || props.edit, status: f.status, labels: f.labels, members: members.value, description: f.description, checklist: f.checklist, due_time: f.due ? f.due_time || "" : "", due: f.due || null }) }, true));
-    const saveLinesNow = () => {
+    const saveErrors = new Map();
+    const run = async (section, fn) => {
+      sv.value = "saving";
+      try { await fn(); saveErrors.delete(section); state.rev++; }
+      catch (e) { saveErrors.set(section, e.message); }
+      sv.value = saveErrors.size ? "error" : "saved";
+      svMsg.value = [...saveErrors.values()][0] || "";
+    };
+    const metaPayload = () => JSON.stringify({ title: f.subject.trim() || props.edit, status: f.status, labels: f.labels, members: members.value, description: f.description, checklist: f.checklist, due_time: f.due ? f.due_time || "" : "", due: f.due || null });
+    // Keep versions paired with the editable fields even when activity refreshes ed.
+    let lastMeta = "", metaRevision, linesRevision, writes = Promise.resolve();
+    const enqueue = fn => (writes = writes.then(fn));
+    const saveMeta = () => enqueue(async () => {
+      const changes = metaPayload();
+      if (changes === lastMeta) return;
+      await run("meta", async () => {
+        const result = await call("update_card", { name: props.edit, changes, revision: metaRevision }, true);
+        metaRevision = result.meta_revision;
+        lastMeta = changes;
+      });
+    });
+    const saveLinesNow = () => enqueue(saveLines);
+    const saveLines = () => {
       if (ro.value || !ready.value) return;
       if (montageProblem()) { sv.value = "pending"; svMsg.value = "حدّث مونتاج البند أو أزله قبل الحفظ."; return; }
       const bad = !filled.value.length ? "أبقِ بندًا واحدًا على الأقل" : invalidLineRate.value ? "السعر غير صحيح" : filled.value.some((l) => !(+l.qty > 0)) ? "الكمية غير صحيحة"
         : (() => { const x = filled.value.find((l) => (calcOf(l) === "area" && !(+l.width > 0 && +l.height > 0)) || (calcOf(l) === "length" && !(+l.length > 0))); return x ? `أكمل مقاس البند «${x.text.trim()}»` : ""; })() || "";
       if (bad) { sv.value = "pending"; svMsg.value = bad; return; }
       const p = linesPayload(); if (p === lastLines) return;
-      return run(async () => {
+      return run("lines", async () => {
         const submitted = [...filled.value];
-        const updated = await call("update_lines", { name: props.edit, lines: p }, true);
+        const updated = await call("update_lines", { name: props.edit, lines: p, revision: linesRevision }, true);
+        linesRevision = updated.lines_revision;
         const unchanged = linesPayload() === p;
         updated.lines?.forEach((row, i) => { if (submitted[i]) submitted[i].row = row.row; });
         lastLines = unchanged ? linesPayload() : p; lineVersion.value++;
@@ -2529,7 +2566,7 @@ const BoardPanel = {
       const col = boardCols.value.find((x) => x.id === c), e = ed.value || {};
       if (col && (col.supplier || col.materials || col.deliver)) toast(col.deliver ? "بعد إغلاق نافذة الطلب يُسأل عن التحصيل" : col.supplier ? "بعد إغلاق نافذة الطلب يُسأل عن تكلفة المورد" : "بعد إغلاق نافذة الطلب يُسأل عن المواد المستهلكة");
       afterColumnEnter({ name: props.edit, title: f.subject || e.title, customer: e.customer, customer_name: e.customer_name, grand_total: e.grand_total, paid: e.paid, price_pending: e.price_pending }, col, state.boot.role === "manager" || state.boot.can.cost, boardCols.value); });
-    const flush = async () => { clearTimeout(timers.meta); clearTimeout(timers.lines); if (!ready.value) return; await saveMeta(); await saveLinesNow(); };
+    const flush = async () => { clearTimeout(timers.meta); clearTimeout(timers.lines); if (!ready.value) return; await saveMeta(); if (!saveErrors.has("meta")) await saveLinesNow(); };
     // the job-ticket head: number, meta line and the stage stamps (the board's own columns, from the settings)
     const ticketNo = (n) => { const m = String(n || "").match(/(\d+)$/); return m ? m[1] : n; };
     const copyTicket = async () => {
@@ -2555,17 +2592,21 @@ const BoardPanel = {
       ...d, kind: d.doctype === "Sales Invoice" ? "sales_invoice" : d.doctype === "Delivery Note" ? "delivery_note" : "payment",
       title: d.doctype === "Sales Invoice" ? "فاتورة" : d.doctype === "Delivery Note" ? "بون تسليم" : "دفعة",
     })));
-    const closeEdit = async () => { if (ready.value && sv.value !== "error") await flush(); emit("close"); };
+    const requireSaved = async () => {
+      await flush();
+      if (["error", "pending"].includes(sv.value)) throw new Error(svMsg.value);
+    };
+    const closeEdit = async () => { if (ready.value) await flush(); if (["error","pending"].includes(sv.value) && !(await ask("لم تُحفظ كل التغييرات. إغلاق الطلب وتجاهل التعديلات غير المحفوظة؟"))) return; emit("close"); };
     // header actions of an opened card
     const hdPop = ref(null);
     const quoteDoc = async (kind) => {
       hdPop.value = null; const win = window.open("about:blank", "_blank");
-      try { await flush(); const n = await call("card_quote", { order: props.edit, kind }, true); if (win) win.location = pdfUrl("Quotation", n, "الورشة — عربي"); }
+      try { await requireSaved(); const n = await call("card_quote", { order: props.edit, kind }, true); if (win) win.location = pdfUrl("Quotation", n, "الورشة — عربي"); }
       catch (e) { if (win) win.close(); sv.value = "error"; svMsg.value = e.message; }
     };
-    const copyIt = async () => { hdPop.value = null; try { await flush(); const n = await cardActions.copy(props.edit); state.rev++; state.sheet = { type: "order", edit: n }; } catch (e) { toast(e.message, "error"); } };
+    const copyIt = async () => { hdPop.value = null; try { await requireSaved(); const n = await cardActions.copy(props.edit); state.rev++; state.sheet = { type: "order", edit: n }; } catch (e) { toast(e.message, "error"); } };
     const archiveIt = async () => { hdPop.value = null; if (!(await ask("أرشفة هذه البطاقة؟ تجدها لاحقًا في «الأرشيف»."))) return; try { await cardActions.archive(props.edit); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
-    const templateIt = async () => { hdPop.value = null; const t = await ask("حفظ قالب البطاقة", { input: "اسم القالب", value: f.subject || "", ok: "حفظ القالب" }); if (!t || !t.trim()) return; try { await flush(); await call("save_card_template", { name: props.edit, title: t.trim() }, true); toast(`حُفظ القالب «${t.trim()}»`); } catch (e) { toast(e.message, "error"); } };
+    const templateIt = async () => { hdPop.value = null; const t = await ask("حفظ قالب البطاقة", { input: "اسم القالب", value: f.subject || "", ok: "حفظ القالب" }); if (!t || !t.trim()) return; try { await requireSaved(); await call("save_card_template", { name: props.edit, title: t.trim() }, true); toast(`حُفظ القالب «${t.trim()}»`); } catch (e) { toast(e.message, "error"); } };
     const deleteIt = async () => { hdPop.value = null; if (!(await ask("حذف البطاقة نهائيًا؟\nتُحذف البطاقة ومهامها وتكلفتها. لا يمكن التراجع."))) return; try { await call("delete_card", { name: props.edit }, true); toast("حُذفت البطاقة"); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
     const closeHd = () => (hdPop.value = null);
     onMounted(() => document.addEventListener("click", closeHd)); onBeforeUnmount(() => { document.removeEventListener("click", closeHd); Object.values(timers).forEach(clearTimeout); });
@@ -2581,8 +2622,8 @@ const BoardPanel = {
       try {
         const changes = { title: f.subject.trim() || d.name, status: f.status, labels: f.labels, members: members.value };
         changes.due = f.due || null;
-        await call("update_card", { name: d.name, changes: JSON.stringify(changes) }, true);
-        if (!locked.value) await call("update_lines", { name: d.name, lines: linesPayload() }, true);
+        d.meta_revision = (await call("update_card", { name: d.name, changes: JSON.stringify(changes), revision: d.meta_revision }, true)).meta_revision;
+        if (!locked.value) d.lines_revision = (await call("update_lines", { name: d.name, lines: linesPayload(), revision: d.lines_revision }, true)).lines_revision;
         if (f.column && f.column !== d.column) await call("move_card", { name: d.name, column: f.column }, true);
         toast("حُفظت التعديلات"); emit("saved", d.name);
       } catch (e) { error.value = e.message; } finally { saving.value = false; }
@@ -9031,7 +9072,7 @@ const CollectSheet = {
       const paid = got.value, balance = remaining.value;
       busy.value = true;
       try {
-        await call("record_payment", paymentAttempt({ customer: o.customer, amount: paid, mode_of_payment: mode.value, sales_order: o.order,
+        await call("record_payment", paymentAttempt({ customer: o.customer, amount: paid, mode_of_payment: mode.value, sales_order: o.order, expected_balance: left,
           ...(mode.value === "Cheque" ? { reference_no: cheque.number.trim(), reference_date: cheque.date } : {}) }), true);
         toast(balance > 0 ? `سُجّل التحصيل — يبقى على العميل ${money(balance)}` : "سُجّل التحصيل — خالص");
         state.rev++;
@@ -9132,7 +9173,7 @@ const PartialSheet = {
     const close = () => (state.sheet = null);
     const save = async () => { if (busy.value || !d.value || bad.value || !(amount.value > 0)) return; busy.value = true; err.value = null;
       try { const qtys = Object.fromEntries(d.value.lines.filter((l) => q(l) > 0).map((l) => [l.row, q(l)]));
-        const r = await call("partial_deliver", { name: props.opts.order, qtys: JSON.stringify(qtys) }, true);
+        const r = await call("partial_deliver", { name: props.opts.order, expected: Object.fromEntries(d.value.lines.map(l => [l.row, l.left])), qtys: JSON.stringify(qtys) }, true);
         toast(`سُلّم الجزء — فاتورة ${r.invoice}` + (r.outstanding > 0.005 ? ` · الباقي عليه ${money(r.outstanding)}` : " · مدفوعة") + (r.complete ? " · اكتمل الطلب" : ""));
         state.rev++; close(); }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
@@ -9203,7 +9244,7 @@ const ReturnSheet = {
     const confirmReady = computed(() => d.value && amount.value > 0 && !bad.value && (after.value >= -0.005 || keep.value === true || (keep.value === false && validMode(mode.value))));
     const save = async () => { if (busy.value || !confirmReady.value) return; busy.value = true; err.value = null;
       try { const qtys = Object.fromEntries(d.value.lines.filter((l) => lineQuantity(l.back) > 0).map((l) => [l.row, lineQuantity(l.back)]));
-        const r = await call("create_return", { name: props.opts.order, qtys: JSON.stringify(qtys), refund_mode: after.value < -0.005 && keep.value === false ? mode.value : null, reason: reason.value }, true);
+        const r = await call("create_return", { name: props.opts.order, expected: Object.fromEntries(d.value.lines.map(l => [l.row, l.left])), qtys: JSON.stringify(qtys), refund_mode: after.value < -0.005 && keep.value === false ? mode.value : null, reason: reason.value }, true);
         toast(`سُجّل الإرجاع ${money(r.amount)}` + (r.refund ? " ورُدّ المبلغ" : r.credit > 0 ? ` — له ${money(r.credit)} رصيدًا` : "")); state.rev++; close(); }
       catch (e) { err.value = e.message; } finally { busy.value = false; } };
     return { d, err, bad, busy, keep, mode, reason, amount, after, confirmReady, frac, close, save, money, num, state, lineQuantity };

@@ -625,6 +625,13 @@ def _save_customer(data, *, historical_import=False):
 	return doc.name
 
 
+def _receipt_revision(customer):
+	latest = frappe.db.sql("""select name, modified from `tabPayment Entry`
+		where party_type='Customer' and party=%s and company=%s and docstatus=1
+		order by creation desc, name desc limit 1""", (customer, _company()))
+	return hashlib.sha256(str(latest).encode()).hexdigest()
+
+
 @frappe.whitelist()
 def customer(name):
 	_no_worker()
@@ -632,6 +639,7 @@ def customer(name):
 	doc.check_permission("read")
 	company = _company()
 	res = {
+		"receipt_revision": _receipt_revision(name),
 		"name": doc.name, "customer_name": doc.customer_name, "mobile_no": doc.mobile_no, "email_id": doc.email_id,
 		"customer_type": doc.customer_type, "tax_id": doc.tax_id, "notes": doc.customer_details,
 		"relation": _relation(doc.customer_group), "contact_person": _contact_person(doc),
@@ -980,7 +988,7 @@ def _receive(customer, amount, mode, sales_order=None, order_name=None, *, posti
 
 
 @frappe.whitelist(methods=["POST"])
-def record_payment(customer, amount, mode_of_payment, sales_order=None, reference_no=None, reference_date=None, request_id=None):
+def record_payment(customer, amount, mode_of_payment, sales_order=None, reference_no=None, reference_date=None, request_id=None, expected_balance=None, receipt_revision=None):
 	"""Record a receipt; retries of the same attempt return its existing voucher."""
 	from atelier.simple import app_role
 
@@ -1016,8 +1024,17 @@ def record_payment(customer, amount, mode_of_payment, sales_order=None, referenc
 				frappe.throw(_("استُخدمت محاولة التحصيل سابقًا. راجع الوصل أو افتح تحصيلًا جديدًا."))
 			return existing.name
 
+	if not sales_order and receipt_revision is not None:
+		if not frappe.flags.in_test:
+			scope = hashlib.sha256(f"{frappe.local.site}:{_company()}:{customer}".encode()).hexdigest()
+			if not frappe.db.sql("select get_lock(%s, 20)", f"atelier-party-{scope[:40]}")[0][0]:
+				frappe.throw(_("هناك تحصيل آخر لهذا العميل. أعد المحاولة بعد لحظة."))
+			frappe.db.commit()
+		if receipt_revision != _receipt_revision(customer):
+			frappe.throw(_("تغيّرت دفعات العميل. لم تُسجّل الدفعة. راجع آخر وصل ثم أعد فتح النافذة."))
+
 	def receive():
-		name = _with_ref(_record_payment(customer, amount, mode_of_payment, sales_order), reference_no, reference_date)
+		name = _with_ref(_record_payment(customer, amount, mode_of_payment, sales_order, expected_balance=expected_balance), reference_no, reference_date)
 		if key:
 			frappe.db.set_value("Payment Entry", name, {"atelier_receipt_key": key, "atelier_receipt_input": fingerprint},
 				update_modified=False)
@@ -1075,6 +1092,14 @@ def _document_quantities(qtys):
 	return selected
 
 
+def _check_remaining(info, qtys, expected):
+	if expected is None:
+		return
+	rows = frappe.parse_json(expected)
+	if not isinstance(rows, dict) or any(k not in info or k not in rows or abs(_amount(rows[k]) - info[k]["left"]) > 0.000001 for k in qtys):
+		frappe.throw(_("تغيّرت الكمية المتبقية. لم تُسجّل العملية. أعد فتح النافذة وراجع الكميات."))
+
+
 def lock_order(name):
 	"""Two people (or a double click) acting on the same order at once: the second waits for the first, then sees
 	what it did. A row lock for the rest of the request."""
@@ -1090,7 +1115,7 @@ def lock_order(name):
 	frappe.db.commit()
 
 
-def _record_payment(customer, amount, mode_of_payment, sales_order=None, *, order_locked=False, posting_date=None, account=None):
+def _record_payment(customer, amount, mode_of_payment, sales_order=None, *, order_locked=False, posting_date=None, account=None, expected_balance=None):
 	if flt(amount) <= 0:
 		frappe.throw(_("المبلغ يجب أن يكون أكبر من صفر"))
 	if not order_locked:
@@ -1101,6 +1126,8 @@ def _record_payment(customer, amount, mode_of_payment, sales_order=None, *, orde
 	if so and so.docstatus == 1:
 		row = _order_rows({"name": so.name}, limit=1)
 		left = flt(so.grand_total) - flt(row[0].paid if row else 0)
+		if expected_balance is not None and abs(left - _amount(expected_balance)) > 0.005:
+			frappe.throw(_("تغيّر رصيد الطلب. لم تُسجّل الدفعة. أعد فتح التحصيل وراجع المبلغ المتبقي."))
 		if flt(amount) > left + 0.005:
 			frappe.throw(_("المبلغ أكبر من الباقي على هذا الطلب ({0}). إن كان العميل يدفع مسبقًا لطلب آخر، سجّلها من ملفه دون ربطها بطلب.").format(
 				frappe.format_value(max(0, left), {"fieldtype": "Currency"})))

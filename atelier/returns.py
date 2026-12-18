@@ -7,6 +7,8 @@ document that reverses it, so the books stay readable.
   with us, it stays as credit or is paid back. Materials used are not put back in stock (spoiled printing).
 """
 
+from datetime import timedelta
+
 import frappe
 from frappe import _
 from frappe.utils import flt, getdate, nowdate
@@ -190,7 +192,7 @@ def _invoice_of(so_name):
 
 
 @frappe.whitelist(methods=["POST"])
-def create_return(name, qtys, refund_mode=None, reason=""):
+def create_return(name, qtys, refund_mode=None, reason="", expected=None):
 	"""Credit notes for qtys = {invoice row: qty}: one per invoice the rows belong to. Each is set against its
 	invoice; with refund_mode, what the customer then has with us is paid back, otherwise it stays his credit."""
 	_manager()
@@ -204,6 +206,7 @@ def create_return(name, qtys, refund_mode=None, reason=""):
 	if not qtys:
 		frappe.throw(_("اختر كمية بند واحد على الأقل"))
 	info = {l["row"]: l for l in return_info(name)["lines"]}
+	api._check_remaining(info, qtys, expected)
 	for row, q in qtys.items():
 		if row not in info or q > info[row]["left"] + 1e-9:
 			frappe.throw(_("كمية الإرجاع أكبر من الباقي في الفاتورة"))
@@ -215,6 +218,16 @@ def create_return(name, qtys, refund_mode=None, reason=""):
 	made, total = [], 0
 	for inv, rows in by_invoice.items():
 		cn = make_sales_return(inv)
+		# Invoice times may round up to the next second in MariaDB. Use the
+		# persisted invoice as the lower bound even when the mapper left the date blank.
+		day, clock = frappe.db.get_value("Sales Invoice", inv, ["posting_date", "posting_time"])
+		issued = frappe.utils.get_datetime(f"{day} {clock or '00:00:00'}")
+		if issued.microsecond:
+			issued = issued.replace(microsecond=0) + timedelta(seconds=1)
+		stamp = max(frappe.utils.now_datetime().replace(microsecond=0), issued)
+		cn.set_posting_time = 1
+		cn.posting_date = stamp.date()
+		cn.posting_time = stamp.strftime("%H:%M:%S")
 		cn.items = [i for i in cn.items if i.sales_invoice_item in rows]
 		for i in cn.items:
 			i.qty = -rows[i.sales_invoice_item]

@@ -1736,6 +1736,7 @@ button.rp-rank { display: flex; align-items: center; gap: 12px; padding: 10px 18
 .od-hd .od-more { height: 32px; font-size: 13px; }
 
 .od-sv { font-size: 12px; color: var(--ink-3); white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.od-hd .od-sv:is(.error, .pending) { white-space: normal; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; line-height: 1.5; }
 .od-sv.saved { color: var(--success); } .od-sv.pending { color: var(--warning); } .od-sv.error { color: var(--danger); }
 .od-pop-host { position: relative; } .od-pop { top: calc(100% + 6px); inset-inline-start: auto; left: 0; width: 240px; z-index: 30; }
 .od-hd .od-more { margin-inline-start: 0; }
