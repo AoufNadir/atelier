@@ -185,6 +185,44 @@ class TestFinancePaths(unittest.TestCase):
 		self.assertEqual(flt(inv2.grand_total), 600)
 		self.assertAlmostEqual(flt(inv2.outstanding_amount), 500, places=2)  # the remaining 100 of the advance
 
+	def test_opening_rejects_invalid_amounts_before_posting(self):
+		from atelier import opening
+
+		cust = _customer()
+		before = opening.opening_info("Customer", cust)
+		for amount in ("NaN", "Infinity", -1, 0, "0.001"):
+			with self.subTest(amount=amount), self.assertRaises(frappe.ValidationError):
+				opening.add_opening("Customer", cust, amount)
+		self.assertEqual(opening.opening_info("Customer", cust), before)
+
+	def test_purchase_delegation_does_not_grant_finance(self):
+		from atelier import opening
+
+		customer = _customer()
+		for role in ("sales", "designer", "printer"):
+			user = f"finqa-{role}@example.test"
+			for grant in (0, 1, 0):
+				with self.subTest(role=role, reviewer=grant):
+					simple.save_user(user, "Finance QA", role, purchase_reviewer=grant)
+					frappe.set_user(user)
+					try:
+						can = api.boot()["can"]
+						self.assertEqual(can["review_purchase_requests"], bool(grant))
+						self.assertEqual(can["payment"], role == "sales")
+						for action in (lambda: opening.add_opening("Customer", customer, 50),
+								lambda: api.record_expense("", 10, "Cash", "QA"),
+								lambda: simple.pay_supplier("QA", "Cash", 10), api.money, api.reports):
+							with self.assertRaises(frappe.PermissionError):
+								action()
+						if role != "sales":
+							with self.assertRaises(frappe.PermissionError):
+								api.record_payment(customer, 50, "Cash")
+						if not grant:
+							with self.assertRaises(frappe.PermissionError):
+								api.purchase_requests(view="review")
+					finally:
+						frappe.set_user("Administrator")
+
 	def test_opening_debt_is_balance_not_sales(self):
 		from erpnext.accounts.utils import get_balance_on
 

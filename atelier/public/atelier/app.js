@@ -9111,7 +9111,7 @@ const OpeningSheet = {
         <div v-if="undo" class="field"><label for="op-w">سبب التصحيح</label><input id="op-w" class="input" v-model="why">
           <div class="btn-row" style="margin-top:6px"><button type="button" class="cl-btn danger" :disabled="busy" @click="reverse">تسجيل القيد العكسي</button><button type="button" class="cl-btn" @click="undo = null">إلغاء</button></div></div></template>
     </div></div>
-    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !(moneyValue(amount) > 0)">تسجيل الدين السابق</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !(moneyValue(amount) >= 0.005)">تسجيل الدين السابق</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
 function lineQuantity(value) {

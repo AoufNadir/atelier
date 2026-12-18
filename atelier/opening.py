@@ -44,8 +44,8 @@ def opening_info(party_type, party):
 	rows = frappe.db.sql("""select je.name, je.posting_date, je.user_remark, je.reversal_of,
 		sum(jea.debit_in_account_currency - jea.credit_in_account_currency) amount
 		from `tabJournal Entry` je join `tabJournal Entry Account` jea on jea.parent=je.name
-		where je.docstatus=1 and je.is_opening='Yes' and jea.party_type=%s and jea.party=%s
-		group by je.name order by je.posting_date, je.creation""", (party_type, party), as_dict=True)
+		where je.docstatus=1 and je.company=%s and je.is_opening='Yes' and jea.party_type=%s and jea.party=%s
+		group by je.name order by je.posting_date, je.creation""", (api._company(), party_type, party), as_dict=True)
 	reversed_ = {r.reversal_of for r in rows if r.reversal_of}
 	sign = 1 if party_type == "Customer" else -1
 	for r in rows:
@@ -77,9 +77,9 @@ def add_opening(party_type, party, amount, date=None, remark=""):
 	"""Record what the party owed (customer) or was owed (supplier) before رقمي."""
 	_manager()
 	_check(party_type, party)
-	amount = flt(amount)
-	if amount <= 0:
-		frappe.throw(_("اكتب مبلغًا أكبر من صفر"))
+	amount = api._amount(amount)
+	if amount < 0.005:
+		frappe.throw(_("أقل مبلغ للدين السابق هو 0.01 دج"))
 	date = date or nowdate()
 	if getdate(date) > getdate(nowdate()):
 		frappe.throw(_("تاريخ الدين السابق لا يكون في المستقبل"))
@@ -94,11 +94,11 @@ def add_opening(party_type, party, amount, date=None, remark=""):
 def reverse_opening(journal, reason=""):
 	"""Correct a wrong opening debt with a journal that reverses it and points to it."""
 	_manager()
-	je = frappe.get_doc("Journal Entry", journal)
+	je = frappe.get_doc("Journal Entry", journal, for_update=True)
 	row = next((a for a in je.accounts if a.party_type in PARTIES and a.party), None)
-	if je.docstatus != 1 or je.is_opening != "Yes" or not row or je.get("reversal_of"):
+	if je.company != api._company() or je.docstatus != 1 or je.is_opening != "Yes" or not row or je.get("reversal_of"):
 		frappe.throw(_("هذا ليس دينًا سابقًا قابلًا للتصحيح"))
-	if frappe.db.exists("Journal Entry", {"reversal_of": je.name, "docstatus": 1}):
+	if frappe.db.get_value("Journal Entry", {"reversal_of": je.name, "docstatus": 1}, "name", for_update=True):
 		frappe.throw(_("صُحّح هذا الدين من قبل"))
 	amount = flt(row.debit_in_account_currency) or flt(row.credit_in_account_currency)
 	note = _("تصحيح دين سابق {0}").format(je.name) + (" — " + reason.strip()[:80] if (reason or "").strip() else "")
