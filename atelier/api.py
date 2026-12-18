@@ -1781,7 +1781,9 @@ def supplier_statement_pdf(name):
 		total = flt(total + flt(row.credit) - flt(row.debit), 2)
 		row.balance = total
 		row.kind = {"Purchase Invoice":"فاتورة شراء","Payment Entry":"دفعة","Journal Entry":"تسوية"}.get(row.voucher_type,row.voucher_type)
-	html = frappe.render_template("templates/print/supplier_account.html", dict(company=company, supplier=supplier.supplier_name,
+	from atelier.logo import brand
+	from atelier.simple import workshop_profile
+	html = frappe.render_template("templates/print/supplier_account.html", dict(brand=brand(workshop_profile()),company=company, supplier=supplier.supplier_name,
 		rows=rows,total=total,day=nowdate()))
 	frappe.local.response.filename = "Supplier-account.pdf"
 	frappe.local.response.filecontent = get_pdf(html, {"footer-right":"[page] / [topage]","margin-bottom":"16mm"})
@@ -2048,3 +2050,11 @@ def save_once(action, payload, token):
 	frappe.get_doc({"doctype": "Atelier Save Receipt", "fingerprint": signature,
 		"outcome": frappe.as_json(ack, indent=None)}).insert(ignore_permissions=True, set_name=key)
 	return result
+
+
+@frappe.whitelist()
+def logo_preview(url):
+	from atelier.simple import _manager_only
+	from atelier.logo import preview_url
+	_manager_only()
+	return preview_url(url)

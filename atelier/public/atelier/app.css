@@ -7934,3 +7934,11 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .c4-job .doc-pdf {margin-inline-start:auto;flex:none;white-space:nowrap}
 .customer-finance-list .doc-line>b {min-width:105px}
 .customer-finance-list .doc-pdf {min-width:100px;justify-content:center}
+.shop-logo {grid-column:1/-1; min-width:0}
+.shop-logo .ns-face {width:230px;height:120px;background:white;justify-items:center}
+.shop-logo .ns-face img {width:auto;height:auto}
+.shop-logo .shop-sliders {flex:1 1 235px;max-width:330px}
+.shop-logo .shop-sliders label {display:grid;grid-template-columns:48px 1fr 46px;align-items:center;font-size:13px}
+.shop-logo .shop-sliders input[type=range] {direction:ltr;min-width:0;width:100%;accent-color:var(--primary)}
+.shop-logo .shop-sliders bdi {text-align:center}
+.shop-logo button.cl-link {min-height:var(--ns-field-size);margin-inline:0 10px}

@@ -8,6 +8,7 @@ requires-python = ">=3.14"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
+    "fonttools>=4.50,<5",
     "pypdfium2>=5.14,<6",
     # "frappe~=16.0.0" # Installed and managed by bench.
 ]

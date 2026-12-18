@@ -8464,18 +8464,35 @@ const SettingsPage = {
     const busy = ref(null), err = ref(null);
     const run = async (key, fn, msg) => { busy.value = key; err.value = null; try { const r = await fn(); if (msg) toast(msg); return r; } catch (e) { err.value = e.message; } finally { busy.value = null; } };
     const saveProfile = () => run("profile", async () => { Object.assign(p, await call("save_profile", { profile: JSON.stringify(p) }, true)); state.boot.company_label = p.name_ar || state.boot.company_label; }, "حُفظت بيانات المطبعة");
-    const logoInput = ref(null);
-    const onLogo = (e) => run("logo", async () => {
-      const f = e.target.files?.[0]; if (!f) return;
-      const fd = new FormData(); fd.append("file", f, f.name); fd.append("is_private", "0"); fd.append("doctype", "Company"); fd.append("docname", state.boot.company);
-      e.target.value = "";
-      const endpoint = /\.(pdf|ai)$/i.test(f.name) ? "atelier.logo.upload" : "upload_file";
-      const res = await fetch("/api/method/" + endpoint, { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.csrf_token } });
-      if (!res.ok) throw new Error(serverMessage(await res.json().catch(() => ({}))));
-      const uploaded = (await res.json()).message;
-      p.logo = uploaded.file_url;
-      if (uploaded.vector === false) toast("حُفظت معاينة عالية الدقة لأن الشعار يحتوي على عناصر مركبة.");
-    }, "رُفع الشعار — اضغط «حفظ»");
+    const logoInput = ref(null), logoCamera = ref(null), logoZoom = ref(null);
+    const logoDraft = ref(null);
+    const logoSrc = computed(() => {
+      if (!p.logo) return "";
+      if (logoDraft.value?.url === p.logo) return logoDraft.value.preview;
+      return s.data?.profile?.logo === p.logo ? s.data.logo_preview || p.logo : p.logo;
+    });
+    const logoStyle = computed(() => ({
+      maxWidth: 128*(p.logo_size||100)/100+"px", maxHeight: 66*(p.logo_size||100)/100+"px",
+      transform: "translate("+(p.logo_x||0)+"px,"+(p.logo_y||0)+"px)"
+    }));
+    const resetLogo = () => Object.assign(p,{logo_size:100,logo_x:0,logo_y:0});
+    const onLogo = (f) => {
+      if (!f || busy.value) return;
+      return run("logo", async () => {
+        if (!/\.(pdf|ai|jpe?g|png|svg|webp)$/i.test(f.name)) throw Error("اختر صورة أو ملف PDF أو AI متوافقًا مع PDF.");
+        const fd = new FormData(); fd.append("file", f, f.name); fd.append("is_private", "0"); fd.append("doctype", "Company"); fd.append("docname", state.boot.company);
+        const endpoint = /\.(pdf|ai)$/i.test(f.name) ? "atelier.logo.upload" : "upload_file";
+        const res = await fetch("/api/method/" + endpoint, { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.csrf_token } });
+        if (!res.ok) throw new Error(serverMessage(await res.json().catch(() => ({}))));
+        const uploaded = (await res.json()).message;
+        const url = uploaded.file_url;
+        const preview = uploaded.preview || await call("logo_preview",{url});
+        logoDraft.value = {url,preview};
+        p.logo = url;
+        resetLogo();
+        if (uploaded.vector === false) toast("حُفظت معاينة عالية الدقة لأن الشعار يحتوي على عناصر مركبة.");
+      }, "رُفع الشعار — اضغط «حفظ»");
+    };
     const saveDocs = () => run("docs", async () => Object.assign(docs, await call("save_doc_settings", { docs: JSON.stringify(docs) }, true)), "حُفظت إعدادات الوثائق");
     const saveAlerts = () => run("alerts", async () => Object.assign(alerts, await call("save_alerts", { alerts: JSON.stringify(alerts) }, true)), "حُفظت التنبيهات");
     // accounts
@@ -8590,7 +8607,7 @@ const SettingsPage = {
       if (guardNavigation === guard) guardNavigation = null;
       window.removeEventListener("beforeunload", onUnload);
     });
-    return { changing,finishFund,keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, invoiceFr, preview, previewClose, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
+    return { changing,finishFund,keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, invoiceFr, preview, previewClose, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, logoCamera, logoZoom, logoSrc, logoStyle, resetLogo, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
       LIST_DEFS, addToTeam, renameFund, setMode, newFund, newMode, addFund, removeFund, addMode, removeMode, backup, size, sample, fig, ago, state, go };
   },
   template: `
@@ -8650,9 +8667,25 @@ const SettingsPage = {
         <div v-if="tab === 'profile'" class="st2-card">
           <div class="st2-grp"><div class="st2-lbl"><b>الشعار والاسم</b><span>PNG أو SVG بخلفية شفافة. الاسم بالفرنسية اختياري ويظهر تحت الاسم العربي.</span></div>
             <div class="st2-fields">
-              <div class="st2-logo-row"><div class="st2-logo"><img v-if="p.logo" :src="p.logo" alt="الشعار"><Icon v-else name="image" :size="26"/></div>
-                <div class="st2-col"><button type="button" class="cl-btn" :disabled="busy === 'logo'" @click="logoInput.click()"><Icon name="in" :size="15"/>{{ p.logo ? 'تغيير الشعار' : 'رفع الشعار' }}</button><span class="muted">صورة أو PDF أو AI متوافق مع PDF · صفحة واحدة</span></div>
-                <input ref="logoInput" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,.pdf,.ai" class="sr-only" @change="onLogo"></div>
+              <div class="ns-picture shop-logo" tabindex="0" @paste="onLogo($event.clipboardData.files[0])" @dragover.prevent @drop.prevent="onLogo($event.dataTransfer.files[0])">
+                <input hidden ref="logoInput" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,.pdf,.ai" @change="onLogo($event.target.files[0]);$event.target.value=''">
+                <input hidden ref="logoCamera" type="file" accept="image/*" capture="environment" @change="onLogo($event.target.files[0]);$event.target.value=''">
+                <button class="ns-face" type="button" :disabled="!!busy" aria-label="اختيار شعار المطبعة" @click="logoInput.click()"><img v-if="logoSrc" :src="logoSrc" :style="logoStyle" alt="الشعار"><span v-else>＋</span></button>
+                <div><b>شعار المطبعة</b><div>اسحب الشعار هنا أو الصقه</div>
+                  <small>صورة أو PDF أو AI متوافق مع PDF · صفحة واحدة</small>
+                  <div><button class="cl-link" type="button" :disabled="!!busy" @click="logoInput.click()">اختيار ملف</button>
+                  <button class="cl-link" type="button" :disabled="!!busy" @click="logoCamera.click()">الكاميرا</button>
+                  <button class="cl-link" type="button" v-if="p.logo" @click="logoZoom.showModal()">تكبير</button>
+                  <button class="cl-link" type="button" v-if="p.logo" :disabled="!!busy" @click="p.logo='';resetLogo()">إزالة</button></div>
+                </div>
+                <div v-if="p.logo" class="shop-sliders">
+                  <label>الحجم<input type="range" min="50" max="140" v-model.number="p.logo_size"><bdi>{{p.logo_size}}%</bdi></label>
+                  <label>أفقي<input type="range" min="-24" max="24" v-model.number="p.logo_x"><bdi>{{p.logo_x}}</bdi></label>
+                  <label>عمودي<input type="range" min="-12" max="12" v-model.number="p.logo_y"><bdi>{{p.logo_y}}</bdi></label>
+                  <button class="cl-link" type="button" @click="resetLogo">استعادة الضبط</button>
+                </div>
+                <dialog ref="logoZoom" class="ns-zoom"><img v-if="logoSrc" :src="logoSrc" alt="معاينة الشعار"><button type="button" class="cl-btn" @click="logoZoom.close()">إغلاق</button></dialog>
+              </div>
               <div class="st2-row"><label class="cl-fgroup"><span>اسم المطبعة</span><input class="input" v-model="p.name_ar"></label><label class="cl-fgroup"><span>الاسم بالفرنسية</span><input class="input" v-model="p.name_fr" dir="ltr"></label></div></div></div>
           <details class="fold38"><summary>العنوان والاتصال <span>{{p.city}}　{{p.phone}}</span></summary>
           <div class="st2-grp"><div class="st2-lbl"><b>العنوان والاتصال</b><span>يُطبع في رأس الوثائق ويظهر في رسائل التذكير.</span></div>

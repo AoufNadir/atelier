@@ -2123,7 +2123,9 @@ def _json_default(key, fallback):
 def workshop_profile():
 	company = frappe.get_cached_doc("Company", api._company())
 	base = {"name_ar": company.company_name.replace("Atelier Démo تجريبي", "مطبعة الرؤية"), "phone": company.phone_no, "email": company.email, "nif": company.tax_id, "logo": company.company_logo}
-	return {k: v for k, v in _json_default("atelier_profile", {k: base.get(k) or "" for k in PROFILE_KEYS}).items() if k in PROFILE_KEYS}
+	from atelier.logo import preferences
+	saved = _json_default("atelier_profile", {k: base.get(k) or "" for k in PROFILE_KEYS})
+	return preferences(saved) | {k: v for k, v in saved.items() if k in PROFILE_KEYS}
 
 
 def doc_settings():
@@ -2136,7 +2138,9 @@ def alert_settings():
 
 @frappe.whitelist()
 def settings():
+	from atelier.logo import preview_url
 	_manager_only()
+	profile = workshop_profile()
 	company = api._company()
 	from atelier.production import _team
 	from atelier.purchase_requests import REVIEW_ROLE
@@ -2155,7 +2159,7 @@ def settings():
 		if frappe.db.exists("Mode of Payment", v):
 			modes.append({"value": v, "label": label, "account": frappe.db.get_value("Mode of Payment Account", {"parent": v, "company": company}, "default_account")})
 	return {
-		"profile": workshop_profile(), "docs": doc_settings(), "alerts": alert_settings(),
+		"profile": profile, "logo_preview": preview_url(profile.get("logo")), "docs": doc_settings(), "alerts": alert_settings(),
 		"users": users, "funds": [a for a in accs if a.name in used or a.name in defaults], "all_funds": accs, "modes": modes,
 		"backups": _backups(), "email": email_settings(), "folders": _folders().settings(),
 	}
@@ -2166,6 +2170,8 @@ def save_profile(profile):
 	_manager_only()
 	p = frappe.parse_json(profile) or {}
 	clean = {k: (str(p.get(k) or "").strip())[:300] for k in PROFILE_KEYS}
+	from atelier.logo import preferences
+	clean.update(preferences(p))
 	frappe.db.set_default("atelier_profile", json.dumps(clean, ensure_ascii=False))
 	company = api._company()
 	frappe.db.set_value("Company", company, {"phone_no": clean["phone"] or None, "email": clean["email"] or None, "tax_id": clean["nif"] or None,

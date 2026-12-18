@@ -155,7 +155,8 @@ def print_context(doc):
 	customer = frappe.db.get_value("Customer", party, ["customer_name", "customer_type", "mobile_no", "tax_id", "atelier_rc", "atelier_nis", "atelier_ai"], as_dict=True) or {}
 	from atelier.simple import doc_settings, workshop_profile
 	prof, docs = workshop_profile(), doc_settings()
-	logo = prof.get("logo") or company.company_logo
+	from atelier.logo import brand
+	logo = brand(dict(prof,logo=prof.get("logo") or company.company_logo))
 	address = "، ".join(x for x in (prof.get("address"), prof.get("city")) if x) or _address("Company", company.name)
 	lang = doc_lang(doc)
 	fr = lang == "fr"
@@ -176,7 +177,7 @@ def print_context(doc):
 			"phone": " · ".join(x for x in (prof.get("phone") or company.phone_no, prof.get("phone2")) if x),
 			"email": prof.get("email") or company.email, "tax_id": prof.get("nif") or company.tax_id,
 			"rc": prof.get("rc"), "nis": prof.get("nis"), "ai": prof.get("ai"), "rib": prof.get("rib"),
-			"logo": (get_url(logo) if logo and logo.startswith("/") else logo), "address": address},
+			**logo, "address": address},
 		"footer": docs.get("footer"),
 		"customer": {"name": customer.get("customer_name") or party, "phone": customer.get("mobile_no"),
 			"tax_id": customer.get("tax_id") if customer.get("customer_type") == "Company" else None,
