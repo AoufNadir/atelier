@@ -826,6 +826,32 @@ def _ready_column(cfg, column):
 	return column == "c-ready" or any(c["id"] == column and c["name"] == "جاهز" for c in cfg["columns"])
 
 
+def _return_ready_stock(so):
+	"""Cancel only the order's own material issues, never unrelated project activity."""
+	from atelier import materials
+	if not so.get("atelier_materials_done") or so.get("atelier_materials_resolution"):
+		return []
+	ids = [i.name for i in so.items]
+	names = frappe.get_all("Stock Entry", filters={"company":so.company, "docstatus":1,
+		"purpose":"Material Issue", "remarks":_("مواد طلب {0}").format(so.name)}, pluck="name", order_by="creation desc")
+	if not names:
+		frappe.throw(_("تعذر تحديد حركات صرف هذا الطلب. راجع سجل الخامة."))
+	for name in names:
+		entry = frappe.get_doc("Stock Entry", name, for_update=True)
+		if entry.docstatus != 1 or entry.project != so.project or (entry.get("atelier_sales_line") and entry.atelier_sales_line not in ids):
+			frappe.throw(_("تغيرت حركات الطلب. راجع سجل الصرف."))
+		for row in entry.items:
+			if entry.get("atelier_roll_id") and materials._cfg_of(row.item_code,lock=True)["roll_id"] != entry.atelier_roll_id:
+				frappe.throw(_("تغيّرت اللفّة. راجع المخزون قبل إرجاع الخامة."))
+			if frappe.db.exists("Stock Ledger Entry", {"item_code":row.item_code, "warehouse":row.s_warehouse,
+				"is_cancelled":0, "voucher_type":"Stock Reconciliation", "creation":[">",entry.creation]}):
+				frappe.throw(_("تم جرد الخامة بعد الصرف. راجع الرصيد قبل الإرجاع."))
+		entry.cancel()
+	so.db_set("atelier_materials_done", 0)
+	_log(so.name, _("أُعيدت مواد الطلب إلى المخزون") + " · " + ", ".join(names))
+	return names
+
+
 @frappe.whitelist(methods=["POST"])
 def move_card(name, column):
 	cfg = get_config()
@@ -840,6 +866,8 @@ def move_card(name, column):
 		return column
 	if flt(so.per_delivered) >= 100 and not col.get("deliver"):
 		frappe.throw(_("هذا الطلب سُلّم ولا يمكن إرجاعه"))
+	if _ready_column(cfg, current) and not _ready_column(cfg, column) and not col.get("deliver"):
+		_return_ready_stock(so)
 	if _ready_column(cfg, column) and not col.get("deliver"):
 		from atelier import materials
 		if not (so.get("atelier_materials_done") or so.get("atelier_materials_resolution") or so.get("atelier_outsourced")) and _uses_materials(so):
@@ -1254,10 +1282,12 @@ def copy_card(name):
 @frappe.whitelist(methods=["POST"])
 def reorder(column, names):
 	"""Manual order inside a column: names in the order shown."""
-	ready = _ready_column(get_config(), column)
+	cfg = get_config()
+	ready = _ready_column(cfg, column)
 	for i, n in enumerate(frappe.parse_json(names) or []):
 		if frappe.has_permission("Sales Order", "write", n):
-			if ready and frappe.db.get_value("Sales Order", n, "atelier_column") != column:
+			previous = frappe.db.get_value("Sales Order", n, "atelier_column")
+			if previous != column and (ready or _ready_column(cfg, previous)):
 				move_card(n, column)
 			frappe.db.set_value("Sales Order", n, {"atelier_pos": i + 1, "atelier_column": column}, update_modified=False)
 			if column=="c-approve":
