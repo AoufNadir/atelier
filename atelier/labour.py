@@ -56,12 +56,27 @@ def values(d):
 
 def new_row(line, data):
 	return dict(row=line.name, hourly=rates()["designRate"], overhead=overhead() or 0,
-		seconds=0, started=0, service=data.get("service",""), saleHour=number(data.get("saleHour") or 0), **values(data))
+		seconds=0, started=0, service=data.get("service",""), outside=bool(data.get("outside")), fixed=bool(data.get("fixed")), saleHour=number(data.get("saleHour") or 0), **values(data))
 
 
 def signature(line):
 	return [line.item_code,float(line.qty),line.get("atelier_material"),line.get("atelier_unit"),
 		*[float(line.get(k) or 0) for k in ("atelier_width","atelier_height","atelier_length","atelier_per_sheet")]]
+
+
+def record_services(order, rows):
+	"""Capture non-financial input for staff without accepting client-supplied rates."""
+	doc = frappe.get_doc("Sales Order", order)
+	items = []
+	for line, raw in zip(doc.items, rows):
+		kind = raw.get("service")
+		if kind not in ("design","print","other"):
+			continue
+		outside = bool(raw.get("outside"))
+		minutes = raw.get("designMinutes",0) if kind=="design" and not outside else 0
+		items.append(new_row(line,dict(service=kind, outside=outside, minutes=minutes)))
+	if items:
+		_store_archive(_key("time",order), [dict(items=items, shared=0, rev=1)])
 
 
 def freeze(order, rows, extra):

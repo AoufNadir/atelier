@@ -259,6 +259,9 @@ def quick_order(data):
 	if any(r.get("work") or r.get("rollQuote") for r in d.get("lines") or []) or d.get("workExtra"):
 		from atelier.labour import freeze
 		freeze(so,d["lines"],d.get("workExtra") or 0)
+	elif any(r.get("service") for r in d.get("lines") or []):
+		from atelier.labour import record_services
+		record_services(so,d["lines"])
 	column = d.get("column")
 	if column:
 		cfg = get_config()
@@ -1138,10 +1141,14 @@ def _card_lines(so):
 	from atelier.montage import can_view_cost, saved, visible_plan
 
 	can_price = can_view_cost()
+	from atelier.labour import record
+	services = {x["row"]:x for x in record(so.name)["items"]}
 	out = []
 	for i in so.items:
 		text = frappe.utils.strip_html(i.description or "").strip()
-		out.append({"row": i.name, "item_code": i.item_code, "item_name": i.item_name, "text": text or i.item_name,
+		meta = services.get(i.name,{})
+		out.append({"row": i.name, "service":meta.get("service"), "outside":meta.get("outside"),
+			"item_code": i.item_code, "item_name": i.item_name, "text": text or i.item_name,
 			"unit": i.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(i.uom, i.uom) or "", "width": flt(i.get("atelier_width")), "height": flt(i.get("atelier_height")),
 			"length": flt(i.get("atelier_length")), "pieces": flt(i.get("atelier_pieces")) or 1, "qty": flt(i.qty),
 			"rate": None if cint(i.get("atelier_price_pending")) else flt(i.rate), "amount": flt(i.amount),

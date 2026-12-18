@@ -26,6 +26,18 @@ class TestLabour(unittest.TestCase):
 		item = simple.card_cost(order)["work"]["items"][0]
 		self.assertEqual((item["hourly"], item["minutes"], item["saleHour"], item["sale"]), (425,150,1500,3750))
 
+	def test_services_survive_reopening(self):
+		api.work_settings(self.settings)
+		customer = frappe.db.get_value("Customer", {"disabled":0}, "name")
+		rows = [dict(text="Vision Com", unit="قطعة", qty=1, rate=2000, service="design", designMinutes=80),
+		        dict(text="Impression", unit="قطعة", qty=1, rate=3000, service="print", outside=True)]
+		name = simple.quick_order(dict(customer=customer, lines=rows))["sales_order"]
+		doc = frappe.get_doc("Sales Order", name)
+		lines = simple._card_lines(doc)
+		self.assertEqual([i["service"] for i in lines], ["design","print"])
+		self.assertTrue(lines[1]["outside"])
+		self.assertEqual(labour.record(name)["items"][0]["minutes"],80)
+
 	def test_rates(self):
 		data = api.work_settings(self.settings)
 		self.assertEqual(data["designRate"], 375)

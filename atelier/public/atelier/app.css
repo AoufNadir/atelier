@@ -7896,3 +7896,12 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .pf-start .pf-media-host .pf-media-button:disabled{opacity:.55}
 .pf-start .pf-media-host details{margin-block:10px}
 .pf-start .pf-media-host summary{font-weight:700;color:#075d66}
+
+.od .lb-top .ns-kind{width:auto;flex:0 0 146px;min-width:0;background-color:#eef7f6;color:#075950;font-weight:700}
+.od .ns-route{display:flex;flex-wrap:wrap;gap:12px;justify-content:flex-end}
+.od .ns-route:empty,.od .line-options:empty{display:none}
+.od .ns-service{border-radius:10px;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));align-items:end}
+.od .ns-service .nw-fields{grid-column:1/-1;grid-template-columns:1fr 1fr 1.4fr}
+.od .ns-service details{align-self:center}
+.od .ns-service summary{cursor:pointer;color:#086495;font-weight:650}
+@media(max-width:580px){.od .lb-top{flex-wrap:wrap}.od .lb-top .ol2-desc{flex-basis:75%}.od .lb-top .ns-kind{flex:1}.od .ns-service .nw-fields{grid-template-columns:1fr 1fr}}
