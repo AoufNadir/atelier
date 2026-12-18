@@ -40,6 +40,18 @@ class TestLabour(unittest.TestCase):
 		self.assertTrue(lines[1]["outside"])
 		self.assertEqual(labour.record(name)["items"][0]["minutes"],80)
 
+	def test_admin_split_once(self):
+		config = dict(self.settings,team=[dict(name="A",count=1,amount=50000)],
+			devices=[dict(name="PC",amount=48000,months=48,design=75,admin=25)],
+			expenses=[dict(name="Rent",amount=10000,admin=100)],
+			adminSplit=dict(design=20,print=50,finish=30))
+		data = api.work_settings(config)
+		self.assertEqual(data["shares"],dict(design=2800,print=5125,finish=3075,admin=0))
+		self.assertEqual(data["designRate"],330)
+		self.assertEqual(api.work_settings(data)["shares"],data["shares"])
+		with self.assertRaises(frappe.ValidationError):
+			api.work_settings(dict(config,adminSplit=dict(design=90,print=50,finish=30)))
+
 	def test_remove_expenses_and_keep_wages_only(self):
 		config = dict(self.settings, team=[dict(name="A",count=2,amount=50000)])
 		api.work_settings(dict(config,expenses=[dict(name="Rent",amount=50000,design=100)]))
@@ -51,8 +63,8 @@ class TestLabour(unittest.TestCase):
 	def test_productive_hours_and_design_allocation_snapshot(self):
 		config = dict(self.settings, productivePct=62.5, manualHour=0, team=[dict(name="A",count=1,amount=50000)], devices=[dict(name="PC",amount=350000,months=48,design=100)], expenses=[dict(name="Rent",amount=50000,design=40,print=30,finish=20,admin=10)])
 		data = api.work_settings(config)
-		self.assertAlmostEqual(data["designRate"],772.91666666667)
-		self.assertEqual(data["shares"]["print"],15000)
+		self.assertAlmostEqual(data["designRate"],785.41666666667)
+		self.assertEqual(data["shares"]["print"],17500)
 		self.assertAlmostEqual(sum(data["shares"].values()), 50000+350000/48)
 		customer = frappe.db.get_value("Customer", {"disabled": 0}, "name")
 		work = dict(service="design", product="logo", minutes=150, saleHour=1000, fixed=True)

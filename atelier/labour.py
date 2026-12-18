@@ -45,6 +45,18 @@ def operating_inputs(d):
 	return out
 
 
+ADMIN_DEFAULT = dict(design=25, print=50, finish=25)
+
+
+def admin_split(raw):
+	if not isinstance(raw, dict):
+		frappe.throw("راجع توزيع الإدارة")
+	split = {k:number(raw.get(k),100) for k in ADMIN_DEFAULT}
+	if abs(sum(split.values())-100)>1e-7:
+		frappe.throw("يجب أن يكون مجموع نسب توزيع الإدارة 100٪")
+	return split
+
+
 def calculate(p):
 	h = p["hours"] * p["days"]
 	team = p.get("team") or [dict(name="مصمم", count=1, amount=p["designer"])]
@@ -58,7 +70,16 @@ def calculate(p):
 			shares[k] += monthly*x[k]/100
 		if x["design"]:
 			parts.append(dict(name=x["name"], rate=monthly*x["design"]/100/hours))
-	return dict(p, team=team, shares=shares, parts=parts, productiveHours=hours,
+	split = admin_split(p.get("adminSplit", ADMIN_DEFAULT))
+	admin = shares["admin"]
+	shares["admin"] = 0
+	allocated = {k:admin*pct/100 for k,pct in split.items()}
+	for k,value in allocated.items():
+		shares[k] += value
+	if allocated["design"]:
+		parts.append(dict(name="حصة التصميم من الإدارة",rate=allocated["design"]/hours))
+	return dict(p, adminSplit=split, adminAmount=admin, allocated=allocated,
+		team=team, shares=shares, parts=parts, productiveHours=hours,
 		designRate=p["manualHour"] or (wages+shares["design"])/hours,
 		printRate=p["operator"]*p["workers"]/h, machineRate=shares["print"]/h,
 		finishRate=shares["finish"]/h, detailed="team" in p)
@@ -99,6 +120,7 @@ def work_settings(data=None):
 		p["productivePct"] = number(d.get("productivePct", old["productivePct"]), 100, 1)
 		if "team" in d:
 			p.update(operating_inputs(d))
+			p["adminSplit"] = admin_split(d.get("adminSplit", old["adminSplit"]))
 			p["designer"] = p["team"][0]["amount"]
 			p["manualHour"] = 0
 		elif old["detailed"]:

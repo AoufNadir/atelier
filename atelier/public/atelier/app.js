@@ -3446,6 +3446,10 @@ const WorkSettings = {
       form.value=JSON.parse(original);edits.clear();error.value="";
     },()=>sync(true));
     async function sync(save){
+      if(save && !totals.value.valid){
+        error.value="راجع توزيع الإدارة. يجب أن يكون مجموع النسب 100٪.";
+        return false;
+      }
       busy.value=true; error.value="";
       try {
         form.value={devices:[],expenses:[],...await call("work_settings",save?{data:JSON.stringify(form.value)}:{},true)};
@@ -3472,6 +3476,14 @@ const WorkSettings = {
       }
       for(const x of [...f.devices,...f.expenses])
         for(const k in departments)t[k]+=x.amount/Math.max(1,x.months??1)*x[k]/100;
+      const split=Object.values(f.adminSplit);
+      t.percent=+split.reduce((sum,n)=>sum+Number(n),0).toFixed(8);
+      t.valid=t.percent===100 && split.every(n=>Number.isFinite(n)&&n>=0&&n<=100);
+      t.allocated={};
+      for(const [k,n] of Object.entries(f.adminSplit)){
+        t.allocated[k]=t.admin*n/100;
+        t[k]+=t.allocated[k];
+      }
       return t;
     });
     return {edits,begin,cancel,monthly,total,form,busy,error,sync,money,groups,departments,add,sum,totals};
@@ -3489,15 +3501,16 @@ const WorkSettings = {
         </article>
         <details v-for="(title,g) in groups" class="panel38" :open="g==='team'">
           <summary>{{title}} <span>{{g==='team'?'':money(total(g))+' شهريًا'}}</span></summary>
+          <small v-if="g==='devices'">المدة ثابتة بالأشهر. يُقسم ثمن الجهاز عليها ولا يتوقف احتسابه تلقائيًا.</small>
           <div class="grid38" :class="{team38:g==='team'}">
-            <div v-if="form[g].some(x=>!edits.has(x)) || g==='team'" class="head38"><span>{{g==='team'?'الوظيفة':'الاسم'}}</span><span>{{g==='team'?'العدد':g==='devices'?'العمر':'للتصميم'}}</span><span>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'الحصة دج'}}</span><span>شهريًا</span><span></span></div>
+            <div v-if="form[g].some(x=>!edits.has(x)) || g==='team'" class="head38"><span>{{g==='team'?'الوظيفة':'الاسم'}}</span><span>{{g==='team'?'العدد':g==='devices'?'المدة':'تصميم مباشر'}}</span><span>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'مباشر دج'}}</span><span>شهريًا</span><span></span></div>
             <template v-for="(x,i) in form[g]">
               <div v-if="!edits.has(x)"><span>{{x.name}}</span><span>{{g==='team'?x.count:g==='devices'?x.months+' شهر':x.design+'٪'}}</span><span>{{money(g==='expenses'?x.amount*x.design/100:x.amount)}}</span><b>{{money(monthly(g,x))}}</b><button class="cl-link" @click="begin(x)">تعديل</button></div>
               <div v-else class="editor38 op-edit">
                 <div class="op-main" :class="{pair:g==='expenses'}"><label>الاسم<input class="input" v-model="x.name"></label>
                 <label>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'شهريًا'}} (دج)<input class="input" type="number" min="0" v-model.number="x.amount"></label>
                 <label v-if="g==='team'">العدد<input class="input" type="number" min="1" v-model.number="x.count"></label>
-                <label v-if="g==='devices'">العمر بالأشهر<input class="input" type="number" min="1" v-model.number="x.months"></label></div>
+                <label v-if="g==='devices'">المدة بالأشهر<input class="input" type="number" min="1" v-model.number="x.months"></label></div>
                 <div v-if="g!=='team'" class="op-shares">
                   <label v-for="(label,k) in departments">{{label}} ٪<input type="number" min="0" max="100" class="input" v-model.number="x[k]"></label>
                 </div>
@@ -3515,17 +3528,30 @@ const WorkSettings = {
           </div>
           <button class="cl-link" @click="add(g)">+ {{g==='team'?'إضافة مصمم':g==='devices'?'إضافة جهاز':'إضافة مصروف'}}</button>
         </details>
-        <details class="panel38" v-if="form.devices.length||form.expenses.length"><summary>توزيع المصاريف دون الأجور</summary>
-          <div class="op-base"><span v-for="(title,k) in departments">{{title}} <b>{{money(totals[k])}}</b></span></div>
-          <small>الإدارة للمتابعة فقط. حصة الطباعة أو التشطيب تحل محل تقدير تشغيل الآلة في الرولو. لا تُنشأ قيود مالية.</small></details>
+        <article class="panel38" v-if="totals.admin || form.devices.length || form.expenses.length">
+          <h3>توزيع الإدارة <small>{{money(totals.admin)}} شهريًا</small></h3>
+          <div class="op-base">
+            <label v-for="(_,k) in form.adminSplit">{{departments[k]}} ٪
+              <input class="input" type="number" min="0" max="100" step="any" v-model.number="form.adminSplit[k]">
+              <small>{{money(totals.allocated[k])}}</small>
+            </label>
+            <b :class="{bad:!totals.valid}">المجموع {{totals.percent}}٪</b>
+          </div>
+          <small v-if="!totals.valid" role="alert">أدخل نسبًا بين 0 و100 مجموعها 100٪.</small>
+          <small v-else>تُضاف حصة الإدارة مرة واحدة إلى مصاريف كل قسم. لا تتغيّر الطلبات المحفوظة.</small>
+          <details v-if="totals.valid"><summary>مصاريف الأقسام بعد التوزيع دون الأجور</summary>
+            <div class="op-base"><span v-for="(_,k) in form.adminSplit">{{departments[k]}} <b>{{money(totals[k])}}</b></span></div>
+            <small>حصة الطباعة أو التشطيب تحل محل تقدير تشغيل الآلة في الرولو. لا تُنشأ قيود مالية.</small>
+          </details>
+        </article>
       </div>
-      <aside class="panel38"><h3>حساب ساعة التصميم</h3>
+      <aside v-if="totals.valid" class="panel38"><h3>حساب ساعة التصميم</h3>
         <section>تكلفة الساعة<strong>{{totals.hours?money((totals.pay+totals.design)/totals.hours):'—'}}</strong></section>
         <div>أجور التصميم<b>{{money(totals.pay)}}</b></div>
-        <div v-for="g in ['devices','expenses']">{{g==='devices'?'استهلاك الأجهزة':'حصة المصاريف'}}<b>{{money(form[g].reduce((n,x)=>n+monthly(g,x)*x.design/100,0))}}</b></div>
+        <div v-for="g in ['devices','expenses']">{{g==='devices'?'استهلاك الأجهزة المباشر':'المصاريف المباشرة'}}<b>{{money(form[g].reduce((n,x)=>n+monthly(g,x)*x.design/100,0))}}</b></div>
+        <div>حصة التصميم من الإدارة<b>{{money(totals.allocated.design)}}</b></div>
         <div>المجموع الشهري<b>{{money(totals.pay+totals.design)}}</b></div>
         <div>الساعات الإنتاجية<b>{{+totals.hours.toFixed(2)}} ساعة</b></div>
-        <small v-if="totals.admin">حصة الإدارة ({{money(totals.admin)}} شهريًا) خارج تكلفة الإنتاج. وزّع المصاريف المشتركة حسب استخدام كل قسم.</small>
         <div v-if="totals.hours">الفرق لكل ساعة<b :class="{bad:form.saleHour*totals.hours<totals.pay+totals.design}">{{money(form.saleHour-(totals.pay+totals.design)/totals.hours)}}</b></div>
       </aside>
     </template>
