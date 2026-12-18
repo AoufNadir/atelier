@@ -2679,7 +2679,10 @@ def _sync_mail_name(name=None):
 	prof = workshop_profile()
 	want = f"{(prof.get('name_ar') or api._company()).strip()[:90]}"
 	if want and name != want and not frappe.db.exists("Email Account", want):
-		frappe.rename_doc("Email Account", name, want, force=True)
+		# Workshop managers already manage the default sender via save_email.
+		_manager_only()
+		from frappe.model.rename_doc import rename_doc
+		rename_doc("Email Account", name, want, force=True, ignore_permissions=True, show_alert=False)
 
 
 @frappe.whitelist(methods=["POST"])

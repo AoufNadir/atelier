@@ -3476,21 +3476,22 @@ const WorkSettings = {
         <details v-for="(title,g) in groups" class="panel38" :open="g==='team'">
           <summary>{{title}} <span>{{g==='team'?'':money(total(g))+' شهريًا'}}</span></summary>
           <div class="grid38" :class="{team38:g==='team'}">
-            <div class="head38"><span>{{g==='team'?'الوظيفة':'الاسم'}}</span><span>{{g==='team'?'العدد':g==='devices'?'العمر':'للتصميم'}}</span><span>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'الحصة دج'}}</span><span>شهريًا</span><span></span></div>
+            <div v-if="form[g].some(x=>!edits.has(x)) || g==='team'" class="head38"><span>{{g==='team'?'الوظيفة':'الاسم'}}</span><span>{{g==='team'?'العدد':g==='devices'?'العمر':'للتصميم'}}</span><span>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'الحصة دج'}}</span><span>شهريًا</span><span></span></div>
             <template v-for="(x,i) in form[g]">
               <div v-if="!edits.has(x)"><span>{{x.name}}</span><span>{{g==='team'?x.count:g==='devices'?x.months+' شهر':x.design+'٪'}}</span><span>{{money(g==='expenses'?x.amount*x.design/100:x.amount)}}</span><b>{{money(monthly(g,x))}}</b><button class="cl-link" @click="begin(x)">تعديل</button></div>
-              <div v-else class="editor38">
-                <label>الاسم<input class="input" v-model="x.name"></label>
+              <div v-else class="editor38 op-edit">
+                <div class="op-main" :class="{pair:g==='expenses'}"><label>الاسم<input class="input" v-model="x.name"></label>
                 <label>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'شهريًا'}} (دج)<input class="input" type="number" min="0" v-model.number="x.amount"></label>
                 <label v-if="g==='team'">العدد<input class="input" type="number" min="1" v-model.number="x.count"></label>
-                <template v-else>
-                  <label v-if="g==='devices'">العمر بالأشهر<input class="input" type="number" min="1" v-model.number="x.months"></label>
+                <label v-if="g==='devices'">العمر بالأشهر<input class="input" type="number" min="1" v-model.number="x.months"></label></div>
+                <div v-if="g!=='team'" class="op-shares">
                   <label v-for="(label,k) in departments">{{label}} ٪<input type="number" min="0" max="100" class="input" v-model.number="x[k]"></label>
-                  <small :class="{bad:Math.abs(sum(x)-100)>1e-7}">المجموع {{sum(x)}}٪ من 100٪</small>
-                </template>
-                <button class="cl-link" :disabled="!x.name.trim()||(g!=='team'&&Math.abs(sum(x)-100)>1e-7)" @click="edits.delete(x)">تم</button>
+                </div>
+                <div class="op-actions">
+                  <small v-if="g!=='team'" :class="{bad:Math.abs(sum(x)-100)>1e-7}">{{Math.abs(sum(x)-100)>1e-7 ? "المجموع "+(+sum(x).toFixed(2))+"٪ · المطلوب 100٪" : "التوزيع مكتمل · 100٪"}}</small>
+                <button class="cl-btn primary" :disabled="!x.name.trim()||(g!=='team'&&Math.abs(sum(x)-100)>1e-7)" @click="edits.delete(x)">تم</button>
                 <button class="cl-link" @click="cancel(g,x)">إلغاء</button>
-                <button v-if="edits.get(x)&&(g!=='team'||form.team.length>1)" class="cl-link bad" @click="edits.delete(x);form[g].splice(i,1)">حذف</button>
+                <button v-if="edits.get(x)&&(g!=='team'||form.team.length>1)" class="cl-link bad" @click="edits.delete(x);form[g].splice(i,1)">حذف</button></div>
               </div>
             </template>
             <template v-if="g==='team'">
@@ -6736,7 +6737,7 @@ const BoardSettings = {
     watch(() => s.data?.calendar, () => nextTick(() => props.only === "calendar" && boardForm?.clean()));
     const cOpen = ref(null); const shutC = () => (cOpen.value = null);
     onMounted(() => document.addEventListener("click", shutC)); onBeforeUnmount(() => document.removeEventListener("click", shutC));
-    return { cOpen, inSettings, statuses, s, tab, cols, labels, moves, removed, saving, err, count, lcount, up, delCol, setDeliver, save, BOARD_COLORS, COVER_COLORS, labelStyle, go, cal, CAL_DAYS, flipOff, saveCal };
+    return { editingBoard:ref(false),cOpen, inSettings, statuses, s, tab, cols, labels, moves, removed, saving, err, count, lcount, up, delCol, setDeliver, save, BOARD_COLORS, COVER_COLORS, labelStyle, go, cal, CAL_DAYS, flipOff, saveCal };
   },
   template: `
   <div class="page workspace-page board-settings-workspace">
@@ -6744,7 +6745,20 @@ const BoardSettings = {
       <button type="button" class="cl-btn" @click="go('/')">← العودة إلى الطلبات</button></div>
     <div v-if="!only || only === 'statuses'" class="cv-tabs" role="tablist" style="margin:12px 0 18px">
       <button v-for="tb in (only ? [['statuses','الحالات'],['labels','الوسوم']] : [['columns','الأعمدة'],['statuses','الحالات'],['labels','الوسوم'],['calendar','التقويم']])" :key="tb[0]" type="button" role="tab" class="bs-tab" :aria-selected="tab===tb[0]" @click="tab=tb[0]">{{ tb[1] }}</button></div>
-    <div v-if="!s.data && tab !== 'team'" class="ws-loading">جارٍ التحميل…</div>
+    <template v-if="inSettings && s.data && ['columns','statuses','labels'].includes(tab)">
+      <div class="board-summary"><b>{{tab==='columns'?'ترتيب مراحل الطلب':tab==='statuses'?'حالات الطلب':'وسوم الطلب'}}</b>
+        <button class="cl-btn" type="button" @click="editingBoard=!editingBoard">{{editingBoard?'عرض القائمة':'تعديل القائمة'}}</button>
+      </div>
+    </template>
+    <div v-if="inSettings && !editingBoard && s.data && ['columns','statuses','labels'].includes(tab)" class="board-read" :class="{lanes:tab==='columns'}">
+      <div v-for="(entry,i) in (tab==='columns'?cols:tab==='statuses'?statuses:labels)" :key="i">
+        <span><i :style="{background:entry.color}"></i>{{entry.name||'بدون اسم'}}</span>
+        <span v-if="tab==='columns'">{{entry.deliver?'عمود التسليم':''}}</span>
+        <span v-if="tab==='columns'">{{entry.limit?'الحدّ '+entry.limit:'دون حدّ'}}</span>
+        <b>{{entry.id?(tab==='columns'?count(entry.id):lcount(entry.id))+' بطاقة':'جديد'}}</b>
+      </div>
+    </div>
+    <div v-else-if="!s.data && tab !== 'team'" class="ws-loading">جارٍ التحميل…</div>
     <div v-else-if="tab === 'columns'" class="bs-list">
       <div v-for="(c, i) in cols" :key="c.id || i" class="bs-row">
         <span class="bs-move"><button type="button" class="cl-btn icon ghost sm" :aria-label="'تقديم ' + c.name" @click="up(cols, i, -1)"><Icon name="up" :size="16"/></button><button type="button" class="cl-btn icon ghost sm" :aria-label="'تأخير ' + c.name" @click="up(cols, i, 1)"><Icon name="down" :size="16"/></button></span>
@@ -8106,13 +8120,13 @@ const AISettings = {
       }catch(e){this.error=e.message;}finally{field.value="";this.busy=false;}
     }
   },
-  template:`<section class="st2-card">
+  template:`<section class="st2-card ai-connect">
     <div class="st2-grp"><div class="st2-lbl"><b>مفتاح OpenAI</b><span>يُحفظ مشفّرًا على خادم نسق لهذه الشركة. التحليل المحلي يعمل دون مفتاح.</span></div>
     <div class="st2-fields">
       <div class="ai-key-state" :class="{saved:configured}" role="status">
         <div><b>{{configured?'✓ مفتاح محفوظ':busy?'جارٍ التحقق…':'لم يُحفظ مفتاح بعد'}}</b>
         <span v-if="configured">{{verified?'نجح اختبار الاتصال':'المفتاح مشفّر على الخادم'}} · <bdi>{{savedModel}}</bdi></span></div>
-        <bdi v-if="configured" class="ai-mask" aria-label="المفتاح مخفي">•••• •••• ••••</bdi>
+
         <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="replacing=!replacing;$refs.secret.value=''">{{replacing?'إلغاء الاستبدال':'تغيير المفتاح'}}</button>
       </div>
       <label v-show="!configured || replacing" class="cl-fgroup">مفتاح API<input ref="secret" class="input" type="password" autocomplete="new-password" spellcheck="false" dir="ltr" :disabled="busy || (configured && !replacing)" :placeholder="configured?'اتركه فارغًا للاحتفاظ بالمفتاح':'sk-…'"></label>
@@ -8125,10 +8139,11 @@ const AISettings = {
       </label>
       <input v-if="custom" aria-label="اسم النموذج يدويًا" class="input" dir="ltr" v-model.trim="model" :disabled="busy" maxlength="91">
       <p v-if="!busy">{{!configured?'تظهر خيارات حسابك بعد حفظ المفتاح.':models.length?'نماذج المحادثة المتاحة لحسابك. اختبر النموذج بعد الحفظ.':'تعذّر تحميل القائمة. يمكنك إدخال الاسم يدويًا.'}}</p>
-      <p>بعد الحفظ، اختبر الاتصال بطلب تجريبي قصير دون بيانات عملاء. قد يترتب على الاختبار والاستخدام رسوم.</p>
+      <p>اختبار الاتصال يرسل طلبًا دون بيانات العملاء، وقد تُحتسب رسوم.</p>
       <div class="btn-row"><button class="cl-btn primary" type="button" :disabled="busy" @click="save(false)">حفظ الإعدادات</button>
       <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="testConnection">اختبار الاتصال</button>
-      <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="save(true)">حذف المفتاح وتعطيل الاستشارة</button></div>
+      </div>
+      <details v-if="configured"><summary>تعطيل المساعد</summary><button type="button" class="cl-btn bad" :disabled="busy" @click="save(true)">حذف المفتاح وتعطيل الاستشارة</button></details>
       <details><summary>بحث Google داخل التسعير · {{google?'مفتاح محفوظ':'اختياري'}}</summary>
         <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">إنشاء مفتاح Google</a> <button class="cl-btn" type="button" v-if="google" :disabled="busy" @click="verifyGoogle">اختبار المفتاح دون توليد</button><label>مفتاح Gemini API<input ref="googleKey" type="password" autocomplete="new-password" class="input" dir="ltr"></label>
         <button type="button" class="cl-btn" :disabled="busy" @click="$refs.googleKey.value.trim()&&googleKey()">حفظ مفتاح Google</button>
@@ -8211,6 +8226,7 @@ const SettingsPage = {
       const r = await call("save_user", u ? { email: u.name, full_name: u.full_name, role: u.role, enabled: u.enabled, purchase_reviewer: u.purchase_reviewer ? 1 : 0 } : { ...nu }, true);
       if (!u) { openPw(r.name || nu.email, nu.full_name, true); nu.email = ""; nu.full_name = ""; }
       await load();
+      changing.value=null;
     }, u ? "حُفظ الحساب" : "أُنشئ الحساب");
     const addToTeam = (u) => run("team", async () => {
       const team = await call("add_to_team", { email: u.name }, true);
@@ -8316,7 +8332,7 @@ const SettingsPage = {
   template: `
   <div class="st2 workspace-page reference-page settings-reference">
     <header class="reference-head">
-      <div><h1>إعدادات المطبعة</h1><p>بيانات المطبعة والفريق وطريقة العمل</p></div>
+      <div><h1>إعدادات المطبعة</h1></div>
       <div class="reference-searchbox">
         <label class="cl-search reference-search"><Icon name="search" :size="17"/><input type="search" v-model="sq" placeholder="ابحث عن إعداد، مثل الهاتف أو الصندوق" aria-label="ابحث في الإعدادات" @keydown.enter.prevent="sres[0] && goSearch(sres[0])" @keydown.esc="sq = ''"></label>
         <div v-if="sq.trim()" class="reference-results">
@@ -8332,9 +8348,11 @@ const SettingsPage = {
         <nav aria-label="أقسام الإعدادات">
           <button v-for="[name] in SETTINGS_GROUPS" :key="name" type="button" :aria-pressed="group === name" @click="openGroup(name)">{{ name }}</button>
         </nav>
+    <div v-if="dirtyForms.length" class="st2-savebar" role="status">لديك {{ dirtyForms.length === 1 ? 'تغيير غير محفوظ' : 'تغييرات غير محفوظة في ' + dirtyForms.length + ' أقسام' }}
+      <button type="button" class="cl-btn sm st2-ghost" :disabled="saving2" @click="undoAll">تراجع</button><button type="button" class="cl-btn primary sm" :disabled="saving2" @click="saveAll">{{ saving2 ? 'جارٍ الحفظ…' : 'حفظ التغييرات' }}</button></div>
       </aside>
       <section class="reference-content settings-content" aria-label="محتوى الإعدادات">
-        <div v-if="!tab" class="reference-card">
+        <div v-if="!tab" class="reference-card settings-index">
           <h2 ref="heading" tabindex="-1">{{ group }}</h2>
           <button v-for="[id, icon, title] in entries" :key="id" type="button" class="reference-row" @click="openTab(id)">
             <span class="reference-icon"><Icon :name="icon" :size="18"/></span>
@@ -8401,16 +8419,22 @@ const SettingsPage = {
                   <tr v-for="u in s.data.users" :key="u.name" style="cursor:default"><td><span class="cl-name">{{ u.full_name }}</span><span class="muted" style="display:block" dir="ltr">{{ u.name }}</span>
                       <span class="muted" style="display:block">{{ u.member ? 'في الفريق باسم «' + u.member + '»' : 'غير مربوط باسم في الفريق' }}<template v-if="u.last_login"> · آخر دخول {{ ago(u.last_login) }}</template>
                         <button v-if="!u.member" type="button" class="cl-link" style="margin-inline-start:6px" :disabled="!!busy" @click="addToTeam(u)">إضافة إلى الفريق</button></span></td>
-                    <td><select class="input" style="width:auto;min-height:34px" v-model="u.role" :aria-label="'صلاحية ' + u.full_name"><option value="manager">مدير</option><option value="sales">بائع</option><option value="designer">مصمم</option><option value="printer">طباعة</option></select></td>
-                    <td><label class="st2-check"><input type="checkbox" :checked="!!u.enabled" @change="u.enabled = $event.target.checked ? 1 : 0"><span>مفعّل</span></label><label v-if="u.role !== 'manager'" class="st2-check"><input type="checkbox" v-model="u.purchase_reviewer" :aria-label="'مسؤول المشتريات: ' + u.full_name"><span>مسؤول المشتريات</span></label></td>
-                    <td class="n"><button type="button" class="cl-btn sm" :disabled="!!busy" @click="saveUser(u)">حفظ</button> <button type="button" class="cl-btn sm" :disabled="!!busy" @click="resetLink(u)">كلمة السر</button></td></tr>
+                    <template v-if="changing?.name!==u.name">
+                      <td>{{({manager:'مدير',sales:'بائع',designer:'مصمم',printer:'طباعة'})[u.role]||u.role}}</td>
+                      <td>{{u.enabled?'مفعّل':'متوقف'}}<small v-if="u.purchase_reviewer&&u.role!=='manager'"> · مسؤول المشتريات</small></td>
+                      <td><button type="button" class="cl-link" :disabled="!!busy||!!changing" @click="changing={...u}">تعديل</button></td>
+                    </template>
+                    <template v-else>
+                    <td><select class="input" style="width:auto" v-model="changing.role" :aria-label="'صلاحية ' + u.full_name"><option value="manager">مدير</option><option value="sales">بائع</option><option value="designer">مصمم</option><option value="printer">طباعة</option></select></td>
+                    <td><label class="st2-check"><input type="checkbox" :checked="!!changing.enabled" @change="changing.enabled = $event.target.checked ? 1 : 0"><span>مفعّل</span></label><label v-if="changing.role !== 'manager'" class="st2-check"><input type="checkbox" v-model="changing.purchase_reviewer" :aria-label="'مسؤول المشتريات: ' + u.full_name"><span>مسؤول المشتريات</span></label></td>
+                    <td class="n"><button type="button" class="cl-btn sm" :disabled="!!busy" @click="saveUser(changing)">حفظ</button> <button class="cl-link" :disabled="!!busy" @click="changing=null">إلغاء</button> <button type="button" class="cl-btn sm" :disabled="!!busy" @click="resetLink(u)">كلمة السر</button></td></template></tr>
                   <tr v-if="!s.data.users.length"><td colspan="4" class="cl-empty">لا حسابات بعد.</td></tr></tbody></table>
-                <form class="st2-row st2-newu" @submit.prevent="saveUser()"><label class="cl-fgroup"><span>الاسم</span><input class="input" v-model="nu.full_name"></label>
+                <details class="new-account"><summary>إضافة حساب</summary><form class="st2-row st2-newu" @submit.prevent="saveUser()"><label class="cl-fgroup"><span>الاسم</span><input class="input" v-model="nu.full_name"></label>
                   <label class="cl-fgroup grow2"><span>البريد</span><input class="input" v-model="nu.email" type="email" dir="ltr"></label>
                   <label class="cl-fgroup" style="flex:0 0 130px"><span>الصلاحية</span><select class="input" v-model="nu.role"><option value="manager">مدير</option><option value="sales">بائع</option><option value="designer">مصمم</option><option value="printer">طباعة</option></select></label>
-                  <button type="submit" class="cl-btn primary" style="align-self:flex-end" :disabled="!nu.email || !!busy"><Icon name="plus" :size="15"/>إنشاء حساب</button></form>
+                  <button type="submit" class="cl-btn primary" style="align-self:flex-end" :disabled="!nu.email || !!busy"><Icon name="plus" :size="15"/>إنشاء حساب</button></form></details>
                 <div v-if="pw" class="overlay" role="dialog" aria-modal="true" aria-labelledby="pw-h" @click.self="pw = null" @keydown.esc="pw = null">
-                  <div class="pw-dlg form2 aligned-form dialog-surface">
+                  <div class="pw-dlg form2 aligned-form dialog-surface settings-password">
                     <header class="sh-head"><span class="pay-icon"><Icon name="gear" :size="19"/></span>
                       <div><h2 id="pw-h">{{ pw.fresh ? 'أُنشئ الحساب — ' : '' }}كلمة السر: {{ pw.name }}</h2><small class="pw-mail"><bdi>{{ pw.email }}</bdi></small></div>
                       <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="!!busy" @click="pw = null"><Icon name="x" :size="18"/></button>
@@ -8449,8 +8473,8 @@ const SettingsPage = {
                   </div>
                 </div>
               </div></div>
-            <div class="st2-grp"><div class="st2-lbl"><b>أسماء الفريق</b><span>الأسماء التي تُسند إليها البطاقات. اربط كل اسم ببريد حسابه ليعمل «مهامي» والتنبيهات.</span></div>
-              <div class="st2-fields"><TeamPage :embedded="true"/></div></div>
+            <details class="fold38"><summary>أسماء الفريق <span>ربط الموظفين بحسابات الدخول</span></summary><div class="st2-grp"><div class="st2-lbl"><b>أسماء الفريق</b><span>الأسماء التي تُسند إليها البطاقات. اربط كل اسم ببريد حسابه ليعمل «مهامي» والتنبيهات.</span></div>
+              <div class="st2-fields"><TeamPage :embedded="true"/></div></div></details>
           </div>
         </template>
 
@@ -8500,13 +8524,13 @@ const SettingsPage = {
               <div class="row" style="gap:6px;flex-wrap:wrap"><span class="muted">إعداد سريع:</span><button v-for="x in MAIL_PRESETS" :key="x[0]" type="button" class="cl-btn sm" @click="mail.smtp_server = x[1]; mail.smtp_port = x[2]; mail.security = x[3]">{{ x[0] }}</button></div>
               <div class="st2-row"><label class="cl-fgroup grow2"><span>البريد</span><input class="input" v-model="mail.email_id" type="email" dir="ltr" autocomplete="off"></label>
                 <label class="cl-fgroup"><span>اسم الدخول (إن كان مختلفًا)</span><input class="input" v-model="mail.login_id" dir="ltr" autocomplete="off"></label></div>
-              <div class="st2-row"><label class="cl-fgroup grow2"><span>خادم الإرسال SMTP</span><input class="input" v-model="mail.smtp_server" dir="ltr" placeholder="smtp.gmail.com"></label>
+              <div class="st2-row smtp-line"><label class="cl-fgroup grow2"><span>خادم الإرسال SMTP</span><input class="input" v-model="mail.smtp_server" dir="ltr" placeholder="smtp.gmail.com"></label>
                 <label class="cl-fgroup"><span>المنفذ</span><input class="input num" v-model="mail.smtp_port" inputmode="numeric"></label>
                 <label class="cl-fgroup"><span>الحماية</span><select class="input" v-model="mail.security"><option value="tls">TLS</option><option value="ssl">SSL</option><option value="none">بدون</option></select></label></div>
               <label class="cl-fgroup"><span>كلمة السر {{ s.data.email.has_password ? '(محفوظة — اتركها فارغة لإبقائها)' : '' }}</span><input class="input" v-model="mail.password" type="password" dir="ltr" autocomplete="new-password"></label>
-              <span class="muted">مع Gmail استعمل «كلمة سر التطبيقات» من إعدادات حساب Google، لا كلمة سرك العادية.</span></div></div>
-          <div class="st2-grp"><div class="st2-lbl"><b>تجربة الإرسال</b><span>بعد الحفظ، أرسل رسالة تجريبية للتأكد.</span></div>
-            <div class="st2-fields"><div class="st2-row"><label class="cl-fgroup grow2"><span>إلى</span><input class="input" v-model="mailTo" type="email" dir="ltr" :placeholder="mail.email_id"></label>
+              <span class="muted">لبريد Gmail استخدم كلمة مرور التطبيقات من حساب Google.</span></div></div>
+          <div class="st2-grp test-line"><div class="st2-lbl"><b>تجربة الإرسال</b><span>بعد الحفظ، أرسل رسالة تجريبية للتأكد.</span></div>
+            <div class="st2-fields"><div class="st2-row test-target"><label class="cl-fgroup grow2"><span>إلى</span><input class="input" v-model="mailTo" type="email" dir="ltr" :placeholder="mail.email_id"></label>
               <button type="button" class="cl-btn" style="align-self:flex-end" :disabled="!s.data.email.configured || !!busy" @click="testMail">إرسال رسالة تجريبية</button></div>
               <span v-if="!s.data.email.configured" class="muted">البريد غير مضبوط بعد.</span></div></div>
         </div>
@@ -8567,8 +8591,6 @@ const SettingsPage = {
       </div>
     </div>
     </Teleport>
-    <div v-if="dirtyForms.length" class="st2-savebar" role="status">لديك {{ dirtyForms.length === 1 ? 'تغيير غير محفوظ' : 'تغييرات غير محفوظة في ' + dirtyForms.length + ' أقسام' }}
-      <button type="button" class="cl-btn sm st2-ghost" :disabled="saving2" @click="undoAll">تراجع</button><button type="button" class="cl-btn primary sm" :disabled="saving2" @click="saveAll">{{ saving2 ? 'جارٍ الحفظ…' : 'حفظ التغييرات' }}</button></div>
     <Teleport to="body">
     <div v-if="leaveTo" class="overlay tm3-confirm tb-confirm settings-overlay" @keydown.tab="keepDialogFocus" role="alertdialog" aria-modal="true" aria-labelledby="st-leave-h" @click.self="leaveTo = null" @keydown.esc.stop="leaveTo = null">
       <div class="tm3-cbox form2 aligned-form dialog-surface">
