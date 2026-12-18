@@ -1986,6 +1986,18 @@ const BoardPanel = {
     const addToList = (l) => { const key = customerType.value === "Company" ? "price_company" : "price_individual";
       state.subsheet = { type: "item", sub: 1, prefill: { item_name: l.text.trim(), uom: l.unit, category: l.category, [key]: l.rate } }; };
     watch(customerType, () => f.lines.forEach((l) => { if (l.auto) { const it = state.boot.items.find((x) => x.item_code === l.item_code); if (it) { l.rate = priceOf(it); l.auto = l.rate !== ""; } } }));
+    // Track rows by identity, without storing UI state in the order payload.
+    const openRow=ref(null);
+    watch(()=>f.lines.slice(),(rows,old)=>{
+      const added=rows.find(l=>!old.includes(l));
+      if(added || !rows.includes(openRow.value))openRow.value=added||rows[0]||null;
+    });
+    const folded=l=>!ro.value && f.lines.length>1 && l!==(openRow.value||f.lines[0]) &&
+      !!l.text.trim() && !!kindOf(l) && +l.qty>0 && (!l.montage||validMontage(l)) &&
+      (worker.value || lineTotal(l)!=null);
+    const rowName=l=>l.stock_role==="finish"?"تشطيب":l.stock_role?"من المخزون":
+      outside(l)?"عند مورد":kindOf(l)==="design"?"تصميم":kindOf(l)==="other"?"خدمة أخرى":
+      pieceRoll(l)?"طباعة رولو":calcOf(l)==="area"?"طباعة بالمساحة":calcOf(l)==="length"?"طباعة بالطول":"طباعة";
     const addLine = () => {
       f.lines.push(newLine());
       nextTick(() => document.querySelector(".od-lines .lb:last-child .lb-desc")?.focus());
@@ -2609,7 +2621,7 @@ const BoardPanel = {
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
-      inferJob,hasPlan,kindOf,jobChanged,hourly,outside,simpleDesign,billTime,setKind,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
+      openRow,folded,rowName,unitOfName,readAmount,inferJob,hasPlan,kindOf,jobChanged,hourly,outside,simpleDesign,billTime,setKind,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
@@ -2689,7 +2701,7 @@ const BoardPanel = {
           </section>
 
           <section class="od-card od-lines">
-            <div class="od-ch line-heading"><Icon name="orders" :size="18"/><b>البنود</b>
+            <div class="od-ch line-heading"><Icon name="orders" :size="18"/><b>البنود</b><small v-if="filled.length">{{filled.length}}</small>
               <button v-if="!worker && !ro" type="button" class="od-addb" @click="openStock()"><Icon name="box" :size="16"/>من المخزون</button>
             </div>
             <div v-if="locked" class="od-lock2" :title="'صدر لهذا الطلب ' + ed.lines_locked.join('، ')"><Icon name="alert" :size="14"/>البنود مقفلة ({{ ed.lines_locked.join('، ') }})</div>
@@ -2698,7 +2710,18 @@ const BoardPanel = {
                 <button type="button" class="od-tpl-x" :aria-label="'حذف القالب ' + tp.title" @click="dropTpl(tp)">×</button></span>
               <button v-if="tplOn" type="button" class="cl-link" @click="clearTpl">طلب فارغ</button></div></details>
             <fieldset class="lb-list od-fs" :disabled="ro && (editing || isOffer || !state.boot.can.order)">
-              <div v-for="(l, i) in f.lines" :key="i" class="lb" :class="{'lb-finish':l.stock_role==='finish'}">
+              <div v-for="(l, i) in f.lines" :key="i" class="lb order-row" :class="{'lb-finish':l.stock_role==='finish','is-summary':folded(l)}">
+                <button type="button" class="row-summary" v-if="folded(l)" @click="openRow=l">
+                  <span class="lb-no">{{i+1}}</span>
+                  <span><bdi>{{l.text}}</bdi><small>{{rowName(l)}} ·
+                    <template v-if="hourly(l)&&(+l.hours||+l.workMinutes)">{{+l.hours||0}} س {{+l.workMinutes||0}} د</template>
+                    <template v-else-if="simpleDesign(l)">سعر ثابت</template>
+                    <template v-else>{{num(+l.qty)}} {{calcOf(l)==='count'?uom(l.unit):'قطعة'}} <template v-if="!worker && l.rate!==''"> · {{money(readAmount(l.rate))}} / {{uom(l.unit)}}</template></template>
+                    <template v-if="l.montage"> · مونتاج معتمد</template>
+                  </small></span>
+                  <strong v-if="!worker">{{money(lineTotal(l))}}</strong><span>تعديل</span>
+                </button>
+                <div class="row-editor" @focusin="openRow=l" v-show="!folded(l)">
                 <div class="lb-top"><span class="lb-no">{{ i + 1 }}</span>
                   <strong v-if="l.stock_role" class="stock-title"><small>{{ l.stock_role==='finish' ? 'تشطيب' : 'من المخزون' }}</small> <bdi>{{ l.text }}</bdi></strong>
                   <div v-else class="ol2-desc"><textarea class="input lb-desc" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true" @blur="blurLine(l)" @keydown.enter.prevent :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟ مثل تصميم شعار أو طباعة ملصقات" autocomplete="off"></textarea>
@@ -2721,7 +2744,7 @@ const BoardPanel = {
                   <label v-else-if="calcOf(l) === 'length'" class="lb-c lb-measure"><span>الطول ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" :aria-label="'الطول ' + (i + 1)"></label>
                   <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" :class="{miss: !(+l.qty > 0)}" inputmode="decimal" data-qty :readonly="!!l.timed && kindOf(l)==='design'" v-model="l.qty"></label>
                   <label v-if="!worker" class="lb-c"><span>{{ isOffer ? 'سعر البيع للوحدة' : 'سعر الوحدة' }}</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false;l.timed=false" placeholder="لاحقًا"></label>
-                  <div v-if="!worker && ((editing && l.text.trim()) || lineTotal(l) !== null || (l.rate !== '' && calcOf(l) !== 'count' && l.text.trim()))" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
+                  <div v-if="!worker && l.text.trim()" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
                 </div>
                 <div v-if="l.stock_role && materialOf(l)" class="stock-status">
                   <button v-if="!ro && filled.length > 1 && stockPrice(l) && l.rate === ''" type="button" class="cl-link" @click="l.rate=stockPrice(l)">اعتماد {{ money(stockPrice(l)) }} للوحدة</button>
@@ -2751,7 +2774,7 @@ const BoardPanel = {
                   </div>
                   <div v-if="state.boot.can.montage && (l.montage || !l.material || matKind(l) === 'roll' || paper(materialOf(l)))" class="montage-line-tools">
                     <button type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="15"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج الذكي' }}</button>
-                    <div v-if="pricedRoll(l)" class="approved-feed roll-study">
+                    <div v-if="pricedRoll(l)" class="approved-feed roll-study"><b class="row-approved">✓ المونتاج معتمد</b>
                       <strong>{{ l.montage.item_name || l.montage.stock?.[0]?.item_name }}</strong>
                       <div class="roll-numbers">
                         <span>عرض اللفّة<b>{{ l.montage.input.sheet_width/1000 }} م</b></span>
@@ -2817,13 +2840,17 @@ const BoardPanel = {
                 <RollMontage v-if="kindOf(l)==='print'&&!outside(l)&&!pieceRoll(l) && !validMontage(l) && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
                 <template v-if="!editing&&!isOffer&&l.text.trim()&&kindOf(l)">
                   <section class="ns-service" v-if="simpleDesign(l)||((outside(l)||kindOf(l)==='other')&&canQuoteCost)">
+                    <div v-if="hourly(l)&&canQuoteCost" class="row-modes">
+                      <button type="button" :aria-pressed="!l.fixed" aria-label="العودة للحساب بالساعة" @click="l.fixed=false;billTime(l)">بالساعة</button>
+                      <button type="button" :aria-pressed="!!l.fixed" @click="l.service='design';l.fixed=true;l.timed=false">سعر ثابت</button>
+                      <small v-if="l.fixed">الوقت لحساب التكلفة فقط</small>
+                    </div>
                     <div class="nw-fields" v-if="hourly(l)" @input="l.service='design';if(canQuoteCost)billTime(l)">
                       <label>ساعات<input class="input" type="number" min="0" step="1" v-model.number="l.hours" placeholder="0"></label>
                       <label>دقائق<input class="input" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" placeholder="0"></label>
-                      <label v-if="canQuoteCost">بيع الساعة (دج)<input class="input" type="number" min="0" step="any" :value="l.saleHour??quoteCost?.saleHour" @input="l.saleHour=$event.target.value"></label>
+                      <label v-if="canQuoteCost&&!l.fixed">بيع الساعة (دج)<input class="input" type="number" min="0" step="any" :value="l.saleHour??quoteCost?.saleHour" @input="l.saleHour=$event.target.value"></label>
                     </div>
-                    <label v-if="simpleDesign(l)&&!worker">سعر التصميم للعميل (دج)<input data-amount class="input num" v-model="l.rate" @input="l.service='design';l.fixed=true;l.timed=false;l.auto=false" placeholder="لاحقًا"></label>
-                    <button v-if="hourly(l)&&l.fixed&&canQuoteCost" type="button" class="cl-link" @click="l.fixed=false;billTime(l)">السعر ثابت · العودة للحساب بالساعة</button>
+                    <label v-if="simpleDesign(l)&&!worker">{{hourly(l)&&!l.fixed?"إجمالي التصميم":"سعر التصميم للعميل"}} (دج)<input data-amount class="input num" v-model="l.rate" @input="l.service='design';l.fixed=true;l.timed=false;l.auto=false" placeholder="لاحقًا"></label>
                     <label v-if="canQuoteCost&&!hourly(l)">{{outside(l)?'تكلفة المورد كاملة':'التكلفة الكاملة'}} (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
                     <details v-if="canQuoteCost&&hourly(l)"><summary>تفاصيل التكلفة</summary>
                       <p v-if="quoteCost">تكلفة الساعة {{money(quoteCost.hourly)}} · التشغيل {{quoteCost.overhead}}٪</p>
@@ -2831,9 +2858,9 @@ const BoardPanel = {
                     </details>
                   </section>
                   <template v-if="canQuoteCost&&!pricedRoll(l)"><div v-for="r in lineStudy(l)" class="nw-bar nw-inline"><span>التكلفة <b>{{money(r.cost)}}</b></span><details v-if="!hourly(l)"><summary>اقتراح نسق</summary>{{money(r.target)}}</details>
-                    <strong :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'صافي تقديري'}} {{money(r.profit)}}</strong></div></template>
+                    <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'صافي تقديري'}} {{money(r.profit)}}</strong></div></template>
                 </template>
-              </div></fieldset>
+              </div></div></fieldset>
             <section v-if="canQuoteCost && (archive.length||archiveError||f.lines.some(l=>l.proof))" class="ns-advice">
               <b>المونتاج والتصميم</b>
               <template v-for="(l,i) in f.lines"><div v-if="l.proof">البند {{i+1}} · {{l.proof.image?'مع التصميم':'قالب بلا صورة'}} · سيُحفظ مع المستند
@@ -3078,6 +3105,9 @@ const BoardPanel = {
         <div v-if="!editing && !worker && !offerPreview && !offer && filled.length && !error" class="order-readout" role="status">
           <button v-if="unpriced" class="cl-link" type="button" @click="reviewLine">مراجعة البنود غير المكتملة ({{ unpriced }})</button>
           <template v-else><span>{{ isOffer ? 'إجمالي العرض' : 'إجمالي الطلب' }}</span><b class="num">{{ money(gross) }}</b>
+            <small v-if="!isOffer && canQuoteCost && profit!=null && !costBusy && !costError" class="order-net">
+              التكلفة {{money(estimate-reserve)}} · <strong :class="{bad:profit<0}">{{profit<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(profit))}}</strong>
+            </small>
             <template v-if="!isOffer && advanceValue > 0 && remain >= 0"><span>الباقي</span><b class="num">{{ money(remain) }}</b></template>
           </template>
         </div>

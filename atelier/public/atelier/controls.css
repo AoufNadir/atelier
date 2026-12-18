@@ -45,3 +45,59 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
 @media print { :root { --ns-field-size:auto } }
 #root div:has(> .ns-count-step){grid-template-rows:auto auto 1fr;align-content:start}
 #root .ns-size-tip{align-self:stretch}
+
+/* Order editor and compact line summaries */
+.od .od-lines .lb-list .lb.order-row:not(.is-summary){
+  border:1px solid #d4e1ee;border-top:3px solid #1076ad;border-radius:14px!important;
+  padding:clamp(12px,2vw,20px);background:white;container-type:inline-size
+}
+.od .od-lines .lb-list .lb.order-row.is-summary{padding:0}
+.order-row .row-editor{display:grid;gap:14px;min-width:0}
+.row-summary{display:flex;width:100%;text-align:start;align-items:center;gap:14px;background:white;
+  border:0;cursor:pointer;color:#162d46;font:700 16px/1.6 inherit;padding:12px 6px}
+.row-summary:hover{background:#f5faff}
+.row-summary span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere;font-weight:750;font-size:16px}
+.row-summary small{display:block;color:#516982;font-weight:600;font-size:14px}
+.row-summary strong{font-size:18px}
+.row-summary span:last-child{color:#075e96}
+.od .order-row .row-editor .lb-top{gap:12px}
+.od .order-row .row-editor .ns-kind{background:#edf5fc;color:#086397}
+.od .order-row .row-editor .ns-route{margin:0;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+.od .order-row .ns-route:not(:has(button)){display:none}
+.od .order-row .row-editor .lb-f{gap:12px}
+.od .order-row .row-editor .lb-f .lb-t :is(b,em),.od .order-row .lp-box,.od .order-row .stock-unit{
+  min-height:var(--ns-field-size);border-radius:8px;box-sizing:border-box;display:flex;align-items:center
+}
+.od .order-row .row-editor .lb-f .lb-t :is(b,em){background:#f1f6fb;border:0;color:#153855;font-size:17px;padding:0 12px}
+.od .order-row .row-editor .ns-service{background:white;border:0;padding:0;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px}
+.od .order-row .row-editor .ns-service:has(.row-modes){grid-template-columns:minmax(0,3fr) minmax(145px,1fr)}
+.od .order-row .row-editor .ns-service .nw-fields{grid-column:auto;margin:0;grid-template-columns:repeat(auto-fit,minmax(115px,1fr))}
+.row-modes,.order-row .ns-service details{grid-column:1/-1}
+.row-modes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.row-modes button{font:inherit;font-weight:700;background:white;border:1px solid #ccdcea;color:#34546a;cursor:pointer;border-radius:8px;height:var(--ns-field-size);padding:0 18px}
+.row-modes button[aria-pressed=true]{background:#eaf4ff;color:#075f9e;border-color:#7db2d7}
+.od .order-row .row-editor .nw-inline{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:white;border-radius:0;border-top:1px solid #dce6ef;padding:12px 0 0;margin:0}
+.order-row .nw-inline strong{margin-inline-start:auto;font-size:18px}
+.order-row .row-approved{color:#006956}
+.od .order-row .row-editor .roll-study,.od .order-row .row-editor .job-feed{background:white;border:0;border-top:1px solid #dce6ef;padding:12px 0 0;border-radius:0}
+.od .order-row .row-editor .roll-numbers span{background:#f5f8fc}
+@container(max-width:620px){
+ .od .order-row .row-editor .ns-service:has(.row-modes){grid-template-columns:1fr}
+ .od .order-row .row-editor .lb-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .od .order-row .lb-measure{grid-column:1/-1}
+}
+@media(max-width:540px){.row-summary{gap:8px;flex-wrap:wrap}.row-summary span:nth-child(2){flex-basis:75%}}
+
+.od .order-row .row-editor .ns-service input{text-align:right;font-variant-numeric:tabular-nums}
+.od .order-row .row-editor .ns-service label{gap:6px}
+@container(min-width:660px){.od .order-row .row-editor .ns-route:has(+.ns-service .row-modes):not(:has(button + button)){margin-bottom:-60px;align-self:center;justify-self:end;z-index:1}}
+.od .order-row .row-editor .ns-route:not(:has(+.ns-service .row-modes)){margin-bottom:0}
+.od .od-ft:has(.order-net),.od .order-readout:has(.order-net){flex-wrap:wrap}
+.od .order-net{flex-basis:100%;color:#425a73;font-size:14px}
+.od .order-net strong:not(.bad){color:#006956}
+@container(min-width:600px){
+ .order-row .row-editor .montage-line-tools:has(.roll-study){position:relative;margin:0;padding:12px}
+ .order-row .row-editor .montage-line-tools:has(.roll-study)>button:first-child{position:absolute;inset-inline-end:12px;top:12px;background:#edf5fc}
+ .od .order-row .row-editor .roll-study{padding:0;gap:6px;border:0}
+ .order-row .roll-study>:is(.row-approved,strong){padding-inline-end:160px}
+}
