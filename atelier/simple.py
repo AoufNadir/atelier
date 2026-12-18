@@ -264,7 +264,10 @@ def quick_order(data):
 		cfg = get_config()
 		if column not in [c["id"] for c in cfg["columns"]] or column == _deliver_col(cfg):
 			frappe.throw(_("لا يمكن بدء الطلب من هذا العمود"))
-		frappe.db.set_value("Sales Order", so, "atelier_column", column)
+		if _ready_column(cfg, column):
+			move_card(so, column)
+		else:
+			frappe.db.set_value("Sales Order", so, "atelier_column", column)
 	if d.get("assignee"):
 		frappe.db.set_value("Sales Order", so, "atelier_assignee", d["assignee"].strip()[:80])
 	if (d.get("description") or "").strip():
@@ -819,6 +822,10 @@ def add_card(column, title):
 	return so
 
 
+def _ready_column(cfg, column):
+	return column == "c-ready" or any(c["id"] == column and c["name"] == "جاهز" for c in cfg["columns"])
+
+
 @frappe.whitelist(methods=["POST"])
 def move_card(name, column):
 	cfg = get_config()
@@ -833,6 +840,14 @@ def move_card(name, column):
 		return column
 	if flt(so.per_delivered) >= 100 and not col.get("deliver"):
 		frappe.throw(_("هذا الطلب سُلّم ولا يمكن إرجاعه"))
+	if _ready_column(cfg, column) and not col.get("deliver"):
+		from atelier import materials
+		if not (so.get("atelier_materials_done") or so.get("atelier_materials_resolution") or so.get("atelier_outsourced")) and _uses_materials(so):
+			plan = materials._order_materials(so)
+			if plan["status"] == "pending":
+				materials.issue_order_materials(name, [dict(r, qty=r["need"]) for r in plan["rows"]])
+			elif plan["status"] == "review":
+				frappe.throw(_("راجع صرف الخامة قبل نقل الطلب إلى جاهز"))
 	if col.get("deliver"):
 		move(name, "done")
 	else:
@@ -843,7 +858,7 @@ def move_card(name, column):
 		if start:
 			so.db_set("atelier_status", start)
 	frappe.db.set_value("Sales Order", name, "atelier_column", column)
-	if column=="c-approve" or col.get("deliver") or col.get("name") in ("موافقة العميل","بانتظار موافقة العميل","جاهز"):
+	if column in ("c-approve", "c-ready") or col.get("deliver") or col.get("name") in ("موافقة العميل","بانتظار موافقة العميل","جاهز"):
 		from atelier.labour import pause
 		pause(name)
 	_log(name, _("نقل البطاقة إلى «{0}»").format(col["name"]))
@@ -1239,8 +1254,11 @@ def copy_card(name):
 @frappe.whitelist(methods=["POST"])
 def reorder(column, names):
 	"""Manual order inside a column: names in the order shown."""
+	ready = _ready_column(get_config(), column)
 	for i, n in enumerate(frappe.parse_json(names) or []):
 		if frappe.has_permission("Sales Order", "write", n):
+			if ready and frappe.db.get_value("Sales Order", n, "atelier_column") != column:
+				move_card(n, column)
 			frappe.db.set_value("Sales Order", n, {"atelier_pos": i + 1, "atelier_column": column}, update_modified=False)
 			if column=="c-approve":
 				from atelier.labour import pause

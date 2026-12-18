@@ -16,6 +16,16 @@ class TestLabour(unittest.TestCase):
 		frappe.db.rollback(save_point="wage_test")
 		frappe.local.atelier_wage_key = None
 
+	def test_design_price_is_separate_from_frozen_hour_cost(self):
+		api.work_settings(dict(self.settings, manualHour=425, saleHour=1500))
+		customer = frappe.db.get_value("Customer", {"disabled":0}, "name")
+		row = dict(text="تصميم", qty=1, rate=3750, unit="قطعة",
+			work=dict(service="design", minutes=150, saleHour=1500))
+		order = simple.quick_order(dict(customer=customer, lines=[row]))["sales_order"]
+		api.work_settings(dict(self.settings, saleHour=2000))
+		item = simple.card_cost(order)["work"]["items"][0]
+		self.assertEqual((item["hourly"], item["minutes"], item["saleHour"], item["sale"]), (425,150,1500,3750))
+
 	def test_rates(self):
 		data = api.work_settings(self.settings)
 		self.assertEqual(data["designRate"], 375)

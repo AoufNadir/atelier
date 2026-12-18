@@ -29,9 +29,9 @@ def rates():
 	if getattr(cache,"atelier_wage_key",None) != key:
 		cache.atelier_wage_data = (_archive_rows(key) or [DEFAULTS])[0]
 		cache.atelier_wage_key = key
-	p = cache.atelier_wage_data
+	p = {"saleHour":1500, "manualHour":0, **cache.atelier_wage_data}
 	h = p["hours"] * p["days"]
-	return dict(p, designRate=p["designer"]/h, printRate=p["operator"]*p["workers"]/h)
+	return dict(p, designRate=p["manualHour"] or p["designer"]/h, printRate=p["operator"]*p["workers"]/h)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -41,6 +41,7 @@ def work_settings(data=None):
 		d = frappe.parse_json(data)
 		p = {k:number(d.get(k), maximum, 1) for k, maximum in
 			[("designer",1e8), ("operator",1e8), ("workers",100), ("days",31), ("hours",24)]}
+		p.update(saleHour=number(d.get("saleHour",1500)), manualHour=number(d.get("manualHour",0)))
 		if not p["workers"].is_integer():
 			frappe.throw("عدد عمال الطباعة يجب أن يكون صحيحًا")
 		_store_archive(_key("wages", api._company()), [p])
@@ -55,7 +56,7 @@ def values(d):
 
 def new_row(line, data):
 	return dict(row=line.name, hourly=rates()["designRate"], overhead=overhead() or 0,
-		seconds=0, started=0, **values(data))
+		seconds=0, started=0, service=data.get("service",""), saleHour=number(data.get("saleHour") or 0), **values(data))
 
 
 def signature(line):

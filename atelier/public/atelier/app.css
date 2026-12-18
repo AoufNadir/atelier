@@ -7868,3 +7868,10 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 
 .nw-panel article .nw-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
 .nw-panel h3{font-weight:750}
+
+.ns-service{display:grid;gap:12px;padding:14px;background:#f5fafb}
+.ns-service label,.pf-setup .pf-measures label{display:grid;gap:6px;font-weight:700;min-width:0}
+.ns-service .input,.pf-setup .pf-measures .input{width:100%;min-width:0;height:46px;font-weight:650}
+.ns-service .nw-fields,.pf-setup .pf-measures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:12px}
+.ns-service p{margin:0;color:#34546a}
+.ns-service input::-webkit-inner-spin-button,.pf-measures input::-webkit-inner-spin-button{opacity:1}

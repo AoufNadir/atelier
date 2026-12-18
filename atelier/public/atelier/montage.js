@@ -84,7 +84,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         side_mm: input.side_mm ?? input.state?.margins?.left ?? 0,
         lead_mm: input.lead_mm ?? input.state?.margins?.top ?? 0,
         trail_mm: input.trail_mm ?? input.state?.margins?.bottom ?? 0,
-        gap_mm: input.gap_mm ?? input.state?.stickers?.[0]?.intraGapMm ?? 0,
+        gap_mm: input.gap_mm ?? input.state?.stickers?.[0]?.intraGapMm ?? (["offer","order"].includes(props.context?.target) && tech.value==="roll" ? 3 : 0),
         pince_mm: input.state?.pinceMm ?? 12,
       });
       const comparisonInput = computed(() => {
@@ -352,7 +352,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
             machine: press.value && mode.value === "inside" ? press.value :
               { name: supplier.value || input.machine || "الماكينة المسجّلة", width_mm: medium.value.width_mm },
             target: props.context?.target, readOnly,
-            saved: carried.value || (input.studio && input.item_code === medium.value.item_code && (!prior.tech || prior.tech===tech.value) && job.width===input.designs?.[0]?.[0] && job.height===input.designs?.[0]?.[1] && +job.qty===savedQty ? input : null),
+            saved: carried.value || (input.studio && input.item_code === medium.value.item_code && (!prior.tech || prior.tech===tech.value) && job.width===input.designs?.[0]?.[0] && job.height===input.designs?.[0]?.[1] && +compareOptions.gap_mm===+(input.gap_mm??input.state?.stickers?.[0]?.intraGapMm??0) && +job.qty===savedQty ? input : null),
           } });
         } else if (message?.type === "raqmi-studio-adopt") void adopt(message);
         else if (message?.type === "raqmi-studio-close") {
@@ -400,6 +400,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   <input class="input" type="number" min="0" step="any" :value="display(job[k])" @input="job[k]=+$event.target.value*scale">
                 </label>
                 <label><span>الكمية</span><input class="input" type="number" min="1" step="1" v-model.number="job.qty" :aria-invalid="!(job.qty>0 && Number.isInteger(job.qty))"></label>
+                <label><span>بين الملصقات (مم)</span><input class="input" type="number" min="0" step="0.5" :value="compareOptions.gap_mm" @input="compareOptions.gap_mm=Math.max(0,+$event.target.value)" @change="$event.target.value=compareOptions.gap_mm"></label>
               </div>
           <small v-if="!(job.qty>0 && Number.isInteger(job.qty))" role="alert" class="bad">أدخل عددًا صحيحًا من القطع يبدأ من 1.</small>
           <p v-if="u==='cm' && context?.target==='sheet-preview'" class="muted">الوحدة سنتيمتر. مثال لبطاقة زيارة 9 × 5 سم، أي 90 × 50 مم.</p>
@@ -416,7 +417,11 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
             <button v-for="(label,k) in {inside:'داخل المطبعة',outside:'عند مورد'}" type="button" :aria-pressed="mode===k" @click="chooseMode(k)" :disabled="busy || calculator || (k==='outside' && !boot.can.finance)">{{label}}</button>
           </div></div>
           <div class="pf-line"><strong>تقنية الطباعة</strong><div class="pf-switch">
-            <button v-for="(label,k) in {digital:'رقمية',offset:'أوفست',roll:'رولو'}" v-show="!context?.kind || (context.kind==='roll')===(k==='roll')" type="button" :disabled="busy" :aria-pressed="tech===k" @click="tech=k">{{label}}</button>
+            <button v-for="(label,k) in {digital:'رقمية',offset:'أوفست',roll:'رولو'}" v-show="!context?.kind || (context.kind==='roll')===(k==='roll')" type="button" :disabled="busy" :aria-pressed="tech===k" @click="tech=k"><svg width="25" height="22" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" style="vertical-align:middle;margin-inline-end:6px">
+              <g v-if="k==='roll'"><ellipse cx="6" cy="7" rx="4" ry="5"/><path d="M6 2H21Q26 2 26 7V22H10V7M6 12H10M14 16H22"/></g>
+              <path v-else-if="k==='offset'" d="M2 8L14 2L26 8L14 14Z M2 12L14 18L26 12M2 16L14 22L26 16"/>
+              <path v-else d="M6 2H17L22 7V22H6Z M17 2V7H22M10 12H18M10 16H16"/>
+            </svg>{{label}}</button>
           </div></div>
           <template v-if="mode==='inside' && tech">
             <div class="cl-fgroup pf-press-field">
@@ -576,7 +581,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
               <details v-if="!running && mode==='inside'" class="pf-media-picker">
                 <summary>هوامش المقارنة</summary>
                 <div class="pf-media-grid">
-                  <label v-for="[key,label] in [['side_mm','كل جانب'],['lead_mm','البداية'],['trail_mm','النهاية'],...(tech==='offset' ? [['pince_mm','مسكة الورق']] : []),['gap_mm','بين القطع']]" :key="key">
+                  <label v-for="[key,label] in [['side_mm','كل جانب'],['lead_mm','البداية'],['trail_mm','النهاية'],...(tech==='offset' ? [['pince_mm','مسكة الورق']] : [])]" :key="key">
                     <span>{{ label }} ({{ u }})</span><input type="number" min="0" step="any" :value="display(compareOptions[key] || 0) || 0" @input="compareOptions[key]=+$event.target.value*scale">
                   </label>
                 </div>
@@ -590,9 +595,12 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       </div>
       </div>
       <aside v-if="data && !running && !context?.readOnly" class="pf-proof">
-        <h2>معاينة القطعة</h2><small v-if="context?.label">{{context.label}}</small>
+        <h2>مقاس القطعة والفاصل</h2><b v-if="job.width && job.height">مثال لأربع قطع · الفاصل {{compareOptions.gap_mm}} مم</b><small v-if="context?.label">{{context.label}}</small>
         <div class="pf-paper">
-          <div v-if="job.width>0 && job.height>0" class="pf-cut" :style="{width:78*job.width/Math.max(job.width,job.height)+'%',height:78*job.height/Math.max(job.width,job.height)+'%'}"></div>
+          <svg v-if="job.width>0 && job.height>0" width="84%" height="84%" :viewBox="'0 0 '+(2*job.width+compareOptions.gap_mm)+' '+(2*job.height+compareOptions.gap_mm)" aria-label="مثال للمسافة بين أربع قطع">
+            <rect v-for="i in [0,1,2,3]" :x="(i%2)*(job.width+compareOptions.gap_mm)" :y="Math.floor(i/2)*(job.height+compareOptions.gap_mm)" :width="job.width" :height="job.height" fill="#bce5df" stroke="#087465" vector-effect="non-scaling-stroke"/>
+            <path :d="'M'+job.width+' '+job.height/2+'h'+compareOptions.gap_mm+' M'+job.width/2+' '+job.height+'v'+compareOptions.gap_mm" stroke="#bd590d" stroke-width="3" vector-effect="non-scaling-stroke"/>
+          </svg>
           <svg v-else width="136" height="154" viewBox="0 0 136 154" fill="none" stroke="#5085a8" stroke-width="1.5" aria-hidden="true">
             <path d="M26 27H114V137H26Z" fill="white" stroke-dasharray="5 4"/>
             <path d="M26 17V7M114 17V7M26 12H114M11 27H1M11 137H1M6 27V137M116 27H128M114 29V41M26 123V135M13 137H25"/>
