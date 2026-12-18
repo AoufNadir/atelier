@@ -1471,6 +1471,63 @@ def customers2():
 	return {"rows": [r for r in rows if r.name != cash], "away_days": AWAY_DAYS, "customer_tags": customer_tags(), "manager": _is_manager()}
 
 
+def _customer_shortcuts(res, customer):
+	"""Attach only submitted, readable documents via actual order references."""
+	from collections import defaultdict
+
+	orders = {o.name: o for o in res["orders"]}
+	for o in orders.values():
+		o.print_order = bool(not o.price_pending and api._can("Sales Order", "print"))
+	if app_role() != "manager":
+		res["documents"] = []
+		return
+
+	links = defaultdict(set)
+	documents = []
+	for dt, child, field in (
+		("Delivery Note", "Delivery Note Item", "against_sales_order"),
+		("Sales Invoice", "Sales Invoice Item", "sales_order"),
+		("Payment Entry", None, None),
+	):
+		if not api._can(dt):
+			continue
+		filters = {"docstatus": 1, "company": api._company()}
+		fields = ["name", "posting_date as date", "creation"]
+		if child:
+			filters.update(customer=customer, is_return=0)
+			fields.append("grand_total as amount")
+		else:
+			filters.update(party_type="Customer", party=customer)
+			fields.extend(["payment_type", "paid_amount as amount"])
+			if frappe.db.has_column(dt, "atelier_order"):
+				fields.append("atelier_order")
+		rows = frappe.get_list(dt, filters=filters, fields=fields, limit_page_length=0)
+		if not rows:
+			continue
+		printable = bool(api._can(dt, "print"))
+		names = [r.name for r in rows]
+		if child:
+			for r in frappe.get_all(child, filters={"parent":["in",names]}, fields=["parent", field]):
+				if r.get(field) in orders:
+					links[(dt,r.parent)].add(r.get(field))
+		else:
+			for r in frappe.get_all("Payment Entry Reference", filters={"parent":["in",names],
+					"allocated_amount":[">",0]}, fields=["parent","reference_doctype","reference_name"]):
+				if r.reference_doctype == "Sales Order" and r.reference_name in orders:
+					links[(dt,r.parent)].add(r.reference_name)
+				elif r.reference_doctype == "Sales Invoice":
+					links[(dt,r.parent)].update(links[("Sales Invoice",r.reference_name)])
+		for r in rows:
+			r.doctype = dt
+			r.printable = printable and (bool(child) or r.payment_type == "Receive")
+			tag = r.pop("atelier_order", None)
+			if tag in orders and not links[(dt,r.name)]:
+				links[(dt,r.name)].add(tag)
+			r.orders = sorted(links[(dt,r.name)]) if r.printable else []
+			documents.append(r)
+	res["documents"] = sorted(documents, key=lambda r:(str(r.date),str(r.creation)), reverse=True)
+
+
 @frappe.whitelist()
 def customer2(name):
 	no_worker()
@@ -1506,6 +1563,7 @@ def customer2(name):
 		o.size = sizes.get(o.name)
 		o.lines = lines.get(o.name, [])
 	res["statuses"] = cfg["statuses"]
+	_customer_shortcuts(res, name)
 	if api._can("Payment Entry"):
 		res["year_paid"] = flt(frappe.db.sql("""select sum(paid_amount) from `tabPayment Entry` where party_type='Customer' and party=%s
 			and docstatus=1 and payment_type='Receive' and posting_date >= %s""", (name, str(frappe.utils.getdate(nowdate()).year) + "-01-01"))[0][0])

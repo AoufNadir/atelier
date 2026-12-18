@@ -5,7 +5,7 @@ set -eu
 cd "$FRAPPE_DOCKER_DIR"
 if ! docker exec "$FRAPPE_CONTAINER" /workspace/development/frappe-bench/env/bin/python -c \
   'import socket,sys; s=socket.socket(); sys.exit(s.connect_ex(("127.0.0.1",8001)))'; then
-  docker exec -d -w /workspace/development/frappe-bench "$FRAPPE_CONTAINER" bash -lc \
+  docker exec -d -e FONTCONFIG_FILE=/workspace/development/frappe-bench/apps/atelier/atelier/public/atelier/fonts/print/print.conf -w /workspace/development/frappe-bench "$FRAPPE_CONTAINER" bash -lc \
     'exec bench --site nasaq.localhost serve --port 8001 --noreload > logs/nasaq-web.log 2>&1'
 fi
 if ! python3 -c 'import socket,sys; s=socket.socket(); sys.exit(s.connect_ex(("127.0.0.1",8001)))'; then

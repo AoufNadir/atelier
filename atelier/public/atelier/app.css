@@ -7942,3 +7942,28 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .shop-logo .shop-sliders input[type=range] {direction:ltr;min-width:0;width:100%;accent-color:var(--primary)}
 .shop-logo .shop-sliders bdi {text-align:center}
 .shop-logo button.cl-link {min-height:var(--ns-field-size);margin-inline:0 10px}
+
+/* Customer files and order-specific PDF shortcuts */
+.smart-finance {margin:0 0 12px;padding:12px}
+.smart-finance header,.smart-file,.smart-links,.smart-other {display:flex;align-items:center;gap:6px}
+.smart-finance header,.smart-file {justify-content:space-between}
+.smart-finance header {margin-bottom:8px}
+.smart-finance .customer-finance-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:8px}
+.smart-finance .doc-line {align-content:start;background:#f6faff;border:1px solid #d6e5f2;border-radius:8px;padding:6px 8px}
+.smart-finance .smart-file {flex:1;min-width:0;color:#014b6c;text-decoration:none;font-weight:700;min-height:var(--ns-field-size)}
+.smart-file b {font-size:12px;white-space:nowrap}
+.smart-finance button,.smart-links .cl-btn,.smart-other a {min-height:var(--ns-field-size)}
+.smart-finance .doc-options {flex-wrap:wrap}
+.smart-table .c4-work-col {width:24%}
+.smart-table .c4-state-col {width:14%}
+.smart-table .c4-date-col {width:11%}
+.smart-table .c4-money-col {width:10%}
+.smart-table .doc-col {width:31%}
+.smart-table .smart-cell {white-space:normal;cursor:default;grid-column:1/-1}
+.smart-links,.smart-other {flex-wrap:wrap}
+.smart-links .cl-btn {padding-inline:7px;font-size:13px;border-color:#cbdce8;color:#014b6c}
+.smart-links>a:first-child {background:#014b6c;color:white}
+.smart-links>a:first-child:hover {background:#006491}
+.smart-other {flex-basis:100%;border-top:1px solid #d6e5f2}
+.smart-other a {display:inline-flex;align-items:center;padding-inline:6px;font-size:13px}
+.smart-file:hover,.smart-other a:hover {text-decoration:underline}

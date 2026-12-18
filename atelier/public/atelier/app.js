@@ -4856,7 +4856,37 @@ const SimpleCustomers = {
     const pay = () => (state.sheet = { type: "payment", customer: { name: d.value.name, customer_name: d.value.customer_name } });
     const financeDocLabels = { "Sales Invoice": "فاتورة", "Delivery Note": "بون تسليم", "Payment Entry": "دفعة" };
     const financeDocKinds = { "Sales Invoice": "sales_invoice", "Delivery Note": "delivery_note", "Payment Entry": "payment" };
-    const customerFinance = computed(() => (d.value?.documents || []).filter((doc) => doc.docstatus === 1 && !doc.is_return && financeDocKinds[doc.doctype]));
+    const docMore = ref(""), expandedDocs = ref(""), allDocs = ref(false);
+    watch(() => d.value?.name, () => { docMore.value = expandedDocs.value = ""; allDocs.value = false; });
+    const customerFinance = computed(() => state.boot.role === "manager" ?
+      (d.value?.documents || []).filter(doc => financeDocKinds[doc.doctype]) : []);
+    const docLabel = doc => {
+      const label = doc.doctype === "Sales Order" ? "بون الطلب" :
+        doc.payment_type === "Receive" ? "وصل الدفع" : financeDocLabels[doc.doctype];
+      return label + " " + (doc.name.split("-").pop().replace(/^0+(?=\d)/,""));
+    };
+    const docLink = doc => pdfUrl(doc.doctype,doc.name,"الورشة — عربي");
+    const orderDocs = computed(() => {
+      const result = Object.create(null);
+      for (const o of d.value?.orders || []) {
+        result[o.name] = {primary:[],more:[],docs:[]};
+      }
+      for (const doc of customerFinance.value) {
+        if (doc.printable) for (const name of doc.orders || []) result[name]?.docs.push(doc);
+      }
+      for (const o of d.value?.orders || []) {
+        const group = result[o.name];
+        const receipt = group.docs.find(x=>x.doctype==="Payment Entry");
+        const invoice = group.docs.find(x=>x.doctype==="Sales Invoice");
+        if (state.boot.can.order && o.print_order && o.docstatus!==2 && !o.price_pending)
+          group.docs.push({doctype:"Sales Order",name:o.name,date:o.transaction_date});
+        const first = receipt || invoice || group.docs[0];
+        if (first) group.primary.push(first);
+        if (receipt && invoice) group.primary.push(invoice);
+        group.more = group.docs.filter(x=>!group.primary.includes(x));
+      }
+      return result;
+    });
     const correctCustomerDoc = (doc) => correctionReview(financeDocKinds[doc.doctype], doc.name, { subject: d.value.customer_name });
     const editCustomerReceipt = (doc) => { state.sheet = { type: "payment", edit: doc.name }; };
     // profile
@@ -5121,7 +5151,7 @@ const SimpleCustomers = {
     const ageBar = computed(() => { const tot = ageing.value.reduce((a, r) => a + r[2], 0) || 1;
       return ageing.value.map((r, i) => ({ k: r[0], t: r[1], v: r[2], w: (r[2] / tot) * 100, c: ["#94A3B8", "#F59E0B", "#EA580C", "#C0174C"][i] })); });
     if (sel.value) open(sel.value);
-    return { docMore:ref(""), undoLabel, pdfUrl, customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
+    return { docMore, expandedDocs, allDocs, orderDocs, docLabel, docLink, undoLabel, pdfUrl, customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
       s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
       doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, stMode, ST_PERIODS, setPeriod, stPeriod, stHelp, stAmounts, stError, statementUrl, sendStatement, STATE_DOT,
@@ -5276,6 +5306,23 @@ const SimpleCustomers = {
           <div class="row" style="gap:8px"><button type="button" class="cl-btn primary" @click="sendRemind">فتح في واتساب</button><button type="button" class="cl-btn ghost" @click="remind = null">إلغاء</button></div></div>
 
         <div class="cp-2col"><div class="cp-main">
+        <section v-if="customerFinance.length" class="cp-card customer-finance smart-finance">
+          <header><b>مستندات العميل · {{ customerFinance.length }}</b>
+            <button type="button" class="cl-link" v-if="customerFinance.length>3" :aria-expanded="allDocs" @click="allDocs=!allDocs;docMore=''">{{allDocs?'عرض الأحدث':'عرض الكل'}}</button>
+            <small v-else>الأحدث أولًا</small></header>
+          <ul class="customer-finance-list">
+            <li v-for="doc in customerFinance.slice(0,allDocs?customerFinance.length:3)" :key="doc.name" class="doc-line">
+              <component :is="doc.printable?'a':'div'" :href="doc.printable?docLink(doc):null" class="smart-file" target="_blank" rel="noopener" :title="doc.name">
+                <span>{{docLabel(doc)}}<small>{{date(doc.date)}} · {{money(doc.amount)}}</small></span><b v-if="doc.printable">PDF ↓</b>
+              </component>
+              <button class="cl-btn" type="button" :aria-expanded="docMore===doc.name" :aria-label="'إجراءات ' + doc.name" @click="docMore=docMore===doc.name?'':doc.name">•••</button>
+              <div v-if="docMore===doc.name" class="doc-options">
+                <button v-if="doc.payment_type==='Receive'" type="button" class="cl-btn" @click="docMore='';editCustomerReceipt(doc)">تعديل الدفعة</button>
+                <button type="button" class="cl-btn" @click="docMore='';correctCustomerDoc(doc)">{{undoLabel(doc.doctype)}}</button>
+              </div>
+            </li>
+          </ul>
+        </section>
         <section class="cp-card cp-hist" aria-label="أعماله">
           <div class="cp-hist-head c4-work-head" :class="{'cpg-head': hview === 'gallery'}">
             <div class="c4-work-title">
@@ -5328,11 +5375,11 @@ const SimpleCustomers = {
           </div>
           <div v-else-if="!jobs.length" class="muted cp-pad">{{ jf === 'done' && !account.delivered ? 'لا أعمال مسلَّمة بعد.' : jq.trim() || jf !== 'all' ? 'لا أعمال تطابق التصفية.' : 'لا أعمال بعد.' }}</div>
           <div v-else-if="hview === 'list'" class="cp-tbl-wrap">
-            <table class="cl-table cp-tbl c4-tbl" aria-label="الأعمال والمبالغ بالدينار الجزائري">
-              <colgroup><col class="c4-work-col"><col class="c4-state-col"><col class="c4-date-col"><col class="c4-money-col"><col class="c4-money-col"></colgroup>
-              <thead><tr><th scope="col">العمل</th><th scope="col">الحالة</th><th scope="col">التاريخ</th><th scope="col">المبلغ</th><th scope="col">الباقي</th></tr></thead>
+            <table class="cl-table cp-tbl c4-tbl smart-table" aria-label="الأعمال والمبالغ بالدينار الجزائري">
+              <colgroup><col class="c4-work-col"><col class="c4-state-col"><col class="c4-date-col"><col class="c4-money-col"><col class="c4-money-col"><col class="doc-col"></colgroup>
+              <thead><tr><th scope="col">العمل</th><th scope="col">الحالة</th><th scope="col">التاريخ</th><th scope="col">المبلغ</th><th scope="col">الباقي</th><th scope="col">المستندات</th></tr></thead>
               <tbody v-for="G in groups" :key="G.key">
-                <tr v-if="G.label" class="c4-grp"><td colspan="5"><bdi>{{ G.label }}</bdi><span>{{ G.n }} {{ G.n === 1 ? 'عمل' : 'أعمال' }} · {{ fig(G.total) }} دج</span></td></tr>
+                <tr v-if="G.label" class="c4-grp"><td colspan="6"><bdi>{{ G.label }}</bdi><span>{{ G.n }} {{ G.n === 1 ? 'عمل' : 'أعمال' }} · {{ fig(G.total) }} دج</span></td></tr>
                 <tr v-for="o in G.items" :key="o.name" class="cp-row" tabindex="0" :title="'فتح بطاقة ' + (o.atelier_subject || o.name)" @click="openCard(o)" @keydown.enter.self="openCard(o)" @keydown.space.self.prevent="openCard(o)">
                   <th scope="row"><div class="c4-job">
                     <button v-if="thumbOf(o)" type="button" class="c4-th" :aria-label="'صور ' + (o.atelier_subject || o.name)" @click.stop="showImages(o)"><img :src="thumbOf(o)" alt="" width="40" height="40" loading="lazy"></button>
@@ -5340,12 +5387,21 @@ const SimpleCustomers = {
                     <span class="c4-jt"><b>{{ o.atelier_subject || o.name }}</b>
                       <span v-if="specOf(o)" class="c4-spec">{{ specOf(o) }}</span>
                       <a v-if="o.final" class="cp-final" :href="o.final" download @click.stop><Icon name="star" :size="12"/>الملف النهائي</a></span>
-                    <a v-if="state.boot.can.order && !o.price_pending && o.docstatus!==2" class="cl-btn doc-pdf" :href="pdfUrl('Sales Order',o.name,'الورشة — عربي')" target="_blank" rel="noopener" :title="'بون الطلب ' + o.name" @click.stop>بون PDF</a>
                   </div></th>
                   <td class="c4-status"><span class="c4-st"><i :style="{background: dotOf(o)}" aria-hidden="true"></i><span>{{ stageLine(o) || '—' }}<em v-if="flagOf(o)">{{ flagOf(o) }}</em></span></span></td>
                   <td class="c4-date" data-label="التاريخ"><bdi>{{ date(o.transaction_date) }}</bdi></td>
                   <td class="c4-amount" data-label="المبلغ"><span v-if="o.price_pending" class="muted">—</span><bdi v-else>{{ fig(o.grand_total) }}</bdi></td>
                   <td class="c4-amount" data-label="الباقي"><span v-if="remaining(o) === null" class="muted">—</span><bdi v-else-if="remaining(o) > 0.005" class="cp-pay bad">{{ fig(remaining(o)) }}</bdi><span v-else class="c4-paid">مدفوع</span></td>
+                  <td class="smart-cell" @click.stop>
+                    <div class="smart-links" v-if="orderDocs[o.name]?.primary.length">
+                      <a v-for="doc in orderDocs[o.name].primary" :key="doc.name" class="cl-btn" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}}</a>
+                      <button type="button" v-if="orderDocs[o.name].more.length" class="cl-btn" :aria-expanded="expandedDocs===o.name" @click="expandedDocs=expandedDocs===o.name?'':o.name">{{orderDocs[o.name].more.every(x=>['Sales Order','Delivery Note'].includes(x.doctype))?'البونات':'المزيد'}} {{expandedDocs===o.name?'⌃':'⌄'}}</button>
+                      <div class="smart-other" v-if="expandedDocs===o.name">
+                        <a v-for="doc in orderDocs[o.name].more" :key="doc.name" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}} · {{date(doc.date)}}</a>
+                      </div>
+                    </div>
+                    <span v-else>—</span>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -5381,21 +5437,7 @@ const SimpleCustomers = {
                 <button type="button" class="cl-btn sm" @click="endShare">تم</button></div></div></div>
           </div>
         </section>
-        <details v-if="state.boot.role === 'manager' && customerFinance.length" class="cp-card cp-hist customer-finance">
-          <summary>مستندات العميل · {{ customerFinance.length }}</summary>
-          <ul class="customer-finance-list">
-            <li v-for="doc in customerFinance" :key="doc.name" class="doc-line">
-              <div><b>{{ financeDocLabels[doc.doctype] }}</b><small>{{ date(doc.date) }}</small></div>
-              <bdi dir="ltr">{{ doc.name }}</bdi><b>{{ money(doc.amount) }}</b>
-              <a v-if="doc.doctype!=='Payment Entry'||doc.payment_type==='Receive'" class="cl-btn doc-pdf" target="_blank" rel="noopener" :href="pdfUrl(doc.doctype,doc.name,'الورشة — عربي')">{{doc.doctype==='Payment Entry'?'وصل':doc.doctype==='Delivery Note'?'بون':'فاتورة'}} PDF</a>
-              <button class="cl-btn" type="button" :aria-expanded="docMore===doc.name" :aria-label="'إجراءات ' + doc.name" @click="docMore=docMore===doc.name?'':doc.name">•••</button>
-              <div v-if="docMore===doc.name" class="doc-options">
-                <button v-if="doc.payment_type==='Receive'" type="button" class="cl-btn" @click="docMore='';editCustomerReceipt(doc)">تعديل الدفعة</button>
-                <button type="button" class="cl-btn" @click="docMore='';correctCustomerDoc(doc)">{{undoLabel(doc.doctype)}}</button>
-              </div>
-            </li>
-          </ul>
-        </details>
+
         </div>
         <aside class="cp-side">
         <div v-if="showNote" class="cl-note cp-sidenote">

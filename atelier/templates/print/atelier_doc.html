@@ -60,6 +60,8 @@
   .atl .head img {margin-right:0;margin-left:auto}
   .atl.fr .head img {margin-left:0;margin-right:auto}
   .atl p {padding:0 10px}
+.print-format .atl, .atl, .atl * {font-family:"Cairo","DejaVu Sans",sans-serif!important;letter-spacing:normal!important;word-break:normal;}
+ .atl tr,.atl .box,.atl .totals {page-break-inside:avoid} .atl th,.atl td {line-height:1.65!important}
 </style>
 <div class="atl{{ ' fr' if c.lang == 'fr' else '' }}" {{ 'dir="ltr"' if c.lang == 'fr' else '' }}>
   <div class="cmyk" dir="ltr"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#014B6C"></i></div>
