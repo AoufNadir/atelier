@@ -153,6 +153,7 @@ function useLoad(fn) {
 
 // ------------------------------------------------------------------ app state
 const state = reactive({
+  pdfLang: "",
   palette: false,
   path: location.pathname, query: new URLSearchParams(location.search),
   boot: null, toast: null, sheet: null, montageContext: null, correction: null, online: navigator.onLine, editing: false,
@@ -573,6 +574,7 @@ const blankForm = () => ({
 
 
 // ------------------------------------------------------------------ order view
+const undoLabel = type => ({"Delivery Note":"مراجعة التراجع عن التسليم","Sales Invoice":"مراجعة إلغاء الفاتورة","Payment Entry":"مراجعة إلغاء الدفعة"})[type] || "مراجعة التراجع";
 const pdfUrl = (doctype, name, format) =>
   `/api/method/atelier.api.pdf?doctype=${encodeURIComponent(doctype)}&name=${encodeURIComponent(name)}` +
   (format ? `&format=${encodeURIComponent(format + " — " + doctype)}&no_letterhead=1` : "") + (state.pdfLang ? `&lang=${state.pdfLang}` : "");
@@ -2853,7 +2855,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3232,25 +3234,26 @@ const BoardPanel = {
             <button v-if="state.boot.can.payment && !ed.price_pending && ed.grand_total - ed.paid > 0.005" type="button" class="cl-btn primary" data-g="card-pay" @click="payNow">استلمت دفعة</button>
                       <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn" :aria-expanded="hdPop === 'docs'" @click.stop="hdPop = hdPop === 'docs' ? null : 'docs'"><Icon name="file" :size="16"/>المستندات<Icon name="down" :size="14"/></button>
             <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop" data-guide-window="order-docs" @click.stop>
-              <div class="doc-top">مستندات الطلب<button type="button" aria-label="إغلاق المستندات" @click="hdPop=null">×</button></div>
+              <div class="doc-top">مستندات الطلب
+                <select class="input" aria-label="لغة المستند" v-model="state.pdfLang"><option value="">حسب العميل</option><option value="ar">العربية</option><option value="fr">Français</option></select>
+              </div>
               <div class="mx-quick">
                 <button type="button" :disabled="unpriced > 0" @click="quoteDoc('devis')">عرض سعر</button>
                 <button type="button" :disabled="unpriced > 0" @click="quoteDoc('proforma')">Pro forma</button>
-                <button type="button" @click="quoteDoc('order')">بون الطلب</button></div>
+                <button type="button" class="doc-primary" @click="quoteDoc('order')">بون الطلب</button></div>
               <span v-if="unpriced > 0" class="m tm3-hint hint">سعّر كل البنود لإصدار عرض السعر أو Pro forma.</span>
-              <div class="tm-pop-lang"><span>لغة المستند</span><button type="button" :class="{on: !state.pdfLang}" @click="state.pdfLang = ''">حسب العميل</button><button type="button" :class="{on: state.pdfLang === 'ar'}" @click="state.pdfLang = 'ar'">العربية</button><button type="button" :class="{on: state.pdfLang === 'fr'}" @click="state.pdfLang = 'fr'">Français</button></div>
-              <div v-for="inv in correctionDocs.filter(d=>d.doctype==='Sales Invoice' && d.grand_total>=0)" :key="inv.name" class="mx-grp doc-invoice">
-                <div class="doc-id"><b>الفاتورة</b><bdi dir="ltr">{{inv.name}}</bdi></div>
-                <div class="btn-row"><a class="cl-btn" target="_blank" rel="noopener" :href="pdfUrl('Sales Invoice',inv.name,'الورشة — عربي')">تحميل الفاتورة PDF</a>
-                <a v-if="invoiceChat(inv.name)" class="cl-btn" target="_blank" rel="noopener" :href="invoiceChat(inv.name)">فتح واتساب</a></div>
-                <small>{{invoiceChat(inv.name)?'بعد التحميل، أرفق الملف في محادثة العميل.':'أضف رقم العميل لفتح واتساب.'}}</small>
-              </div>
+              <template v-if="state.boot.role === 'manager' && editing">
+                <div v-for="doc in correctionDocs" :key="doc.name" class="doc-line">
+                  <div><b>{{ doc.kind==='payment'?'وصل دفع':doc.title }}</b><small><bdi dir="ltr">{{doc.name}}</bdi></small></div>
+                  <a class="cl-btn doc-pdf" :aria-label="'PDF ' + doc.name" target="_blank" rel="noopener" :href="pdfUrl(doc.doctype,doc.name,'الورشة — عربي')">PDF</a>
+                  <a v-if="doc.kind==='sales_invoice' && doc.grand_total>=0 && invoiceChat(doc.name)" class="cl-btn doc-chat" target="_blank" rel="noopener" title="حمّل الفاتورة وأرفقها في المحادثة" :href="invoiceChat(doc.name)">واتساب</a>
+                  <button type="button" class="cl-btn" :aria-label="'إجراءات ' + doc.name" :aria-expanded="docMore===doc.name" @click="docMore=docMore===doc.name?'':doc.name">•••</button>
+                  <div v-if="docMore===doc.name" class="doc-options"><small>{{date(doc.posting_date)}}</small><button type="button" class="cl-btn" @click="docMore='';correctCard(doc.kind,doc.name)">{{undoLabel(doc.doctype)}}</button></div>
+                </div>
+              </template>
               <div v-if="editing && state.boot.can.deliver && !ed.price_pending && !(ed.per_delivered >= 100)" class="mx-grp"><span class="mx-gh">التسليم</span>
                 <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'partial', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>تسليم جزء من الطلب</b><small>يُصدر بون تسليم وفاتورة للجزء المسلَّم فقط</small></span></button></div>
               <template v-if="state.boot.role === 'manager' && editing">
-                <div v-if="correctionDocs.length" class="mx-grp"><span class="mx-gh">المستندات المسجّلة</span>
-                  <button v-for="doc in correctionDocs" :key="doc.name" type="button" class="tm-pop-row mx-row" @click="correctCard(doc.kind, doc.name)">
-                    <span class="mx-t"><b>{{ doc.title }} · {{ date(doc.posting_date) }}</b><small><bdi dir="ltr">{{ doc.name }}</bdi></small></span><span class="doc-fix">تصحيح</span></button></div>
                 <div class="mx-grp">
                   <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'return', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>إرجاع / فاتورة دائنة</b><small>يُخصم مبلغ الإرجاع من دين العميل.</small></span><span aria-hidden="true">‹</span></button></div>
                 <div class="mx-foot"><button type="button" class="tm-pop-row mx-row tm3-danger" @click="hdPop = null; state.sheet = {type: 'cancel', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>إلغاء الطلب</b><small>ستراجع أثر الإلغاء قبل التأكيد</small></span></button></div></template></div></span>
@@ -5118,7 +5121,7 @@ const SimpleCustomers = {
     const ageBar = computed(() => { const tot = ageing.value.reduce((a, r) => a + r[2], 0) || 1;
       return ageing.value.map((r, i) => ({ k: r[0], t: r[1], v: r[2], w: (r[2] / tot) * 100, c: ["#94A3B8", "#F59E0B", "#EA580C", "#C0174C"][i] })); });
     if (sel.value) open(sel.value);
-    return { customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
+    return { docMore:ref(""), undoLabel, pdfUrl, customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
       s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
       doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, stMode, ST_PERIODS, setPeriod, stPeriod, stHelp, stAmounts, stError, statementUrl, sendStatement, STATE_DOT,
@@ -5337,6 +5340,7 @@ const SimpleCustomers = {
                     <span class="c4-jt"><b>{{ o.atelier_subject || o.name }}</b>
                       <span v-if="specOf(o)" class="c4-spec">{{ specOf(o) }}</span>
                       <a v-if="o.final" class="cp-final" :href="o.final" download @click.stop><Icon name="star" :size="12"/>الملف النهائي</a></span>
+                    <a v-if="state.boot.can.order && !o.price_pending && o.docstatus!==2" class="cl-btn doc-pdf" :href="pdfUrl('Sales Order',o.name,'الورشة — عربي')" target="_blank" rel="noopener" :title="'بون الطلب ' + o.name" @click.stop>بون PDF</a>
                   </div></th>
                   <td class="c4-status"><span class="c4-st"><i :style="{background: dotOf(o)}" aria-hidden="true"></i><span>{{ stageLine(o) || '—' }}<em v-if="flagOf(o)">{{ flagOf(o) }}</em></span></span></td>
                   <td class="c4-date" data-label="التاريخ"><bdi>{{ date(o.transaction_date) }}</bdi></td>
@@ -5378,13 +5382,16 @@ const SimpleCustomers = {
           </div>
         </section>
         <details v-if="state.boot.role === 'manager' && customerFinance.length" class="cp-card cp-hist customer-finance">
-          <summary>الفواتير والدفعات</summary>
+          <summary>مستندات العميل · {{ customerFinance.length }}</summary>
           <ul class="customer-finance-list">
-            <li v-for="doc in customerFinance" :key="doc.name">
-              <div><b>{{ financeDocLabels[doc.doctype] }} <bdi>{{ doc.name }}</bdi></b><small>{{ date(doc.date) }} · {{ money(doc.amount) }}</small></div>
-              <div class="btn-row">
-                <a v-if="doc.payment_type === 'Receive'" class="cl-btn sm" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(doc.name)">وصل PDF</a><button v-if="doc.payment_type === 'Receive'" type="button" class="cl-btn sm" :aria-label="'تعديل ' + doc.name" @click="editCustomerReceipt(doc)">تعديل</button>
-                <button type="button" class="cl-btn sm" :aria-label="'تصحيح ' + doc.name" @click="correctCustomerDoc(doc)">تصحيح</button>
+            <li v-for="doc in customerFinance" :key="doc.name" class="doc-line">
+              <div><b>{{ financeDocLabels[doc.doctype] }}</b><small>{{ date(doc.date) }}</small></div>
+              <bdi dir="ltr">{{ doc.name }}</bdi><b>{{ money(doc.amount) }}</b>
+              <a v-if="doc.doctype!=='Payment Entry'||doc.payment_type==='Receive'" class="cl-btn doc-pdf" target="_blank" rel="noopener" :href="pdfUrl(doc.doctype,doc.name,'الورشة — عربي')">{{doc.doctype==='Payment Entry'?'وصل':doc.doctype==='Delivery Note'?'بون':'فاتورة'}} PDF</a>
+              <button class="cl-btn" type="button" :aria-expanded="docMore===doc.name" :aria-label="'إجراءات ' + doc.name" @click="docMore=docMore===doc.name?'':doc.name">•••</button>
+              <div v-if="docMore===doc.name" class="doc-options">
+                <button v-if="doc.payment_type==='Receive'" type="button" class="cl-btn" @click="docMore='';editCustomerReceipt(doc)">تعديل الدفعة</button>
+                <button type="button" class="cl-btn" @click="docMore='';correctCustomerDoc(doc)">{{undoLabel(doc.doctype)}}</button>
               </div>
             </li>
           </ul>
@@ -8461,9 +8468,13 @@ const SettingsPage = {
     const onLogo = (e) => run("logo", async () => {
       const f = e.target.files?.[0]; if (!f) return;
       const fd = new FormData(); fd.append("file", f, f.name); fd.append("is_private", "0"); fd.append("doctype", "Company"); fd.append("docname", state.boot.company);
-      const res = await fetch("/api/method/upload_file", { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.csrf_token } });
+      e.target.value = "";
+      const endpoint = /\.(pdf|ai)$/i.test(f.name) ? "atelier.logo.upload" : "upload_file";
+      const res = await fetch("/api/method/" + endpoint, { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.csrf_token } });
       if (!res.ok) throw new Error(serverMessage(await res.json().catch(() => ({}))));
-      p.logo = (await res.json()).message.file_url; e.target.value = "";
+      const uploaded = (await res.json()).message;
+      p.logo = uploaded.file_url;
+      if (uploaded.vector === false) toast("حُفظت معاينة عالية الدقة لأن الشعار يحتوي على عناصر مركبة.");
     }, "رُفع الشعار — اضغط «حفظ»");
     const saveDocs = () => run("docs", async () => Object.assign(docs, await call("save_doc_settings", { docs: JSON.stringify(docs) }, true)), "حُفظت إعدادات الوثائق");
     const saveAlerts = () => run("alerts", async () => Object.assign(alerts, await call("save_alerts", { alerts: JSON.stringify(alerts) }, true)), "حُفظت التنبيهات");
@@ -8640,8 +8651,8 @@ const SettingsPage = {
           <div class="st2-grp"><div class="st2-lbl"><b>الشعار والاسم</b><span>PNG أو SVG بخلفية شفافة. الاسم بالفرنسية اختياري ويظهر تحت الاسم العربي.</span></div>
             <div class="st2-fields">
               <div class="st2-logo-row"><div class="st2-logo"><img v-if="p.logo" :src="p.logo" alt="الشعار"><Icon v-else name="image" :size="26"/></div>
-                <div class="st2-col"><button type="button" class="cl-btn" :disabled="busy === 'logo'" @click="logoInput.click()"><Icon name="in" :size="15"/>{{ p.logo ? 'تغيير الشعار' : 'رفع الشعار' }}</button><span class="muted">الحجم المقترح 400×400</span></div>
-                <input ref="logoInput" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" class="sr-only" @change="onLogo"></div>
+                <div class="st2-col"><button type="button" class="cl-btn" :disabled="busy === 'logo'" @click="logoInput.click()"><Icon name="in" :size="15"/>{{ p.logo ? 'تغيير الشعار' : 'رفع الشعار' }}</button><span class="muted">صورة أو PDF أو AI متوافق مع PDF · صفحة واحدة</span></div>
+                <input ref="logoInput" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,.pdf,.ai" class="sr-only" @change="onLogo"></div>
               <div class="st2-row"><label class="cl-fgroup"><span>اسم المطبعة</span><input class="input" v-model="p.name_ar"></label><label class="cl-fgroup"><span>الاسم بالفرنسية</span><input class="input" v-model="p.name_fr" dir="ltr"></label></div></div></div>
           <details class="fold38"><summary>العنوان والاتصال <span>{{p.city}}　{{p.phone}}</span></summary>
           <div class="st2-grp"><div class="st2-lbl"><b>العنوان والاتصال</b><span>يُطبع في رأس الوثائق ويظهر في رسائل التذكير.</span></div>
