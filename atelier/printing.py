@@ -193,6 +193,26 @@ def _show_description():
 
 
 @frappe.whitelist()
+def trade_preview(doctype, name):
+	from atelier import api
+	from frappe.www.printview import get_print_format_doc, get_print_style, get_rendered_template
+	from werkzeug.wrappers import Response
+
+	if doctype not in ("Sales Order", "Quotation"):
+		frappe.throw("نوع مستند غير صالح", frappe.PermissionError)
+	doc = frappe.get_doc(doctype, name)
+	doc.check_permission("read")
+	doc.check_permission("print")
+	if doc.company != api._company() or doc.docstatus == 2:
+		frappe.throw("المستند غير متاح", frappe.PermissionError)
+	fmt = get_print_format_doc(f"{api.PRINT_FORMAT} — {doctype}", doc.meta)
+	html = get_rendered_template(doc, fmt, meta=doc.meta, no_letterhead=True)
+	page = '<!doctype html><meta charset="utf-8"><style>' + get_print_style(print_format=fmt) + '</style>' + html
+	return Response(page, content_type="text/html; charset=utf-8", headers={
+		"Cache-Control": "private, no-store", "Content-Security-Policy": "script-src 'none'; object-src 'none'; base-uri 'none'"})
+
+
+@frappe.whitelist()
 def pdf(doctype, name, format=None, no_letterhead=1):
 	"""The PDF of a document; when the PDF engine fails (e.g. it cannot reach the site's address), an Arabic page
 	instead of a server error, with a print view that the browser itself can print."""

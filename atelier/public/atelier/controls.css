@@ -573,3 +573,13 @@ html body :is(.sheet.order-operation,.sheet.quote-list,.tb-archive,.orders-works
 .expense-result i{display:block;height:5px;background:#1177ac;border-radius:6px}
 .expense-panel details{margin-top:12px}
 .expense-panel details p{margin:5px 0}
+dialog.trade-preview{width:min(960px,94vw);height:94vh;max-height:94vh;padding:0;background:white;color:#132640;border:0;border-radius:12px;font-family:Cairo,sans-serif}
+dialog.trade-preview[open]{display:flex;flex-direction:column}
+.trade-preview::backdrop{background:#0d233c88}
+.trade-preview :is(header,footer){display:flex;gap:10px;align-items:center;padding:12px 18px;flex-wrap:wrap}
+.trade-preview [hidden]{display:none!important}
+.trade-preview header bdi{margin-inline-end:auto;font-weight:750}
+.trade-preview select.input{width:160px}
+.trade-preview iframe{width:100%;min-height:0;flex:1;border:0}
+.trade-preview small{font-weight:600;color:#405773}
+.trade-preview p{margin:auto}

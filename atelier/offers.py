@@ -382,7 +382,7 @@ def view_sales_offer(name, download=0):
 	doc = _offer(name)
 	if doc.docstatus == 2:
 		frappe.throw(_("هذا العرض ملغى."))
-	fmt = get_print_format_doc("الورشة — عربي — Quotation", doc.meta, doc=doc)
+	fmt = get_print_format_doc("الورشة — عربي — Quotation", doc.meta)
 	html = get_rendered_template(doc, fmt, meta=doc.meta, no_letterhead=True, settings={"allow_print_for_draft": 1})
 	page = '<!doctype html><html dir="rtl"><head><meta charset="utf-8"><style>' + get_print_style(print_format=fmt) + "</style></head><body>" + html + "</body></html>"
 	if int(download):

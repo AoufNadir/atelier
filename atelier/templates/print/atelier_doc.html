@@ -1,6 +1,7 @@
 {#- One layout, Arabic or French (c.lang), for quotation, order, delivery note, invoice and payment receipt. -#}
 {%- set c = print_context(doc) -%}
 {%- set dt = doc.doctype -%}
+{%- set compact = dt in ("Sales Order","Quotation") -%}
 {%- set priced = dt in ("Quotation", "Sales Order", "Sales Invoice") -%}
 <link href="{{ c.font_url }}" rel="stylesheet">
 <style>
@@ -40,29 +41,33 @@
   .lines th { background: #edf3f8; color: #183c58; }
   .lines tr.doc { page-break-after: avoid; }
   .lines .what { overflow-wrap: anywhere; }
-{% if dt in ("Payment Entry", "Sales Invoice") %}
+{% if compact or dt in ("Payment Entry", "Sales Invoice") %}
   .atl .totals .grand td {background:#e6f4f3;color:#075d58;font-size:19px;padding:10px 14px;border-bottom:2px solid #08756d}
   .atl .totals td {padding:6px 12px}
   .atl .head {margin-bottom:12px}
   .atl .muted {color:#46576c}
 {% endif %}
+  .atl .doc-party {border:1px solid #d0dbe6;table-layout:fixed}
+  .atl .doc-party td {vertical-align:middle!important;padding:10px;word-wrap:break-word}
+  .atl .doc-party .box {border:none;padding:0}
+  .atl .cmyk {direction:ltr}
 </style>
 <div class="atl{{ ' fr' if c.lang == 'fr' else '' }}" {{ 'dir="ltr"' if c.lang == 'fr' else '' }}>
-  <div class="cmyk"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#1A1A1A"></i></div>
+  <div class="cmyk" dir="ltr"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#1A1A1A"></i></div>
   {%- if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
   <table class="head"><tr>
     <td style="width:60%">
-      {%- if c.company.logo %}<img src="{{ c.company.logo }}" style="max-height:{{ 100 if dt == "Sales Invoice" else 90 if dt == "Payment Entry" else 60 }}px;max-width:210px;margin-bottom:6px"><br>{% endif %}
-      {% if dt not in ("Payment Entry", "Sales Invoice") or not c.company.logo %}<div class="brand">{{ c.company.name }}</div>{% endif %}
+      {%- if c.company.logo %}<img src="{{ c.company.logo }}" style="max-height:{{ 110 if compact else 100 if dt == "Sales Invoice" else 90 if dt == "Payment Entry" else 60 }}px;max-width:210px;margin-bottom:6px"><br>{% endif %}
+      {% if (not compact and dt not in ("Payment Entry", "Sales Invoice")) or not c.company.logo %}<div class="brand">{{ c.company.name }}</div>{% endif %}
       {%- if c.company.address %}<div class="muted">{{ c.company.address }}</div>{% endif %}
       <div class="muted">{% if c.company.phone %}{{ c.t.phone }}: <bdi dir="ltr" class="num">{{ c.company.phone }}</bdi>{% endif %}{% if c.company.email %} · <bdi dir="ltr" class="num">{{ c.company.email }}</bdi>{% endif %}</div>
-      {%- if c.company.name_fr and (dt not in ("Payment Entry", "Sales Invoice") or not c.company.logo) %}<div class="muted"><bdi dir="ltr" class="num">{{ c.company.name_fr }}</bdi></div>{% endif %}
+      {%- if c.company.name_fr and ((not compact and dt not in ("Payment Entry", "Sales Invoice")) or not c.company.logo) %}<div class="muted"><bdi dir="ltr" class="num">{{ c.company.name_fr }}</bdi></div>{% endif %}
       {%- set ids = [("RC", c.company.rc), ("NIF", c.company.tax_id), ("NIS", c.company.nis), ("AI", c.company.ai)] | selectattr(1) | list %}
       {%- if ids %}<div class="muted">{% for k, v in ids %}<bdi dir="ltr" class="num">{{ k }}: {{ v }}</bdi>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
     </td>
     <td>
-      <div class="title">{{ c.title }}</div>
-      <div class="e" style="font-size:15px;font-weight:600">{{ c.t.no }} <bdi dir="ltr" class="num">{{ c.number }}</bdi></div>
+      <div class="title">{{ "فاتورة شكلية" if compact and dt == "Quotation" and doc.get("atelier_kind") == "proforma" and c.lang == "ar" else c.title }}</div>
+      {% if not compact %}<div class="e" style="font-size:15px;font-weight:600">{{ c.t.no }} <bdi dir="ltr" class="num">{{ c.number }}</bdi></div>{% endif %}
       {%- if c.against %}<div class="muted e">{{ c.t.against }} <bdi dir="ltr" class="num">{{ c.against }}</bdi></div>{% endif %}
       <div class="muted e"><bdi dir="ltr" class="num">{{ doc.name }}</bdi></div>
       <div class="muted e">{{ c.t.date }}: <bdi dir="ltr" class="num">{{ c.date }}</bdi></div>
@@ -71,21 +76,24 @@
   </tr></table>
   {%- if dt == "Quotation" %}
   {%- set proforma = doc.get("atelier_kind") == "proforma" %}
-  <div class="band{{ ' proforma' if proforma else '' }}">{{ c.t.pf_band if proforma else c.t.devis_band }}
-    <small>{{ c.t.pf_note if proforma else c.t.devis_note }}</small></div>
   {%- endif %}
 
-  <table style="margin:12px 0"><tr><td style="vertical-align:top">
+  <table style="margin:12px 0" {% if compact %}class="doc-party"{% endif %}><tr><td style="vertical-align:top">
   <div class="box" style="height:100%">
     <div class="muted">{{ c.t.received_from if dt == "Payment Entry" else c.t.customer }}</div>
     <div style="font-weight:600;font-size:14px"><bdi>{{ c.customer.name }}</bdi></div>
     {%- if c.customer.address %}<div class="muted">{{ c.customer.address }}</div>{% endif %}
     {%- if c.customer.phone %}<div class="muted">{{ c.t.phone }}: <bdi dir="ltr" class="num">{{ c.customer.phone }}</bdi></div>{% endif %}
     {%- if c.customer.tax_id or c.customer.rc %}<div class="muted"><bdi dir="ltr" class="num">{% if c.customer.rc %}RC: {{ c.customer.rc }} · {% endif %}{% if c.customer.tax_id %}NIF: {{ c.customer.tax_id }}{% endif %}{% if c.customer.nis %} · NIS: {{ c.customer.nis }}{% endif %}{% if c.customer.ai %} · AI: {{ c.customer.ai }}{% endif %}</bdi></div>{% endif %}
-    {%- if doc.get("atelier_subject") %}<div style="margin-top:4px">{{ c.t.subject }}: {{ doc.atelier_subject }}</div>{% endif %}
+    {%- if not compact and doc.get("atelier_subject") %}<div style="margin-top:4px">{{ c.t.subject }}: {{ doc.atelier_subject }}</div>{% endif %}
     {%- if c.show_description and doc.get("atelier_description") %}<div class="muted" style="margin-top:4px;white-space:pre-line">{{ doc.atelier_description }}</div>{% endif %}
-    {%- if dt == "Quotation" and doc.get("valid_till") %}<div class="valid" style="margin-top:4px">{{ c.t.valid }}: <bdi dir="ltr" class="num">{{ frappe.utils.formatdate(doc.valid_till, "dd/MM/yyyy") }}</bdi></div>{% endif %}
   </div></td>
+  {% if compact and doc.get("atelier_subject") %}
+    <td style="width:28%"><span class="muted">{{ c.t.subject }}</span><br><bdi><b>{{ doc.atelier_subject | e }}</b></bdi></td>
+  {% endif %}
+  {% if dt == "Quotation" and doc.get("valid_till") %}
+    <td style="width:25%"><span class="muted">{{ c.t.valid }}</span><br><bdi dir="ltr" class="num"><b>{{ frappe.utils.formatdate(doc.valid_till, "dd/MM/yyyy") }}</b></bdi></td>
+  {% endif %}
   {%- if dt == "Sales Order" %}
   <td style="width:34%;vertical-align:top;padding-inline-start:10px"><div class="box" style="height:100%">
     <div class="muted">{{ c.t.pickup }}</div>
@@ -124,7 +132,7 @@
     </table>
     {%- if priced %}
       {%- set any_pending = doc.items | selectattr("atelier_price_pending") | list | length %}
-      <table class="totals" style="width:{{ 100 if dt == "Sales Invoice" else 55 }}%;margin-inline-start:auto;margin-top:8px">
+      <table class="totals" style="width:{{ 100 if compact or dt == "Sales Invoice" else 55 }}%;margin-inline-start:auto;margin-top:8px">
         {%- if doc.discount_amount %}<tr><td>{{ c.t.total }}</td><td class="e">{{ dz_money(doc.total, c.lang) }}</td></tr>
           <tr><td>{{ c.t.discount }}</td><td class="e">− {{ dz_money(doc.discount_amount, c.lang) }}</td></tr>{% endif %}
         {%- for tx in doc.taxes %}<tr><td>{{ tx.description }}</td><td class="e">{{ dz_money(tx.tax_amount, c.lang) }}</td></tr>{% endfor %}
@@ -144,6 +152,7 @@
     {%- endif %}
   {%- endif %}
 
+  {% if dt == "Quotation" %}<p class="muted">{{ c.t.pf_note if proforma else c.t.devis_note }}</p>{% endif %}
   {%- if dt == "Quotation" and doc.get("atelier_kind") == "proforma" and c.company.rib %}
     <div class="box" style="margin-top:14px"><b>{{ c.t.pay_info }} :</b> RIB <bdi dir="ltr" class="num">{{ c.company.rib }}</bdi></div>
   {%- endif %}

@@ -578,6 +578,105 @@ const pdfUrl = (doctype, name, format) =>
   (format ? `&format=${encodeURIComponent(format + " — " + doctype)}&no_letterhead=1` : "") + (state.pdfLang ? `&lang=${state.pdfLang}` : "");
 
 
+function previewTradeDocument(kind, name, phone, offerUrl="") {
+  const dialog=document.createElement("dialog");
+  dialog.className="trade-preview";
+  dialog.dir="rtl";
+  dialog.setAttribute("aria-label","معاينة المستند");
+  dialog.innerHTML=`<header><bdi></bdi><select class="input" aria-label="لغة المستند">
+    <option value="">حسب العميل</option><option value="ar">العربية</option><option value="fr">Français</option>
+    </select><button type="button" class="cl-btn" aria-label="إغلاق">×</button></header>
+    <p role="status"></p><iframe sandbox="allow-same-origin allow-modals" title="معاينة المستند"></iframe>
+    <footer><a class="cl-btn primary">تحميل PDF</a><button type="button" class="cl-btn">طباعة</button>
+      <a class="cl-btn" target="_blank" rel="noopener">فتح واتساب</a><small></small></footer>`;
+  const el=q=>dialog.querySelector(q);
+  const frame=el("iframe"), status=el("p"), language=el("select"), print=el("footer button");
+  const [download,chat]=dialog.querySelectorAll("a");
+  const contact=validPhone(phone||"") && waLink(phone);
+  el("bdi").textContent=name;
+  language.value=state.pdfLang||"";
+  el("header button").onclick=()=>dialog.close();
+  let controller;
+  function clear(){
+    controller?.abort();
+    frame.removeAttribute("src");
+    frame.removeAttribute("srcdoc");
+  }
+  async function load(){
+    clear();
+    const lang=language.value;
+    const request=controller=new AbortController();
+    el("footer").hidden=frame.hidden=true;
+    status.hidden=false;
+    status.textContent="جارٍ تجهيز المستند…";
+    const url=new URL(offerUrl||pdfUrl(kind==="order"?"Sales Order":"Quotation",name,"الورشة — عربي"),location.origin);
+    if(offerUrl)url.searchParams.set("download","1");
+    if(lang)url.searchParams.set("lang",lang);else url.searchParams.delete("lang");
+    try{
+      const view=new URL(url);
+      if(!offerUrl)view.pathname="/api/method/atelier.printing.trade_preview";
+      for(const key of ["download","format","no_letterhead"])view.searchParams.delete(key);
+      const res=await fetch(view,{signal:request.signal,cache:"no-store"});
+      const html=await res.text();
+      if(!res.ok||!html.includes('class="atl'))throw Error();
+      if(request.signal.aborted)return;
+      frame.srcdoc=html+'<style>@media screen{body{background:#edf2f7;margin:0;padding:12px}.atl{margin:auto;max-width:210mm;background:white;padding:12mm;box-sizing:border-box}.atl .muted{font-weight:600}}</style>';
+      download.href=url.href;
+      download.download=name+"-"+(lang||"client")+".pdf";
+      const [ar,fr]={order:["بون الطلب","bon de commande"],devis:["عرض السعر","devis"],proforma:["الفاتورة الشكلية","document pro forma"]}[kind];
+      const msg=lang==="fr"?"Bonjour, voici votre "+fr:lang==="ar"?"السلام عليكم، إليكم "+ar:"السلام عليكم / Bonjour — "+ar+" / "+fr;
+      chat.hidden=!contact;
+      if(contact)chat.href=contact+"?text="+encodeURIComponent(msg+" "+name);
+      el("small").textContent=contact?"حمّل الملف وأرفقه في محادثة واتساب.":"لا يوجد رقم صالح للواتساب.";
+      status.hidden=true;
+      frame.hidden=el("footer").hidden=false;
+    }catch(e){
+      if(!request.signal.aborted){
+        status.textContent="تعذّر تحميل الملف. ";
+        const retry=document.createElement("button");
+        retry.type="button";retry.className="cl-btn";retry.textContent="إعادة المحاولة";retry.onclick=load;
+        status.append(retry);
+      }
+    }
+  }
+  print.onclick=()=>{
+    try{frame.contentWindow.focus();frame.contentWindow.print();}
+    catch{toast("تعذّرت الطباعة. حمّل ملف PDF للطباعة.","error");}
+  };
+  download.onclick=async event=>{
+    event.preventDefault();
+    const request=controller;
+    if(download.dataset.busy)return;
+    status.hidden=true;
+    download.dataset.busy="1";
+    download.textContent="جارٍ التحميل…";
+    try{
+      const res=await fetch(download.href,{cache:"no-store",signal:request.signal});
+      const bytes=await res.arrayBuffer();
+      if(request.signal.aborted)return;
+      if(!res.ok||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw Error();
+      const a=document.createElement("a");
+      a.href=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+      a.download=download.download;
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    }catch{
+      if(!request.signal.aborted){
+        status.textContent="تعذّر تنزيل PDF. أعد المحاولة أو اختر طباعة.";
+        status.hidden=false;
+      }
+    }finally{
+      delete download.dataset.busy;
+      download.textContent="تحميل PDF";
+    }
+  };
+  language.onchange=load;
+  dialog.onclose=()=>{clear();dialog.remove();};
+  document.body.append(dialog);
+  dialog.showModal();
+  load();
+}
+
 // ------------------------------------------------------------------ customer
 const DT_KEY = { "Quotation": "dt_quotation", "Sales Invoice": "dt_sales_invoice", "Delivery Note": "dt_delivery_note",
   "Payment Entry": "dt_payment_entry", "Sales Order": "dt_sales_order", "Journal Entry": "dt_journal_entry", "Customer": "dt_customer" };
@@ -2654,10 +2753,18 @@ const BoardPanel = {
     const closeEdit = async () => { if (ready.value) await flush(); if (["error","pending"].includes(sv.value) && !(await ask("لم تُحفظ كل التغييرات. إغلاق الطلب وتجاهل التعديلات غير المحفوظة؟"))) return; emit("close"); };
     // header actions of an opened card
     const hdPop = ref(null);
-    const quoteDoc = async (kind) => {
-      hdPop.value = null; const win = window.open("about:blank", "_blank");
-      try { await requireSaved(); const n = await call("card_quote", { order: props.edit, kind }, true); if (win) win.location = pdfUrl("Quotation", n, "الورشة — عربي"); }
-      catch (e) { if (win) win.close(); sv.value = "error"; svMsg.value = e.message; }
+    let preparingDoc=false;
+    const previewOffer=()=>previewTradeDocument("devis",offer.value.name,f.customer?.mobile_no,quoteLink.value);
+    const quoteDoc = async kind => {
+      if(preparingDoc)return;
+      preparingDoc=true;
+      hdPop.value=null;
+      try{
+        await requireSaved();
+        const name=kind==="order"?props.edit:await call("card_quote",{order:props.edit,kind},true);
+        previewTradeDocument(kind,name,f.customer?.mobile_no);
+      }catch(e){sv.value="error";svMsg.value=e.message;}
+      finally{preparingDoc=false;}
     };
     const copyIt = async () => { hdPop.value = null; try { await requireSaved(); const n = await cardActions.copy(props.edit); state.rev++; state.sheet = { type: "order", edit: n }; } catch (e) { toast(e.message, "error"); } };
     const archiveIt = async () => { hdPop.value = null; if (!(await ask("أرشفة هذه البطاقة؟ تجدها لاحقًا في «الأرشيف»."))) return; try { await cardActions.archive(props.edit); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
@@ -2737,7 +2844,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { designTerms,workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { designTerms,workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3105,7 +3212,7 @@ const BoardPanel = {
               <div class="mx-quick">
                 <button type="button" :disabled="unpriced > 0" @click="quoteDoc('devis')"><Icon name="file" :size="18"/>عرض سعر</button>
                 <button type="button" :disabled="unpriced > 0" @click="quoteDoc('proforma')"><Icon name="file" :size="18"/>Pro forma</button>
-                <a target="_blank" rel="noopener" :href="pdfUrl('Sales Order', ed.name, 'الورشة — عربي')" @click="hdPop = null"><Icon name="printer" :size="18"/>بون الطلب</a></div>
+                <button type="button" @click="quoteDoc('order')"><Icon name="printer" :size="18"/>بون الطلب</button></div>
               <span v-if="unpriced > 0" class="m tm3-hint hint">سعّر كل البنود لإصدار عرض السعر أو Pro forma.</span>
               <div class="tm-pop-lang"><span>لغة المستند</span><button type="button" :class="{on: !state.pdfLang}" @click="state.pdfLang = ''">حسب العميل</button><button type="button" :class="{on: state.pdfLang === 'ar'}" @click="state.pdfLang = 'ar'">العربية</button><button type="button" :class="{on: state.pdfLang === 'fr'}" @click="state.pdfLang = 'fr'">Français</button></div>
               <div v-for="inv in correctionDocs.filter(d=>d.doctype==='Sales Invoice' && d.grand_total>=0)" :key="inv.name" class="mx-grp">
@@ -3224,7 +3331,7 @@ const BoardPanel = {
           <template v-if="offerPreview"><button type="button" class="cl-btn od-btn" @click="offerPreview = false">رجوع إلى العرض</button><a class="cl-btn primary od-btn" :href="quoteLink + '&download=1'" download>تنزيل PDF</a></template>
           <template v-else>
             <button v-if="canChangeOffer" type="submit" class="cl-btn primary od-btn" :disabled="saving || (!!offer && !offerDirty && !offerExpired)">{{ saving ? 'جارٍ الحفظ…' : offerExpired ? 'تجديد صلاحية العرض' : 'حفظ عرض السعر' }}</button>
-            <button v-if="offer" type="button" class="cl-btn od-btn" :disabled="saving || (canChangeOffer && offerDirty)" @click="offerPreview = true">معاينة المستند</button>
+            <button v-if="offer" type="button" class="cl-btn od-btn" :disabled="saving || (canChangeOffer && offerDirty)" @click="previewOffer()">معاينة المستند</button>
             <button v-if="offer?.order" type="button" class="cl-btn od-btn" @click="$emit('close'); go('/orders/' + encodeURIComponent(offer.order))">افتح البون</button>
             <button v-else-if="offer && canChangeOffer" type="button" class="cl-btn od-btn" :disabled="saving || offerDirty || offerExpired" @click="offerAction('convert_sales_offer', 'تحويل عرض السعر المحفوظ إلى بون طلب بالسعر المعتمد؟')">تحويل إلى بون</button>
             <details v-if="offer && canChangeOffer && (offer.can_undo || offer.can_delete)" class="quote-more"><summary class="cl-btn od-btn">المزيد</summary><div class="cl-pop cl-menu">
