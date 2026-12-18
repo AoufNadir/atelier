@@ -270,12 +270,12 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
 .settings-reference .reference-nav{padding:10px}
 .settings-reference .reference-nav button{min-height:var(--ns-field-size);font-weight:650}
 .settings-reference .settings-index{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0;border:none;background:none}
-.settings-index h2{grid-column:1/-1;margin:0;font-size:18px}
+.settings-reference .settings-index{align-self:start;margin-block-start:0}
 .settings-reference .settings-index button.reference-row{display:flex;gap:12px;align-items:center;border:1px solid var(--workspace-line);background:var(--surface);padding:16px;border-radius:12px;text-align:start;min-width:0}
 .settings-reference .settings-index button.reference-row:hover{border-color:var(--primary);background:var(--primary-weak)}
 .settings-index .reference-icon{flex:none}
 .settings-index .reference-row b{font-size:16px}
-.settings-index .reference-row small{font-size:13px;line-height:1.65}
+.settings-reference .settings-index .reference-row small{font-size:14px;font-weight:600;line-height:1.6;color:var(--ink-2)}
 .settings-reference .st2-body .st2-grp{display:block;padding:12px 0}
 .settings-reference .st2-body .st2-grp:first-child{padding-top:0}
 .settings-reference .st2-body .st2-grp:last-child{padding-bottom:0}
@@ -368,3 +368,12 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
 .board-read i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-inline-end:10px}
 .board-read span:first-child{font-weight:700;overflow-wrap:anywhere}
 .settings-reference .board-settings-workspace .bs-list{background:var(--surface);padding:0}
+
+/* Match the section cards to the navigation edge and keep financial text legible. */
+.settings-reference .reference-nav,.settings-reference .settings-content{margin-block-start:0;align-self:start}
+.settings-reference .st2-body[data-guide-settings="year"] :is(.yp-check small,.mp-kpi span,.yp-t td,.alert,.seg button),
+.settings-reference:has([data-guide-settings="year"]) .settings-detail-title p{
+  font-size:14px;font-weight:600;line-height:1.6;
+}
+.settings-reference .yp .yp-check small{color:var(--ink-2)}
+.settings-reference .yp .yp-check b,.settings-reference .yp .yp-t .yp-tot td{font-weight:750;font-size:15px}

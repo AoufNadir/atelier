@@ -8353,7 +8353,7 @@ const SettingsPage = {
       </aside>
       <section class="reference-content settings-content" aria-label="محتوى الإعدادات">
         <div v-if="!tab" class="reference-card settings-index">
-          <h2 ref="heading" tabindex="-1">{{ group }}</h2>
+          <h2 ref="heading" tabindex="-1" class="sr-only">{{ group }}</h2>
           <button v-for="[id, icon, title] in entries" :key="id" type="button" class="reference-row" @click="openTab(id)">
             <span class="reference-icon"><Icon :name="icon" :size="18"/></span>
             <span><b>{{ title }}</b><small>{{ settingsMeta[id][1] }}</small></span>
