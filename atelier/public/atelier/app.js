@@ -3417,12 +3417,29 @@ const CostLinks={
 const WorkSettings = {
   setup(){
     const form=ref(null), busy=ref(false), error=ref("");
+    const edits=reactive(new Map());
+    const begin=x=>edits.set(x,{...x});
+    function cancel(g,x){
+      const draft=edits.get(x);
+      if(draft) Object.assign(x,draft);
+      else form.value[g].splice(form.value[g].indexOf(x),1);
+      edits.delete(x);
+    }
+    const monthly=(g,x)=>g==="team"?x.amount*x.count:x.amount/Math.max(1,x.months??1);
+    const total=g=>form.value[g].reduce((a,x)=>a+monthly(g,x),0);
+    let original;
+    const tracker=useSettingsForm("wages",()=>form.value,()=>{
+      form.value=JSON.parse(original);edits.clear();error.value="";
+    },()=>sync(true));
     async function sync(save){
       busy.value=true; error.value="";
       try {
         form.value={devices:[],expenses:[],...await call("work_settings",save?{data:JSON.stringify(form.value)}:{},true)};
-        if(save){toast("حُفظت التكاليف للطلبات الجديدة");document.querySelectorAll(".wage-settings .st2-changed").forEach(el=>{el.dataset.orig=el.value;el.classList.remove("st2-changed");});}
-      } catch(e){error.value=e.message;} finally{busy.value=false;}
+        original=JSON.stringify(form.value);
+        edits.clear(); tracker?.clean();
+        if(save) toast("حُفظت التكاليف للطلبات الجديدة");
+        return true;
+      } catch(e){error.value=e.message;return false;} finally{busy.value=false;}
     }
     sync(false);
     const groups={team:"فريق العمل",devices:"الأجهزة",expenses:"المصاريف الشهرية"};
@@ -3430,6 +3447,7 @@ const WorkSettings = {
     function add(g){
       form.value[g].push(g==="team"?{name:"",amount:0,count:1}:
         {name:"",amount:0,...(g==="devices"?{months:48}:{}),design:100,print:0,finish:0,admin:0});
+      edits.set(form.value[g].at(-1),null);
     }
     const sum=x=>Object.keys(departments).reduce((n,k)=>n+(+x[k]||0),0);
     const totals=computed(()=>{
@@ -3442,36 +3460,58 @@ const WorkSettings = {
         for(const k in departments)t[k]+=x.amount/Math.max(1,x.months??1)*x[k]/100;
       return t;
     });
-    return {form,busy,error,sync,money,groups,departments,add,sum,totals};
+    return {edits,begin,cancel,monthly,total,form,busy,error,sync,money,groups,departments,add,sum,totals};
   },
-  template:`<section class="st2-card nw-panel wage-settings">
-    <p v-if="error" class="alert error">{{error}}</p>
+  template:`<section class="op-layout" :inert="busy">
+    <p v-if="error" role="alert" class="alert error">{{error}}</p>
     <template v-if="form">
-      <h3>كم تكلّف ساعة العمل؟</h3>
-      <div class="op-top"><span>أجور التصميم <b>{{money(totals.pay)}}</b></span><span>مصاريف التصميم <b>{{money(totals.design)}}</b></span><span>الساعات الإنتاجية <b>{{+totals.hours.toFixed(2)}}</b></span><span>تكلفة ساعة التصميم <b>{{totals.hours?money((totals.pay+totals.design)/totals.hours):'—'}}</b></span></div>
-      <p v-if="form.manualHour" class="bad">الحفظ يستبدل تكلفة الساعة اليدوية بالحساب المفصل.</p>
-      <div class="op-base"><label v-for="(title,k) in {days:'أيام العمل شهريًا',hours:'ساعات اليوم',productivePct:'وقت التصميم المنتج ٪',saleHour:'بيع ساعة التصميم (دج)'}">{{title}}
-        <input class="input" type="number" :min="k==='saleHour'?0:1" step="any" v-model.number="form[k]"></label></div>
-      <p>إذا خصص المصمم 5 ساعات من أصل 8 للتصميم، أدخل 62.5٪. سجّل كل مصروف مرة واحدة ووزّع 100٪ منه.</p>
-      <details class="op-group" v-for="(title,g) in groups" :open="g==='team'">
-        <summary>{{title}} · {{form[g].length}}</summary>
-        <div v-if="g==='team'" class="op-base"><label>أجر عامل الطباعة شهريًا<input class="input" type="number" v-model.number="form.operator"></label><label>عمّال الطباعة معًا<input class="input" type="number" v-model.number="form.workers"></label></div>
-        <div v-for="(x,i) in form[g]" class="op-row" :class="g">
-          <label>الاسم<input class="input" v-model="x.name"></label>
-          <label>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'شهريًا'}} (دج)<input class="input" type="number" min="0" v-model.number="x.amount"></label>
-          <label v-if="g==='team'">العدد<input class="input" type="number" min="1" v-model.number="x.count"></label>
-          <template v-else>
-            <label v-if="g==='devices'">العمر بالأشهر<input class="input" type="number" min="1" v-model.number="x.months"></label>
-            <label v-for="(label,k) in departments">{{label}} ٪<input type="number" min="0" max="100" class="input" v-model.number="x[k]"></label>
-          </template>
-          <button type="button" class="cl-link" :disabled="g==='team'&&form.team.length===1" @click="form[g].splice(i,1)">حذف</button>
-          <small class="bad" v-if="g!=='team'&&Math.abs(sum(x)-100)>1e-7">المجموع {{sum(x)}}٪ · المطلوب 100٪</small>
-        </div>
-        <button class="cl-link" type="button" @click="add(g)">+ {{g==='team'?'إضافة مصمم':g==='devices'?'إضافة جهاز':'إضافة مصروف'}}</button>
-      </details>
-      <div class="op-top"><span v-for="(title,k) in departments">{{title}} شهريًا <b>{{money(totals[k])}}</b></span></div>
-      <p>التوزيع أعلاه دون الأجور. الإدارة للمتابعة فقط. حصة الطباعة أو التشطيب تحل محل تقدير تشغيل الآلة في الرولو عند تخصيصها. لا تُنشأ قيود مالية.</p>
-      <button type="button" class="cl-btn primary" :disabled="busy" @click="sync(true)">حفظ تكاليف التشغيل</button>
+      <div>
+        <article class="panel38">
+          <h3>وقت العمل وتسعير التصميم</h3>
+          <p v-if="form.manualHour" class="bad">الحفظ يستبدل تكلفة الساعة اليدوية بالحساب المفصل.</p>
+          <div class="op-base"><label v-for="(title,k) in {days:'أيام العمل شهريًا',hours:'ساعات اليوم',productivePct:'وقت التصميم ٪',saleHour:'بيع الساعة (دج)'}">{{title}}
+            <input class="input" type="number" :min="k==='saleHour'?0:1" step="any" v-model.number="form[k]"></label></div>
+          <small>من كل {{form.hours}} ساعات دوام، يقضي المصمم {{+(form.hours*form.productivePct/100).toFixed(2)}} ساعة في التصميم.</small>
+        </article>
+        <details v-for="(title,g) in groups" class="panel38" :open="g==='team'">
+          <summary>{{title}} <span>{{g==='team'?'':money(total(g))+' شهريًا'}}</span></summary>
+          <div class="grid38" :class="{team38:g==='team'}">
+            <div class="head38"><span>{{g==='team'?'الوظيفة':'الاسم'}}</span><span>{{g==='team'?'العدد':g==='devices'?'العمر':'للتصميم'}}</span><span>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'الحصة دج'}}</span><span>شهريًا</span><span></span></div>
+            <template v-for="(x,i) in form[g]">
+              <div v-if="!edits.has(x)"><span>{{x.name}}</span><span>{{g==='team'?x.count:g==='devices'?x.months+' شهر':x.design+'٪'}}</span><span>{{money(g==='expenses'?x.amount*x.design/100:x.amount)}}</span><b>{{money(monthly(g,x))}}</b><button class="cl-link" @click="begin(x)">تعديل</button></div>
+              <div v-else class="editor38">
+                <label>الاسم<input class="input" v-model="x.name"></label>
+                <label>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'شهريًا'}} (دج)<input class="input" type="number" min="0" v-model.number="x.amount"></label>
+                <label v-if="g==='team'">العدد<input class="input" type="number" min="1" v-model.number="x.count"></label>
+                <template v-else>
+                  <label v-if="g==='devices'">العمر بالأشهر<input class="input" type="number" min="1" v-model.number="x.months"></label>
+                  <label v-for="(label,k) in departments">{{label}} ٪<input type="number" min="0" max="100" class="input" v-model.number="x[k]"></label>
+                  <small :class="{bad:Math.abs(sum(x)-100)>1e-7}">المجموع {{sum(x)}}٪ من 100٪</small>
+                </template>
+                <button class="cl-link" :disabled="!x.name.trim()||(g!=='team'&&Math.abs(sum(x)-100)>1e-7)" @click="edits.delete(x)">تم</button>
+                <button class="cl-link" @click="cancel(g,x)">إلغاء</button>
+                <button v-if="edits.get(x)&&(g!=='team'||form.team.length>1)" class="cl-link bad" @click="edits.delete(x);form[g].splice(i,1)">حذف</button>
+              </div>
+            </template>
+            <template v-if="g==='team'">
+              <div v-if="!edits.has(form)"><span>عامل طباعة</span><span>{{form.workers}}</span><span>{{money(form.operator)}}</span><b>{{money(form.operator*form.workers)}}</b><button class="cl-link" @click="edits.set(form,{operator:form.operator,workers:form.workers})">تعديل</button></div>
+              <div v-else class="editor38"><label>أجر عامل الطباعة<input class="input" type="number" v-model.number="form.operator"></label><label>عمّال الطباعة معًا<input class="input" type="number" v-model.number="form.workers"></label><button class="cl-link" @click="edits.delete(form)">تم</button><button class="cl-link" @click="cancel(g,form)">إلغاء</button></div>
+            </template>
+          </div>
+          <button class="cl-link" @click="add(g)">+ {{g==='team'?'إضافة مصمم':g==='devices'?'إضافة جهاز':'إضافة مصروف'}}</button>
+        </details>
+        <details class="panel38" v-if="form.devices.length||form.expenses.length"><summary>توزيع المصاريف دون الأجور</summary>
+          <div class="op-base"><span v-for="(title,k) in departments">{{title}} <b>{{money(totals[k])}}</b></span></div>
+          <small>الإدارة للمتابعة فقط. حصة الطباعة أو التشطيب تحل محل تقدير تشغيل الآلة في الرولو. لا تُنشأ قيود مالية.</small></details>
+      </div>
+      <aside class="panel38"><h3>حساب ساعة التصميم</h3>
+        <section>تكلفة الساعة<strong>{{totals.hours?money((totals.pay+totals.design)/totals.hours):'—'}}</strong></section>
+        <div>أجور التصميم<b>{{money(totals.pay)}}</b></div>
+        <div v-for="g in ['devices','expenses']">{{g==='devices'?'استهلاك الأجهزة':'حصة المصاريف'}}<b>{{money(form[g].reduce((n,x)=>n+monthly(g,x)*x.design/100,0))}}</b></div>
+        <div>المجموع الشهري<b>{{money(totals.pay+totals.design)}}</b></div>
+        <div>الساعات الإنتاجية<b>{{+totals.hours.toFixed(2)}} ساعة</b></div>
+        <div v-if="totals.hours">الفرق لكل ساعة<b :class="{bad:form.saleHour*totals.hours<totals.pay+totals.design}">{{money(form.saleHour-(totals.pay+totals.design)/totals.hours)}}</b></div>
+      </aside>
     </template>
   </section>`
 };
@@ -8123,6 +8163,8 @@ const SettingsPage = {
       const label = section && [...(body.value?.querySelectorAll(".st2-lbl b, h3, b") || [])].find((el) => el.textContent.trim() === section);
       if (!label) { heading.value?.focus(); return; }
       const area = label.closest(".st2-grp") || label.parentElement;
+      const folded=area.closest("details");
+      if(folded) folded.open=true;
       area.scrollIntoView({ block: "center" });
       area.classList.add("st2-hl");
       setTimeout(() => area.classList.remove("st2-hl"), 1800);
@@ -8177,13 +8219,19 @@ const SettingsPage = {
     const resetLink = (u) => openPw(u.name, u.full_name);
     const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast("نُسخ الرابط"); } catch { /* user can select it */ } };
     // funds
-    const renameFund = (f) => run("fund", () => call("rename_fund", { account: f.name, label: f.account_name }, true), "حُفظ الاسم");
+    const changing=ref(null);
+    watch(tab,()=>{ changing.value=null; });
+    const finishFund=async fn=>{
+      await fn();
+      if(!err.value) changing.value=null;
+    };
+    const renameFund = (f) => run("fund", async () => {await call("rename_fund", { account: f.name, label: f.account_name }, true);await load();}, "حُفظ الاسم");
     const newFund = reactive({ label: "", type: "Cash" }), newMode = reactive({ label: "", account: null });
     const refreshModes = async () => { await load(); state.boot.modes = (await call("boot")).modes; };
     const addFund = () => run("fund", async () => { await call("add_fund", { label: newFund.label, fund_type: newFund.type }, true); newFund.label = ""; await load(); }, "أُضيف الصندوق");
-    const removeFund = async (x) => { if ((await ask(`حذف «${x.account_name}»؟\nيختفي من قائمة الصناديق. الحركات السابقة تبقى في السجل.`))) run("fund", async () => { await call("remove_fund", { account: x.name }, true); await load(); }, "حُذف الصندوق"); };
+    const removeFund = async (x) => { if ((await ask(`حذف «${x.account_name}»؟\nيختفي من قائمة الصناديق. الحركات السابقة تبقى في السجل.`))) run("fund", async () => { await call("remove_fund", { account: x.name }, true); await load(); changing.value=null; }, "حُذف الصندوق"); };
     const addMode = () => run("mode", async () => { await call("add_mode", { label: newMode.label, account: newMode.account }, true); newMode.label = ""; newMode.account = null; await refreshModes(); }, "أُضيفت الطريقة");
-    const removeMode = async (m) => { if ((await ask(`حذف «${m.label}»؟ تبقى الدفعات السابقة كما هي.`))) run("mode", async () => { await call("remove_mode", { value: m.value }, true); await refreshModes(); }, "حُذفت الطريقة"); };
+    const removeMode = async (m) => { if ((await ask(`حذف «${m.label}»؟ تبقى الدفعات السابقة كما هي.`))) run("mode", async () => { await call("remove_mode", { value: m.value }, true); await refreshModes(); changing.value=null; }, "حُذفت الطريقة"); };
     const setMode = (m) => run("mode", async () => { await call("set_mode_account", { mode: m.value, account: m.account, label: m.label }, true); await refreshModes(); }, "حُفظ");
     const backup = () => run("backup", async () => { s.data.backups = await call("backup_now", {}, true); }, "أُنشئت نسخة احتياطية");
     const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.round(b / 1024) + " KB");
@@ -8262,7 +8310,7 @@ const SettingsPage = {
       if (guardNavigation === guard) guardNavigation = null;
       window.removeEventListener("beforeunload", onUnload);
     });
-    return { keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, preview, previewClose, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
+    return { changing,finishFund,keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, preview, previewClose, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
       LIST_DEFS, addToTeam, renameFund, setMode, newFund, newMode, addFund, removeFund, addMode, removeMode, backup, size, sample, fig, ago, state, go };
   },
   template: `
@@ -8317,26 +8365,32 @@ const SettingsPage = {
                 <div class="st2-col"><button type="button" class="cl-btn" :disabled="busy === 'logo'" @click="logoInput.click()"><Icon name="in" :size="15"/>{{ p.logo ? 'تغيير الشعار' : 'رفع الشعار' }}</button><span class="muted">الحجم المقترح 400×400</span></div>
                 <input ref="logoInput" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" class="sr-only" @change="onLogo"></div>
               <div class="st2-row"><label class="cl-fgroup"><span>اسم المطبعة</span><input class="input" v-model="p.name_ar"></label><label class="cl-fgroup"><span>الاسم بالفرنسية</span><input class="input" v-model="p.name_fr" dir="ltr"></label></div></div></div>
+          <details class="fold38"><summary>العنوان والاتصال <span>{{p.city}}　{{p.phone}}</span></summary>
           <div class="st2-grp"><div class="st2-lbl"><b>العنوان والاتصال</b><span>يُطبع في رأس الوثائق ويظهر في رسائل التذكير.</span></div>
             <div class="st2-fields"><div class="st2-row"><label class="cl-fgroup grow2"><span>العنوان</span><input class="input" v-model="p.address"></label><label class="cl-fgroup"><span>المدينة</span><input class="input" v-model="p.city"></label></div>
               <div class="st2-row"><label class="cl-fgroup"><span>الهاتف</span><input class="input" v-model="p.phone" dir="ltr" inputmode="tel"></label><label class="cl-fgroup"><span>هاتف ثانٍ</span><input class="input" v-model="p.phone2" dir="ltr" inputmode="tel"></label>
                 <label class="cl-fgroup"><span>البريد</span><input class="input" v-model="p.email" dir="ltr" type="email"></label></div></div></div>
+          </details>
+          <details class="fold38"><summary>البيانات القانونية <span>RC · NIF · RIB</span></summary>
           <div class="st2-grp"><div class="st2-lbl"><b>البيانات القانونية</b><span>مطلوبة على الفواتير وفق التشريع الجزائري.</span></div>
             <div class="st2-fields"><div class="st2-row"><label class="cl-fgroup"><span>السجل التجاري RC</span><input class="input" v-model="p.rc" dir="ltr"></label><label class="cl-fgroup"><span>الرقم الجبائي NIF</span><input class="input" v-model="p.nif" dir="ltr"></label></div>
               <div class="st2-row"><label class="cl-fgroup"><span>NIS</span><input class="input" v-model="p.nis" dir="ltr"></label><label class="cl-fgroup"><span>المادة AI</span><input class="input" v-model="p.ai" dir="ltr"></label></div>
               <div class="st2-row"><label class="cl-fgroup"><span>رقم الحساب البنكي RIB</span><input class="input" v-model="p.rib" dir="ltr"></label></div></div></div>
+          </details>
         </div>
 
         <div v-else-if="tab === 'docs'" class="st2-card">
           <div class="st2-grp"><div class="st2-lbl"><b>الضريبة على القيمة المضافة</b><span>تُضاف على الطلبات والفواتير الجديدة فقط. يمكن إعفاء عميل من نافذة تعديله.</span></div>
             <div class="st2-fields"><label class="st2-check"><input type="checkbox" :checked="!!docs.tva" @change="docs.tva = $event.target.checked ? 1 : 0"><span>إضافة TVA إلى مبيعات المطبعة</span></label>
               <label v-if="docs.tva" class="cl-fgroup" style="max-width:180px"><span>النسبة</span><div class="unit-wrap"><input class="input num" v-model="docs.tva_rate" inputmode="decimal"><span class="u">%</span></div></label></div></div>
+          <details class="fold38"><summary>أسفل الوثائق والدفع <span>{{docs.payment_days}} يوم</span></summary>
           <div class="st2-grp"><div class="st2-lbl"><b>أسفل الوثائق والدفع</b><span>النص يُطبع أسفل كل بون وفاتورة. المهلة تحدّد تاريخ استحقاق الفاتورة.</span></div>
             <div class="st2-fields"><label class="cl-fgroup"><span>نص أسفل الوثائق</span><input class="input" v-model="docs.footer"></label>
               <label class="st2-check"><input type="checkbox" :checked="!!docs.show_description" @change="docs.show_description = $event.target.checked ? 1 : 0"><span>إظهار وصف البطاقة في البون والعرض</span></label>
               <label class="cl-fgroup" style="max-width:220px"><span>صلاحية Devis</span><div class="unit-wrap"><input class="input num" v-model="docs.quote_days" inputmode="numeric"><span class="u">يوم</span></div></label>
               <label class="cl-fgroup" style="max-width:220px"><span>مهلة الدفع</span><div class="unit-wrap"><input class="input num" v-model="docs.payment_days" inputmode="numeric"><span class="u">يوم</span></div></label>
               <span class="muted">الطابع الجبائي على الدفع نقدًا غير مفعّل بعد في هذه النسخة.</span></div></div>
+          </details>
         </div>
 
         <template v-else-if="tab === 'team'">
@@ -8403,21 +8457,34 @@ const SettingsPage = {
         <div v-else-if="tab === 'columns' || tab === 'statuses' || tab === 'calendar'" class="st2-card st2-embed"><BoardSettings :embedded="true" :only="tab" :key="tab"/></div>
         <WorkSettings v-else-if="tab === 'wages'"/>
         <div v-else-if="tab === 'prices'" class="st2-card st2-embed"><PricesPage :embedded="true"/></div>
-        <div v-else-if="tab === 'lists'" class="st2-card"><ListEditor v-for="l in LIST_DEFS" :key="l.key" :def="l"/></div>
+        <div v-else-if="tab === 'lists'" class="lists38"><details class="panel38 list38" v-for="l in LIST_DEFS" :key="l.key"><summary>{{l.title}}</summary><ListEditor :def="l"/></details></div>
 
-        <div v-else-if="tab === 'funds'" class="st2-card">
-          <div class="st2-grp"><div class="st2-lbl"><b>الصناديق</b><span>الأسماء التي تظهر في صفحة المال وفي تسجيل الدفعات.</span></div>
-            <div class="st2-fields"><div v-for="x in s.data.funds" :key="x.name" class="st2-line"><span class="muted" style="min-width:44px">{{ x.account_type === 'Bank' ? 'بنك' : 'نقد' }}</span>
-              <input class="input" v-model="x.account_name" :aria-label="'اسم ' + x.name"><button type="button" class="cl-btn sm" :disabled="!!busy" @click="renameFund(x)">حفظ</button><button type="button" class="cl-btn sm" :disabled="!!busy" @click="removeFund(x)">حذف</button></div>
-              <div class="st2-line"><select class="input" style="width:auto" v-model="newFund.type" aria-label="نوع الصندوق الجديد"><option value="Cash">نقد</option><option value="Bank">بنك</option></select><input class="input" v-model="newFund.label" aria-label="اسم الصندوق الجديد" placeholder="صندوق جديد"><button type="button" class="cl-btn sm" :disabled="!!busy || !newFund.label.trim()" @click="addFund">+ إضافة</button></div></div></div>
-          <OpeningGroup :key="s.data.funds.length"/>
-          <div class="st2-grp"><div class="st2-lbl"><b>طرق الدفع</b><span>إلى أي صندوق يدخل المال حسب طريقة الدفع.</span></div>
-            <div class="st2-fields"><div v-for="m in s.data.modes" :key="m.value" class="st2-line"><input class="input" style="width:150px;flex:none" v-model="m.label" :aria-label="'اسم الطريقة ' + m.value">
-              <select class="input" v-model="m.account" :aria-label="'صندوق ' + m.label"><option :value="null" disabled>غير محدد</option><option v-for="x in s.data.all_funds" :key="x.name" :value="x.name">{{ x.account_name }}</option></select>
-              <button type="button" class="cl-btn sm" :disabled="!!busy || !m.account" @click="setMode(m)">حفظ</button><button type="button" class="cl-btn sm" :disabled="!!busy" @click="removeMode(m)">حذف</button></div>
-              <div class="st2-line"><input class="input" v-model="newMode.label" aria-label="اسم طريقة الدفع الجديدة" placeholder="طريقة جديدة"><select class="input" v-model="newMode.account" aria-label="صندوق الطريقة الجديدة"><option :value="null" disabled>الصندوق</option><option v-for="x in s.data.funds" :key="x.name" :value="x.name">{{ x.account_name }}</option></select><button type="button" class="cl-btn sm" :disabled="!!busy || !newMode.label.trim() || !newMode.account" @click="addMode">+ إضافة</button></div></div></div>
+        <div v-else-if="tab === 'funds'" class="funds38" :inert="!!busy">
+          <article class="panel38" v-for="f in [true,false]" :key="String(f)">
+            <h3>{{f?'الصناديق':'طرق الدفع'}}<button class="cl-btn" :disabled="!!changing" @click="changing={create:true,f}">＋ {{f?'صندوق':'طريقة دفع'}}</button></h3>
+            <div class="grid38">
+              <div class="head38"><span>{{f?'اسم الصندوق':'طريقة الدفع'}}</span><span>{{f?'النوع':'تُسجّل في'}}</span><span></span></div>
+              <template v-for="x in (f?s.data.funds:s.data.modes)" :key="f?x.name:x.value">
+                <div v-if="changing?.sourceKey!==(f?'fund:'+x.name:'mode:'+x.value)"><b>{{f?x.account_name:x.label}}</b><span>{{f?(x.account_type==='Bank'?'بنك':'نقد'):(s.data.all_funds.find(y=>y.name===x.account)?.account_name||'غير محدد')}}</span>
+                  <button class="cl-link" :disabled="!!changing" @click="changing={...x,sourceKey:f?'fund:'+x.name:'mode:'+x.value}">تعديل</button></div>
+                <div v-else class="editor38">
+                  <input v-if="f" class="input" v-model="changing.account_name" aria-label="اسم الصندوق">
+                  <template v-else><input class="input" v-model="changing.label" aria-label="اسم الطريقة"><select class="input" v-model="changing.account" :aria-label="'صندوق ' + changing.label"><option :value="null" disabled>غير محدد</option><option v-for="x in s.data.all_funds" :key="x.name" :value="x.name">{{ x.account_name }}</option></select></template>
+                  <button class="cl-btn primary" :disabled="f?!changing.account_name.trim():!changing.label.trim()||!changing.account" @click="finishFund(()=>f?renameFund(changing):setMode(changing))">حفظ</button>
+                  <button class="cl-link" @click="changing=null">إلغاء</button>
+                  <button class="cl-link bad" @click="f?removeFund(x):removeMode(x)">حذف</button>
+                </div>
+              </template>
+              <div v-if="changing?.create&&changing.f===f" class="editor38">
+                <template v-if="f"><select class="input" style="width:auto" v-model="newFund.type" aria-label="نوع الصندوق الجديد"><option value="Cash">نقد</option><option value="Bank">بنك</option></select><input class="input" v-model="newFund.label" aria-label="اسم الصندوق الجديد" placeholder="صندوق جديد"><button type="button" class="cl-btn sm" :disabled="!!busy || !newFund.label.trim()" @click="finishFund(addFund)">+ إضافة</button></template>
+                <template v-else><input class="input" v-model="newMode.label" aria-label="اسم طريقة الدفع الجديدة" placeholder="طريقة جديدة"><select class="input" v-model="newMode.account" aria-label="صندوق الطريقة الجديدة"><option :value="null" disabled>الصندوق</option><option v-for="x in s.data.funds" :key="x.name" :value="x.name">{{ x.account_name }}</option></select><button type="button" class="cl-btn sm" :disabled="!!busy || !newMode.label.trim() || !newMode.account" @click="finishFund(addMode)">+ إضافة</button></template>
+                <button class="cl-link" @click="changing=null;newFund.label='';newFund.type='Cash';newMode.label='';newMode.account=null">إلغاء</button>
+              </div>
+            </div>
+          </article>
+          <details class="panel38"><summary>الأرصدة الافتتاحية <span>رصيد كل صندوق عند بدء استخدام نسق</span></summary>
+            <OpeningGroup :key="s.data.funds.length"/></details>
         </div>
-
         <div v-else-if="tab === 'alerts'" class="st2-card">
           <div class="st2-grp"><div class="st2-lbl"><b>التنبيهات داخل التطبيق</b><span>تظهر في الجرس لكل عضو مربوط بحساب. لا يُرسل بريد.</span></div>
             <div class="st2-fields">
@@ -8452,14 +8519,18 @@ const SettingsPage = {
               <div class="st2-row"><label class="cl-fgroup grow2"><span>المجلد الرئيسي</span><input class="input" v-model="fold.display_root" dir="ltr"></label>
                 <label class="cl-fgroup"><span>مجلد العملاء داخله</span><input class="input" v-model="fold.sub"></label></div>
               <span class="muted">المجلد الرئيسي يحدده تشغيل البرنامج على الحاسوب (D:\\نسق افتراضيًا). غيّر هذا الحقل فقط إذا نُقل المجلد.</span></div></div>
+          <details class="fold38"><summary>اسم مجلد البطاقة <span>{{foldSample}}</span></summary>
           <div class="st2-grp"><div class="st2-lbl"><b>اسم مجلد البطاقة</b><span>التاريخ أولًا يرتّب المشاريع من الأقدم إلى الأحدث.</span></div>
             <div class="st2-fields">
               <label class="st2-check"><input type="radio" name="fold-order" value="date_first" v-model="fold.order"><span>التاريخ — المشروع</span></label>
               <label class="st2-check"><input type="radio" name="fold-order" value="title_first" v-model="fold.order"><span>المشروع — التاريخ</span></label>
               <span class="muted" dir="ltr" style="text-align:right">{{ fold.display_root }}\\{{ fold.sub }}\\مخبزة السعادة\\{{ foldSample }}</span></div></div>
+          </details>
+          <details class="fold38"><summary>العملاء والبطاقات الموجودة <span>إنشاء المجلدات</span></summary>
           <div class="st2-grp"><div class="st2-lbl"><b>العملاء والبطاقات الموجودة</b><span>احفظ الإعدادات أولًا، ثم أنشئ المجلدات لما هو موجود مع نسخ ملفاته. يمكن تكرارها بأمان.</span></div>
             <div class="st2-fields"><button type="button" class="cl-btn" style="align-self:flex-start" :disabled="!fold.enabled || !fold.available || !!busy" @click="syncFolders">{{ busy === 'foldsync' ? 'جارٍ الإنشاء…' : 'إنشاء المجلدات الآن' }}</button>
               <span v-if="foldDone" class="muted">تمّ: {{ foldDone.customers }} عميل، {{ foldDone.cards }} بطاقة، {{ foldDone.files }} ملف منسوخ.</span></div></div>
+          </details>
         </div>
 
         <YearPanel v-else-if="tab === 'year'"/>
