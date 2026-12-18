@@ -7898,7 +7898,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .pf-start .pf-media-host details{margin-block:10px}
 .pf-start .pf-media-host summary{font-weight:700;color:#075d66}
 
-.od .lb-top .ns-kind{width:auto;flex:0 0 146px;min-width:0;background-color:#eef7f6;color:#075950;font-weight:700}
+.od .lb-top .ns-kind{width:auto;flex:0 0 146px;min-width:0;font-weight:700}
 .od .ns-route{display:flex;flex-wrap:wrap;gap:12px;justify-content:flex-end}
 .od .ns-route:empty,.od .line-options:empty{display:none}
 .od .ns-service{border-radius:10px;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));align-items:end}

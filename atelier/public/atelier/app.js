@@ -1997,7 +1997,7 @@ const BoardPanel = {
     const extra = ref(""), margin = ref(""), marginEdited = ref(false), grades = ref([]);
     const quoteLink = computed(() => offer.value ? "/api/method/atelier.api.view_sales_offer?name=" + encodeURIComponent(offer.value.name) : "");
     const canChangeOffer = computed(() => !offerLoading.value && (!props.offerName || !!offer.value?.editable) && (!offer.value || offer.value.editable));
-    const canQuoteCost = computed(() => !state.boot.worker && state.boot.role === "manager" && state.boot.can.finance);
+    const canQuoteCost = computed(() => state.boot.admin && !state.boot.worker && state.boot.role === "manager" && state.boot.can.finance);
     const quoteClosed = () => { if (!saving.value) emit("close"); };
     onMounted(async () => {
       if (!props.offerName) return;
@@ -2321,23 +2321,16 @@ const BoardPanel = {
     };
     const outside=l=>!hasPlan(l)&&(l.outside??inferJob(l.text).outside);
     const hourly=l=>kindOf(l)==="design"&&!outside(l);
-    const designTerms=ref(null);
+
     const workInput=l=>({service:kindOf(l),outside:outside(l),fixed:!!l.fixed,
       minutes:hourly(l)?(+l.hours||0)*60+(+l.workMinutes||0):0,
-      saleHour:hourly(l)?+(l.saleHour??designTerms.value?.saleHour??0):0,other:kindOf(l)==="print"&&!outside(l)?0:+l.workOther||0});
+      saleHour:hourly(l)?+(l.saleHour??0):0,other:kindOf(l)==="print"&&!outside(l)?0:+l.workOther||0});
     function billTime(l){
       if(!hourly(l)||l.fixed)return;
       const w=workInput(l);
-      l.auto=false;l.timed=true;l.qty=1;l.service="design";
-      l.rate=w.minutes>0&&(l.saleHour??designTerms.value?.saleHour)!=null&&l.saleHour!==""?String(cents(w.minutes*w.saleHour/60)):"";
+      l.auto=false;l.timed=+l.saleHour>0;l.qty=1;l.service="design";
+      l.rate=w.minutes>0&&+l.saleHour>0?String(cents(w.minutes*w.saleHour/60)):"";
     }
-    watch(()=>quoteCost.value, data=>{
-      if(data) designTerms.value={saleHour:data.saleHour};
-    });
-    watch(()=>filled.value.map(l=>[designTerms.value?.saleHour]),()=>{
-      if(!editing.value&&!isOffer.value&&canQuoteCost.value)
-        for(const l of filled.value) if(l.timed&&!l.fixed) billTime(l);
-    });
     // Inactive variants stay local to this editor, never in billing or stock payloads.
     const variants=new WeakMap(), previousKind=new WeakMap();
     const variantDefaults=()=>({...newLine(),service:"",outside:undefined,timed:false,fixed:false,
@@ -2844,7 +2837,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { designTerms,workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3076,24 +3069,22 @@ const BoardPanel = {
                     <div class="nw-fields" v-if="hourly(l)" @input="l.service='design';if(canQuoteCost)billTime(l)">
                       <label>ساعات<input class="input" type="number" min="0" step="1" v-model.number="l.hours" placeholder="0"></label>
                       <label>دقائق<input class="input" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" placeholder="0"></label>
-                      <label v-if="canQuoteCost">سعر الساعة (دج)<input class="input" type="number" min="0" step="any" :value="l.saleHour??designTerms?.saleHour" @input="l.saleHour=$event.target.value"></label>
+                      <label v-if="canQuoteCost">سعر الساعة (دج)<input class="input" type="number" min="0" step="any" placeholder="اختياري" v-model.number="l.saleHour"></label>
                     </div>
-                    <label v-if="simpleDesign(l)&&!worker">سعر العميل (دج)<input data-amount class="input num" v-model="l.rate" @input="l.service='design';l.fixed=true;l.timed=false;l.auto=false" placeholder="لاحقًا"></label>
+                    <label v-if="simpleDesign(l)&&!worker">سعر العميل (دج)<input data-amount class="input num" v-model="l.rate" @input="l.service='design';l.fixed=$event.target.value.trim()!=='';l.timed=false;l.auto=false" placeholder="لاحقًا"></label>
                     <div class="price-lock" v-if="hourly(l)&&canQuoteCost&&l.fixed">
-                      <span>🔒 سعر العميل ثابت · الوقت يغيّر التكلفة فقط</span>
-                      <button type="button" class="cl-link" :disabled="!(+l.hours||+l.workMinutes)||(l.saleHour??designTerms?.saleHour)==null||l.saleHour===''" @click="l.fixed=false;billTime(l)">العودة للسعر التلقائي</button>
+                      <span>سعر العميل ثابت</span>
+                      <button type="button" class="cl-link" :disabled="!(+l.hours||+l.workMinutes)||!(+l.saleHour>0)" @click="l.fixed=false;billTime(l)">العودة للسعر التلقائي</button>
                     </div>
                     <label v-if="canQuoteCost&&!hourly(l)">{{outside(l)?'تكلفة المورد كاملة':'التكلفة الكاملة'}} (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
-                    <details v-if="canQuoteCost&&hourly(l)"><summary>تفاصيل التكلفة</summary>
-                      <template v-if="quoteCost">
-                        <p><b>{{money(quoteCost.hourly)}} للساعة</b> · {{num(workInput(l).minutes)}} دقيقة</p>
-                        <div class="op-parts" v-if="quoteCost.designParts?.length"><span v-for="x in quoteCost.designParts">{{x.name}} <b>{{money(x.rate*workInput(l).minutes/60)}}</b></span></div>
-                        <p v-else>{{quoteCost.hourBasis}} · التشغيل {{quoteCost.overhead||0}}٪</p>
-                        <p v-if="+l.workOther">إضافات سابقة {{money(l.workOther)}}</p>
-                      </template>
-                    </details>
                   </section>
-                  <template v-if="canQuoteCost&&!pricedRoll(l)"><div v-for="r in lineStudy(l)" class="nw-bar nw-inline"><span>التكلفة <b>{{money(r.cost)}}</b></span><details v-if="!hourly(l)"><summary>اقتراح نسق</summary>{{money(r.target)}}</details>
+                  <template v-if="canQuoteCost&&!pricedRoll(l)"><div v-for="r in lineStudy(l)" class="nw-bar nw-inline"><details v-if="hourly(l)" class="design-breakdown">
+                      <summary>التكلفة <b>{{money(r.cost)}}</b></summary>
+                      <div v-if="quoteCost.designParts?.length"><span v-for="x in quoteCost.designParts">{{x.name}} <b>{{money(x.rate*workInput(l).minutes/60)}}</b></span></div>
+                      <span v-else>{{money(quoteCost.hourly)}} للساعة · التشغيل {{quoteCost.overhead||0}}٪</span>
+                      <span v-if="+l.workOther">إضافات {{money(l.workOther)}}</span>
+                      <span v-if="r.share">حصة البند {{money(r.share)}}</span>
+                    </details><span v-else>التكلفة <b>{{money(r.cost)}}</b></span><details v-if="!hourly(l)"><summary>اقتراح نسق</summary>{{money(r.target)}}</details>
                     <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':hourly(l)&&!quoteCost?.designParts?.length&&!+quoteCost?.overhead?'الربح قبل التشغيل':'صافي تقديري'}} {{money(r.profit)}}</strong></div></template>
                 </template>
               </div></div></fieldset>
@@ -3144,7 +3135,7 @@ const BoardPanel = {
           </section>
 
           <div class="od-secbar" role="group" aria-label="أقسام إضافية">
-            <button v-for="k in (isOffer ? ['desc'] : editing && ed && state.boot.can.finance ? ['desc', 'ck', 'files', 'cost'] : ['desc', 'ck', 'files'])" :key="k" type="button" class="od-sec" :data-guide-section="k" :class="{on: isOpen(k), has: secHas(k)}" :aria-pressed="isOpen(k)" @click="toggleSec(k)">
+            <button v-for="k in (isOffer ? ['desc'] : editing && ed && canQuoteCost ? ['desc', 'ck', 'files', 'cost'] : ['desc', 'ck', 'files'])" :key="k" type="button" class="od-sec" :data-guide-section="k" :class="{on: isOpen(k), has: secHas(k)}" :aria-pressed="isOpen(k)" @click="toggleSec(k)">
               <Icon :name="isOpen(k) ? 'down' : 'plus'" :size="13"/>{{ secLabel(k) }}</button></div>
           <section v-if="isOpen('desc')" class="od-card"><div class="od-ch"><Icon name="file" :size="18"/><b>الوصف</b><button type="button" class="od-fold" aria-label="طي الوصف" title="طي (يبقى المحتوى)" @click="secOpen.desc = false"><Icon name="x" :size="14"/></button><span class="m od-r hint">يظهر في البون والعرض إن فُعّل في الإعدادات</span></div>
             <div class="od-pad"><textarea class="input od-desc" v-model="f.description" rows="3" placeholder="المقاسات، الورق، الكمية، ملاحظات العميل…" aria-label="الوصف"></textarea></div></section>
@@ -3635,8 +3626,8 @@ const WorkSettings = {
         <article class="panel38">
           <h3>وقت العمل وتسعير التصميم</h3>
           <p v-if="form.manualHour" class="bad">الحفظ يستبدل تكلفة الساعة اليدوية بالحساب المفصل.</p>
-          <div class="op-base"><label v-for="(title,k) in {days:'أيام العمل شهريًا',hours:'ساعات اليوم',productivePct:'وقت التصميم ٪',saleHour:'بيع الساعة (دج)'}">{{title}}
-            <input class="input" type="number" :min="k==='saleHour'?0:1" step="any" v-model.number="form[k]"></label></div>
+          <div class="op-base"><label v-for="(title,k) in {days:'أيام العمل شهريًا',hours:'ساعات اليوم',productivePct:'وقت التصميم ٪'}">{{title}}
+            <input class="input" type="number" min="1" step="any" v-model.number="form[k]"></label></div>
           <small>من كل {{form.hours}} ساعات دوام، يقضي المصمم {{+(form.hours*form.productivePct/100).toFixed(2)}} ساعة في التصميم.</small>
         </article>
         <details v-for="(title,g) in groups" class="panel38" :open="g==='team'">
@@ -3737,7 +3728,7 @@ const WorkSettings = {
         <div>حصة التصميم من المشترك<b>{{money(totals.allocated.design)}}</b></div>
         <div>المجموع الشهري<b>{{money(totals.pay+totals.design)}}</b></div>
         <div>الساعات الإنتاجية<b>{{+totals.hours.toFixed(2)}} ساعة</b></div>
-        <div v-if="totals.hours">الفرق لكل ساعة<b :class="{bad:form.saleHour*totals.hours<totals.pay+totals.design}">{{money(form.saleHour-(totals.pay+totals.design)/totals.hours)}}</b></div>
+
       </aside>
     </template>
   </section>`
@@ -8387,17 +8378,18 @@ const SettingsPage = {
     const forms = reactive(new Map()); provide("stForms", forms);
     const dirtyForms = computed(() => [...forms.values()].filter((x) => x.dirty));
     const start = props.start || state.query.get("tab");
-    const groupOf = (id) => SETTINGS_GROUPS.find((g) => g[1].some(([key]) => id === key));
+    const visibleGroups = SETTINGS_GROUPS.map(([name,pages])=>[name,pages.filter(([id])=>id!=="wages" || state.boot.admin)]);
+    const groupOf = (id) => visibleGroups.find((g) => g[1].some(([key]) => id === key));
     const tab = ref(start === "board" ? "columns" : groupOf(start) ? start : null);
     const group = ref(groupOf(tab.value)?.[0] || SETTINGS_GROUPS[0][0]);
-    const entries = computed(() => SETTINGS_GROUPS.find(([name]) => name === group.value)[1]);
+    const entries = computed(() => visibleGroups.find(([name]) => name === group.value)[1]);
     const sq = ref(""), body = ref(null), heading = ref(null);
     const norm = (x) => x.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
     const sres = computed(() => {
       const terms = norm(sq.value.trim()).split(/\s+/).filter(Boolean);
       if (!terms.length) return [];
-      const titles = Object.fromEntries(SETTINGS_GROUPS.flatMap((g) => g[1].map(([id, , title]) => [id, title])));
-      return SETTINGS_INDEX.filter(([words, id, section]) => terms.every((word) => norm(words + " " + section + " " + titles[id]).includes(word)))
+      const titles = Object.fromEntries(visibleGroups.flatMap((g) => g[1].map(([id, , title]) => [id, title])));
+      return SETTINGS_INDEX.filter(([words, id, section]) => titles[id] && terms.every((word) => norm(words + " " + section + " " + titles[id]).includes(word)))
         .map(([, tab, sec]) => ({ tab, sec, page: titles[tab] }));
     });
     const focusSection = async (section, keywords = "") => {
@@ -8712,7 +8704,7 @@ const SettingsPage = {
         </template>
 
         <div v-else-if="tab === 'columns' || tab === 'statuses' || tab === 'calendar'" class="st2-card st2-embed"><BoardSettings :embedded="true" :only="tab" :key="tab"/></div>
-        <WorkSettings v-else-if="tab === 'wages'"/>
+        <WorkSettings v-else-if="tab === 'wages' && state.boot.admin"/>
         <div v-else-if="tab === 'prices'" class="st2-card st2-embed"><PricesPage :embedded="true"/></div>
         <div v-else-if="tab === 'lists'" class="lists38"><details class="panel38 list38" v-for="l in LIST_DEFS" :key="l.key"><summary>{{l.title}}</summary><ListEditor :def="l"/></details></div>
 
@@ -8943,7 +8935,7 @@ const ProfitReport = {
     const detail=ref(null),note=ref("");
     watch(sel,async r=>{
       detail.value=null; note.value="";
-      if(!r||state.boot.role!=="manager"||!state.boot.can.finance)return;
+      if(!r||!state.boot.admin||state.boot.role!=="manager"||!state.boot.can.finance)return;
       try{
         const data=await call("card_cost",{name:r.order});
         if(sel.value!==r||!data.work)return;
@@ -9178,7 +9170,7 @@ const ReportsPage2 = {
         </div>
       </header>
       <div class="reports-controls">
-        <nav class="operations-tabs" role="tablist" aria-label="أنواع التقارير"><button type="button" role="tab" :aria-selected="rtab === 'general'" @click="rtab = 'general'">المال والمبيعات</button><button type="button" role="tab" :aria-selected="rtab === 'profit'" @click="rtab = 'profit'">الربح</button><button type="button" role="tab" :aria-selected="rtab === 'materials'" @click="rtab = 'materials'">المواد</button><button v-if="state.boot.role === 'manager'" type="button" role="tab" :aria-selected="rtab === 'tva'" @click="rtab = 'tva'">TVA</button><button v-if="state.boot.role === 'manager'" type="button" role="tab" :aria-selected="rtab === 'health'" @click="rtab = 'health'">صحة المطبعة</button></nav>
+        <nav class="operations-tabs" role="tablist" aria-label="أنواع التقارير"><button type="button" role="tab" :aria-selected="rtab === 'general'" @click="rtab = 'general'">المال والمبيعات</button><button v-if="state.boot.admin" type="button" role="tab" :aria-selected="rtab === 'profit'" @click="rtab = 'profit'">الربح</button><button type="button" role="tab" :aria-selected="rtab === 'materials'" @click="rtab = 'materials'">المواد</button><button v-if="state.boot.role === 'manager'" type="button" role="tab" :aria-selected="rtab === 'tva'" @click="rtab = 'tva'">TVA</button><button v-if="state.boot.role === 'manager'" type="button" role="tab" :aria-selected="rtab === 'health'" @click="rtab = 'health'">صحة المطبعة</button></nav>
         <div v-if="!['tva','health'].includes(rtab)" class="reports-period">
           <span class="muted">الفترة</span>
           <div class="mn-month cb-views" role="group" aria-label="الفترة">
@@ -9197,7 +9189,7 @@ const ReportsPage2 = {
       <WorkshopHealth v-if="rtab === 'health'"/>
       <TvaReport v-else-if="rtab === 'tva'"/>
       <MaterialsReport v-else-if="rtab === 'materials'" :key="['materials', period, start, end].join('/')" :period="period" :from="start" :to="end"/>
-      <ProfitReport v-else-if="rtab === 'profit'" :key="['profit', period, start, end].join('/')" :period="period" :from="start" :to="end"/>
+      <ProfitReport v-else-if="state.boot.admin && rtab === 'profit'" :key="['profit', period, start, end].join('/')" :period="period" :from="start" :to="end"/>
       <div v-else-if="s.loading" class="ws-loading" role="status">جارٍ التحميل…</div>
       <div v-else-if="s.error" class="alert error operations-error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
       <template v-else-if="d">
@@ -9222,7 +9214,7 @@ const ReportsPage2 = {
                 <div v-for="m in d.months" :key="m.month" class="mn-wk rp-mo" :class="{cur: isCur(m.month)}" :title="mlabel(m.month) + ': مبيعات ' + fig(m.sales) + ' · مصاريف ' + fig(m.expenses)">
                   <span class="rp-v">{{ kfig(m.sales) }}</span><span class="rp-v2">{{ kfig(m.expenses) }}</span>
                   <div class="mn-bars"><span class="rp-s" :style="{height: (m.sales / maxM * 100) + '%'}"></span><span class="rp-e" :style="{height: (m.expenses / maxM * 100) + '%'}"></span></div><small>{{ mlabel(m.month) }}</small></div></div></div></section>
-            <section class="mn-card"><div class="mn-card-h"><b>ربحية الطلبات</b><span class="muted">الأقل ربحًا أولًا</span></div>
+            <section v-if="state.boot.admin" class="mn-card"><div class="mn-card-h"><b>ربحية الطلبات</b><span class="muted">الأقل ربحًا أولًا</span></div>
               <table class="cl-table mn-table"><thead><tr><th>الطلب</th><th class="n">المبيعات</th><th class="n" title="المواد المصروفة والتكاليف المسجّلة على الطلب، دون الحبر التقديري (تبويب «الربح» يضيفه)">التكلفة المسجّلة</th><th class="n">الربح</th><th class="n">الهامش</th></tr></thead><tbody>
                 <tr v-if="!d.profit.length"><td colspan="5" class="cl-empty">لا طلبات مفوترة في هذه الفترة.</td></tr>
                 <tr v-for="r in d.profit" :key="r.name" @click="go('/?card=' + encodeURIComponent(r.name))"><td style="white-space:normal"><a class="cl-name cl-link" :href="'/atelier?card=' + encodeURIComponent(r.name)" @click.stop.prevent="go('/?card=' + encodeURIComponent(r.name))">{{ r.title }}</a><span class="muted" style="display:block">{{ r.customer }}</span></td>

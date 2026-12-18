@@ -96,7 +96,11 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
 .row-summary strong{font-size:18px}
 .row-summary span:last-child{color:#075e96}
 .od .order-row .row-editor .lb-top{gap:12px}
-.od .order-row .row-editor .ns-kind{background:#edf5fc;color:#086397}
+.op-base:has(>label:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+.od .design-breakdown summary{cursor:pointer;font-weight:700}
+.od .design-breakdown>div{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:5px}
+.od .nw-inline:has(.design-breakdown[open]){align-items:start;flex-wrap:nowrap}
+.od .nw-inline:has(.design-breakdown)>strong{white-space:nowrap}
 .od .order-row .row-editor .ns-route{margin:0;justify-content:flex-end;gap:12px;flex-wrap:wrap}
 .od .order-row .ns-route:not(:has(button)){display:none}
 .od .order-row .row-editor .lb-f{gap:12px}
@@ -129,7 +133,7 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
  .order-row .roll-study>:is(.row-approved,strong){padding-inline-end:160px}
 }
 .order-row .ns-service details,.order-row .price-lock{grid-column:1/-1}
-.order-row .price-lock{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px;color:#37546a}
+.order-row .price-lock{display:flex;align-items:center;justify-content:flex-start;gap:14px;flex-wrap:wrap;font-size:14px;color:#37546a}
 .order-row .price-lock button:disabled{opacity:.55;cursor:not-allowed}
 .od .order-row .row-editor .ns-service:has(.nw-fields){grid-template-columns:minmax(0,3fr) minmax(145px,1fr)}
 .od .order-row .row-editor .ns-service:has(.nw-fields) .nw-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -555,7 +559,7 @@ html body :is(.sheet.order-operation,.sheet.quote-list,.tb-archive,.orders-works
 .od-ov .od .order-subject>label{line-height:1.5}
 .od .order-row .row-editor .lb-top>.cl-link{flex:none}
 @media(min-width:1000px){
-.od .order-row .row-editor .ns-service:has(.nw-fields){grid-template-columns:minmax(285px,400px) minmax(140px,210px) minmax(110px,1fr)}
+.od .order-row .row-editor .ns-service:has(.nw-fields){grid-template-columns:minmax(285px,3fr) minmax(140px,1.3fr)}
 .od .order-row .row-editor .ns-service:has(.nw-fields) .nw-fields{display:grid;grid-template-columns:1fr 1fr 1.6fr}
 .od .order-row .row-editor .ns-service:has(.nw-fields) details:not([open]){grid-column:auto;justify-self:end;align-self:end}
 }

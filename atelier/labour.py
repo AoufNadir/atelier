@@ -8,7 +8,7 @@ import frappe
 from atelier import api
 from atelier.calculator import _archive_rows, _store_archive, overhead
 from atelier.pricing_followup import _key
-from atelier.simple import _cost_manager
+from atelier.simple import require_cost_admin
 
 
 DEPTS = ("design", "print", "finish", "admin")
@@ -172,19 +172,20 @@ def rates():
 	if getattr(cache,"atelier_wage_key",None) != key:
 		cache.atelier_wage_data = (_archive_rows(key) or [DEFAULTS])[0]
 		cache.atelier_wage_key = key
-	p = {"saleHour":1500, "manualHour":0, **cache.atelier_wage_data}
+	p = {"manualHour":0, **cache.atelier_wage_data}
+	p.pop("saleHour", None)
 	p.setdefault("productivePct", 100)
 	return calculate(p)
 
 
 @frappe.whitelist(methods=["POST"])
 def work_settings(data=None):
-	_cost_manager()
+	require_cost_admin()
 	if data:
 		d = frappe.parse_json(data)
 		p = {k:number(d.get(k), maximum, 1) for k, maximum in
 			[("designer",1e8), ("operator",1e8), ("workers",100), ("days",31), ("hours",24)]}
-		p.update(saleHour=number(d.get("saleHour",1500)), manualHour=number(d.get("manualHour",0)))
+		p["manualHour"] = number(d.get("manualHour",0))
 		old = rates()
 		p["productivePct"] = number(d.get("productivePct", old["productivePct"]), 100, 1)
 		if "team" in d:
@@ -236,7 +237,7 @@ def record_services(order, rows):
 
 
 def freeze(order, rows, extra):
-	_cost_manager()
+	require_cost_admin()
 	doc = frappe.get_doc("Sales Order", order)
 	if len(doc.items) != len(rows):
 		frappe.throw("راجع ترتيب البنود")
@@ -329,7 +330,7 @@ def view(doc, costs):
 
 @frappe.whitelist(methods=["POST"])
 def line_time(name, data):
-	_cost_manager()
+	require_cost_admin()
 	api.lock_order(name)
 	doc = frappe.get_doc("Sales Order", name)
 	doc.check_permission("write")
@@ -369,9 +370,9 @@ def period_costs(orders, issued, ink, by_order):
 	"""Use posted consumption in preference to the corresponding quote component."""
 	import hashlib
 	from atelier.calculator import archive_batch
-	from atelier.simple import app_role
+	from atelier.simple import cost_admin
 
-	if app_role() != "manager":
+	if not cost_admin():
 		return {}
 	keys = [_key(kind,s.name) for s in orders for kind in ("time","rollquote")]
 	batch = archive_batch(keys)

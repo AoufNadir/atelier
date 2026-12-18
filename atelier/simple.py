@@ -2602,7 +2602,7 @@ def reports2(period="month", start=None, end=None):
 	for t in team.values():
 		t["role"] = roles.get(t["name"])
 	return {"period": {"kind": period, "from": str(a), "to": str(b), "prev_from": str(pa), "prev_to": str(pb)},
-		"now": now, "prev": prev, "months": months, "profit": profit, "ageing": ageing,
+		"now": now, "prev": prev, "months": months, "profit": profit if cost_admin() else [], "ageing": ageing,
 		"top_customers": top_customers, "top_services": top_services, "team": sorted(team.values(), key=lambda t: -t["done"]),
 		"debtors": debtors, "by_mode": by_mode, "expense_types": expense_types, "purchases": purchases, "materials": materials}
 
@@ -2695,8 +2695,17 @@ def test_email(to):
 # ---------------------------------------------------------------- suppliers: list, profile, purchase orders, supplier invoices, payments
 
 
+def cost_admin():
+	return frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles()
+
+
+def require_cost_admin():
+	if not cost_admin():
+		frappe.throw(_("تفاصيل التكلفة للمسؤول فقط"), frappe.PermissionError)
+	_cost_manager()
+
+
 def _cost_manager():
-	"""Cost and margin are manager-only, whatever else a role may read."""
 	_manager_only()
 	api._require("GL Entry")
 
@@ -2725,13 +2734,13 @@ def _cost_view(name):
 
 @frappe.whitelist()
 def card_cost(name):
-	_cost_manager()
+	require_cost_admin()
 	return _cost_view(name)
 
 
 @frappe.whitelist(methods=["POST"])
 def save_card_cost(name, data):
-	_cost_manager()
+	require_cost_admin()
 	d = frappe.parse_json(data) or {}
 	so = frappe.get_doc("Sales Order", name)
 	if so.docstatus == 2:

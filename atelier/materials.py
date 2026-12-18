@@ -1404,8 +1404,8 @@ def pricing_info():
 @frappe.whitelist()
 def profit_report(period="month", start=None, end=None):
 	"""Each priced order of the period: sale − materials (real unit cost when known) − supplier − other costs − ink (estimate)."""
-	api._require("GL Entry")
-	from atelier.simple import _period, material_cost_types
+	from atelier.simple import _period, material_cost_types, require_cost_admin
+	require_cost_admin()
 
 	a, b = _period(period, start, end)[:2]
 	target = target_margin()
