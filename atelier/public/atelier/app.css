@@ -7875,3 +7875,24 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .ns-service .nw-fields,.pf-setup .pf-measures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:12px}
 .ns-service p{margin:0;color:#34546a}
 .ns-service input::-webkit-inner-spin-button,.pf-measures input::-webkit-inner-spin-button{opacity:1}
+
+.pf-start .ns-step{display:inline-grid;place-items:center;background:#dff3ee;color:#07695b;width:30px;height:30px;border-radius:9px;margin-inline-end:6px;font-weight:800}
+.pf-start .pf-setup h2,.pf-start .pf-proof h2{font-size:1.1rem;font-weight:750;color:#173952}
+.pf-start .pf-proof{padding:18px;text-align:center}
+.pf-start .pf-proof small,.pf-start .pf-setup .muted{color:#425d72;font-weight:550;line-height:1.8}
+.pf-start .ns-job-info{margin:6px 0;width:100%;background:white;padding:4px 14px;border-radius:10px}
+.pf-start .ns-job-info div{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 0}
+.pf-start .ns-job-info div+div{border-top:1px solid #e3edf2}
+.pf-start .ns-job-info dd{margin:0;font-weight:750;color:#075e55}
+.pf-start .pf-switch button,.pf-start .pf-fields .input,.pf-start .pf-setup .input{min-height:46px;font-weight:650}
+.pf-start .pf-setup .pf-measures{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:480px){.pf-start .pf-line{grid-template-columns:1fr}.pf-start .pf-proof{padding:10px}}
+
+.pf-start .pf-media-line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pf-start .pf-media-host details>label{display:grid;gap:7px;margin:10px 0;min-width:0}
+.pf-start .pf-media-host :is(select,input){width:100%;min-height:46px;border-radius:8px;border:1px solid #b6cada;background-color:#fff;background-repeat:no-repeat!important;padding-inline:12px 36px}
+.pf-start .pf-media-host select{appearance:auto;background-image:none!important}
+.pf-start .pf-media-host .pf-media-button{width:100%;min-height:46px;border:0;border-radius:8px;color:white;background:#086ba6;font-weight:700}
+.pf-start .pf-media-host .pf-media-button:disabled{opacity:.55}
+.pf-start .pf-media-host details{margin-block:10px}
+.pf-start .pf-media-host summary{font-weight:700;color:#075d66}

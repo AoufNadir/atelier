@@ -1,4 +1,38 @@
 import {printRaster,readTrace,artOf,previewArt} from './roll-art.js?v=19';
+// Rank complete, uniform rows by physical feed, then surplus and cuts.
+// 700 mm is a search preference only. Operators can still enter longer grids.
+export function bestRollGrid(job, width, margins, cfg, orientation) {
+  const gap=job.gap_mm||0, qty=job.qty;
+  const usable=width-Math.max(20,margins.left)-Math.max(20,margins.right);
+  const border=2*(cfg.paddingMm+cfg.markOffsetMm);
+  const pitch=Math.max(cfg.gapMm,margins.top+margins.bottom);
+  let best=null;
+  for(const dir of ['vertical','horizontal']){
+    if(orientation!=='auto' && orientation!==dir)continue;
+    const a=(dir==='vertical'?Math.min:Math.max)(job.width_mm,job.height_mm);
+    const b=dir==='vertical'?Math.max(job.width_mm,job.height_mm):Math.min(job.width_mm,job.height_mm);
+    for(let columns=1;columns<=20;columns++){
+      const w=(usable-(columns-1)*cfg.acrossGap)/columns;
+      const cols=Math.floor((w-border+gap+1e-7)/(a+gap));
+      if(cols<1)break;
+      for(let rows=1;rows<=Math.min(700,qty);rows++){
+        const lengthMm=Math.ceil((border+(cfg.arrowMm||0)+rows*(b+gap)-gap-1e-8)*10000)/10000;
+        if(lengthMm>700)break;
+        if(lengthMm<50)continue;
+        const capacity=columns*cols*rows, feeds=Math.ceil(qty/capacity);
+        const produced=feeds*capacity, blocks=feeds*columns;
+        if(produced>30000||blocks>10000)continue;
+        const length=feeds*lengthMm+(feeds-1)*pitch;
+        if(!best||length<best.length||(length===best.length&&(produced<best.produced||
+          (produced===best.produced&&blocks<best.blocks)))){
+          best={length,produced,blocks,config:{enabled:true,columns,lengthMm,fillLast:true,
+            manualGrid:{cols,rows,span:cols*(a+gap)-gap,orientation:dir,autoLength:lengthMm}}};
+        }
+      }
+    }
+  }
+  return best?.config||{enabled:true,columns:2,lengthMm:284,fillLast:true};
+}
 // Physical millimetres, independent of the display unit.
 export function grid(config,width){
   const count=config.columns||1, gap=config.acrossGap||0;
@@ -1103,6 +1137,22 @@ function GridFields({v,P,c,width,stickers,update,blocks,pieces}){
     if(a.key==='Escape'){set({});warn('')}}}),...[1,-1].map(delta=>e('button',{type:'button','aria-label':(delta>0?'زيادة ':'إنقاص ')+label,
       onMouseDown:a=>a.preventDefault(),onClick:()=>step(key,value,delta),children:delta>0?'▲':'▼'},delta))]}),e('small',{className:'ns-size-tip',children:hint})]},key);
   return g('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:12},children:[
+    single&&p.valid&&g('div',{style:{gridColumn:'1/-1',padding:'10px 14px',background:'#ecf7f5',borderRadius:10,color:'#064e47'},children:[
+      e('strong',{children:n===1?'بلوك واحد بعرض اللفّة':n+' بلوكات في كل صف'}),
+      g('svg',{viewBox:'0 0 320 74',width:'100%',height:74,role:'img','aria-label':'توزيع الملصقات عبر اللفة',children:[
+        ...Array.from({length:n},(_,i)=>{
+          const w=310/n-4,x=7+i*310/n;
+          const nx=Math.min(p.x,Math.max(1,Math.floor(w/3))),ny=Math.min(16,p.y);
+          const dx=(w-6)/nx,dy=54/ny;
+          return g('g',{children:[
+            e('rect',{x,y:5,width:w,height:64,rx:2,fill:'white',stroke:'#8dbcb7'}),
+            e('path',{fill:'#198779',d:Array.from({length:nx*ny},(_,j)=>
+              'M'+(x+3+j%nx*dx)+' '+(10+Math.floor(j/nx)*dy)+'h'+(dx-.8)+'v'+(dy-.8)+'h-'+(dx-.8)+'Z').join('')})
+          ]},i)
+        })]}),
+      e('div',{children:'داخل البلوك · '+p.x+' عمود × '+p.y+' صف = '+p.x*p.y+' قطعة'}),
+      e('small',{children:'رسم توضيحي · '+(p.orientation==='vertical'?'وضع طولي':'وضع عرضي')})
+    ]}),
     field('n','بلوكات عبر العرض',n,'عرض البلوك '+fmt((width-(n-1)*(c.acrossGap||0))/n)+' مم'),
     e('strong',{style:{alignSelf:'center',color:'#086951'},children:'طول البلوك '+fmt(c.lengthMm)+' مم'}),
     single&&field('x','عدد الأعمدة',d.cols||p.x,'العرض '+fmt(p.span)+' مم · متبقي '+fmt(p.free)+' مم · حتى '+maxCols),

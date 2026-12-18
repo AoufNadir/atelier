@@ -392,8 +392,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
       <div class="pf-form">
       <div class="pf-setup" v-if="data && !context?.readOnly">
         <template v-if="!running">
-          <h2>مقاس القطعة النهائية</h2>
-          <p class="muted">أدخل مقاس قطعة واحدة بعد القص وعدد النسخ المطلوبة.</p>
+          <h2><span class="ns-step">1</span> مقاس القطعة النهائية</h2>
+          <p class="muted">أدخل مقاس قطعة واحدة بعد القص. الفاصل هو الفراغ بين قطعتين في الاتجاهين.</p>
               <div v-if="!running" class="pf-measures">
                 <label v-for="k in ['width','height']" :key="k">
                   <span>{{ k==='width' ? 'عرض القطعة' : 'طول القطعة' }} ({{ u }})</span>
@@ -404,7 +404,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
               </div>
           <small v-if="!(job.qty>0 && Number.isInteger(job.qty))" role="alert" class="bad">أدخل عددًا صحيحًا من القطع يبدأ من 1.</small>
           <p v-if="u==='cm' && context?.target==='sheet-preview'" class="muted">الوحدة سنتيمتر. مثال لبطاقة زيارة 9 × 5 سم، أي 90 × 50 مم.</p>
-          <h2>إعداد الطباعة</h2>
+          <h2><span class="ns-step">2</span> إعداد الطباعة</h2>
         </template>
         <div v-if="running" class="pf-summary">
           <strong>{{ mode==='inside'?'داخل المطبعة':'عند المورد' }}</strong>
@@ -609,7 +609,12 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         </div>
         <strong v-if="job.width>0 && job.height>0" dir="ltr">{{display(job.width)}} × {{display(job.height)}} {{u}}</strong>
         <span v-else>أدخل العرض والطول لرؤية شكل القطعة</span>
-        <p v-if="job.width>0 && job.height>0 && job.qty>0">مساحة القطع قبل الهدر · {{num(job.width*job.height*job.qty/1000000)}} م²</p>
+        <dl class="ns-job-info">
+          <div v-if="job.qty>0"><dt>الكمية المطلوبة</dt><dd>{{num(job.qty)}} قطعة</dd></div>
+          <div v-if="job.width>0 && job.height>0 && job.qty>0"><dt>مساحة القطع دون هدر</dt><dd>{{num(job.width*job.height*job.qty/1000000)}} م²</dd></div>
+          <div v-if="medium"><dt>{{tech==='roll'?'عرض اللفّة':'عرض الورقة'}}</dt><dd>{{medium.width_mm}} مم</dd></div>
+        </dl>
+        <small v-if="tech==='roll' && job.qty>=1000 && ['order','offer'].includes(context?.target)">عند المعاينة نقارن اتجاهي القطعة وعدد البلوكات لاختيار أقصر سحب. يمكنك تعديل التوزيع بعدها.</small>
       </aside>
       </div>
       <p v-if="error" role="alert" class="printflow-studio-note alert error">{{ error }}
