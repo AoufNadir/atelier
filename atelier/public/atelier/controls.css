@@ -483,7 +483,9 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
 .od-ov .od .order-contact{display:grid;min-width:0;gap:6px}
 .od-ov .od .order-contact>.f{margin:0}
 .od-ov .od .order-contact .od-section-title{padding:0;border:0}
-.od-ov .od:is(.od-new,.od-edit) .od-client .order-subject:has(#qo-subject){display:flex;flex-direction:column;align-items:stretch;gap:6px;border:0;padding:0}
+.od-ov .od:is(.od-new,.od-edit) .od-client .order-subject:has(#qo-subject){display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:0 14px;border-top:1px solid var(--workspace-line,#dbe5ef);padding-top:10px}
+.od-ov .od .order-subject #qo-subject{width:100%;min-width:0;max-width:none}
+.od-ov .od .order-subject:has(#qo-subject)>.hint{display:none}
 .od-ov .od .order-subject label{font-size:15px;font-weight:700}
 .od-ov .od .order-contact .r3-recent{margin:0;flex-wrap:wrap}
 .od-ov .od .od-side .od-card>.od-ch{padding-bottom:7px;min-height:auto}
@@ -513,7 +515,7 @@ html body :is(.sheet.order-operation,.sheet.quote-list,.tb-archive,.orders-works
 .order-operation .sh-foot{border-top:1px solid #d5e1ed;padding:12px 18px}
 @media(min-width:1024px){
  .od-ov .od:is(.od-new,.od-edit) .od-bd{grid-template-columns:minmax(0,1fr) clamp(290px,24vw,320px)}
- .od-ov .od:is(.od-new,.od-edit) .od-client{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:16px}
+ .od-ov .od:is(.od-new,.od-edit) .od-client{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
  .od-ov .od .order-subject{min-width:0}
 }
 @media(max-width:1050px){#main .orders-workspace .orders-summary{flex-wrap:wrap}}
