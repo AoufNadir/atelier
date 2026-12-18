@@ -101,7 +101,23 @@ html body :is(select:not([multiple],[size]),input.input,input[type=number],.ns-c
       color:#19354f;
     }
     html body select option:disabled { color:#64748b }
-    html body :is(.ns-dropdown-menu,[role=listbox]) { background-color:#fff!important }
+    html body :is(.ns-dropdown-menu,.cl-pop,.tm-pop,.profile-options,.lp-pop,.cf-list,.pw-cl,.ol2-sug,.sp-invoice-menu,[role=listbox],[role=menu]) {
+      background-color:#fff!important;
+      border-color:var(--ns-dropdown-border)!important;
+    }
+    html body :is(.cl-pop,.tm-pop,.profile-options,[role=listbox],[role=menu]) :is(
+      button.tm-pop-row,button[aria-pressed],a.tm-pop-row,[role=option],.pw-cl button
+    ):is(:hover,:focus-visible,[aria-pressed=true],[aria-selected=true],.hi) {
+      background-color:#fff!important;
+    }
+    html body :is(.cl-pop,.tm-pop,.profile-options,[role=listbox],[role=menu]) :is(
+      button[aria-pressed=true],[role=option][aria-selected=true],.pw-cl button.hi
+    ) {
+      color:#075984;
+      font-weight:700;
+    }
+    .ns-dropdown-trigger::-webkit-details-marker { display:none }
+    summary.ns-dropdown-trigger { list-style:none }
     html body .ns-dropdown-icon.cl-btn {
       display:inline-grid;
       place-items:center;
@@ -733,4 +749,11 @@ html body .unit-wrap:has(>.amount-max)>.u{position:absolute;top:50%;transform:tr
   html body .smart-doc-control > a.cl-btn { border-start-start-radius:var(--ns-field-radius)!important;border-end-start-radius:var(--ns-field-radius)!important }
   html body .smart-doc-control > a.cl-btn:only-child { border-radius:var(--ns-field-radius)!important }
   html body .smart-doc-control > button.cl-btn { border-start-end-radius:var(--ns-field-radius)!important;border-end-end-radius:var(--ns-field-radius)!important }
+}
+
+/* The actions in a profile header sit at its inline end. Open their menus inward. */
+.party-page :is(.c4-profile-more .cl-menu,.c4-statement .cp-stpop) {
+  inset-inline-start:auto;
+  inset-inline-end:0;
+  max-inline-size:calc(100vw - 24px);
 }

@@ -571,6 +571,15 @@ const blankForm = () => ({
 });
 
 
+// Escape should dismiss an open native picker before the parent sheet handles it.
+if (CSS.supports("selector(select:open)")) {
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && event.target instanceof Element && event.target.closest("select:open")) {
+      event.stopPropagation();
+    }
+  }, true);
+}
+
 // ------------------------------------------------------------------ order view
 const undoLabel = type => ({"Delivery Note":"مراجعة التراجع عن التسليم","Sales Invoice":"مراجعة إلغاء الفاتورة","Payment Entry":"مراجعة إلغاء الدفعة"})[type] || "مراجعة التراجع";
 const pdfUrl = (doctype, name, format, lang = "") =>
@@ -2789,6 +2798,21 @@ const BoardPanel = {
     const closeEdit = async () => { if (ready.value) await flush(); if (["error","pending"].includes(sv.value) && !(await ask("لم تُحفظ كل التغييرات. إغلاق الطلب وتجاهل التعديلات غير المحفوظة؟"))) return; emit("close"); };
     // header actions of an opened card
     const hdPop = ref(null);
+    const docsMenuUp = ref(false), docsMenuHeight = ref(0);
+    const toggleDocsMenu = (event) => {
+      if (hdPop.value === "docs") {
+        hdPop.value = null;
+        return;
+      }
+      const trigger = event.currentTarget;
+      const field = trigger.getBoundingClientRect();
+      const panel = trigger.closest(".od-bd")?.getBoundingClientRect();
+      const above = field.top - Math.max(0, panel?.top ?? 0);
+      const below = Math.min(window.innerHeight, panel?.bottom ?? window.innerHeight) - field.bottom;
+      docsMenuUp.value = below < 300 && above > below;
+      docsMenuHeight.value = Math.max(1, Math.min(580, (docsMenuUp.value ? above : below) - 10));
+      hdPop.value = "docs";
+    };
     let preparingDoc=false;
     const previewOffer=()=>previewTradeDocument("devis",offer.value.name,f.customer?.mobile_no,quoteLink.value,null,orderDocLang.value);
     const quoteDoc = async kind => {
@@ -2880,7 +2904,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3257,8 +3281,8 @@ const BoardPanel = {
             <div v-if="!ed.price_pending" class="tm-paybar"><span :style="{width: Math.min(100, ed.grand_total ? ed.paid / ed.grand_total * 100 : 0) + '%'}"></span></div>
             <span class="m">المدفوع: {{ money(ed.paid) }}</span>
             <button v-if="state.boot.can.payment && !ed.price_pending && ed.grand_total - ed.paid > 0.005" type="button" class="cl-btn primary" data-g="card-pay" @click="payNow">استلمت دفعة</button>
-                      <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn ns-dropdown-trigger" :aria-expanded="hdPop === 'docs'" @click.stop="hdPop = hdPop === 'docs' ? null : 'docs'"><Icon name="file" :size="16"/>المستندات</button>
-            <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop ns-dropdown-menu" data-guide-window="order-docs" @click.stop>
+                      <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn ns-dropdown-trigger" :aria-expanded="hdPop === 'docs'" @click.stop="toggleDocsMenu"><Icon name="file" :size="16"/>المستندات</button>
+            <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop ns-dropdown-menu" :class="{'od-docs-up': docsMenuUp}" :style="docsMenuHeight ? {maxHeight: docsMenuHeight + 'px'} : null" data-guide-window="order-docs" @click.stop>
               <div class="doc-top">مستندات الطلب
                 <select class="input" aria-label="لغة المستند" v-model="orderDocLang"><option value="fr" lang="fr">Français</option><option value="ar">العربية</option></select>
               </div>
@@ -3386,7 +3410,7 @@ const BoardPanel = {
             <button v-if="offer" type="button" class="cl-btn od-btn" :disabled="saving || (canChangeOffer && offerDirty)" @click="previewOffer()">معاينة المستند</button>
             <button v-if="offer?.order" type="button" class="cl-btn od-btn" @click="$emit('close'); go('/orders/' + encodeURIComponent(offer.order))">افتح البون</button>
             <button v-else-if="offer && canChangeOffer" type="button" class="cl-btn od-btn" :disabled="saving || offerDirty || offerExpired" @click="offerAction('convert_sales_offer', 'تحويل عرض السعر المحفوظ إلى بون طلب بالسعر المعتمد؟')">تحويل إلى بون</button>
-            <details v-if="offer && canChangeOffer && (offer.can_undo || offer.can_delete)" class="quote-more"><summary class="cl-btn od-btn">المزيد</summary><div class="cl-pop cl-menu">
+            <details v-if="offer && canChangeOffer && (offer.can_undo || offer.can_delete)" class="quote-more"><summary class="cl-btn od-btn ns-dropdown-trigger">المزيد</summary><div class="cl-pop cl-menu">
               <button v-if="offer.can_undo" type="button" :disabled="saving" @click="offerAction('undo_sales_offer', 'استعادة آخر نسخة محفوظة من هذا العرض؟')">استعادة آخر نسخة</button>
               <button v-if="offer.can_delete" type="button" :disabled="saving" @click="offerAction('delete_sales_offer', 'حذف عرض السعر؟')">حذف عرض السعر</button></div></details>
             <button type="button" class="cl-btn od-btn" :disabled="saving" @click="cancelNew">إغلاق</button>
@@ -6068,7 +6092,7 @@ const SimpleMoney = {
         <button v-if="state.boot.can.expense" type="button" class="cl-btn" data-guide-open="expense" @click="state.sheet = {type: 'expense'}">مصروف</button>
         <div v-if="d && !s.error && funds.length && state.boot.can.expense" class="cl-pop-host">
           <button ref="actionTrigger" type="button" class="cl-btn ns-dropdown-trigger" data-g="money-move" :aria-expanded="actionsOpen" aria-controls="mn-actions" @click.stop="actionsOpen = !actionsOpen">حركة أخرى</button>
-          <div v-show="actionsOpen" id="mn-actions" class="tm-pop money-menu" data-guide-window="money-menu" @click.stop>
+          <div v-show="actionsOpen" id="mn-actions" class="tm-pop money-menu ns-dropdown-menu" data-guide-window="money-menu" @click.stop>
             <button v-for="movement in movements" :key="movement.value" type="button" class="tm-pop-row" :disabled="movement.value === 'transfer' && funds.length < 2" @click="openMovement(movement.value)">{{ movement.title }}</button>
           </div>
         </div>
@@ -6863,7 +6887,7 @@ const SuppliersPage = {
                       <td data-label="الفاتورة"><template v-if="p.invoices?.length"><bdi v-for="doc in p.invoices" :key="doc.name" class="sp-pay-ref">{{ doc.bill_no || doc.name }}</bdi></template><span v-else class="muted">غير مخصّصة</span></td>
                       <td data-label="الطريقة">{{ state.boot.modes.find(m => m.value === p.mode_of_payment)?.label || p.mode_of_payment || '—' }}</td>
                       <td data-label="المبلغ">{{ money(p.paid_amount || p.amount || 0) }}</td>
-                      <td v-if="state.boot.role === 'manager'" class="sp-action"><button type="button" class="cl-btn sm" :aria-expanded="purchaseMenu?.row.key === p.name" :aria-label="'خيارات الدفعة ' + p.name" @click.stop="togglePurchaseMenu({ kind: 'payment', key: p.name, ref: p.reference_no }, $event)"><Icon name="more" :size="16"/>إجراءات</button></td></tr></tbody>
+                      <td v-if="state.boot.role === 'manager'" class="sp-action"><button type="button" class="cl-btn sm ns-dropdown-trigger" :aria-expanded="purchaseMenu?.row.key === p.name" :aria-label="'خيارات الدفعة ' + p.name" @click.stop="togglePurchaseMenu({ kind: 'payment', key: p.name, ref: p.reference_no }, $event)">إجراءات</button></td></tr></tbody>
                   </table>
                 </div>
                 <div v-else-if="!history.length" class="muted cp-pad">{{ hf === 'all' ? 'لا تعامل بعد. سجّل أمر شراء أو فاتورة مورد.' : hf === 'open' ? 'لا فواتير مفتوحة.' : hf === 'invoices' ? 'لا فواتير مسجّلة.' : 'لا أوامر شراء مسجّلة.' }}</div>
@@ -6881,8 +6905,8 @@ const SuppliersPage = {
                       <div class="btn-row sp-act-row">
                         <button v-if="x.kind === 'inv' && x.left > 0.005 && state.boot.can.payment" type="button" class="cl-btn sm" :aria-label="'دفع فاتورة ' + (x.ref || x.key)" @click="payInvoice(x.src)">دفع</button>
                         <button v-if="x.kind === 'po' && x.src.per_billed < 100" type="button" class="cl-btn sm" @click="newInvoice(x.src)">{{ x.src.stock ? 'استلمت السلعة' : 'سجّل فاتورته' }}</button>
-                        <button v-if="state.boot.role === 'manager'" type="button" class="cl-btn sm sp-row-options" :aria-label="(x.kind === 'inv' ? 'خيارات الفاتورة ' : 'خيارات أمر الشراء ') + (x.ref || x.key)" :aria-expanded="purchaseMenu?.row.key === x.key"
-                          :aria-controls="purchaseMenu?.row.key === x.key ? 'sp-purchase-actions' : null" @click.stop="togglePurchaseMenu(x, $event)"><Icon name="more" :size="16"/><span>إجراءات</span></button>
+                        <button v-if="state.boot.role === 'manager'" type="button" class="cl-btn sm sp-row-options ns-dropdown-trigger" :aria-label="(x.kind === 'inv' ? 'خيارات الفاتورة ' : 'خيارات أمر الشراء ') + (x.ref || x.key)" :aria-expanded="purchaseMenu?.row.key === x.key"
+                          :aria-controls="purchaseMenu?.row.key === x.key ? 'sp-purchase-actions' : null" @click.stop="togglePurchaseMenu(x, $event)"><span>إجراءات</span></button>
                       </div>
                     </td>
                   </tr></tbody></table></div>
