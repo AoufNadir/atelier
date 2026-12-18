@@ -8346,10 +8346,13 @@ const SettingsPage = {
     <div class="reference-layout">
       <aside class="reference-nav">
         <nav aria-label="أقسام الإعدادات">
-          <button v-for="[name] in SETTINGS_GROUPS" :key="name" type="button" :aria-pressed="group === name" @click="openGroup(name)">{{ name }}</button>
+          <template v-for="[name, pages] in SETTINGS_GROUPS" :key="name">
+            <button type="button" :aria-pressed="group === name" @click="openGroup(name)">{{ name }}</button>
+            <div v-if="tab && group === name" class="settings-links">
+              <button v-for="[id, icon, title] in pages" :key="id" type="button" :aria-current="tab === id ? 'page' : null" @click="openTab(id)">{{ title }}</button>
+            </div>
+          </template>
         </nav>
-    <div v-if="dirtyForms.length" class="st2-savebar" role="status">لديك {{ dirtyForms.length === 1 ? 'تغيير غير محفوظ' : 'تغييرات غير محفوظة في ' + dirtyForms.length + ' أقسام' }}
-      <button type="button" class="cl-btn sm st2-ghost" :disabled="saving2" @click="undoAll">تراجع</button><button type="button" class="cl-btn primary sm" :disabled="saving2" @click="saveAll">{{ saving2 ? 'جارٍ الحفظ…' : 'حفظ التغييرات' }}</button></div>
       </aside>
       <section class="reference-content settings-content" aria-label="محتوى الإعدادات">
         <div v-if="!tab" class="reference-card settings-index">
@@ -8363,6 +8366,10 @@ const SettingsPage = {
         </div>
         <template v-else>
           <header class="reference-card settings-detail-head">
+            <div v-if="dirtyForms.length" class="settings-actions" role="status">
+              <button type="button" class="cl-btn sm" :disabled="saving2" @click="undoAll">تراجع</button>
+              <button type="button" class="cl-btn primary sm" :disabled="saving2" @click="saveAll">{{ saving2 ? 'جارٍ الحفظ…' : 'حفظ التعديلات' }}</button>
+            </div>
             <button type="button" class="cl-link reference-back" @click="openGroup(group)">العودة إلى {{ group }}</button>
             <div class="settings-detail-title"><div><h2 ref="heading" tabindex="-1">{{ meta.title }}</h2><p>{{ meta.desc }}</p></div>
               <button v-if="tab === 'profile' || tab === 'docs'" type="button" class="cl-btn" @click="preview = true"><Icon name="file" :size="16"/>معاينة الفاتورة</button>
@@ -8399,16 +8406,15 @@ const SettingsPage = {
 
         <div v-else-if="tab === 'docs'" class="st2-card">
           <div class="st2-grp"><div class="st2-lbl"><b>الضريبة على القيمة المضافة</b><span>تُضاف على الطلبات والفواتير الجديدة فقط. يمكن إعفاء عميل من نافذة تعديله.</span></div>
-            <div class="st2-fields"><label class="st2-check"><input type="checkbox" :checked="!!docs.tva" @change="docs.tva = $event.target.checked ? 1 : 0"><span>إضافة TVA إلى مبيعات المطبعة</span></label>
+            <div class="st2-fields vat-fields"><label class="st2-check"><input type="checkbox" :checked="!!docs.tva" @change="docs.tva = $event.target.checked ? 1 : 0"><span>إضافة TVA إلى مبيعات المطبعة</span></label>
               <label v-if="docs.tva" class="cl-fgroup" style="max-width:180px"><span>النسبة</span><div class="unit-wrap"><input class="input num" v-model="docs.tva_rate" inputmode="decimal"><span class="u">%</span></div></label></div></div>
-          <details class="fold38"><summary>أسفل الوثائق والدفع <span>{{docs.payment_days}} يوم</span></summary>
+
           <div class="st2-grp"><div class="st2-lbl"><b>أسفل الوثائق والدفع</b><span>النص يُطبع أسفل كل بون وفاتورة. المهلة تحدّد تاريخ استحقاق الفاتورة.</span></div>
-            <div class="st2-fields"><label class="cl-fgroup"><span>نص أسفل الوثائق</span><input class="input" v-model="docs.footer"></label>
+            <div class="st2-fields doc-fields"><label class="cl-fgroup"><span>نص أسفل الوثائق</span><input class="input" v-model="docs.footer"></label>
               <label class="st2-check"><input type="checkbox" :checked="!!docs.show_description" @change="docs.show_description = $event.target.checked ? 1 : 0"><span>إظهار وصف البطاقة في البون والعرض</span></label>
-              <label class="cl-fgroup" style="max-width:220px"><span>صلاحية Devis</span><div class="unit-wrap"><input class="input num" v-model="docs.quote_days" inputmode="numeric"><span class="u">يوم</span></div></label>
+              <label class="cl-fgroup" style="max-width:220px"><span>صلاحية عرض السعر</span><div class="unit-wrap"><input class="input num" v-model="docs.quote_days" inputmode="numeric"><span class="u">يوم</span></div></label>
               <label class="cl-fgroup" style="max-width:220px"><span>مهلة الدفع</span><div class="unit-wrap"><input class="input num" v-model="docs.payment_days" inputmode="numeric"><span class="u">يوم</span></div></label>
               <span class="muted">الطابع الجبائي على الدفع نقدًا غير مفعّل بعد في هذه النسخة.</span></div></div>
-          </details>
         </div>
 
         <template v-else-if="tab === 'team'">

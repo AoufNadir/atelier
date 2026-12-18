@@ -382,3 +382,72 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
 }
 .settings-reference .yp .yp-check small{color:var(--ink-2)}
 .settings-reference .yp .yp-check b,.settings-reference .yp .yp-t .yp-tot td{font-weight:750;font-size:15px}
+
+/* Desktop settings: align related controls within the available content width. */
+.settings-reference .reference-nav{max-height:calc(100dvh - 100px);overflow:auto}
+.settings-reference .settings-links{display:grid;gap:2px;border-inline-start:2px solid #deebf6;margin:3px 10px;padding-inline-start:6px}
+.settings-reference .reference-nav .settings-links button{font-size:14px;font-weight:600;padding-inline:10px;text-align:start}
+.settings-reference .settings-links button[aria-current]{background:#e4f2fc;color:#055c94;font-weight:750}
+.settings-reference .settings-actions,.settings-reference .settings-detail-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.settings-reference .settings-detail-head:has(.settings-actions){position:sticky;top:0;z-index:5}
+.settings-reference .settings-detail-title{flex-wrap:wrap;min-width:min(300px,100%)}
+.settings-reference .settings-detail-title p{font-size:14px;font-weight:600}
+.settings-reference .settings-detail-head:has(.settings-actions) .reference-back{display:none}
+.settings-reference .st2-body{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.settings-reference .st2-body>*{min-width:0;margin-block:0}
+.settings-reference .st2-body .st2-lbl b{color:#084d75;font-weight:750}
+.settings-reference .st2-body .st2-check{min-height:var(--ns-field-size);align-items:center}
+.settings-reference .st2-body .st2-check input{flex:none;margin:0}
+.settings-reference .st2-body .st2-fields .cl-fgroup>span:first-child{font-size:15px;color:var(--ink)}
+.settings-reference .st2-body :is(.muted,.st2-fields small,.st2-field-help){font-weight:550;line-height:1.55}
+.settings-reference .st2-body .st2-fields :is(.unit-wrap,.input){min-width:0}
+.settings-reference .st2-body .st2-fields :is(.st2-row,.cl-fgroup){min-width:0}
+.settings-reference .st2-body .st2-fields.vat-fields,
+.settings-reference .st2-body .st2-fields.doc-fields{display:grid;align-items:end;gap:14px}
+.settings-reference .st2-body .vat-fields{grid-template-columns:minmax(240px,auto) minmax(110px,152px);justify-content:start}
+.settings-reference .st2-body .doc-fields{grid-template-columns:repeat(2,minmax(135px,1fr)) minmax(285px,2fr)}
+.settings-reference .doc-fields>label:first-child{grid-column:span 2}
+.settings-reference .doc-fields>.muted{align-self:center;font-size:14px}
+.settings-reference .st2-body[data-guide-settings=docs] .st2-grp+.st2-grp{border-top:1px solid var(--workspace-line);margin-top:6px}
+.settings-reference .st2-body[data-guide-settings=alerts] .st2-fields,
+.settings-reference .st2-body[data-guide-settings=folders] .fold38 .st2-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr))}
+.settings-reference .st2-body[data-guide-settings=folders] .fold38 .st2-fields>:not(label){grid-column:1/-1}
+.settings-reference .st2-body[data-guide-settings=profile] .fold38 .st2-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+.settings-reference .st2-body[data-guide-settings=profile] .fold38 .st2-fields .st2-row{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.settings-reference .st2-body[data-guide-settings=profile] .fold38 .st2-fields .st2-row:last-child{grid-column:1/-1}
+.settings-reference .st2-body[data-guide-settings=mail] .st2-card{display:block}
+.settings-reference .st2-body[data-guide-settings=mail] .test-line{border-inline-start:0;border-top:1px solid var(--workspace-line);padding:14px 0 0}
+.settings-reference .st2-body[data-guide-settings=mail] .test-target{grid-template-columns:minmax(180px,420px) auto;justify-content:start}
+.settings-reference .st2-body[data-guide-settings=mail] .st2-grp:first-child .st2-fields{display:grid;grid-template-columns:1fr 1fr;align-items:end}
+.settings-reference .st2-body[data-guide-settings=mail] .st2-fields>div{grid-column:1/-1}
+.settings-reference .st2-body[data-guide-settings=mail] .st2-fields>.muted{align-self:center}
+.settings-reference .st2-body .ai-connect .st2-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center}
+.settings-reference .ai-connect .st2-fields>.cl-fgroup:has(select)+p{grid-column:auto}
+.settings-reference .st2-body .bs-cal .st2-line,.settings-reference .st2-body[data-guide-settings=backup] .st2-line{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.settings-reference .st2-body :is(.bs-row,.bs-col,.st2-line,.sw-f,.grid38,.op-main,.op-shares)>*{min-width:0}
+.settings-reference .st2-body .sw-f label{font-size:14px;font-weight:650;color:var(--ink)}
+.settings-reference .st2-body .st2-table :is(th,td),.settings-reference .st2-body .yp-t td{padding-block:9px;vertical-align:middle}
+.settings-reference .st2-body :is(.op-layout,.funds38,.lists38){gap:12px}
+.settings-reference .st2-body .op-edit{padding:14px;gap:12px}
+.settings-reference .op-edit .op-shares{border-top:1px solid var(--workspace-line);padding-top:10px}
+.settings-reference .op-edit .op-actions{flex-wrap:wrap;gap:10px}
+.settings-reference .st2-body .editor38 label{font-size:14px;font-weight:650}
+.settings-reference .st2-body .editor38 :is(input,select){min-width:0}
+.settings-reference .st2-body .st2-embed{overflow-x:auto}
+.settings-reference .st2-body :is(.ip-drop,.sw-main,.yp-check,.st2-warn){line-height:1.6;overflow-wrap:anywhere}
+.settings-overlay .dialog-surface,.settings-reference .settings-password{padding:18px;max-width:calc(100vw - 48px)}
+.settings-overlay .dialog-surface :is(label,.cl-fgroup),.settings-reference .settings-password label{font-weight:650;min-width:0}
+.settings-overlay .dialog-surface .btn-row,.settings-reference .settings-password .btn-row{align-items:center;gap:10px;margin-top:12px}
+@container (max-width:740px){
+  .settings-reference .st2-body .st2-fields.doc-fields,.settings-reference .st2-body[data-guide-settings=profile] .fold38 .st2-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .settings-reference .doc-fields :is(.muted,.st2-check),.settings-reference .st2-body[data-guide-settings=profile] .fold38 .st2-row{grid-column:1/-1}
+  .settings-reference .st2-body .st2-fields:has(>.st2-logo-row),.settings-reference .st2-body .st2-fields .st2-row.st2-newu{grid-template-columns:1fr 1fr}
+}
+@container (max-width:520px){
+  .settings-reference .st2-body .st2-fields.vat-fields,.settings-reference .st2-body .st2-fields .st2-row.smtp-line,.settings-reference .st2-body .st2-fields:has(>.st2-logo-row){grid-template-columns:1fr}
+}
+.settings-reference .st2-body[data-guide-settings=profile] .fold38 .st2-fields .st2-row:has(.grow2){grid-column:1/-1;grid-template-columns:2fr 1fr}
+.settings-reference .funds38 .grid38>.editor38{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;align-items:center;gap:8px}
+.settings-reference .funds38 .grid38>.editor38>.input{width:100%;max-width:none;min-width:0}
+.settings-reference .funds38 .grid38>.editor38:has(.bad){display:flex;flex-wrap:wrap}
+.settings-reference .funds38 .grid38>.editor38:has(.bad)>.input{flex:1 1 135px}
