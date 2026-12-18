@@ -9138,10 +9138,10 @@ const PartialSheet = {
     <div class="f2-body solo"><div class="f2-main">
     <div v-if="err" class="alert error">{{ err }}</div>
     <template v-if="d">
-      <table class="f2-tbl"><thead><tr><th>البند</th><th class="n">الكمية</th><th class="n">سُلّم</th><th class="n">الباقي</th><th class="n">يُسلَّم الآن</th><th class="n">المبلغ</th></tr></thead><tbody>
-        <tr v-for="l in d.lines" :key="l.row"><td>{{ l.item_name }}</td><td class="n">{{ num(l.qty) }}</td><td class="n">{{ num(l.delivered) }}</td><td class="n">{{ num(l.left) }}</td>
-          <td class="n"><span v-if="done(l)" class="m">اكتمل</span><input v-else class="input rt-qty" inputmode="decimal" v-model="l.now" :aria-label="'كمية تسليم ' + l.item_name"></td>
-          <td class="n">{{ money(Math.min(l.left, Math.max(0, parseAmount(l.now) || 0)) * l.rate) }}</td></tr></tbody></table>
+      <table class="f2-tbl qty-review"><thead><tr><th>البند</th><th class="n">الكمية</th><th class="n">سُلّم</th><th class="n">الباقي</th><th class="n">يُسلَّم الآن</th><th class="n">المبلغ</th></tr></thead><tbody>
+        <tr v-for="l in d.lines" :key="l.row"><td data-caption="البند">{{ l.item_name }}</td><td data-caption="الكمية" class="n">{{ num(l.qty) }}</td><td data-caption="سُلّم" class="n">{{ num(l.delivered) }}</td><td data-caption="الباقي" class="n">{{ num(l.left) }}</td>
+          <td data-caption="يُسلَّم الآن" class="n"><span v-if="done(l)" class="m">اكتمل</span><input v-else class="input rt-qty" inputmode="decimal" v-model="l.now" :aria-label="'كمية تسليم ' + l.item_name"></td>
+          <td data-caption="المبلغ" class="n">{{ money(Math.min(l.left, Math.max(0, parseAmount(l.now) || 0)) * l.rate) }}</td></tr></tbody></table>
       <div class="field pay-account"><span class="label" id="part-summary">ملخّص التسليم</span><dl class="pay-summary" aria-labelledby="part-summary">
         <div><dt>فاتورة هذا التسليم (قبل الضريبة)</dt><dd>{{ money(amount) }}</dd></div>
       </dl></div>
@@ -9208,9 +9208,9 @@ const ReturnSheet = {
     <div class="f2-body solo"><div class="f2-main">
     <div v-if="err" class="alert error">{{ err }}</div>
     <template v-if="d">
-      <table class="f2-tbl"><thead><tr><th>البند</th><th class="n">في الفاتورة</th><th class="n">يُرجَع</th><th class="n">المبلغ</th></tr></thead><tbody>
-        <tr v-for="l in d.lines" :key="l.row"><td>{{ l.item_name }}</td><td class="n">{{ num(l.left) }}<small v-if="l.left < l.qty" class="m"> من {{ num(l.qty) }}</small></td>
-          <td class="n"><input class="input rt-qty" inputmode="decimal" v-model="l.back" :aria-label="'كمية إرجاع ' + l.item_name"></td><td class="n">{{ money(Math.min(l.left, Math.max(0, parseAmount(l.back))) * l.rate) }}</td></tr></tbody></table>
+      <table class="f2-tbl qty-review"><thead><tr><th>البند</th><th class="n">في الفاتورة</th><th class="n">يُرجَع</th><th class="n">المبلغ</th></tr></thead><tbody>
+        <tr v-for="l in d.lines" :key="l.row"><td data-caption="البند">{{ l.item_name }}</td><td data-caption="في الفاتورة" class="n">{{ num(l.left) }}<small v-if="l.left < l.qty" class="m"> من {{ num(l.qty) }}</small></td>
+          <td data-caption="يُرجَع" class="n"><input class="input rt-qty" inputmode="decimal" v-model="l.back" :aria-label="'كمية إرجاع ' + l.item_name"></td><td data-caption="المبلغ" class="n">{{ money(Math.min(l.left, Math.max(0, parseAmount(l.back))) * l.rate) }}</td></tr></tbody></table>
       <div class="field pay-account"><span class="label" id="return-summary">ملخّص الإرجاع</span><dl class="pay-summary" aria-labelledby="return-summary">
         <div><dt>كان عليه (هذه الفاتورة)</dt><dd>{{ money(d.outstanding) }}</dd></div><div><dt>يُنقص الإرجاع</dt><dd>{{ money(amount) }}</dd></div>
         <div><dt>{{ after < 0 ? 'صار له' : 'يبقى عليه' }}</dt><dd :class="{ok: after < 0}">{{ money(Math.abs(after)) }}</dd></div>
