@@ -338,7 +338,7 @@ def sales_offer_cost(lines, customer_type=None):
 		individual[str(idx)] = round(sum(unit[k]*v for k,v in need.items())+sum(r["amount"] for r in services),2) if valid else None
 	wage = rates()
 	basis = "تكلفة محددة يدويًا" if wage["manualHour"] else f'الأجر الشهري ÷ {wage["productiveHours"]:.6g} ساعة إنتاجية شهريًا'
-	return {"individual":individual, "saleHour":wage["saleHour"], "hourly":wage["designRate"], "hourBasis":basis, "minimums":wage["minimums"], "rolls": rolls, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	return {"individual":individual, "saleHour":wage["saleHour"], "hourly":wage["designRate"], "hourBasis":basis, "designParts":wage["parts"] if wage["detailed"] else [], "rolls": rolls, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])

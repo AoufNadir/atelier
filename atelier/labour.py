@@ -10,7 +10,59 @@ from atelier.pricing_followup import _key
 from atelier.simple import _cost_manager
 
 
-DESIGN_PRODUCTS = ("card", "logo", "catalog", "other")
+DEPTS = ("design", "print", "finish", "admin")
+
+
+def operating_inputs(d):
+	out, seen = {}, set()
+	for group in ("team", "devices", "expenses"):
+		rows = d.get(group, [])
+		if not isinstance(rows, list) or len(rows)>100:
+			frappe.throw("راجع عدد بنود التشغيل")
+		out[group] = []
+		for row in rows:
+			if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+				frappe.throw("راجع اسم البند")
+			name = " ".join(row["name"].split())
+			if not name or len(name)>100 or name.casefold() in seen:
+				frappe.throw("أدخل اسمًا مختلفًا لكل بند من بنود التكلفة")
+			seen.add(name.casefold())
+			item = dict(name=name, amount=number(row.get("amount")))
+			if group=="team":
+				item["amount"] = number(row.get("amount"), minimum=1)
+				item["count"] = number(row.get("count"), 500, 1)
+				if not item["count"].is_integer():
+					frappe.throw("عدد المصممين يجب أن يكون صحيحًا")
+			else:
+				if group=="devices":
+					item["months"] = number(row.get("months"), 600, 1)
+				item.update({k:number(row.get(k,0),100) for k in DEPTS})
+				if abs(sum(item[k] for k in DEPTS)-100)>1e-7:
+					frappe.throw(f"وزّع 100٪ من {name} بين الأقسام")
+			out[group].append(item)
+	if not out["team"]:
+		frappe.throw("أضف مصممًا واحدًا على الأقل")
+	return out
+
+
+def calculate(p):
+	h = p["hours"] * p["days"]
+	team = p.get("team") or [dict(name="مصمم", count=1, amount=p["designer"])]
+	hours = h * p["productivePct"] / 100 * sum(x["count"] for x in team)
+	wages = sum(x["amount"]*x["count"] for x in team)
+	shares = dict.fromkeys(DEPTS, 0)
+	parts = [dict(name="أجور التصميم", rate=wages/hours)]
+	for x in p.get("devices", []) + p.get("expenses", []):
+		monthly = x["amount"]/x.get("months",1)
+		for k in DEPTS:
+			shares[k] += monthly*x[k]/100
+		if x["design"]:
+			parts.append(dict(name=x["name"], rate=monthly*x["design"]/100/hours))
+	return dict(p, team=team, shares=shares, parts=parts, productiveHours=hours,
+		designRate=p["manualHour"] or (wages+shares["design"])/hours,
+		printRate=p["operator"]*p["workers"]/h, machineRate=shares["print"]/h,
+		finishRate=shares["finish"]/h, detailed="team" in p)
+
 DEFAULTS = dict(designer=50000, operator=50000, workers=2, days=20, hours=8)
 
 
@@ -32,10 +84,7 @@ def rates():
 		cache.atelier_wage_key = key
 	p = {"saleHour":1500, "manualHour":0, **cache.atelier_wage_data}
 	p.setdefault("productivePct", 100)
-	p["minimums"] = {k: p.get("minimums", {}).get(k, 0) for k in DESIGN_PRODUCTS}
-	h = p["hours"] * p["days"]
-	p["productiveHours"] = h * p["productivePct"] / 100
-	return dict(p, designRate=p["manualHour"] or p["designer"]/p["productiveHours"], printRate=p["operator"]*p["workers"]/h)
+	return calculate(p)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -48,10 +97,12 @@ def work_settings(data=None):
 		p.update(saleHour=number(d.get("saleHour",1500)), manualHour=number(d.get("manualHour",0)))
 		old = rates()
 		p["productivePct"] = number(d.get("productivePct", old["productivePct"]), 100, 1)
-		minimums = d.get("minimums", {})
-		if not isinstance(minimums, dict):
-			frappe.throw("راجع الأسعار الدنيا للتصميم")
-		p["minimums"] = {k: float(cash(number(minimums.get(k, old["minimums"][k])))) for k in DESIGN_PRODUCTS}
+		if "team" in d:
+			p.update(operating_inputs(d))
+			p["designer"] = p["team"][0]["amount"]
+			p["manualHour"] = 0
+		elif old["detailed"]:
+			frappe.throw("حدّث الصفحة قبل تعديل تكاليف التشغيل")
 		if not p["workers"].is_integer():
 			frappe.throw("عدد عمال الطباعة يجب أن يكون صحيحًا")
 		_store_archive(_key("wages", api._company()), [p])
@@ -66,13 +117,10 @@ def values(d):
 
 def new_row(line, data):
 	pricing = rates()
-	product = data.get("product") if data.get("service") == "design" and not data.get("outside") else None
-	if product and product not in DESIGN_PRODUCTS:
-		frappe.throw("نوع التصميم غير صالح")
-	if product and not data.get("fixed") and "minimum" in data and number(data.get("minimum")) != pricing["minimums"][product]:
-		frappe.throw("تغيّر الحد الأدنى للتصميم. راجع السعر قبل حفظ الطلب.")
-	return dict(row=line.name, hourly=pricing["designRate"], overhead=overhead() or 0,
-		product=product, minimum=pricing["minimums"].get(product, 0), productivePct=pricing["productivePct"],
+	design = data.get("service")=="design" and not data.get("outside")
+	detailed = design and pricing["detailed"]
+	return dict(row=line.name, hourly=pricing["designRate"], overhead=0 if detailed else overhead() or 0,
+		parts=pricing["parts"] if detailed else [], productivePct=pricing["productivePct"],
 		seconds=0, started=0, service=data.get("service",""), outside=bool(data.get("outside")), fixed=bool(data.get("fixed")), saleHour=number(data.get("saleHour") or 0), **values(data))
 
 

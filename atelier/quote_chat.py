@@ -15,8 +15,8 @@ def _hourly(key):
 		frappe = None
 	if frappe and getattr(getattr(frappe,"local",None),"site",None):
 		from atelier.labour import rates
-		return D(str(rates()[key]))
-	return D(625 if key=="printRate" else "312.5")
+		return D(str(int(rates()[key]))) if key=="detailed" else D(str(rates()[key]))
+	return D(0) if key in ("detailed","machineRate","finishRate") else D(625 if key=="printRate" else "312.5")
 
 
 def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
@@ -30,12 +30,17 @@ def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 	ink_cost = plan.get("ink_area",plan["area"])*ink
 	stock = plan["area"]*material+ink_cost
 	labour = hourly*(print_hours+cut_hours+D("0.5"))
-	machines = print_hours*500+cut_hours*350
+	machine, finish = _hourly("machineRate"), _hourly("finishRate")
+	printing = print_hours*(machine or 500)
+	cutting = cut_hours*(finish or 350)
+	if machine or (cut and finish):
+		overhead = 0
+	machines = printing+cutting
 	operating = stock*D(str(20 if overhead is None else overhead))/100
 	base = stock+labour+machines+operating
 	total = (base*D("1.15")).quantize(D(".01"),rounding=ROUND_CEILING)
 	return total,dict(material=plan["area"]*material,ink=ink_cost,labour=labour,
-		printing=print_hours*500,cutting=cut_hours*350,operating=operating,reserve=total-base,
+		printing=printing,cutting=cutting,operating=operating,reserve=total-base,
 		overhead=20 if overhead is None else overhead,default_overhead=overhead is None,
 		changes=changes if cut else 0,print_hours=print_hours,cut_hours=cut_hours,speed=speed,ink_ml=plan["area"]*D("6.6"),ink_rate=ink/D("6.6"))
 
@@ -314,10 +319,10 @@ def estimate(lines, data):
 			# Provisional one-designer time per distinct artwork, including revisions.
 			hours = D(6 if pro else 2)
 			rate = _hourly("designRate")
-			pct = D(str(data["overhead"] if data.get("overhead") is not None else 20))
+			pct = D(0) if _hourly("detailed") else D(str(data["overhead"] if data.get("overhead") is not None else 20))
 			amount = (qty*hours*rate*(1+pct/100)*D("1.15")).quantize(D(".01"),rounding=ROUND_CEILING)
 			estimated = True
-			note = f"لكل تصميم {hours} ساعة مع المراجعة، بسعر {rate:.2f} دج للساعة قبل التشغيل والاحتياطي."
+			note = f"لكل تصميم {hours} ساعة مع المراجعة، بسعر {rate:.2f} دج للساعة قبل الاحتياطي."
 		elif re.search("ملصق|ستيكر|اوتوكولون|أوتوكولون|autocollant|sticker|étiquette|لاصقات", full):
 			if not width or not height:
 				return dict(answer="المقاس بالمليمتر أم بالسنتيمتر؟" if pending else "ما مقاس الملصق؟ مثلاً 4 × 5 سم.")

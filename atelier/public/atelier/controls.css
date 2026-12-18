@@ -198,12 +198,18 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
 }
 .return-choice{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#385675;margin-bottom:8px}
 
-.od .ns-service .design-kind {grid-column:1/-1;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.design-kind label {display:flex;align-items:center;gap:10px;white-space:nowrap;font-weight:700}
-.design-kind select.input {width:170px}
-.design-kind span {font-weight:600;color:#11665c}
-.design-kind small {display:block;color:#566778;font-size:13px}
 .wage-settings .nw-fields:first-of-type {grid-template-columns:repeat(5,minmax(0,1fr))}
 .wage-settings .nw-fields label {display:flex;flex-direction:column;justify-content:flex-end;gap:4px}
 .wage-settings .nw-bar {margin-block:14px}
 .wage-settings .nw-fields:first-of-type label {font-size:14px}
+.wage-settings .op-top,.op-base,.op-row,.op-parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0;align-items:end}
+.wage-settings .op-top,.op-parts{background:#eff7f6;border-radius:9px;padding:14px;color:#174551}
+.op-top b,.op-parts b{display:block;font-size:17px;color:#006858}
+.op-group{border-top:1px solid #d6e2ed;padding:12px 0}
+.op-group summary{cursor:pointer;font-weight:750;color:#163859}
+.op-row{grid-template-columns:2fr 1.5fr repeat(4,1fr) auto}
+.op-row.team{grid-template-columns:2fr 1fr 1fr auto}
+.op-row.devices{grid-template-columns:2fr 1.5fr 1.3fr repeat(4,1fr) auto}
+.op-row small{grid-column:1/-1}
+.op-row label,.op-base label{min-width:0;font-weight:650;font-size:14px}
+.op-row .input,.op-base .input{width:100%;min-width:0;margin-top:4px}
