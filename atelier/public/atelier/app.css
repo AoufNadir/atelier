@@ -7967,7 +7967,6 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .customers-page .smart-doc-control > button.cl-btn{border-inline-start:1px solid var(--ns-dropdown-border)!important;border-start-end-radius:var(--ns-field-radius);border-end-end-radius:var(--ns-field-radius)}
 .customers-page .smart-doc-control > .cl-btn:is(:hover,[aria-expanded=true]){color:#075783!important}
 .customers-page .smart-doc-control:has(:is(:focus-visible,[aria-expanded=true])){box-shadow:inset 0 0 0 1px #4989b7}
-.smart-doc-control > button[aria-expanded=true] svg{transform:rotate(180deg)}
 .customers-page .profile-options {display:grid;position:absolute;z-index:40;inset-inline-end:0;top:100%;padding:5px;border:1px solid #dce6ef;border-radius:10px;background:white;box-shadow:0 5px 20px #15386524;max-height:230px;overflow:auto}
 .profile-options>* {display:flex;align-items:center;text-align:start;padding:4px 12px;background:white;border:0;color:#084669;font:600 14px Cairo;cursor:pointer;text-decoration:none}
 .profile-options>*:hover {background:#edf5fc}

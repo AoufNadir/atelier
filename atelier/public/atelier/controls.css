@@ -9,6 +9,7 @@
   --ns-field-radius: 8px;
   --ns-field-border: #91a5bb;
   --ns-dropdown-border: #a9bfd5;
+  --ns-dropdown-caret:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2319354f' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   --ns-dropdown-arrow-size: calc(var(--ns-field-size) - 2px);
   --control-h: var(--ns-field-size);
   --ns-control-height: var(--ns-field-size);
@@ -74,13 +75,12 @@ html body :is(select:not([multiple],[size]),input.input,input[type=number],.ns-c
   @media screen {
     html body :is(select:not([multiple]):is(:not([size]),[size="1"]),.ns-dropdown-trigger) {
       --ns-caret-edge:left;
-      --ns-caret-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2319354f' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
       box-sizing:border-box;
       appearance:none!important;
       min-height:var(--ns-field-size)!important;
       border-radius:var(--ns-field-radius)!important;
       background-color:#fff!important;
-      background-image:var(--ns-caret-image),linear-gradient(var(--ns-dropdown-border),var(--ns-dropdown-border))!important;
+      background-image:var(--ns-caret-image,var(--ns-dropdown-caret)),linear-gradient(var(--ns-dropdown-border),var(--ns-dropdown-border))!important;
       background-repeat:no-repeat!important;
       background-position:var(--ns-caret-edge) calc((var(--ns-dropdown-arrow-size) - 14px) / 2) center,var(--ns-caret-edge) var(--ns-dropdown-arrow-size) center!important;
       background-size:14px 14px,1px 100%!important;
@@ -102,6 +102,27 @@ html body :is(select:not([multiple],[size]),input.input,input[type=number],.ns-c
     }
     html body select option:disabled { color:#64748b }
     html body :is(.ns-dropdown-menu,[role=listbox]) { background-color:#fff!important }
+    html body .ns-dropdown-icon.cl-btn {
+      display:inline-grid;
+      place-items:center;
+      min-width:var(--ns-field-size);
+      padding-inline:0!important;
+      background-color:#fff!important;
+    }
+    html body .ns-dropdown-icon.cl-btn:not(:focus,[aria-invalid=true]) {
+      border-color:var(--ns-dropdown-border)!important;
+    }
+    .ns-dropdown-icon::before {
+      content:"";
+      width:14px;
+      height:14px;
+      background:var(--ns-dropdown-caret) center / contain no-repeat;
+    }
+    .ns-dropdown-icon[aria-expanded=true]::before { transform:rotate(180deg) }
+    html body .ns-dropdown-menu .lp-row,
+    html body .ns-dropdown-menu .lp-row .lp-pill { background-color:#fff!important }
+    .ns-dropdown-menu .lp-row.on .lp-pill { color:#075984;font-weight:700 }
+
   }
 }
 
@@ -138,7 +159,7 @@ html body :is(select:not([multiple],[size]),input.input,input[type=number],.ns-c
         overflow-wrap:anywhere;
       }
       select option:checked { color:#075984;font-weight:700 }
-      select option:is(:hover,:focus-visible):not(:disabled) { background:#f2f7fc }
+      select option:is(:hover,:focus-visible):not(:disabled) { background:#fff;color:#075984;outline-offset:-2px }
       select option::checkmark { order:1;margin-inline-start:auto }
     }
   }
@@ -149,6 +170,7 @@ html body :is(select:not([multiple],[size]),input.input,input[type=number],.ns-c
     html body select:not([multiple]):is(:not([size]),[size="1"]) {
       appearance:auto!important;background-image:none!important;padding-inline:8px!important;
     }
+    .ns-dropdown-icon::before { forced-color-adjust:none;background:#fff var(--ns-dropdown-caret) center / contain no-repeat }
   }
 }
 

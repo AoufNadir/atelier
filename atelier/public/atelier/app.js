@@ -5459,7 +5459,7 @@ const SimpleCustomers = {
                     <div class="smart-links" v-if="orderDocs[o.name]?.primary.length">
                       <div class="smart-doc-control">
                       <a v-for="doc in orderDocs[o.name].primary" :key="doc.name" class="cl-btn" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}}</a>
-                      <button type="button" v-if="orderDocs[o.name].more.length || orderDocs[o.name].order" aria-label="بقية المستندات" class="cl-btn icon" :aria-expanded="expandedDocs===o.name" @click="docMore='';expandedDocs=expandedDocs===o.name?'':o.name"><Icon name="down" :size="14"/></button>
+                      <button type="button" v-if="orderDocs[o.name].more.length || orderDocs[o.name].order" aria-label="بقية المستندات" class="cl-btn icon ns-dropdown-icon" :aria-expanded="expandedDocs===o.name" @click="docMore='';expandedDocs=expandedDocs===o.name?'':o.name"></button>
                       </div>
                       <div class="profile-options" v-if="expandedDocs===o.name">
                         <a v-for="doc in orderDocs[o.name].more" :key="doc.name" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}} · {{date(doc.date)}}</a>
@@ -11083,8 +11083,8 @@ const StockPage = {
             <button v-else-if="wayOf(i)==='roll' && s.data.can_issue && !testBlock(i)" type="button" class="cl-btn sm" @click="open('issue',i)">صرف</button>
             <button v-else-if="canOpen(i) && s.data.can_issue && s.data.can_close" type="button" class="cl-btn sm stk-act" :disabled="!(i.cfg.closed > 0)" :title="i.cfg.closed > 0 ? 'السابقة انتهت وفتحت جديدة' : 'لا ' + packWord(i) + ' مغلقة مسجّلة'" @click="openPack(i)">انتهت ال{{ packWord(i) }}</button>
             <button v-else-if="s.data.can_issue" type="button" class="cl-btn sm stk-act" @click="i.qty > 0 ? open('issue', i) : toast('لا كمية في المخزون للصرف — سجّل شراءً أولًا', 'error')">صرف</button>
-            <button type="button" class="cl-btn sm stk-more-btn" :aria-label="'إجراءات أخرى لـ ' + i.item_name" :aria-expanded="rowMenu === i.item_code" @click.stop="rowMenu = rowMenu === i.item_code ? null : i.item_code">▾</button>
-            <div v-if="rowMenu === i.item_code" class="tm-pop stk-more" data-guide-window="stock-actions" @click.stop>
+            <button type="button" class="cl-btn icon stk-more-btn ns-dropdown-icon" :aria-label="'إجراءات أخرى لـ ' + i.item_name" :aria-expanded="rowMenu === i.item_code" @click.stop="rowMenu = rowMenu === i.item_code ? null : i.item_code"></button>
+            <div v-if="rowMenu === i.item_code" class="tm-pop stk-more ns-dropdown-menu" data-guide-window="stock-actions" @click.stop>
               <button v-if="wayOf(i)==='roll' && s.data.can_issue && s.data.can_close && !testBlock(i) && i.cfg.closed" type="button" class="tm-pop-row" @click="rowMenu=null;openPack(i)">انتهت اللفّة</button>
               <button v-if="state.boot.can.purchase_requests" type="button" class="tm-pop-row" @click="go('/purchase-requests?item=' + encodeURIComponent(i.item_code))">طلب شراء</button>
               <button v-if="s.data.can_buy" type="button" class="tm-pop-row stk-buy" @click="newBill(i)">شراء هذه المادة</button>
