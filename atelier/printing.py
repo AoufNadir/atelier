@@ -138,8 +138,13 @@ def doc_lang(doc):
 		return asked
 	party = {"Payment Entry": doc.get("party"), "Quotation": doc.get("party_name")}.get(doc.doctype) or doc.get("customer")
 	if party and frappe.db.has_column("Customer", "atelier_doc_lang"):
-		return frappe.db.get_value("Customer", party, "atelier_doc_lang") or "fr"
+		return customer_doc_lang(party)
 	return "fr"
+
+
+def customer_doc_lang(customer):
+	lang = frappe.db.get_value("Customer", customer, "atelier_doc_lang")
+	return lang if lang in WORDS else "fr"
 
 
 def item_name(row, lang):
@@ -222,7 +227,7 @@ def pdf(doctype, name, format=None, no_letterhead=1):
 	"""The PDF of a document; when the PDF engine fails (e.g. it cannot reach the site's address), an Arabic page
 	instead of a server error, with a print view that the browser itself can print."""
 	import html
-	from urllib.parse import quote
+	from urllib.parse import urlencode
 
 	from frappe.utils.print_format import download_pdf
 
@@ -232,7 +237,12 @@ def pdf(doctype, name, format=None, no_letterhead=1):
 	except Exception:
 		frappe.log_error(title="Atelier PDF")
 		frappe.clear_messages()
-	view = f"/printview?doctype={quote(doctype)}&name={quote(name)}" + (f"&format={quote(format)}" if format else "") + "&no_letterhead=1&trigger_print=1"
+	params = {"doctype": doctype, "name": name, "no_letterhead": 1, "trigger_print": 1}
+	if format:
+		params["format"] = format
+	if frappe.form_dict.get("lang") in WORDS:
+		params["lang"] = frappe.form_dict.lang
+	view = "/printview?" + urlencode(params)
 	page = f"""<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تعذّر إنشاء PDF</title>
 <style>body{{font-family:Cairo,Tahoma,sans-serif;background:#F5F6F8;color:#17202A;display:grid;place-items:center;min-height:90vh;margin:0}}
 main{{background:#fff;border:1px solid #E4E7EC;border-radius:12px;padding:28px;max-width:460px;text-align:center}}

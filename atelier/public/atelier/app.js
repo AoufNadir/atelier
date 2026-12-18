@@ -153,7 +153,6 @@ function useLoad(fn) {
 
 // ------------------------------------------------------------------ app state
 const state = reactive({
-  pdfLang: "",
   palette: false,
   path: location.pathname, query: new URLSearchParams(location.search),
   boot: null, toast: null, sheet: null, montageContext: null, correction: null, online: navigator.onLine, editing: false,
@@ -423,7 +422,6 @@ const SearchBox = {
     });
     const openQuick = () => { const k = quick.value; open.value = false; q.value = ""; quick.value = null; state.palette = false; state.sheet = { type: "order", fill: k }; };
     const quickItem = (k) => (k.item ? String(k.item.item_name).replace(/\s*\(.*?\)\s*/g, " ").split("/").pop().trim() : "");
-    const fig = (n) => Number(n).toLocaleString(invoiceFr.value ? "fr-FR" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const pick = (r) => { open.value = false; q.value = ""; state.palette = false; go(r.route); };
     const onKeyNav = (e) => {
       if (e.key === "ArrowDown") { active.value = Math.min(active.value + 1, res.value.length - 1); e.preventDefault(); }
@@ -575,32 +573,53 @@ const blankForm = () => ({
 
 // ------------------------------------------------------------------ order view
 const undoLabel = type => ({"Delivery Note":"مراجعة التراجع عن التسليم","Sales Invoice":"مراجعة إلغاء الفاتورة","Payment Entry":"مراجعة إلغاء الدفعة"})[type] || "مراجعة التراجع";
-const pdfUrl = (doctype, name, format) =>
+const pdfUrl = (doctype, name, format, lang = "") =>
   `/api/method/atelier.api.pdf?doctype=${encodeURIComponent(doctype)}&name=${encodeURIComponent(name)}` +
-  (format ? `&format=${encodeURIComponent(format + " — " + doctype)}&no_letterhead=1` : "") + (state.pdfLang ? `&lang=${state.pdfLang}` : "");
+  (format ? `&format=${encodeURIComponent(format + " — " + doctype)}&no_letterhead=1` : "") + (lang ? `&lang=${encodeURIComponent(lang)}` : "");
 
 
-function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, preferred="") {
+function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, preferred="fr") {
   const dialog=document.createElement("dialog");
   dialog.className="trade-preview";
   dialog.dir="rtl";
-  dialog.setAttribute("aria-label","معاينة المستند");
-  dialog.innerHTML=`<header><bdi></bdi><select class="input" aria-label="لغة المستند">
-    <option value="">حسب العميل</option><option value="ar">العربية</option><option value="fr">Français</option>
-    </select><button type="button" class="cl-btn" aria-label="إغلاق">×</button></header>
-    <p role="status"></p><iframe sandbox="allow-same-origin allow-modals" title="معاينة المستند"></iframe>
+  dialog.setAttribute("aria-labelledby","trade-preview-title");
+  const docType=profileDoc?.doctype || (kind==="order"?"Sales Order":"Quotation");
+  const titles={"Sales Order":"بون الطلب","Sales Invoice":"الفاتورة","Delivery Note":"بون التسليم","Payment Entry":"وصل الدفع","Quotation":kind==="proforma"?"الفاتورة الشكلية":"عرض السعر"};
+  dialog.innerHTML=`<header>
+    <div class="trade-preview-heading"><h2 id="trade-preview-title"></h2><bdi dir="ltr"></bdi></div>
+    <label>لغة المستند <select class="input" aria-label="لغة المستند">
+      <option value="fr" lang="fr">Français</option><option value="ar">العربية</option>
+    </select></label>
+    <button type="button" class="cl-btn icon" aria-label="إغلاق" autofocus>×</button>
+    </header>
+    <div class="trade-preview-paper"><p role="status"></p>
+      <iframe sandbox="allow-same-origin allow-modals" title="معاينة المستند" hidden></iframe>
+    </div>
     <footer><a class="cl-btn primary">تحميل PDF</a><button type="button" class="cl-btn">طباعة</button>
       <a class="cl-btn" target="_blank" rel="noopener">فتح واتساب</a><small></small></footer>`;
   const el=q=>dialog.querySelector(q);
   const frame=el("iframe"), status=el("p"), language=el("select"), print=el("footer button");
   const [download,chat]=dialog.querySelectorAll("a");
   const contact=validPhone(phone||"") && waLink(phone);
+  el("h2").textContent=titles[docType];
   el("bdi").textContent=name;
-  language.value=preferred||state.pdfLang||"";
+  language.value=preferred==="ar"?"ar":"fr";
   el("header button").onclick=()=>dialog.close();
-  let controller;
+  let controller, paperObserver;
+  frame.addEventListener("load",()=>{
+    paperObserver?.disconnect();
+    const body=frame.contentDocument?.body;
+    if(!body || !frame.hasAttribute("srcdoc"))return;
+    paperObserver=new ResizeObserver(()=>{
+      const height=Math.ceil(body.getBoundingClientRect().height);
+      if(height>0)frame.style.height=height+"px";
+    });
+    paperObserver.observe(body);
+  });
   function clear(){
     controller?.abort();
+    paperObserver?.disconnect();
+    frame.style.removeProperty("height");
     frame.removeAttribute("src");
     frame.removeAttribute("srcdoc");
   }
@@ -611,9 +630,9 @@ function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, p
     el("footer").hidden=frame.hidden=true;
     status.hidden=false;
     status.textContent="جارٍ تجهيز المستند…";
-    const url=new URL(offerUrl||pdfUrl(profileDoc?.doctype || (kind==="order"?"Sales Order":"Quotation"),name,"الورشة — عربي"),location.origin);
+    const url=new URL(offerUrl||pdfUrl(docType,name,"الورشة — عربي"),location.origin);
     if(offerUrl)url.searchParams.set("download","1");
-    if(lang)url.searchParams.set("lang",lang);else url.searchParams.delete("lang");
+    url.searchParams.set("lang",lang);
     try{
       const view=new URL(url);
       if(!offerUrl)view.pathname="/api/method/atelier.printing.trade_preview";
@@ -622,13 +641,19 @@ function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, p
       const html=await res.text();
       if(!res.ok||!html.includes('class="atl'))throw Error();
       if(request.signal.aborted)return;
-      frame.srcdoc=html+'<style>@media screen{body{background:#edf2f7;margin:0;padding:12px}.atl{margin:auto;max-width:210mm;background:white;padding:12mm;box-sizing:border-box}.atl .muted{font-weight:600}}</style>';
+      frame.srcdoc=html+`<style>@media screen{
+        html{overflow:hidden}
+        body{display:flow-root;background:#eff4f8;margin:0;padding:16px;box-sizing:border-box}
+        body .print-format{min-height:0!important;height:auto!important;padding:0!important;margin:0!important}
+        body .atl{margin:0 auto;max-width:210mm;background:#fff;padding:clamp(18px,4vw,11mm);box-sizing:border-box;border:1px solid #d8e3ee}
+        body .atl .muted{font-weight:600}
+      }</style>`;
       download.href=url.href;
       download.download=name+"-"+(lang||"client")+".pdf";
       const [ar,fr]={profile:["المستند","document"],order:["بون الطلب","bon de commande"],devis:["عرض السعر","devis"],proforma:["الفاتورة الشكلية","document pro forma"]}[kind];
       const msg=lang==="fr"?"Bonjour, voici votre "+fr:lang==="ar"?"السلام عليكم، إليكم "+ar:"السلام عليكم / Bonjour — "+ar+" / "+fr;
       chat.hidden=!!profileDoc || !contact;
-      if(contact)chat.href=contact+"?text="+encodeURIComponent(msg+" "+name);
+      if(!chat.hidden)chat.href=contact+"?text="+encodeURIComponent(msg+" "+name);
       el("small").textContent=profileDoc?"":contact?"حمّل الملف وأرفقه في محادثة واتساب.":"لا يوجد رقم صالح للواتساب.";
       status.hidden=true;
       frame.hidden=el("footer").hidden=false;
@@ -664,8 +689,7 @@ function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, p
       setTimeout(()=>URL.revokeObjectURL(a.href),60000);
     }catch{
       if(!request.signal.aborted){
-        status.textContent="تعذّر تنزيل PDF. أعد المحاولة أو اختر طباعة.";
-        status.hidden=false;
+        toast("تعذّر تنزيل PDF. أعد المحاولة أو اختر طباعة.","error");
       }
     }finally{
       delete download.dataset.busy;
@@ -2008,7 +2032,8 @@ const BoardPanel = {
     const isOffer = ref(!!(props.offerMode || props.offerName)), offer = ref(null), offerLoading = ref(!!props.offerName);
     const offerPreview = ref(false), quoteCost = ref(null), costBusy = ref(false), costError = ref("");
     const extra = ref(""), margin = ref(""), marginEdited = ref(false), grades = ref([]);
-    const quoteLink = computed(() => offer.value ? "/api/method/atelier.api.view_sales_offer?name=" + encodeURIComponent(offer.value.name) : "");
+    const orderDocLang = ref("fr");
+    const quoteLink = computed(() => offer.value ? "/api/method/atelier.api.view_sales_offer?" + new URLSearchParams({name:offer.value.name,lang:orderDocLang.value}) : "");
     const canChangeOffer = computed(() => !offerLoading.value && (!props.offerName || !!offer.value?.editable) && (!offer.value || offer.value.editable));
     const canQuoteCost = computed(() => state.boot.admin && !state.boot.worker && state.boot.role === "manager" && state.boot.can.finance);
     const quoteClosed = () => { if (!saving.value) emit("close"); };
@@ -2750,7 +2775,7 @@ const BoardPanel = {
     const invoiceChat = name => {
       const phone = validPhone(f.customer?.mobile_no || "") && waLink(f.customer.mobile_no);
       if (!phone) return null;
-      const msg = state.pdfLang === 'fr' ? 'Bonjour, voici votre facture ' : state.pdfLang === 'ar' ? 'السلام عليكم، إليكم الفاتورة ' : 'فاتورة / Facture ';
+      const msg = orderDocLang.value === 'ar' ? 'السلام عليكم، إليكم الفاتورة ' : 'Bonjour, voici votre facture ';
       return phone + '?text=' + encodeURIComponent(msg + name);
     };
     const correctionDocs = computed(() => (ed.value?.correction_docs || []).map((d) => ({
@@ -2765,7 +2790,7 @@ const BoardPanel = {
     // header actions of an opened card
     const hdPop = ref(null);
     let preparingDoc=false;
-    const previewOffer=()=>previewTradeDocument("devis",offer.value.name,f.customer?.mobile_no,quoteLink.value);
+    const previewOffer=()=>previewTradeDocument("devis",offer.value.name,f.customer?.mobile_no,quoteLink.value,null,orderDocLang.value);
     const quoteDoc = async kind => {
       if(preparingDoc)return;
       preparingDoc=true;
@@ -2773,7 +2798,7 @@ const BoardPanel = {
       try{
         await requireSaved();
         const name=kind==="order"?props.edit:await call("card_quote",{order:props.edit,kind},true);
-        previewTradeDocument(kind,name,f.customer?.mobile_no);
+        previewTradeDocument(kind,name,f.customer?.mobile_no,"",null,orderDocLang.value);
       }catch(e){sv.value="error";svMsg.value=e.message;}
       finally{preparingDoc=false;}
     };
@@ -2855,7 +2880,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3235,7 +3260,7 @@ const BoardPanel = {
                       <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn" :aria-expanded="hdPop === 'docs'" @click.stop="hdPop = hdPop === 'docs' ? null : 'docs'"><Icon name="file" :size="16"/>المستندات<Icon name="down" :size="14"/></button>
             <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop" data-guide-window="order-docs" @click.stop>
               <div class="doc-top">مستندات الطلب
-                <select class="input" aria-label="لغة المستند" v-model="state.pdfLang"><option value="">حسب العميل</option><option value="ar">العربية</option><option value="fr">Français</option></select>
+                <select class="input" aria-label="لغة المستند" v-model="orderDocLang"><option value="fr" lang="fr">Français</option><option value="ar">العربية</option></select>
               </div>
               <div class="mx-quick">
                 <button type="button" :disabled="unpriced > 0" @click="quoteDoc('devis')">عرض سعر</button>
@@ -3245,7 +3270,7 @@ const BoardPanel = {
               <template v-if="state.boot.role === 'manager' && editing">
                 <div v-for="doc in correctionDocs" :key="doc.name" class="doc-line">
                   <div><b>{{ doc.kind==='payment'?'وصل دفع':doc.title }}</b><small><bdi dir="ltr">{{doc.name}}</bdi></small></div>
-                  <a class="cl-btn doc-pdf" :aria-label="'PDF ' + doc.name" target="_blank" rel="noopener" :href="pdfUrl(doc.doctype,doc.name,'الورشة — عربي')">PDF</a>
+                  <a class="cl-btn doc-pdf" :aria-label="'PDF ' + doc.name" target="_blank" rel="noopener" :href="pdfUrl(doc.doctype,doc.name,'الورشة — عربي',orderDocLang)">PDF</a>
                   <a v-if="doc.kind==='sales_invoice' && doc.grand_total>=0 && invoiceChat(doc.name)" class="cl-btn doc-chat" target="_blank" rel="noopener" title="حمّل الفاتورة وأرفقها في المحادثة" :href="invoiceChat(doc.name)">واتساب</a>
                   <button type="button" class="cl-btn" :aria-label="'إجراءات ' + doc.name" :aria-expanded="docMore===doc.name" @click="docMore=docMore===doc.name?'':doc.name">•••</button>
                   <div v-if="docMore===doc.name" class="doc-options"><small>{{date(doc.posting_date)}}</small><button type="button" class="cl-btn" @click="docMore='';correctCard(doc.kind,doc.name)">{{undoLabel(doc.doctype)}}</button></div>
@@ -5447,8 +5472,10 @@ const SimpleCustomers = {
                   <td class="c4-amount" data-label="الباقي"><span v-if="remaining(o) === null" class="muted">—</span><bdi v-else-if="remaining(o) > 0.005" class="cp-pay bad">{{ fig(remaining(o)) }}</bdi><span v-else class="c4-paid">مدفوع</span></td>
                   <td class="smart-cell" @click.stop>
                     <div class="smart-links" v-if="orderDocs[o.name]?.primary.length">
+                      <div class="smart-doc-control">
                       <a v-for="doc in orderDocs[o.name].primary" :key="doc.name" class="cl-btn" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}}</a>
                       <button type="button" v-if="orderDocs[o.name].more.length || orderDocs[o.name].order" aria-label="بقية المستندات" class="cl-btn icon" :aria-expanded="expandedDocs===o.name" @click="docMore='';expandedDocs=expandedDocs===o.name?'':o.name"><Icon name="down" :size="14"/></button>
+                      </div>
                       <div class="profile-options" v-if="expandedDocs===o.name">
                         <a v-for="doc in orderDocs[o.name].more" :key="doc.name" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}} · {{date(doc.date)}}</a>
                         <button type="button" v-if="orderDocs[o.name].order" :disabled="!!sendingDoc||langBusy||!validPhone(d.mobile_no||'')" @click="sendDoc(orderDocs[o.name].order);expandedDocs=''">بون الطلب عبر واتساب</button>
@@ -8630,7 +8657,8 @@ const SettingsPage = {
     const backup = () => run("backup", async () => { s.data.backups = await call("backup_now", {}, true); }, "أُنشئت نسخة احتياطية");
     const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.round(b / 1024) + " KB");
     const sample = computed(() => { const net = 18000, tax = docs.tva ? net * (+docs.tva_rate || 0) / 100 : 0; return { net, tax, total: net + tax }; });
-    const invoiceFr = ref(false), preview = ref(false), previewClose = ref(null);
+    const invoiceFr = ref(true), preview = ref(false), previewClose = ref(null);
+    const fig = (n) => Number(n).toLocaleString(invoiceFr.value ? "fr-FR" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     watch(preview, async (open) => { if (open) { await nextTick(); previewClose.value?.focus(); } });
     const mail = reactive({ email_id: "", smtp_server: "", smtp_port: 587, security: "tls", login_id: "", password: "" }), mailTo = ref("");
     watch(() => s.data, (v) => { if (v && v.email) Object.assign(mail, { ...v.email, password: "" }); }, { immediate: true });

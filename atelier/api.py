@@ -1827,7 +1827,11 @@ def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
 	from frappe.utils.pdf import get_pdf
 
 	doc, company, from_date, to_date = _statement_scope(name, from_date, to_date, mode)
-	lang = frappe.form_dict.get("lang") or frappe.db.get_value("Customer", name, "atelier_doc_lang") or "fr"
+	from atelier.printing import customer_doc_lang
+
+	lang = frappe.form_dict.get("lang")
+	if lang not in ("ar", "fr"):
+		lang = customer_doc_lang(name)
 	opening = flt(frappe.db.sql("""select sum(debit - credit) from `tabGL Entry` where party_type='Customer' and party=%s
 		and company=%s and is_cancelled=0 and posting_date < %s""", (name, company, from_date))[0][0])
 	rows, running = [], opening

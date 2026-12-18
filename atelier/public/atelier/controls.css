@@ -579,16 +579,24 @@ html body :is(.sheet.order-operation,.sheet.quote-list,.tb-archive,.orders-works
 .expense-result i{display:block;height:5px;background:#1177ac;border-radius:6px}
 .expense-panel details{margin-top:12px}
 .expense-panel details p{margin:5px 0}
-dialog.trade-preview{width:min(960px,94vw);height:94vh;max-height:94vh;padding:0;background:white;color:#132640;border:0;border-radius:12px;font-family:Cairo,sans-serif}
+dialog.trade-preview{width:min(870px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:0;background:#fff;color:#132640;border:1px solid #d5e1ec;border-radius:12px;box-shadow:0 16px 54px #0d233c40;overflow:hidden;font-family:Cairo,sans-serif}
 dialog.trade-preview[open]{display:flex;flex-direction:column}
 .trade-preview::backdrop{background:#0d233c88}
-.trade-preview :is(header,footer){display:flex;gap:10px;align-items:center;padding:12px 18px;flex-wrap:wrap}
+.trade-preview > :is(header,footer){display:flex;flex:none;gap:8px 12px;align-items:center;padding:10px 16px;flex-wrap:wrap}
+.trade-preview > header{border-bottom:1px solid #dce6ef}
+.trade-preview > footer{border-top:1px solid #dce6ef}
 .trade-preview [hidden]{display:none!important}
-.trade-preview header bdi{margin-inline-end:auto;font-weight:750}
-.trade-preview select.input{width:160px}
-.trade-preview iframe{width:100%;min-height:0;flex:1;border:0}
+.trade-preview-heading{flex:1 1 auto;min-width:0}
+.trade-preview-heading h2{margin:0;font-size:17px;font-weight:800}
+.trade-preview-heading bdi{color:#526a81;font-size:13px;overflow-wrap:anywhere}
+.trade-preview header label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}
+.trade-preview select.input{width:108px}
+.trade-preview .cl-btn{min-height:var(--ns-field-size)}
+.trade-preview-paper{min-height:0;overflow:auto;background:#eff4f8}
+.trade-preview iframe{display:block;width:100%;height:1px;border:0}
 .trade-preview small{font-weight:600;color:#405773}
-.trade-preview p{margin:auto}
+.trade-preview p{margin:0;padding:18px;text-align:center}
+.trade-preview p button{margin-inline-start:8px}
 
 .od .row-editor .line-cost{grid-column:1/-1;width:100%;min-width:0;border-top:1px solid #dce6ef;padding-top:8px}
 .od .row-editor .line-cost>summary{cursor:pointer;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#153a56;font-size:15px;font-weight:700;list-style:none}
