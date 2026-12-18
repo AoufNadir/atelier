@@ -336,7 +336,9 @@ def sales_offer_cost(lines, customer_type=None):
 		unit = {r["item_code"]:r["unit_cost"] for r in costs}
 		valid = not absent and all(unit.get(k) for k in need) and all(r["amount"] is not None for r in services)
 		individual[str(idx)] = round(sum(unit[k]*v for k,v in need.items())+sum(r["amount"] for r in services),2) if valid else None
-	return {"individual":individual, "saleHour":rates()["saleHour"], "hourly":rates()["designRate"], "rolls": rolls, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	wage = rates()
+	basis = "تكلفة محددة يدويًا" if wage["manualHour"] else f'الأجر الشهري ÷ {wage["days"] * wage["hours"]:g} ساعة شهريًا'
+	return {"individual":individual, "saleHour":wage["saleHour"], "hourly":wage["designRate"], "hourBasis":basis, "rolls": rolls, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])

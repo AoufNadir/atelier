@@ -68,7 +68,47 @@ function receiptAttempt() {
   };
 }
 
+const recoverableWrites = new Set(["quick_order", "update_card", "update_lines", "partial_deliver",
+  "create_return", "issue_order_materials", "record_expense", "pay_supplier", "add_opening", "reverse_opening"]);
+const pendingWrites = new Map();
 async function call(method, args = {}, post = false) {
+  if (!post || (!recoverableWrites.has(method) && !(method === "record_payment" && args.request_id))) {
+    return request(method, args, post);
+  }
+  const payload = JSON.stringify(args);
+  const key = JSON.stringify([state.boot?.user, state.boot?.company, method, payload]);
+  let attempt = pendingWrites.get(key);
+  if (attempt?.promise) return attempt.promise;
+  if (!attempt) {
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+    attempt = { token };
+    pendingWrites.set(key, attempt);
+  }
+  const send = () => method === "record_payment" ? request(method, args, true)
+    : request("save_once", { action: method, payload, token: attempt.token }, true);
+  attempt.promise = (async () => {
+    for (let n = 0; ; n++) {
+      try {
+        const result = await send();
+        pendingWrites.delete(key);
+        return result;
+      } catch (e) {
+        if (!e.net && ![502,503,504].includes(e.status)) {
+          pendingWrites.delete(key);
+          throw e;
+        }
+        if (n) {
+          attempt.promise = null;
+          throw { net: true, message: "لم يصل تأكيد الحفظ. عند عودة الاتصال أعد المحاولة من النافذة نفسها دون تغيير البيانات." };
+        }
+        await new Promise(resolve => setTimeout(resolve, 650));
+      }
+    }
+  })();
+  return attempt.promise;
+}
+
+async function request(method, args, post) {
   const headers = { Accept: "application/json" };
   let url = `/api/method/atelier.api.${method}`;
   const init = { credentials: "same-origin", headers };
@@ -82,7 +122,9 @@ async function call(method, args = {}, post = false) {
   }
   let res;
   try { res = await fetch(url, init); } catch { throw { message: t("error_net"), net: true }; }
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => null);
+  if (data == null) throw { message: t("error_net"), net: true };
+
   if (res.status === 401 || (res.status === 403 && data.exc_type === "SessionExpired")) {
     location.href = `/atelier-login?redirect-to=${encodeURIComponent(location.pathname)}`;
   }
@@ -2682,7 +2724,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -2919,12 +2961,16 @@ const BoardPanel = {
                     </div>
                     <label v-if="canQuoteCost&&!hourly(l)">{{outside(l)?'تكلفة المورد كاملة':'التكلفة الكاملة'}} (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
                     <details v-if="canQuoteCost&&hourly(l)"><summary>تفاصيل التكلفة</summary>
-                      <p v-if="quoteCost">تكلفة الساعة {{money(quoteCost.hourly)}} · التشغيل {{quoteCost.overhead}}٪</p>
+                      <template v-if="quoteCost">
+                        <p><b>تكلفة ساعة العمل {{money(quoteCost.hourly)}}</b> · {{quoteCost.hourBasis || 'حسب إعدادات الأجور'}}</p>
+                        <p>وقت التصميم {{num(workInput(l).minutes)}} دقيقة · أجر العمل {{money(workInput(l).minutes * quoteCost.hourly / 60)}}</p>
+                        <p>{{+quoteCost.overhead ? 'تضاف مصاريف تشغيل بنسبة ' + quoteCost.overhead + '٪' : 'لا تشمل التكلفة مصاريف التشغيل حاليًا. راجع إعدادات التكلفة.'}}</p>
+                      </template>
                       <label>مصاريف إضافية (دج)<input class="input" type="number" min="0" v-model.number="l.workOther"></label>
                     </details>
                   </section>
                   <template v-if="canQuoteCost&&!pricedRoll(l)"><div v-for="r in lineStudy(l)" class="nw-bar nw-inline"><span>التكلفة <b>{{money(r.cost)}}</b></span><details v-if="!hourly(l)"><summary>اقتراح نسق</summary>{{money(r.target)}}</details>
-                    <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'صافي تقديري'}} {{money(r.profit)}}</strong></div></template>
+                    <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':hourly(l)&&!+quoteCost?.overhead?'الربح قبل التشغيل':'صافي تقديري'}} {{money(r.profit)}}</strong></div></template>
                 </template>
               </div></div></fieldset>
             <section v-if="canQuoteCost && (archive.length||archiveError||f.lines.some(l=>l.proof))" class="ns-advice">
@@ -3037,7 +3083,7 @@ const BoardPanel = {
                 <div v-if="quoteCost.overhead == null" class="m">حدّد نسبة التشغيل في إعدادات التسعير لإكمال التقدير.</div>
                 <template v-if="recommended !== null && !quoteCost.ink_pending && operating !== null">
                   <div class="r3-sl"><span>المقترح بهامش {{ margin }}٪</span><b>{{ money(recommended) }}</b></div>
-                  <div v-if="profit !== null" class="r3-sl profit-line" :class="profit < 0 ? 'bad' : priced >= recommended ? 'ok' : ''"><span>الربح التقديري</span><b>{{ money(profit) }}</b></div>
+                  <div v-if="profit !== null" class="r3-sl profit-line" :class="profit < 0 ? 'bad' : priced >= recommended ? 'ok' : ''"><span>{{!+quoteCost?.overhead && filled.some(hourly)?'الربح قبل التشغيل':'الربح التقديري'}}</span><b>{{ money(profit) }}</b></div>
                   <small v-if="profit !== null && profit >= 0 && priced < recommended">دون هامش الربح المستهدف</small>
                   <button v-if="unitSuggestion && filled[0].rate === ''" type="button" class="cl-btn sm use-suggested" @click="applySuggestion">اعتماد {{ money(unitSuggestion) }} للوحدة</button>
                 </template>
@@ -3172,7 +3218,7 @@ const BoardPanel = {
           <button v-if="unpriced" class="cl-link" type="button" @click="reviewLine">مراجعة البنود غير المكتملة ({{ unpriced }})</button>
           <template v-else><span>{{ isOffer ? 'إجمالي العرض' : 'إجمالي الطلب' }}</span><b class="num">{{ money(gross) }}</b>
             <small v-if="!isOffer && canQuoteCost && profit!=null && !costBusy && !costError" class="order-net">
-              التكلفة {{money(estimate-reserve)}} · <strong :class="{bad:profit<0}">{{profit<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(profit))}}</strong>
+              التكلفة {{money(estimate-reserve)}} · <strong :class="{bad:profit<0}">{{profit<0?'خسارة':!+quoteCost?.overhead && filled.some(hourly)?'الربح قبل التشغيل':'ربح تقديري'}} {{money(Math.abs(profit))}}</strong>
             </small>
             <template v-if="!isOffer && advanceValue > 0 && remain >= 0"><span>الباقي</span><b class="num">{{ money(remain) }}</b></template>
           </template>

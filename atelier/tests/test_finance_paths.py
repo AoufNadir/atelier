@@ -213,6 +213,28 @@ class TestFinancePaths(unittest.TestCase):
 		args["receipt_revision"] = api.customer(customer)["receipt_revision"]
 		self.assertNotEqual(api.record_payment(**args), first)
 
+	def test_retry_after_lost_confirmation(self):
+		from uuid import uuid4
+
+		token = uuid4().hex
+		args = {"data": {"customer": _customer(), "lines": [{"text": "QA", "qty": 10, "rate": 100}]}}
+		first = api.save_once("quick_order", args, token)
+		self.assertEqual(api.save_once("quick_order", args, token)["sales_order"], first["sales_order"])
+		with self.assertRaises(frappe.ValidationError):
+			api.save_once("record_expense", {}, token)
+		with self.assertRaises(frappe.ValidationError):
+			api.save_once("save_user", {}, uuid4().hex)
+		order = first["sales_order"]
+		row = simple.partial_info(order)["lines"][0]["row"]
+		args = {"name": order, "qtys": {row: 2}, "expected": {row: 10}}
+		token = uuid4().hex
+		receipt = api.save_once("partial_deliver", args, token)
+		self.assertEqual(api.save_once("partial_deliver", args, token)["invoice"], receipt["invoice"])
+		self.assertEqual(simple.partial_info(order)["lines"][0]["left"], 8)
+		args["qtys"][row] = 1
+		with self.assertRaises(frappe.ValidationError):
+			api.save_once("partial_deliver", args, token)
+
 	def test_card_revision_protects_edits(self):
 		order = _order(1000)
 		before = simple.card(order)

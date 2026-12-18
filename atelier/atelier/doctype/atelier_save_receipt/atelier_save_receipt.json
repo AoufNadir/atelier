@@ -1,0 +1,15 @@
+{
+ "doctype": "DocType",
+ "name": "Atelier Save Receipt",
+ "module": "Atelier",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "field_order": ["fingerprint", "outcome"],
+ "fields": [
+  {"fieldname":"fingerprint","fieldtype":"Data","label":"Fingerprint","reqd":1},
+  {"fieldname":"outcome","fieldtype":"Long Text","label":"Outcome","reqd":1}
+ ],
+ "permissions": [{"role":"System Manager","read":1}],
+ "sort_field":"creation",
+ "sort_order":"DESC"
+}

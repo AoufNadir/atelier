@@ -2006,3 +2006,45 @@ def quote_chat(messages, online=0, context="", machine=None, costing=0):
 		return {"answer": "راجع العدد والمقاس والمبلغ ثم أعد المحاولة."}
 
 from atelier.labour import line_time, work_settings  # noqa: E402, F401
+
+
+@frappe.whitelist(methods=["POST"])
+def save_once(action, payload, token):
+	"""Serialize retries and commit a small acknowledgement with the business transaction."""
+	handlers = {
+		"quick_order": quick_order, "update_card": update_card, "update_lines": update_lines,
+		"partial_deliver": partial_deliver, "create_return": create_return,
+		"issue_order_materials": issue_order_materials, "record_expense": record_expense,
+		"pay_supplier": pay_supplier, "add_opening": add_opening, "reverse_opening": reverse_opening,
+	}
+	if action not in handlers or not isinstance(token, str) or not re.fullmatch("[a-f0-9]{32}", token):
+		frappe.throw(_("طلب حفظ غير صالح"))
+	args = frappe.parse_json(payload)
+	if not isinstance(args, dict):
+		frappe.throw(_("بيانات الحفظ غير صالحة"))
+	user = frappe.session.user
+	key = hashlib.sha256(f"{frappe.local.site}:{_company()}:{user}:{token}".encode()).hexdigest()
+	signature = hashlib.sha256(json.dumps([action, args], sort_keys=True).encode()).hexdigest()
+	if not frappe.flags.in_test:
+		if not frappe.db.sql("select get_lock(%s, 20)", f"atelier-save-{key[:40]}")[0][0]:
+			frappe.throw(_("الحفظ ما زال قيد التنفيذ. أعد المحاولة من نفس النافذة."))
+		frappe.db.commit()
+	previous = frappe.db.get_value("Atelier Save Receipt", key, ["fingerprint", "outcome"], as_dict=True)
+	if previous:
+		if previous.fingerprint != signature:
+			frappe.throw(_("تغيّرت بيانات المحاولة. راجع آخر عملية محفوظة."))
+		result = json.loads(previous.outcome)
+		if action in ("update_card", "update_lines"):
+			current = card(args["name"])
+			field = "meta_revision" if action == "update_card" else "lines_revision"
+			if current[field] != result[field]:
+				frappe.throw(_("حُفظ تعديلك ثم تغيّر الطلب. أعد فتحه لمراجعة آخر نسخة."))
+			return current
+		return result
+	result = handlers[action](**args)
+	ack = result
+	if action in ("update_card", "update_lines"):
+		ack = {k: result[k] for k in ("meta_revision", "lines_revision")}
+	frappe.get_doc({"doctype": "Atelier Save Receipt", "fingerprint": signature,
+		"outcome": frappe.as_json(ack, indent=None)}).insert(ignore_permissions=True, set_name=key)
+	return result
