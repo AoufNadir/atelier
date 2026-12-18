@@ -206,10 +206,18 @@ def preferences(p):
 		"logo_y":max(-12,min(12,cint(p.get("logo_y"))))}
 
 
+def saved_preferences(saved):
+	"""The former 90%, 0, +5 placement is now the neutral print size."""
+	opts = preferences(saved)
+	if not saved.get("logo_basis") and (opts["logo_size"], opts["logo_x"], opts["logo_y"]) == (90, 0, 5):
+		return preferences({})
+	return opts
+
+
 def brand(p):
 	from frappe.utils import get_url
 	url = preview_url(p.get("logo"))
 	opts = preferences(p)
-	scale = opts["logo_size"]/100
+	scale = 0.9 * opts["logo_size"] / 100
 	return {"logo":get_url(url) if url and url.startswith("/") else url,
-		"logo_style":f"display:block;width:auto;height:auto;max-height:{66*scale:.2f}px;max-width:{128*scale:.2f}px;position:relative;left:{opts['logo_x']}px;top:{opts['logo_y']}px"}
+		"logo_style":f"display:block;width:auto;height:auto;max-height:{66*scale:.2f}px;max-width:{128*scale:.2f}px;position:relative;left:{opts['logo_x']}px;top:{5 + opts['logo_y']}px"}

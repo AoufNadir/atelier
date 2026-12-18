@@ -8472,8 +8472,8 @@ const SettingsPage = {
       return s.data?.profile?.logo === p.logo ? s.data.logo_preview || p.logo : p.logo;
     });
     const logoStyle = computed(() => ({
-      maxWidth: 128*(p.logo_size||100)/100+"px", maxHeight: 66*(p.logo_size||100)/100+"px",
-      transform: "translate("+(p.logo_x||0)+"px,"+(p.logo_y||0)+"px)"
+      maxWidth: 115.2*(p.logo_size||100)/100+"px", maxHeight: 59.4*(p.logo_size||100)/100+"px",
+      transform: "translate("+(p.logo_x||0)+"px,"+(5+Number(p.logo_y||0))+"px)"
     }));
     const resetLogo = () => Object.assign(p,{logo_size:100,logo_x:0,logo_y:0});
     const onLogo = (f) => {
