@@ -38,10 +38,12 @@
       height:100%!important;
       padding-block:0!important;
     }
-    :is(.cl-btn,.btn,.od-pbtn,.sb3-new,.seg button,.st-seg button,.pf-switch button,.ns-bar button,.ns-scope button){
+    :is(.cl-btn,.btn,.od-pbtn,.sb3-new,.seg button,.st-seg button,.pf-switch button,.ns-bar button,.ns-scope button,.money-tabs button,.move-options button,.card-operations .mx-row,.settings-links button,.pay-methods button,.quote-switch button,.operations-tabs button){
       box-sizing:border-box!important;
       min-height:var(--ns-field-size)!important;
+      line-height:1.4!important;
       height:auto!important;
+      align-self:center;
       padding-block:0!important;
     }
   }
@@ -757,3 +759,69 @@ html body .unit-wrap:has(>.amount-max)>.u{position:absolute;top:50%;transform:tr
   inset-inline-end:0;
   max-inline-size:calc(100vw - 24px);
 }
+
+/* Finance workspace and order actions */
+.settings-reference .settings-index.finance-index{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.od .card-operations{width:min(295px,92vw);padding:6px}
+.card-operations .mx-grp,.card-operations .mx-foot{background:white;padding:4px}
+.card-operations-title{display:flex;align-items:center;justify-content:space-between;padding:4px 10px 8px;border-bottom:1px solid var(--workspace-line);font-weight:750}
+.card-operations-title button{background:none;border:0;font-size:20px;cursor:pointer}
+.card-operations .mx-row:disabled small{display:none}
+.card-operations .mx-row:disabled:has(small){cursor:help}
+.money-ledger .money-tools{grid-template-columns:auto minmax(130px,165px) minmax(100px,1fr) auto;background:white;gap:8px;padding:10px}
+.money-tools .money-search{max-width:310px;justify-self:end}
+.money-tools .money-tabs,.money-aside .money-debt-tabs{border:0;background:#f0f5fa;border-radius:8px;width:max-content;padding:0}
+.money-aside .money-debt-tabs{margin:9px}
+.money-card .money-tabs button{border:0;border-radius:8px;padding-inline:9px}
+.money-card .money-tabs button[aria-pressed=true]{background:#076aa6;color:white}
+.money-table thead th:first-child{width:auto}
+.money-table thead th:nth-child(2){width:14%}
+.money-table thead th:nth-child(3){width:15%}
+.money-table thead th.money-value{width:18%}
+.money-table .ledger-actions{width:154px;text-align:end}
+.money-table .ledger-actions .btn-row{justify-content:flex-end;gap:5px;flex-wrap:nowrap}
+.money-table .ledger-actions .cl-btn{padding-inline:6px}
+.money-table .money-day>*{background:#edf4fa;font-size:var(--fs-cap);padding-block:6px}
+.money-table .money-entry-cancelled .money-value{text-decoration:line-through}
+.move-options{position:fixed;inset:auto;margin:0;background:white;padding:5px;border-radius:10px;border:1px solid var(--workspace-line);width:180px;box-shadow:0 6px 22px #19355022}
+.move-options button{display:block;width:100%;font:inherit;background:white;border:0;border-radius:6px;text-align:start;cursor:pointer}
+.move-options button:hover{background:#edf4fa}
+.money-aside{container:dues / inline-size}
+.due-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 102px 105px 124px;gap:6px;padding:9px 12px;border-top:1px solid var(--workspace-line);overflow-wrap:anywhere;font-size:14px}
+.due-row small{display:block;color:var(--ink-3);font-size:13px}
+.due-row .bad{color:#b62043}
+.due-row .btn-row{gap:4px;justify-content:flex-end}
+.due-row .cl-btn{padding-inline:7px}
+.due-row>:nth-child(n+3){text-align:end}
+.due-head{background:var(--workspace-tint);color:var(--ink-2);font-weight:700}
+@container dues (max-width:480px){
+ .due-row{grid-template-columns:minmax(0,1fr) auto auto;padding:8px;row-gap:2px}
+ .due-row>:first-child{grid-column:1;grid-row:1}
+ .due-row>small{grid-column:1;grid-row:2}
+ .due-row>:nth-child(3){grid-area:1/2/3/3}
+ .due-row>:nth-child(4){grid-area:1/3/3/4}
+ .due-head>:nth-child(2){display:none}
+}
+@container dues (max-width:350px){
+ .due-row{grid-template-columns:1fr auto}
+ .due-row>:nth-child(4){grid-area:3/1/4/3}
+ .due-head>:nth-child(4){display:none}
+}
+@container money-ledger (max-width:675px){
+ .money-ledger .money-tools{grid-template-columns:1fr auto}
+ .money-tools .money-search{max-width:none}
+ .money-table .money-fund-col{display:none}
+ .money-table .money-mobile-fund{display:inline}
+
+}
+@container money-ledger (max-width:420px){
+ .money-table .money-entry .ledger-actions{grid-column:1/-1;width:auto}
+ .money-tools .money-tabs{grid-column:1/-1}
+ .money-tools .money-other{grid-column:1/-1}
+}
+
+.money-table .money-day th>div{padding-inline-end:154px}
+@container money-ledger (max-width:420px){.money-table .money-day th>div{padding-inline-end:0}}
+
+.money-ledger .money-search{border:1px solid var(--workspace-line);border-radius:var(--ns-field-radius)}
+.card-operations .tm-pop-row.mx-row{display:flex;align-items:center}

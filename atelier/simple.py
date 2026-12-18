@@ -2217,6 +2217,7 @@ def settings():
 		if frappe.db.exists("Mode of Payment", v):
 			modes.append({"value": v, "label": label, "account": frappe.db.get_value("Mode of Payment Account", {"parent": v, "company": company}, "default_account")})
 	return {
+		"can_manage_costs": cost_admin() and bool(frappe.has_permission("GL Entry", "read")),
 		"profile": profile, "logo_preview": preview_url(profile.get("logo")), "docs": doc_settings(), "alerts": alert_settings(),
 		"users": users, "funds": [a for a in accs if a.name in used or a.name in defaults], "all_funds": accs, "modes": modes,
 		"backups": _backups(), "email": email_settings(), "folders": _folders().settings(),

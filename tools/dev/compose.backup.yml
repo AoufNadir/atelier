@@ -1,0 +1,18 @@
+services:
+  backup:
+    image: nasaq-local:drive82
+    pull_policy: never
+    command: sleep infinity
+    environment:
+      SHELL: /bin/bash
+    working_dir: /workspace/development
+    extra_hosts:
+      - "nasaq.localhost:127.0.0.1"
+    volumes:
+      - "${FRAPPE_DOCKER_DIR}:/workspace"
+      - "${NASAQ_APP_DIR}:/workspace/development/frappe-bench/apps/atelier:ro"
+      - /mnt/d/Nasaq-Ops/daily:/daily
+networks:
+  default:
+    external: true
+    name: erpdev_default

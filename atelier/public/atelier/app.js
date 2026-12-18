@@ -2928,15 +2928,16 @@ const BoardPanel = {
           <button v-if="productionGuide" type="button" class="cl-btn icon od-more" title="جولة هذه النافذة" aria-label="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
           <span class="od-sv" :class="sv" role="status">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'saved' ? '✓ حُفظ' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : '' }}</span>
           <span class="od-pop-host"><button type="button" class="cl-btn icon od-more" aria-label="خيارات البطاقة" :aria-expanded="hdPop === 'more'" @click.stop="hdPop = hdPop === 'more' ? null : 'more'"><Icon name="more" :size="16"/></button>
-            <div v-if="hdPop === 'more'" class="tm-pop od-pop mx-pop" data-guide-window="order-options" @click.stop>
-              <div v-if="!worker" class="mx-grp"><span class="mx-gh">البطاقة</span>
-                <button type="button" class="tm-pop-row mx-row" @click="copyIt"><Icon name="file" :size="15"/><span class="mx-t"><b>نسخ البطاقة</b><small>بطاقة جديدة بنفس البنود، بلا دفعات</small></span></button>
+            <div v-if="hdPop === 'more'" class="tm-pop od-pop mx-pop card-operations" data-guide-window="order-options" @click.stop>
+              <div v-if="!worker" class="mx-grp"><div class="card-operations-title">إجراءات البطاقة<button type="button" aria-label="إغلاق الإجراءات" @click="hdPop=null">×</button></div>
+                <button type="button" class="tm-pop-row mx-row" title="بطاقة جديدة بنفس البنود، بلا دفعات" @click="copyIt"><Icon name="file" :size="15"/><span class="mx-t"><b>نسخ البطاقة</b></span></button>
                 <button type="button" class="tm-pop-row mx-row" @click="templateIt"><Icon name="grid" :size="15"/><span class="mx-t"><b>حفظ كقالب</b></span></button>
-                <button type="button" class="tm-pop-row mx-row" @click="archiveIt"><Icon name="box" :size="15"/><span class="mx-t"><b>أرشفة</b><small>تختفي من اللوحة، ويبقى ما دُفع وما بقي على العميل</small></span></button></div>
+                <button type="button" class="tm-pop-row mx-row" title="تختفي من اللوحة وتبقى الدفعات والمستحقات" @click="archiveIt"><Icon name="box" :size="15"/><span class="mx-t"><b>أرشفة البطاقة</b></span></button></div>
               <div v-if="ed.can_delete || !worker" class="mx-foot">
+                <button v-if="state.boot.role === 'manager' && ed.docstatus < 2" type="button" class="tm-pop-row mx-row" title="راجع أثر التصحيح على العميل والصندوق والمخزون" @click="correctCard('sale', ed.name)"><Icon name="back" :size="15"/><span class="mx-t"><b>تصحيح الطلب</b></span></button>
                 <button v-if="ed.can_delete" type="button" class="tm-pop-row mx-row tm3-danger" @click="deleteIt"><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف البطاقة</b></span></button>
-                <button v-else type="button" class="tm-pop-row mx-row tm3-danger" disabled><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف البطاقة</b><small>غير متاح: سُلِّمت أو قُبضت عليها دفعة. استعمل «أرشفة».</small></span></button>
-                <button v-if="state.boot.role === 'manager' && ed.docstatus < 2" type="button" class="tm-pop-row mx-row tm3-danger" @click="correctCard('sale', ed.name)"><Icon name="back" :size="15"/><span class="mx-t"><b>تصحيح طلب سُجّل بالخطأ</b><small>راجع أثره على العميل والصندوق والمخزون</small></span></button></div></div></span>
+                <button v-else type="button" class="tm-pop-row mx-row tm3-danger" disabled title="سُلّمت أو قُبضت عليها دفعة. استعمل الأرشفة"><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف البطاقة</b><small>غير متاح: سُلِّمت أو قُبضت عليها دفعة. استعمل «أرشفة».</small></span></button>
+</div></div></span>
         </template>
         <template v-if="!editing">
           <div class="od-new-heading">
@@ -6075,6 +6076,12 @@ const SimpleMoney = {
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, selectedMovement, panelTitle, openMovement, chooseMovementKind, movementFrom, movementTo, movementAmount, sameMovementAccount,
       validMovement, saveMovement, cashFunds, openClose, expected, countedAmount, validCount, difference, diffText, saveClosing,
+      positionActions(event) {
+        const button = event.currentTarget, menu = button.popoverTargetElement;
+        const box = button.getBoundingClientRect();
+        menu.style.left = Math.max(6, Math.min(box.left, innerWidth - 186)) + "px";
+        menu.style.top = Math.max(6, box.bottom + 120 > innerHeight ? box.top - 112 : box.bottom + 4) + "px";
+      },
       showMove, correctExpense, canCancel, canEditPayment, editPayment, openCancelPayment, backFromCancellation, cancelEffectRows, canConfirmCancellation, cancelPayment,
       pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, t, go };
   },
@@ -6157,9 +6164,9 @@ const SimpleMoney = {
           </div>
           <p v-if="!moves.length" class="money-empty">لا حركات<template v-if="fundSel || kind !== 'all' || q.trim()"> تطابق الاختيار</template>.</p>
           <table v-else class="money-table" role="table" aria-labelledby="mn-ledger-title">
-            <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">البيان</th><th scope="col" role="columnheader">النوع</th><th scope="col" role="columnheader" class="money-fund-col">الصندوق</th><th scope="col" role="columnheader" class="money-value">المبلغ</th></tr></thead>
+            <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">البيان</th><th scope="col" role="columnheader">النوع</th><th scope="col" role="columnheader" class="money-fund-col">الصندوق</th><th scope="col" role="columnheader" class="money-value">المبلغ</th><th scope="col" class="ledger-actions">الإجراءات</th></tr></thead>
             <tbody v-for="day in days" :key="day.key" role="rowgroup">
-              <tr class="money-day" role="row"><th scope="rowgroup" role="rowheader" colspan="4"><div><span>{{ dayLabel(day.key) }}</span><b :class="{ok: day.total > 0, bad: day.total < 0}">{{ signed(day.total) }}</b></div></th></tr>
+              <tr class="money-day" role="row"><th scope="rowgroup" role="rowheader" colspan="5"><div><span>{{ dayLabel(day.key) }}</span><b :class="{ok: day.total > 0, bad: day.total < 0}">{{ signed(day.total) }}</b></div></th></tr>
               <tr v-for="m in day.items" :key="m.voucher_type + ':' + m.voucher_no" class="money-entry" :class="{'money-entry-cancelled': m.cancelled}" role="row">
                 <th scope="row" role="rowheader">
                   <button type="button" class="money-link" @click="showMove(m)">{{ m.title }}<Icon v-if="m.files" name="file" :size="13"/></button>
@@ -6167,9 +6174,13 @@ const SimpleMoney = {
                 </th>
                 <td role="cell"><span class="money-tag" :class="m.cancelled ? 'cancelled' : m.kind">{{ kindLabels[m.cancelled ? 'cancelled' : m.kind] || m.category }}</span></td>
                 <td role="cell" class="money-fund-col">{{ m.fund || '—' }}</td>
-                <td role="cell" class="money-value" :class="{ok: m.kind === 'in', bad: m.kind === 'out'}"><div class="money-row-actions"><b>{{ moveAmount(m) }}</b>
-                  <div v-if="canCancel(m)" class="btn-row"><a v-if="canEditPayment(m)" class="cl-btn sm" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(m.voucher_no)">وصل PDF</a><button v-if="canEditPayment(m)" type="button" class="cl-btn icon ghost sm" :aria-label="'تعديل الدفعة ' + m.voucher_no" title="تعديل الدفعة" @click="editPayment(m)"><Icon name="edit" :size="15"/></button>
-                    <button type="button" class="cl-btn icon ghost sm money-cancel" :aria-label="'إلغاء الدفعة ' + m.voucher_no" title="إلغاء الدفعة" @click="openCancelPayment(m)"><Icon name="x" :size="16"/></button></div></div></td>
+                <td role="cell" class="money-value" :class="{ok: m.kind === 'in', bad: m.kind === 'out'}"><b>{{ moveAmount(m) }}</b></td><td class="ledger-actions">
+                  <div v-if="canCancel(m)" class="btn-row"><a v-if="canEditPayment(m)" class="cl-btn sm" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(m.voucher_no)">وصل PDF</a>
+                    <button type="button" class="cl-btn icon" :aria-label="'إجراءات ' + m.voucher_no" :popovertarget="'move-'+m.voucher_no" @click="positionActions($event)"><Icon name="more" :size="16"/></button>
+                    <div popover="auto" :id="'move-'+m.voucher_no" class="move-options">
+                      <button v-if="canEditPayment(m)" type="button" @click="$event.currentTarget.parentElement.hidePopover(); editPayment(m)">تعديل الدفعة</button>
+                      <button type="button" class="bad" @click="$event.currentTarget.parentElement.hidePopover(); openCancelPayment(m)">إلغاء الدفعة</button>
+                    </div></div></td>
               </tr>
             </tbody>
           </table>
@@ -6177,19 +6188,21 @@ const SimpleMoney = {
 
         <aside class="money-aside" aria-label="المستحقات ومتابعة الصناديق">
           <section class="money-card" aria-labelledby="mn-debts-title">
-            <div class="money-card-head"><h2 id="mn-debts-title">المستحقات</h2><b class="money-value" :class="debtTab === 'customers' ? 'bad' : 'warn'">{{ money(debtTab === 'customers' ? owed : owe) }}</b></div>
+            <div class="money-card-head"><h2 id="mn-debts-title">المستحقات</h2><b class="money-value">{{ money(debtTab === 'customers' ? owed : owe) }}</b></div>
             <div class="money-tabs money-debt-tabs" role="group" aria-label="نوع المستحقات">
               <button type="button" :aria-pressed="debtTab === 'customers'" @click="debtTab = 'customers'">لنا عند العملاء</button>
               <button type="button" :aria-pressed="debtTab === 'suppliers'" @click="debtTab = 'suppliers'">علينا للموردين</button>
             </div>
             <template v-if="debtTab === 'customers'">
               <div v-if="!d.debtors.length" class="money-empty">لا أحد عليه دين.</div>
-              <div v-for="c in d.debtors" :key="c.customer" class="money-line">
-                <div><b>{{ c.customer_name }}</b><small :class="{bad: c.late}">{{ c.late ? 'متأخر ' + c.late + ' يومًا' : c.invoices > 0.005 ? 'فواتير مفتوحة' : 'طلبات لم تُفوتر' }}<template v-if="c.invoices > 0.005 && c.unbilled > 0.005"> · طلبات {{ money(c.unbilled) }}</template></small></div>
-                <b class="money-value bad">{{ money(c.amount) }}</b>
+              <div v-if="d.debtors.length" class="due-row due-head"><span>العميل</span><span>الحالة</span><span>المستحق</span><span>الإجراءات</span></div>
+              <div v-for="c in d.debtors" :key="c.customer" class="due-row">
+                <div><b>{{ c.customer_name }}</b><small v-if="c.invoices > 0.005 && c.unbilled > 0.005">طلبات بقيمة {{ money(c.unbilled) }}</small></div>
+                <small :class="{bad: c.late}">{{ c.late ? 'متأخر ' + c.late + ' يومًا' : c.invoices > 0.005 ? 'فواتير مفتوحة' : 'غير مفوتر' }}</small>
+                <b class="money-value">{{ money(c.amount) }}</b>
                 <div v-if="state.boot.can.payment || waLink(c.mobile_no)" class="btn-row">
-                  <button v-if="state.boot.can.payment" type="button" class="cl-btn sm" :aria-label="'قبض من ' + c.customer_name" @click="pay(c)">قبض</button>
-                  <button v-if="waLink(c.mobile_no)" type="button" class="cl-btn sm icon" :aria-label="'تذكير ' + c.customer_name + ' بواتساب'" title="تذكير بواتساب" @click="remind(c)"><Icon name="msg" :size="14"/></button>
+                  <button v-if="state.boot.can.payment" type="button" class="cl-btn sm primary" :aria-label="'قبض من ' + c.customer_name" @click="pay(c)">قبض</button>
+                  <button v-if="waLink(c.mobile_no)" type="button" class="cl-btn sm" :aria-label="'تذكير ' + c.customer_name + ' بواتساب'" title="تذكير بواتساب" @click="remind(c)">واتساب</button>
                 </div>
               </div>
               <details v-if="owed > 0.005 && d.ages" class="money-age"><summary>أعمار الفواتير</summary>
@@ -8551,17 +8564,22 @@ const SettingsPage = {
     const forms = reactive(new Map()); provide("stForms", forms);
     const dirtyForms = computed(() => [...forms.values()].filter((x) => x.dirty));
     const start = props.start || state.query.get("tab");
-    const visibleGroups = SETTINGS_GROUPS.map(([name,pages])=>[name,pages.filter(([id])=>id!=="wages" || state.boot.admin)]);
-    const groupOf = (id) => visibleGroups.find((g) => g[1].some(([key]) => id === key));
+    const canManageCosts = computed(() => s.data?.can_manage_costs ?? !!state.boot.admin);
+    const visibleGroups = computed(() => SETTINGS_GROUPS.map(([name,pages])=>[name,pages.filter(([id])=>id!=="wages" || canManageCosts.value)]));
+    const groupOf = (id) => visibleGroups.value.find((g) => g[1].some(([key]) => id === key));
     const tab = ref(start === "board" ? "columns" : groupOf(start) ? start : null);
     const group = ref(groupOf(tab.value)?.[0] || SETTINGS_GROUPS[0][0]);
-    const entries = computed(() => visibleGroups.find(([name]) => name === group.value)[1]);
+    watch(() => s.data?.can_manage_costs, (allowed, previous) => {
+      if (allowed === false && tab.value === "wages") { tab.value = null; group.value = "المال"; }
+      if (allowed && previous == null && start === "wages" && !tab.value) { group.value = "المال"; tab.value = "wages"; }
+    });
+    const entries = computed(() => visibleGroups.value.find(([name]) => name === group.value)[1]);
     const sq = ref(""), body = ref(null), heading = ref(null);
     const norm = (x) => x.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
     const sres = computed(() => {
       const terms = norm(sq.value.trim()).split(/\s+/).filter(Boolean);
       if (!terms.length) return [];
-      const titles = Object.fromEntries(visibleGroups.flatMap((g) => g[1].map(([id, , title]) => [id, title])));
+      const titles = Object.fromEntries(visibleGroups.value.flatMap((g) => g[1].map(([id, , title]) => [id, title])));
       return SETTINGS_INDEX.filter(([words, id, section]) => titles[id] && terms.every((word) => norm(words + " " + section + " " + titles[id]).includes(word)))
         .map(([, tab, sec]) => ({ tab, sec, page: titles[tab] }));
     });
@@ -8678,12 +8696,12 @@ const SettingsPage = {
     const syncFolders = () => run("foldsync", async () => { foldDone.value = await call("sync_folders", {}, true); });
     const foldSample = computed(() => { const d = "2026-11-08", t = "لافتة واجهة"; return (fold.order === "title_first" ? `${t} — ${d}` : `${d} — ${t}`) + " (00012)"; });
     const testMail = () => run("mailtest", () => call("test_email", { to: mailTo.value || mail.email_id }, true), "أُرسلت رسالة تجريبية — تحقق من صندوق الوارد");
-    const META = { wages:["تكاليف التشغيل","تُستخدم لحساب التصميم والطباعة في الطلبات الجديدة"], profile: ["بيانات المطبعة", "تظهر في رأس كل بون وفاتورة وكشف حساب", saveProfile], docs: ["الوثائق والضريبة", "الضريبة ونص أسفل الوثائق ومهلة الدفع", saveDocs],
+    const META = { wages:["تكاليف التشغيل","الأجور والأجهزة والمصاريف"], profile: ["بيانات المطبعة", "تظهر في رأس كل بون وفاتورة وكشف حساب", saveProfile], docs: ["الوثائق والضريبة", "الضريبة ونص أسفل الوثائق ومهلة الدفع", saveDocs],
       team: ["الفريق والحسابات", "من يدخل إلى البرنامج وبأي صلاحية"], columns: ["أعمدة اللوحة", "مراحل الطلب كما يراها الفريق في اللوحة"], statuses: ["الحالات والوسوم", "حالات البطاقة ووسومها وألوانها"], calendar: ["التقويم", "الحد اليومي للطلبات وأيام العطلة"], prices: ["الخدمات والأسعار", "سعر الأفراد وسعر المؤسسات لكل خدمة"],
       lists: ["القوائم", "وحدات البيع والأوسام ومواعيد التسليم وأنواع التكلفة والأدوار"], funds: ["الدفع والصناديق", "أسماء الصناديق وطرق الدفع"], alerts: ["التنبيهات", "ما يصل إلى جرس كل عضو", saveAlerts],
       openai: ["OpenAI", "مفتاح ونموذج تصنيف طلبات الطباعة"],
       mail: ["البريد", "لإرسال رابط كلمة السر ورسائل الحسابات الجديدة", saveMail], folders: ["المجلدات", "مجلد لكل عميل ولكل بطاقة على هذا الحاسوب", saveFolders], backup: ["النسخ الاحتياطي", "نسخة كاملة من البيانات والملفات"],
-      year: ["السنة المالية والإقفال", "جدول النتائج والميزانية، وإقفال السنة بعد نهايتها"],
+      year: ["السنة المالية والإقفال", "النتائج والميزانية وإقفال السنة"],
       setup: ["تجهيز المطبعة", "الخطوات الأساسية لبدء العمل. كل خطوة تُكتشف تلقائيًا من بياناتك"],
       import: ["استيراد من Excel", "نقل العملاء والموردين والمواد والأسعار والديون السابقة دفعة واحدة"] };
     const meta = computed(() => { const m = META[tab.value] || META.profile; return { title: m[0], desc: m[1], save: m[2] }; });
@@ -8740,7 +8758,7 @@ const SettingsPage = {
       if (guardNavigation === guard) guardNavigation = null;
       window.removeEventListener("beforeunload", onUnload);
     });
-    return { changing,finishFund,keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, invoiceFr, preview, previewClose, meta, SETTINGS_GROUPS, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, logoCamera, logoZoom, logoSrc, logoStyle, resetLogo, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
+    return { canManageCosts, changing,finishFund,keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, invoiceFr, preview, previewClose, meta, SETTINGS_GROUPS: visibleGroups, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, logoCamera, logoZoom, logoSrc, logoStyle, resetLogo, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
       LIST_DEFS, addToTeam, renameFund, setMode, newFund, newMode, addFund, removeFund, addMode, removeMode, backup, size, sample, fig, ago, state, go };
   },
   template: `
@@ -8769,7 +8787,7 @@ const SettingsPage = {
         </nav>
       </aside>
       <section class="reference-content settings-content" aria-label="محتوى الإعدادات">
-        <div v-if="!tab" class="reference-card settings-index">
+        <div v-if="!tab" class="reference-card settings-index" :class="{'finance-index': group === 'المال' && entries.length === 3}">
           <h2 ref="heading" tabindex="-1" class="sr-only">{{ group }}</h2>
           <button v-for="[id, icon, title] in entries" :key="id" type="button" class="reference-row" @click="openTab(id)">
             <span class="reference-icon"><Icon :name="icon" :size="18"/></span>
@@ -8915,7 +8933,7 @@ const SettingsPage = {
         </template>
 
         <div v-else-if="tab === 'columns' || tab === 'statuses' || tab === 'calendar'" class="st2-card st2-embed"><BoardSettings :embedded="true" :only="tab" :key="tab"/></div>
-        <WorkSettings v-else-if="tab === 'wages' && state.boot.admin"/>
+        <WorkSettings v-else-if="tab === 'wages' && canManageCosts"/>
         <div v-else-if="tab === 'prices'" class="st2-card st2-embed"><PricesPage :embedded="true"/></div>
         <div v-else-if="tab === 'lists'" class="lists38"><details class="panel38 list38" v-for="l in LIST_DEFS" :key="l.key"><summary>{{l.title}}</summary><ListEditor :def="l"/></details></div>
 
