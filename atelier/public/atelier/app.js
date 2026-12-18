@@ -776,6 +776,7 @@ const PaymentSheet = {
     const editing = !!props.opts.edit;
     const original = ref(null), loading = ref(editing), loadError = ref(null), amountInput = ref(null);
     const orders = ref([]), customerBalance = ref(null), saving = ref(false), error = ref(null), attempted = ref(false), receipt = ref(null);
+    const originalOrderLeft = ref(null);
     let originalBalance = null;
     const loadOriginal = async () => {
       loading.value = true;
@@ -794,6 +795,7 @@ const PaymentSheet = {
       readingBalance.value = !!name;
       orders.value = [];
       customerBalance.value = null;
+      originalOrderLeft.value = null;
       if (old && name !== old) f.order = "";
       if (!name) return;
       let current = true;
@@ -805,6 +807,8 @@ const PaymentSheet = {
         if (!current || f.customer?.name !== name) return;
         receiptRevision = details.receipt_revision;
         customerBalance.value = balance;
+        const prior = details.orders.find(o=>o.name===original.value?.order && o.docstatus===1);
+        if(prior) originalOrderLeft.value = cents(prior.grand_total - (prior.paid || 0));
         orders.value = details.orders.filter((o) => o.docstatus === 1 && (o.per_billed < 100 || o.paid < o.grand_total - 0.005));
       } catch {
         if (current && !editing) error.value = "تعذّرت قراءة الرصيد. أعد اختيار العميل.";
@@ -874,9 +878,16 @@ const PaymentSheet = {
     const owesNow = computed(() => customerBalance.value ?? openOrdersTotal.value);
     const sameCustomer = computed(() => !!original.value && original.value.customer.name === f.customer?.name);
     const after = computed(() => cents(owesNow.value + (sameCustomer.value ? original.value.amount : 0) - (moneyValue(f.amount) || 0)));
+    const paymentMax = computed(() => {
+      if (!f.customer || readingBalance.value || saving.value) return 0;
+      const sameOrder = sameCustomer.value && f.order && f.order === original.value.order;
+      const left = f.order ? orderBalance(f.order) ?? (sameOrder ? originalOrderLeft.value : null) : owesNow.value;
+      if (left == null) return 0;
+      return cents(+left + (sameOrder || (!f.order && sameCustomer.value) ? +original.value.amount : 0));
+    });
     const showOriginalOrder = computed(() => sameCustomer.value && original.value.order && !orders.value.some((order) => order.name === original.value.order));
     const balanceLabel = (value) => value < -0.005 ? `${money(-value)} رصيد دائن` : money(value);
-    return { editing, original, loading, loadError, loadOriginal, amountInput, owesNow, after, sameCustomer, showOriginalOrder, balanceLabel,
+    return { editing, original, loading, loadError, loadOriginal, amountInput, paymentMax, owesNow, after, sameCustomer, showOriginalOrder, balanceLabel,
       f, orders, readingBalance, saving, error, attempted, errs, save, close, receipt, t, money, state };
   },
   template: `
@@ -919,7 +930,7 @@ const PaymentSheet = {
           <span v-if="attempted && errs.customer" class="error-text">{{ errs.customer }}</span>
         </div>
         <div class="field f2-amt"><label for="p-a" class="req">المبلغ</label>
-          <div class="pay-amount" :class="{'pay-amount-new': !editing}"><input data-amount inputmode="text" id="p-a" ref="amountInput" class="input num" :class="{invalid: attempted && errs.amount}" type="text" autocomplete="off" v-model="f.amount" :placeholder="editing ? '0' : 'مثلاً 5000 أو 2000+3000'">
+          <div class="pay-amount" :class="{'pay-amount-new': !editing}"><input data-amount inputmode="text" id="p-a" ref="amountInput" class="input num" :class="{invalid: attempted && errs.amount}" type="text" autocomplete="off" v-model="f.amount" :placeholder="editing ? '0' : 'مثلاً 5000 أو 2000+3000'"><AmountMax :limit="paymentMax" @fill="f.amount=$event" />
             <span class="pay-currency" aria-hidden="true">{{ t('currency') }}</span></div>
           <span v-if="attempted && errs.amount" class="error-text">{{ errs.amount }}</span></div>
         <div class="field"><span class="label req">طريقة الدفع</span>
@@ -3245,7 +3256,7 @@ const BoardPanel = {
             <button v-if="ed.materials_pending" type="button" class="cl-btn sm" @click="materials">مراجعة المواد وصرفها</button></div></section>
 
           <section v-else-if="state.boot.can.payment" class="od-card order-payment"><div class="od-ch"><span v-if="editing" class="r3-k">4</span><b>التسبيق</b></div><div class="od-pad">
-            <div class="unit-wrap"><input data-amount inputmode="text" id="qo-adv" class="input num" v-model="f.advance" placeholder="0" aria-label="التسبيق"><span class="u">دج</span></div>
+            <div class="unit-wrap"><input data-amount inputmode="text" id="qo-adv" class="input num" v-model="f.advance" placeholder="0" aria-label="التسبيق"><AmountMax :limit="unpriced ? 0 : gross" @fill="f.advance=$event" /><span class="u">دج</span></div>
             <div v-if="advanceValue > 0" class="bd-chips"><button v-for="m in state.boot.modes" :key="m.value" type="button" class="bd-chip" :aria-pressed="f.mode === m.value" @click="f.mode = m.value">{{ m.label }}</button></div></div></section>
           <section class="od-card order-team"><div class="od-ch"><Icon name="users" :size="18"/><b>المسؤول عن الطلب</b></div><div class="od-pad">
             <template v-if="editing"><button v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="members.includes(p)" @click="flipMember(p)"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="members.includes(p)" class="tm-tick">✓</span></button></template>
@@ -6155,7 +6166,7 @@ const SimpleMoney = {
             <div class="field f2-amt">
               <label for="mn-move-amount" class="req">المبلغ</label>
               <div class="pay-amount pay-amount-new">
-                <input id="mn-move-amount" data-amount inputmode="text" class="input num" v-model="panel.amount" placeholder="مثلاً 5000 أو 2000+3000" autocomplete="off" required>
+                <input id="mn-move-amount" data-amount inputmode="text" class="input num" v-model="panel.amount" placeholder="مثلاً 5000 أو 2000+3000" autocomplete="off" required><AmountMax :limit="movementFrom?.balance" @fill="panel.amount=$event" v-if="panel.kind!=='deposit'"/>
                 <span class="pay-currency" aria-hidden="true">{{ t('currency') }}</span>
               </div>
             </div>
@@ -6879,7 +6890,7 @@ const SuppliersPage = {
               <p v-else class="stk-payres sp-acc"><b>{{ fixedAccount()?.account_name || 'المصاريف العامة' }}</b><span v-if="form.account && form.account === d.last_account" class="muted"> · آخر نوع استُعمل مع هذا المورد</span> <button type="button" class="cl-link" @click="form.pick_account = true">تغيير</button></p></div>
           </template>
           <p v-if="form.price_locked" class="muted sp-mat-notice">السعر معتمد في أمر الشراء. لتصحيحه، ألغِ الفاتورة ثم عدّل أمر الشراء.</p>
-          <div class="cl-fgroup sp-pay-first"><span>دفعت الآن</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.paid" placeholder="0"><span class="pay-currency" aria-hidden="true">دج</span></div></div>
+          <div class="cl-fgroup sp-pay-first"><span>دفعت الآن</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.paid" placeholder="0"><AmountMax :limit="invTotal" @fill="form.paid=$event" :disabled="!!busy"/><span class="pay-currency" aria-hidden="true">دج</span></div></div>
           <div class="cl-fgroup"><span>الطريقة</span><div class="pay-methods" role="group" aria-label="طريقة الدفع"><button type="button" :aria-pressed="!(payAmount > 0)" @click="form.paid = ''; form.pay_mode = ''">آجل</button><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="payAmount > 0 && form.pay_mode === m.value" @click="pickPayMode(m.value)">{{ m.label }}</button></div></div>
           <div class="cl-fgroup"><span>أثر الدفع</span><p class="stk-payres"><template v-if="payAmount > 0">يخرج <b>{{ money(payAmount) }}</b></template><template v-else>لا يخرج شيء الآن</template><template v-if="invTotal - payAmount > 0.005"> · يبقى دين للمورد <b class="warn">{{ money(invTotal - payAmount) }}</b></template><template v-else-if="payAmount > 0"> · لا يبقى دين</template></p></div>
           <label v-if="invTotal - payAmount > 0.005" class="cl-fgroup"><span>يُدفع قبل (اختياري)</span><input class="input" type="date" v-model="form.due_date"></label>
@@ -7702,7 +7713,7 @@ const PastWorksSheet = {
             <label v-if="st(r) === 'done'" class="pw-field"><span>تاريخ التسليم</span><input class="input" type="date" name="date" v-model="r.date"></label>
             <label v-else-if="st(r)" class="pw-field"><span>موعد التسليم</span><input class="input" type="date" name="due" v-model="r.due"></label>
             <label class="pw-field"><span>السعر</span><input data-amount inputmode="text" class="input num" name="amount" v-model="r.amount" placeholder="0"></label>
-            <label class="pw-field"><span>المقبوض</span><input data-amount inputmode="text" class="input num" name="paid" :class="{invalid: over(r)}" v-model="r.paid" placeholder="0" :aria-invalid="over(r) || null">
+            <label class="pw-field"><span>المقبوض</span><span class="max-wrap"><input data-amount inputmode="text" class="input num" name="paid" :class="{invalid: over(r)}" v-model="r.paid" placeholder="0" :aria-invalid="over(r) || null"><AmountMax :limit="r.amount" @fill="r.paid=$event" /></span>
               <span v-if="over(r)" class="pj-what bad">المقبوض أكبر من السعر</span></label>
             <div v-if="needMode(r)" class="pw-field"><span>طريقة الدفع</span>
               <div class="pay-methods" role="group" aria-label="طريقة الدفع"><button v-for="m in modesOf(r)" :key="m[0]" type="button" :aria-pressed="r.mode === m[0]" @click="r.mode = m[0]">{{ m[1] }}</button></div></div>
@@ -7868,6 +7879,7 @@ const ProjectsPage = {
         ? [{ name: "cover", file_name: "صورة الغلاف", file_url: cover, cover: true }, ...list] : list;
     });
     const startDebt = () => { debt.value = { amount: "", paid: "", busy: false, error: null }; nextTick(() => workHeading.value?.focus()); };
+    const debtMax = computed(() => cents(cents(moneyValue(debt.value?.amount)) - 0.01));
     const debtLeft = computed(() => (() => {
       const amount = moneyValue(debt.value?.amount), paid = moneyValue(debt.value?.paid);
       return amount > 0 && paid >= 0 ? cents(amount - paid) : null;
@@ -7911,7 +7923,7 @@ const ProjectsPage = {
     return { s, load, cust, tab, pay, q, cq, sort, entry, entryButton, menu, cpOpen, clientButton, clientSearch, search, work, workHeading, workSheet, image, debt,
       manager, customers, counts, sel, summaryCustomers, summaryOwed, owedDone, shown, toggleClients, pickCustomer, reset, selectTab, toggleMenu, dismissMenus, shut,
       rowKey, initials, deadline, dateLabel, shortDate, settled, openEntry, closeEntry, openWork, loadWork, closeWork, showImage,
-      backToWork, workEscape, isPic, files, startDebt, debtLeft, saveDebt, toOrders, newOrder, statementUrl, payNow, delPast,
+      backToWork, workEscape, isPic, files, startDebt, debtMax, debtLeft, saveDebt, toOrders, newOrder, statementUrl, payNow, delPast,
       PROJ_TABS, pdfUrl, date, money, go, state, keepDialogFocus };
   },
   template: `
@@ -8029,7 +8041,7 @@ const ProjectsPage = {
             <p class="m">يُسجّل الباقي دينًا سابقًا على العميل بتاريخ العمل.</p>
             <div class="aw-re-f">
               <label class="f"><span class="lbl">السعر</span><input data-amount inputmode="text" class="input num" v-model="debt.amount" required></label>
-              <label class="f"><span class="lbl">دُفع سابقًا</span><input data-amount inputmode="text" class="input num" v-model="debt.paid" placeholder="0"></label>
+              <label class="f"><span class="lbl">دُفع سابقًا</span><span class="max-wrap"><input data-amount inputmode="text" class="input num" v-model="debt.paid" placeholder="0"><AmountMax :limit="debtMax" :disabled="debt.busy" note="يجب إبقاء 0.01 دج على الأقل لتسجيل دين" @fill="debt.paid=$event" /></span></label>
               <div class="field pay-account"><span class="label" id="aw-debt-summary">ملخّص الحساب</span><dl class="pay-summary" aria-labelledby="aw-debt-summary">
                 <div><dt>الدين السابق</dt><dd class="bad">{{ debt.amount ? money(Math.max(0, debtLeft)) : '—' }}</dd></div>
               </dl></div>
@@ -9519,7 +9531,7 @@ const CollectSheet = {
         <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="close"><Icon name="x" :size="18"/></button></div>
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
       <div class="f2-body solo"><div class="f2-main">
-        <div class="field f2-amt"><label for="co-a">المبلغ المستلم</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="co-a" ref="amountInput" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="attempted && !!problem"><span class="pay-currency" aria-hidden="true">دج</span></div></div>
+        <div class="field f2-amt"><label for="co-a">المبلغ المستلم</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="co-a" ref="amountInput" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="attempted && !!problem"><AmountMax :limit="left" @fill="amount=$event" :disabled="busy"/><span class="pay-currency" aria-hidden="true">دج</span></div></div>
         <div class="field"><span class="label">طريقة الدفع</span>
           <div class="pay-methods" role="group" aria-label="طريقة الدفع"><button v-for="m in state.boot.modes" :key="m.value" type="button" :disabled="busy || !canChooseMethod" :aria-pressed="canChooseMethod && mode === m.value" @click="mode = m.value">{{ m.label }}</button></div></div>
         <template v-if="canChooseMethod && mode === 'Cheque'">
@@ -9688,7 +9700,7 @@ const ReturnSheet = {
       </div>
       <table class="f2-tbl qty-review"><thead><tr><th>البند</th><th class="n">في الفاتورة</th><th class="n">يُرجَع</th><th class="n">المبلغ</th></tr></thead><tbody>
         <tr v-for="l in d.lines" :key="l.row"><td data-caption="البند">{{ l.item_name }}<small class="m" dir="ltr" style="display:block">{{ l.invoice }}</small></td><td data-caption="في الفاتورة" class="n">{{ num(l.left) }}<small v-if="l.left < l.qty" class="m"> من {{ num(l.qty) }}</small></td>
-          <td data-caption="يُرجَع" class="n"><input class="input rt-qty" inputmode="decimal" v-model="l.back" :disabled="l.left<=0" :aria-label="'كمية إرجاع ' + l.item_name + ' · ' + l.invoice"></td><td data-caption="المبلغ" class="n">{{ money(Math.min(l.left, Math.max(0, lineQuantity(l.back)||0)) * l.rate) }}</td></tr></tbody></table>
+          <td data-caption="يُرجَع" class="n"><span class="max-wrap"><input class="input rt-qty" inputmode="decimal" v-model="l.back" :disabled="l.left<=0" :aria-label="'كمية إرجاع ' + l.item_name + ' · ' + l.invoice"><AmountMax :limit="l.left" @fill="l.back=$event" quantity :disabled="busy"/></span></td><td data-caption="المبلغ" class="n">{{ money(Math.min(l.left, Math.max(0, lineQuantity(l.back)||0)) * l.rate) }}</td></tr></tbody></table>
       <div class="field pay-account"><span class="label" id="return-summary">ملخّص الإرجاع</span><dl class="pay-summary" aria-labelledby="return-summary">
         <div><dt>كان عليه (هذه الفاتورة)</dt><dd>{{ money(d.outstanding) }}</dd></div><div><dt>يُنقص الإرجاع</dt><dd>{{ money(amount) }}</dd></div>
         <div><dt>{{ after < 0 ? 'صار له' : 'يبقى عليه' }}</dt><dd :class="{ok: after < 0}">{{ money(Math.abs(after)) }}</dd></div>
@@ -9733,7 +9745,7 @@ const SupplierPaySheet = {
     <div class="sh-head"><span class="pay-icon"><Icon name="wallet" :size="19"/></span><div><h2 id="spay-title">دفع للمورد</h2><span class="muted">{{ o.supplier_name }}<template v-if="o.ref"> · {{ o.ref }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="close"><Icon name="x" :size="18"/></button></div>
     <div class="f2-body solo"><div class="f2-main">
       <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-      <div class="field f2-amt"><label for="sp-a">المبلغ</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="sp-a" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="!!amountError" :aria-describedby="amountError ? 'sp-problem' : null"><span class="pay-currency" aria-hidden="true">دج</span></div><span v-if="amountError" id="sp-problem" class="error-text">{{ amountError }}</span></div>
+      <div class="field f2-amt"><label for="sp-a">المبلغ</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="sp-a" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="!!amountError" :aria-describedby="amountError ? 'sp-problem' : null"><AmountMax :limit="left" @fill="amount=$event" :disabled="busy"/><span class="pay-currency" aria-hidden="true">دج</span></div><span v-if="amountError" id="sp-problem" class="error-text">{{ amountError }}</span></div>
       <div class="field"><span class="label" id="sp-mode">طريقة الدفع</span>
         <div v-if="modes.length" class="pay-methods" role="group" aria-labelledby="sp-mode">
           <button v-for="m in modes" :key="m.value" type="button" :aria-pressed="mode === m.value" :disabled="busy" @click="mode = m.value">{{ m.label }}</button>
@@ -10510,7 +10522,7 @@ const StockPage = {
     const billDue = computed(() => cents(cents(billTotal.value) - cents(billPaid.value)));
     const validBillPayment = computed(() => Number.isFinite(billPaid.value) && billPaid.value >= 0 &&
       (billPaid.value === 0 || cents(billPaid.value) > 0) && billDue.value >= 0);
-    const payBillTotal = () => { bill.value.paid = cents(billTotal.value).toFixed(2); };
+
     const billDetailsProblem = computed(() => {
       const b = bill.value;
       if (!b) return "";
@@ -10834,7 +10846,7 @@ const StockPage = {
     const useInMontage = (item, anchor) => openMontage({
       label: item.item_name, back: "العودة إلى المخزون", input: { item_code: item.item_code },
     }, anchor);
-    return { ...details, dialog, keepDialogFocus, reminders, reminderDays, testPresses, quickTest, testRolls, testRoll, testCode, testBlock, reviewRoll, openLeft, parkedArea, confirmSingleRoll, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, setBillDebt, payBillTotal, billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { ...details, dialog, keepDialogFocus, reminders, reminderDays, testPresses, quickTest, testRolls, testRoll, testCode, testBlock, reviewRoll, openLeft, parkedArea, confirmSingleRoll, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, setBillDebt,  billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -10999,9 +11011,9 @@ const StockPage = {
       <h3 class="bill-section">الدفع للمورد</h3>
       <div class="stk-pay">
         <div class="bill-shortcuts">
-          <button type="button" class="cl-btn" :disabled="bill.busy || !!billDetailsProblem" @click="payBillTotal">دفع كامل المبلغ</button>
+
           <button type="button" class="cl-btn" :aria-pressed="billPaid===0" :disabled="bill.busy" @click="setBillDebt">آجل</button>
-        </div><div class="stk-g3"><div class="field"><label for="bl-p">دفعت الآن *</label><div class="stk-suf"><input data-amount inputmode="text" id="bl-p" class="input" v-model="bill.paid"><em>دج</em></div></div>
+        </div><div class="stk-g3"><div class="field"><label for="bl-p">دفعت الآن *</label><div class="stk-suf"><input data-amount inputmode="text" id="bl-p" class="input" v-model="bill.paid"><AmountMax :limit="billTotal" @fill="bill.paid=$event" :disabled="bill.busy || !!billDetailsProblem"/><em>دج</em></div></div>
           <div v-if="billPaid>0" class="field"><span class="label">طريقة الدفع *</span><div class="pay-methods" role="group" aria-label="طريقة الدفع"><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="billPaid > 0 && bill.mode === m.value" :disabled="!(billPaid > 0)" @click="bill.mode = m.value">{{ m.label }}</button></div></div></div>
         <div v-if="!billDetailsProblem && validBillPayment" class="field"><span class="label">أثر الدفع</span><p class="stk-payres"><template v-if="billPaid > 0">يخرج <b>{{ money(billPaid) }}</b><template v-if="bill.mode"> ({{ modeLabel(bill.mode) }})</template></template><template v-else>لا يخرج شيء الآن</template>
           <template v-if="billDue > 0"> · يبقى دين للمورد <b class="warn">{{ money(billDue) }}</b></template><template v-else-if="billPaid > 0 && billDue === 0"> · لا يبقى دين</template></p></div>
@@ -11782,7 +11794,22 @@ if (forgetMe && !document.cookie.split("; ").includes("atelier_live=1")) {
   await fetch("/api/method/logout", { method: "POST", headers: { "X-Frappe-CSRF-Token": window.csrf_token } }).catch(() => {});
   location.href = "/atelier-login";
 } else {
-  createApp(App).component("PartyPhoto",{
+  createApp(App).component("AmountMax", {
+    props: { limit: [Number,String], disabled: Boolean, quantity: Boolean, note: String },
+    emits: ["fill"],
+    computed: {
+      maximum() {
+        const n = readAmount(this.limit);
+        return Number.isFinite(n) && n > 0 ? (this.quantity ? n : cents(n)) : 0;
+      },
+      hint() {
+        if (this.note) return this.note;
+        return this.maximum ? (this.quantity ? "إدخال الكمية المتبقية " + this.maximum : "إدخال كامل المبلغ " + money(this.maximum)) : "لا يوجد مبلغ متاح";
+      },
+    },
+    template: `<button type="button" class="amount-max" :disabled="disabled || !maximum" :aria-label="hint" :title="hint"
+      @click.stop.prevent="$emit('fill', String(maximum))">MAX</button>`,
+  }).component("PartyPhoto",{
     props:["form"],
     data:()=>({img:null,size:1,x:0,y:0,issue:"",loading:false}),
     methods:{

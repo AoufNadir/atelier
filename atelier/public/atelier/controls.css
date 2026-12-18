@@ -599,3 +599,16 @@ dialog.trade-preview[open]{display:flex;flex-direction:column}
 .od .row-editor .line-cost .cost-facts{display:flex;align-items:end;flex-wrap:wrap;gap:8px 22px;margin-top:8px;font-size:14px}
 .od .row-editor .line-cost .cost-facts label{width:190px}
 .od .row-editor .roll-detail[open]>summary{margin-bottom:8px}
+
+/* Full balance action inside bounded amounts. */
+.max-wrap{display:block;min-width:0}
+.qty-review .max-wrap{width:138px;max-width:100%}
+:is(.max-wrap,.pay-amount,.unit-wrap,.stk-suf):has(>.amount-max){position:relative;--max-space:56px}
+html body :is(.max-wrap,.pay-amount,.unit-wrap,.stk-suf):has(>.amount-max)>.input{width:100%;min-width:0;padding-left:calc(var(--max-space) + 38px)!important}
+html body .max-wrap:has(>.amount-max)>.input{padding-left:calc(var(--max-space) + 8px)!important}
+html body .amount-max~:is(.pay-currency,.u,em){left:calc(var(--max-space) + 8px);right:auto}
+html body button.amount-max{position:absolute;left:0;top:50%;transform:translateY(-50%);width:var(--max-space);min-height:var(--ns-field-size);padding:0;border:1px solid #8ba8c5;border-radius:7px 0 0 7px;background:#e7f3fc;color:#075c8c;font:800 13px Cairo,sans-serif;cursor:pointer}
+html body button.amount-max:hover:not(:disabled){background:#cce8fc}
+html body button.amount-max:disabled{cursor:default;background:#eff3f7;color:#64748b}
+html body button.amount-max:focus-visible{outline:2px solid #00649c;outline-offset:1px}
+html body .unit-wrap:has(>.amount-max)>.u{position:absolute;top:50%;transform:translateY(-50%);pointer-events:none}
