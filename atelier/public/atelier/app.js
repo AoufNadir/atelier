@@ -2174,20 +2174,38 @@ const BoardPanel = {
       l.rate=w.minutes>0&&(l.saleHour??quoteCost.value?.saleHour)!=null&&l.saleHour!==""?String(cents(w.minutes*w.saleHour/60)):"";
     }
     watch(()=>quoteCost.value?.saleHour,v=>{if(v!=null)for(const l of filled.value)if(l.timed&&l.saleHour==null)billTime(l);});
+    // Inactive variants stay local to this editor, never in billing or stock payloads.
+    const variants=new WeakMap(), previousKind=new WeakMap();
+    const variantDefaults=()=>({...newLine(),service:"",outside:undefined,timed:false,fixed:false,
+      hours:null,workMinutes:null,workOther:null,saleHour:null,production:"",proof:null,montage:null,
+      includeCut:undefined,rollSpeed:undefined});
+    function rememberKind(l){
+      const current=kindOf(l);
+      if(current)previousKind.set(l,current);
+    }
+    function switchService(l,from,k){
+      const cache=variants.get(l)||new Map(), defaults=variantDefaults();
+      const keys=Object.keys(defaults).filter(key=>key!=="text"&&key!=="focus");
+      cache.set(from,Object.fromEntries(keys.map(key=>[key,l[key]])));
+      variants.set(l,cache);
+      const next=cache.get(k)||defaults;
+      for(const key of keys)l[key]=next[key];
+      l.service=k;
+      previousKind.set(l,k);
+    }
     function setKind(l,k,el,external=false){
-      if(hasPlan(l)||l.timed||l.workOther||l.hours||l.workMinutes||(kindOf(l)!==k&&(l.rate!==""||+l.qty>1))){
-        if(!confirm(kindOf(l)===k?"تغيير مكان التنفيذ يمسح الوقت والتكاليف المدخلة والسعر المحسوب بالساعة. هل تريد المتابعة؟":"تغيير الخدمة يمسح إعدادات البند وسعره والمونتاج المرتبط به. هل تريد المتابعة؟")){
-          if(el)el.value=kindOf(l);return;
+      const from=kindOf(l);
+      if(from&&from!==k){
+        if(hasPlan(l)&&!confirm("ستتوقف محاسبة الخامة لهذا البند. يمكنك استعادة المونتاج بالعودة للطباعة قبل حفظ الطلب.")){
+          if(el)el.value=from;
+          return;
         }
+        switchService(l,from,k);
+        return;
       }
-      if(hasPlan(l)&&editing.value)return;
-      if(kindOf(l)===k&&!hasPlan(l)){
-        l.service=k;l.outside=external;l.hours=l.workMinutes=l.workOther=null;
-        if(l.timed)l.rate="";
-        l.timed=false;return;
-      }
-      const text=l.text;
-      Object.assign(l,newLine(),{text,service:k,outside:external,timed:false,fixed:false,hours:null,workMinutes:null,workOther:null,saleHour:null,production:"",proof:null,montage:null});
+      if(!from||el){l.service=k;previousKind.set(l,k);return;}
+      switchService(l,from+(outside(l)?":supplier":":internal"),k+(external?":supplier":":internal"));
+      l.service=k;l.outside=external;previousKind.set(l,k);
     }
     function splitJob(l,i){
       const fr=/impression|printing/i.test(l.text);
@@ -2198,7 +2216,14 @@ const BoardPanel = {
       f.lines.splice(finishes(i),0,{...newLine(),service:"design",text:(fr?"Conception":"تصميم")+suffix});
     }
     function jobChanged(l){
-      if(!l.service&&!hasPlan(l)&&!l.item_code&&kindOf(l)==="design"&&+l.qty===1&&calcOf(l)==="count"&&l.rate!=="")l.fixed=true;
+      if(editing.value||isOffer.value||l.stock_role)return;
+      const hint=inferJob(l.text), from=previousKind.get(l)||l.service;
+      if(!hint.kind||hint.mixed)return;
+      if(from&&from!==hint.kind){
+        if(hasPlan(l))return;
+        switchService(l,from,hint.kind);
+      }
+      previousKind.set(l,hint.kind);
     }
     const simpleDesign=l=>!editing.value&&!isOffer.value&&kindOf(l)==="design"&&+l.qty===1&&calcOf(l)==="count";
     const fee=l=>workFee(workInput(l).minutes,quoteCost.value?.hourly||0,quoteCost.value?.overhead,workInput(l).other);
@@ -2621,7 +2646,7 @@ const BoardPanel = {
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
-      openRow,folded,rowName,unitOfName,readAmount,inferJob,hasPlan,kindOf,jobChanged,hourly,outside,simpleDesign,billTime,setKind,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
+      openRow,folded,rowName,unitOfName,readAmount,inferJob,hasPlan,kindOf,rememberKind,jobChanged,hourly,outside,simpleDesign,billTime,setKind,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
@@ -2724,7 +2749,7 @@ const BoardPanel = {
                 <div class="row-editor" @focusin="openRow=l" v-show="!folded(l)">
                 <div class="lb-top"><span class="lb-no">{{ i + 1 }}</span>
                   <strong v-if="l.stock_role" class="stock-title"><small>{{ l.stock_role==='finish' ? 'تشطيب' : 'من المخزون' }}</small> <bdi>{{ l.text }}</bdi></strong>
-                  <div v-else class="ol2-desc"><textarea class="input lb-desc" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true" @blur="blurLine(l)" @keydown.enter.prevent :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟ مثل تصميم شعار أو طباعة ملصقات" autocomplete="off"></textarea>
+                  <div v-else class="ol2-desc"><textarea class="input lb-desc" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true;rememberKind(l)" @blur="blurLine(l)" @keydown.enter.prevent :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟ مثل تصميم شعار أو طباعة ملصقات" autocomplete="off"></textarea>
                     <div v-if="!worker && l.focus && sugg(l).length" class="ol2-sug"><span class="m">من قائمة الأسعار</span>
                       <button v-for="it in sugg(l)" :key="it.item_code" type="button" class="tm-pop-row" @mousedown.prevent="pick(l, it)"><span style="flex:1;min-width:0"><b>{{ it.item_name }}</b>
                         <span class="m" style="display:block">{{ [it.atelier_category, uom(it.stock_uom), priceOf(it) !== '' ? fig(priceOf(it)) + ' دج' : 'بلا سعر'].filter(Boolean).join(' · ') }}</span></span></button></div></div>
@@ -2736,6 +2761,7 @@ const BoardPanel = {
                   <button type="button" class="cl-link" v-if="!l.service&&!l.item_code&&!hasPlan(l)&&inferJob(l.text).mixed" @click="splitJob(l,i)">فصل التصميم والطباعة إلى بندين</button>
                   <button type="button" class="cl-link" v-if="kindOf(l)&&!hasPlan(l)&&!worker" @click="setKind(l,kindOf(l),null,!outside(l))">{{outside(l)?'عند مورد · العودة للتنفيذ الداخلي':'تنفيذ عند مورد'}}</button>
                 </div>
+                <small v-if="!editing&&!isOffer&&!l.stock_role&&hasPlan(l)&&inferJob(l.text).kind&&inferJob(l.text).kind!=='print'&&!inferJob(l.text).mixed" role="status">الوصف تغيّر. بقيت الطباعة لحماية الخامة والمونتاج. لتغيير الخدمة اختر نوع العمل بجانب الوصف.</small>
                 <div v-if="(kindOf(l)||isOffer||editing)&&!simpleDesign(l)" class="lb-f">
                   <label class="lb-c"><span>الوحدة</span><b v-if="l.stock_role" class="stock-unit">{{ uom(l.unit) }}</b><ListPicker v-else class="lb-in" :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="(v) => { const o = l.unit; if (v === o) return; if(pieceRoll(l) || (calcOf(l) !== unitOfName(v).calc && (l.material || l.montage))) changeProduction(l,''); l.unit = v; unitChanged(l, o); }"/></label>
                   <div v-if="calcOf(l) === 'area'" class="lb-c lb-measure lb-dimensions">
@@ -2840,17 +2866,16 @@ const BoardPanel = {
                 <RollMontage v-if="kindOf(l)==='print'&&!outside(l)&&!pieceRoll(l) && !validMontage(l) && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
                 <template v-if="!editing&&!isOffer&&l.text.trim()&&kindOf(l)">
                   <section class="ns-service" v-if="simpleDesign(l)||((outside(l)||kindOf(l)==='other')&&canQuoteCost)">
-                    <div v-if="hourly(l)&&canQuoteCost" class="row-modes">
-                      <button type="button" :aria-pressed="!l.fixed" aria-label="العودة للحساب بالساعة" @click="l.fixed=false;billTime(l)">بالساعة</button>
-                      <button type="button" :aria-pressed="!!l.fixed" @click="l.service='design';l.fixed=true;l.timed=false">سعر ثابت</button>
-                      <small v-if="l.fixed">الوقت لحساب التكلفة فقط</small>
-                    </div>
                     <div class="nw-fields" v-if="hourly(l)" @input="l.service='design';if(canQuoteCost)billTime(l)">
                       <label>ساعات<input class="input" type="number" min="0" step="1" v-model.number="l.hours" placeholder="0"></label>
                       <label>دقائق<input class="input" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" placeholder="0"></label>
-                      <label v-if="canQuoteCost&&!l.fixed">بيع الساعة (دج)<input class="input" type="number" min="0" step="any" :value="l.saleHour??quoteCost?.saleHour" @input="l.saleHour=$event.target.value"></label>
+                      <label v-if="canQuoteCost">سعر الساعة (دج)<input class="input" type="number" min="0" step="any" :value="l.saleHour??quoteCost?.saleHour" @input="l.saleHour=$event.target.value"></label>
                     </div>
-                    <label v-if="simpleDesign(l)&&!worker">{{hourly(l)&&!l.fixed?"إجمالي التصميم":"سعر التصميم للعميل"}} (دج)<input data-amount class="input num" v-model="l.rate" @input="l.service='design';l.fixed=true;l.timed=false;l.auto=false" placeholder="لاحقًا"></label>
+                    <label v-if="simpleDesign(l)&&!worker">سعر العميل (دج)<input data-amount class="input num" v-model="l.rate" @input="l.service='design';l.fixed=true;l.timed=false;l.auto=false" placeholder="لاحقًا"></label>
+                    <div class="price-lock" v-if="hourly(l)&&canQuoteCost&&l.fixed">
+                      <span>🔒 سعر العميل ثابت · الوقت يغيّر التكلفة فقط</span>
+                      <button type="button" class="cl-link" :disabled="!(+l.hours||+l.workMinutes)||(l.saleHour??quoteCost?.saleHour)==null||l.saleHour===''" @click="l.fixed=false;billTime(l)">العودة للحساب بالساعة</button>
+                    </div>
                     <label v-if="canQuoteCost&&!hourly(l)">{{outside(l)?'تكلفة المورد كاملة':'التكلفة الكاملة'}} (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
                     <details v-if="canQuoteCost&&hourly(l)"><summary>تفاصيل التكلفة</summary>
                       <p v-if="quoteCost">تكلفة الساعة {{money(quoteCost.hourly)}} · التشغيل {{quoteCost.overhead}}٪</p>
