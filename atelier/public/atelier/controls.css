@@ -197,3 +197,13 @@ html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)
  .shell .party-page .cp-head .cp-acts.btn-row:has([data-g=cust-pay]) .c4-stl{width:100%}
 }
 .return-choice{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#385675;margin-bottom:8px}
+
+.od .ns-service .design-kind {grid-column:1/-1;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.design-kind label {display:flex;align-items:center;gap:10px;white-space:nowrap;font-weight:700}
+.design-kind select.input {width:170px}
+.design-kind span {font-weight:600;color:#11665c}
+.design-kind small {display:block;color:#566778;font-size:13px}
+.wage-settings .nw-fields:first-of-type {grid-template-columns:repeat(5,minmax(0,1fr))}
+.wage-settings .nw-fields label {display:flex;flex-direction:column;justify-content:flex-end;gap:4px}
+.wage-settings .nw-bar {margin-block:14px}
+.wage-settings .nw-fields:first-of-type label {font-size:14px}

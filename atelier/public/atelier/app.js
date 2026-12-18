@@ -2222,20 +2222,28 @@ const BoardPanel = {
     };
     const outside=l=>!hasPlan(l)&&(l.outside??inferJob(l.text).outside);
     const hourly=l=>kindOf(l)==="design"&&!outside(l);
-    const workInput=l=>({service:kindOf(l),outside:outside(l),fixed:!!l.fixed,
+    const designTerms=ref(null);
+    const minimumFor=l=>designTerms.value?.minimums?.[designProduct(l)] || 0;
+    const workInput=l=>({product:hourly(l)?designProduct(l):null,minimum:hourly(l)?minimumFor(l):0,service:kindOf(l),outside:outside(l),fixed:!!l.fixed,
       minutes:hourly(l)?(+l.hours||0)*60+(+l.workMinutes||0):0,
-      saleHour:hourly(l)?+(l.saleHour??quoteCost.value?.saleHour??0):0,other:kindOf(l)==="print"&&!outside(l)?0:+l.workOther||0});
+      saleHour:hourly(l)?+(l.saleHour??designTerms.value?.saleHour??0):0,other:kindOf(l)==="print"&&!outside(l)?0:+l.workOther||0});
     function billTime(l){
       if(!hourly(l)||l.fixed)return;
       const w=workInput(l);
       l.auto=false;l.timed=true;l.qty=1;l.service="design";
-      l.rate=w.minutes>0&&(l.saleHour??quoteCost.value?.saleHour)!=null&&l.saleHour!==""?String(cents(w.minutes*w.saleHour/60)):"";
+      l.rate=w.minutes>0&&(l.saleHour??designTerms.value?.saleHour)!=null&&l.saleHour!==""?String(Math.max(minimumFor(l),cents(w.minutes*w.saleHour/60))):"";
     }
-    watch(()=>quoteCost.value?.saleHour,v=>{if(v!=null)for(const l of filled.value)if(l.timed&&l.saleHour==null)billTime(l);});
+    watch(()=>quoteCost.value, data=>{
+      if(data) designTerms.value={saleHour:data.saleHour,minimums:data.minimums};
+    });
+    watch(()=>filled.value.map(l=>[designProduct(l),minimumFor(l),designTerms.value?.saleHour]),()=>{
+      if(!editing.value&&!isOffer.value&&canQuoteCost.value)
+        for(const l of filled.value) if(l.timed&&!l.fixed) billTime(l);
+    });
     // Inactive variants stay local to this editor, never in billing or stock payloads.
     const variants=new WeakMap(), previousKind=new WeakMap();
     const variantDefaults=()=>({...newLine(),service:"",outside:undefined,timed:false,fixed:false,
-      hours:null,workMinutes:null,workOther:null,saleHour:null,production:"",proof:null,montage:null,
+      product:null,hours:null,workMinutes:null,workOther:null,saleHour:null,production:"",proof:null,montage:null,
       includeCut:undefined,rollSpeed:undefined});
     function rememberKind(l){
       const current=kindOf(l);
@@ -2724,7 +2732,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { designTerms,designProducts,designProduct,minimumFor,workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -2949,15 +2957,22 @@ const BoardPanel = {
                 <RollMontage v-if="kindOf(l)==='print'&&!outside(l)&&!pieceRoll(l) && !validMontage(l) && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
                 <template v-if="!editing&&!isOffer&&l.text.trim()&&kindOf(l)">
                   <section class="ns-service" v-if="simpleDesign(l)||((outside(l)||kindOf(l)==='other')&&canQuoteCost)">
+                    <div class="design-kind" v-if="hourly(l)&&canQuoteCost">
+                      <label>نوع التصميم<select class="input" :value="designProduct(l)" @change="l.product=$event.target.value;if(l.timed)billTime(l)">
+                        <option v-for="(label,key) in designProducts" :value="key">{{label}}</option>
+                      </select></label>
+                      <span v-if="minimumFor(l)">الحد الأدنى {{money(minimumFor(l))}}<small v-if="l.fixed && readAmount(l.rate)!=null && readAmount(l.rate)<minimumFor(l)">سعرك اليدوي أقل من الحد المقترح</small><small v-else-if="!l.fixed && workInput(l).minutes && workInput(l).minutes*workInput(l).saleHour/60<minimumFor(l)">طُبّق الحد الأدنى لأن سعر الوقت أقل</small></span>
+                      <span v-else>السعر حسب الوقت دون حد أدنى</span>
+                    </div>
                     <div class="nw-fields" v-if="hourly(l)" @input="l.service='design';if(canQuoteCost)billTime(l)">
                       <label>ساعات<input class="input" type="number" min="0" step="1" v-model.number="l.hours" placeholder="0"></label>
                       <label>دقائق<input class="input" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" placeholder="0"></label>
-                      <label v-if="canQuoteCost">سعر الساعة (دج)<input class="input" type="number" min="0" step="any" :value="l.saleHour??quoteCost?.saleHour" @input="l.saleHour=$event.target.value"></label>
+                      <label v-if="canQuoteCost">سعر الساعة (دج)<input class="input" type="number" min="0" step="any" :value="l.saleHour??designTerms?.saleHour" @input="l.saleHour=$event.target.value"></label>
                     </div>
                     <label v-if="simpleDesign(l)&&!worker">سعر العميل (دج)<input data-amount class="input num" v-model="l.rate" @input="l.service='design';l.fixed=true;l.timed=false;l.auto=false" placeholder="لاحقًا"></label>
                     <div class="price-lock" v-if="hourly(l)&&canQuoteCost&&l.fixed">
                       <span>🔒 سعر العميل ثابت · الوقت يغيّر التكلفة فقط</span>
-                      <button type="button" class="cl-link" :disabled="!(+l.hours||+l.workMinutes)||(l.saleHour??quoteCost?.saleHour)==null||l.saleHour===''" @click="l.fixed=false;billTime(l)">العودة للحساب بالساعة</button>
+                      <button type="button" class="cl-link" :disabled="!(+l.hours||+l.workMinutes)||(l.saleHour??designTerms?.saleHour)==null||l.saleHour===''" @click="l.fixed=false;billTime(l)">العودة للسعر التلقائي</button>
                     </div>
                     <label v-if="canQuoteCost&&!hourly(l)">{{outside(l)?'تكلفة المورد كاملة':'التكلفة الكاملة'}} (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
                     <details v-if="canQuoteCost&&hourly(l)"><summary>تفاصيل التكلفة</summary>
@@ -3405,6 +3420,16 @@ const CostLinks={
   <button type="button" class="cl-btn" :disabled="busy||!selected[r.row]" @click="load(r,false)">ربط النسخة</button></div></div>
   <p role="alert" v-if="error">{{error}}</p></details>`
 };
+const designProducts = {card:"بطاقة شخصية",logo:"شعار",catalog:"كتالوج",other:"تصميم آخر"};
+function designProduct(l) {
+  if (l.product) return l.product;
+  const text = (l.text || "").toLowerCase();
+  if (/كتالوج|كاتالوج|كتالوغ|كاتالوغ|catalog/.test(text)) return "catalog";
+  if (/بطاق[ةه]|بطاقات|carte[s]? (de )?visite|business card/.test(text)) return "card";
+  if (/شعار|لوغو|لوجو|logo[s]?/.test(text)) return "logo";
+  return "other";
+}
+
 const WorkSettings = {
   setup(){
     const form=ref(null), busy=ref(false), error=ref("");
@@ -3416,20 +3441,27 @@ const WorkSettings = {
       } catch(e){error.value=e.message;} finally{busy.value=false;}
     }
     sync(false);
-    return {form,busy,error,sync,money};
+    const productive=computed(()=>form.value?form.value.days*form.value.hours*form.value.productivePct/100:0);
+    return {form,busy,error,sync,money,productive,designProducts};
   },
-  template:`<section class="st2-card nw-panel">
+  template:`<section class="st2-card nw-panel wage-settings">
     <p v-if="error" class="alert error">{{error}}</p>
     <template v-if="form">
       <h3>كم تكلّف ساعة العمل؟</h3>
-      <p>اكتب تكلفة موظف واحد في الشهر، بما فيها الأعباء التي تتحملها المطبعة. أدخل ساعات الإنتاج الفعلية بعد خصم الاستراحات.</p>
-      <div class="nw-fields"><label v-for="(title,k) in {designer:'أجر المصمم شهريًا (دج)',operator:'أجر عامل الطباعة شهريًا (دج)',workers:'عمال الطباعة في نفس الوقت',days:'أيام العمل في الشهر',hours:'ساعات الإنتاج في اليوم'}">{{title}}
+      <p>اكتب تكلفة موظف واحد في الشهر، بما فيها الأعباء التي تتحملها المطبعة. أدخل ساعات الدوام بعد خصم الاستراحات. تُطبّق نسبة الإنتاج على التصميم فقط.</p>
+      <div class="nw-fields"><label v-for="(title,k) in {designer:'أجر المصمم شهريًا (دج)',operator:'أجر عامل الطباعة شهريًا (دج)',workers:'عمال الطباعة في نفس الوقت',days:'أيام العمل في الشهر',hours:'ساعات الدوام يوميًا'}">{{title}}
         <input type="number" class="input" min="1" :step="k==='workers'?1:0.01" v-model.number="form[k]"></label></div>
-      <div class="nw-fields"><label>سعر بيع ساعة التصميم (دج)<input class="input" type="number" min="0" v-model.number="form.saleHour"></label>
+      <h3>تسعير التصميم</h3>
+      <p>إذا كان المصمم يصمّم 5 ساعات من أصل 8، اكتب 62.5٪. إذا أدخلت الساعات الإنتاجية فقط في الأعلى، اترك النسبة 100٪.</p>
+      <div class="nw-fields"><label>نسبة ساعات التصميم الإنتاجية (%)<input type="number" class="input" min="1" max="100" step="0.1" v-model.number="form.productivePct"></label><label>سعر بيع ساعة التصميم (دج)<input class="input" type="number" min="0" v-model.number="form.saleHour"></label>
       <label>تكلفة الساعة اليدوية (0 للحساب بالأجر)<input class="input" type="number" min="0" v-model.number="form.manualHour"></label></div>
-      <div v-if="form.days*form.hours>0" class="nw-bar"><span>{{form.days*form.hours}} ساعة شهريًا</span>
-        <b>تصميم {{money(+form.manualHour||form.designer/(form.days*form.hours))}} / سا</b>
+      <div v-if="productive>0 && form.productivePct<=100" class="nw-bar"><span>{{+productive.toFixed(2)}} ساعة تصميم شهريًا</span>
+        <b>تصميم {{money(+form.manualHour||form.designer/productive)}} / سا</b>
         <b>فريق الطباعة {{money(form.operator*form.workers/(form.days*form.hours))}} / سا</b></div>
+      <p v-if="+form.manualHour">التكلفة اليدوية ثابتة. ضع صفرًا لاحتساب التكلفة من الأجر والساعات الإنتاجية.</p>
+      <h3>أقل سعر للتصميم الواحد (دج)</h3>
+      <p>يقترح نسق الأعلى بين سعر الوقت والحد الأدنى. اكتب صفرًا لإلغاء الحد. يمكنك دائمًا تعديل سعر العميل.</p>
+      <div class="nw-fields"><label v-for="(label,k) in designProducts">{{label}}<input type="number" class="input" min="0" step="0.01" v-model.number="form.minimums[k]"></label></div>
       <p>تُحفظ تعرفة الساعة مع الطلب. لا تضف الأجور مرة أخرى ضمن المصاريف العامة.</p>
       <button type="button" class="cl-btn primary" :disabled="busy" @click="sync(true)">حفظ الأجور والساعات</button>
     </template>
@@ -3475,6 +3507,7 @@ const WorkRows={
       <p v-if="r.x.issued">الخامة محسوبة من حركة الصرف الفعلية</p>
       <p v-if="r.x.reserve">الاحتياطي {{money(r.x.reserve)}} للتسعير فقط</p>
       <p v-if="r.minutes">{{r.actual?'وقت مسجّل':'وقت متوقّع'}} · {{num(+r.minutes.toFixed(2))}} دقيقة · الساعة {{money(r.x.hourly)}} <template v-if="r.gain!=null && !r.x.production">· الربح بالساعة {{money(r.gain*60/r.minutes)}}</template></p>
+      <p v-if="r.x.product">الحد الأدنى عند الحفظ {{money(r.x.minimum)}} · {{r.x.fixed?"سعر يدوي":"سعر محسوب"}}</p>
       <p v-if="r.x.saleHour">سعر بيع الساعة {{money(r.x.saleHour)}}</p><details v-if="!readonly && ((!r.x.production && !r.x.material && (r.x.service!=='print'||r.x.outside)) || r.minutes)" :open="!!r.x.started"><summary>{{r.x.started?'المؤقت يعمل · '+Math.floor(r.actual*60)+' ثانية' :r.x.outside||r.x.service==='other'?'مصاريف البند':'وقت التصميم ومصاريف البند'}}</summary>
         <fieldset :disabled="busy" class="nw-fields">
           <label v-if="!r.x.outside && r.x.service!=='other'">الوقت المتوقع (دقيقة)<input class="input" type="number" min="0" v-model.number="r.x.minutes"></label>

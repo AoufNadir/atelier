@@ -10,7 +10,7 @@ class TestLabour(unittest.TestCase):
 	def setUp(self):
 		frappe.db.savepoint("wage_test")
 		self.addCleanup(self.rollback)
-		self.settings = dict(designer=60000, operator=40000, days=20, hours=8, workers=2)
+		self.settings = dict(designer=60000, operator=40000, days=20, hours=8, workers=2, productivePct=100)
 
 	def rollback(self):
 		frappe.db.rollback(save_point="wage_test")
@@ -37,6 +37,25 @@ class TestLabour(unittest.TestCase):
 		self.assertEqual([i["service"] for i in lines], ["design","print"])
 		self.assertTrue(lines[1]["outside"])
 		self.assertEqual(labour.record(name)["items"][0]["minutes"],80)
+
+	def test_productive_hours_and_design_floor_snapshot(self):
+		config = dict(self.settings, productivePct=62.5, manualHour=0, minimums={"logo": 4000, "card": 0})
+		data = api.work_settings(config)
+		self.assertEqual((data["productiveHours"], data["designRate"], data["printRate"]), (100, 600, 500))
+		self.assertEqual(data["minimums"]["card"], 0)
+		customer = frappe.db.get_value("Customer", {"disabled": 0}, "name")
+		work = dict(service="design", product="logo", minutes=150, saleHour=1000, fixed=True)
+		row = dict(text="تصميم شعار", qty=1, rate=3500, unit="قطعة", work=work)
+		order = simple.quick_order(dict(customer=customer, lines=[row]))["sales_order"]
+		updated = api.work_settings(dict(config, productivePct=80, manualHour=425, minimums={"logo": 5000}))
+		self.assertEqual(updated["designRate"], 425)
+		item = simple.card_cost(order)["work"]["items"][0]
+		self.assertEqual((item["minimum"], item["productivePct"], item["hourly"], item["sale"]), (4000, 62.5, 600, 3500))
+		self.assertTrue(item["fixed"])
+		self.assertEqual(api.work_settings(self.settings)["minimums"]["logo"], 5000)
+		for invalid in ({"productivePct": 0}, {"productivePct": 101}, {"minimums": {"card": -2}}):
+			with self.assertRaises(frappe.ValidationError):
+				api.work_settings(dict(config, **invalid))
 
 	def test_rates(self):
 		data = api.work_settings(self.settings)

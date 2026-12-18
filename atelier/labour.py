@@ -10,6 +10,7 @@ from atelier.pricing_followup import _key
 from atelier.simple import _cost_manager
 
 
+DESIGN_PRODUCTS = ("card", "logo", "catalog", "other")
 DEFAULTS = dict(designer=50000, operator=50000, workers=2, days=20, hours=8)
 
 
@@ -30,8 +31,11 @@ def rates():
 		cache.atelier_wage_data = (_archive_rows(key) or [DEFAULTS])[0]
 		cache.atelier_wage_key = key
 	p = {"saleHour":1500, "manualHour":0, **cache.atelier_wage_data}
+	p.setdefault("productivePct", 100)
+	p["minimums"] = {k: p.get("minimums", {}).get(k, 0) for k in DESIGN_PRODUCTS}
 	h = p["hours"] * p["days"]
-	return dict(p, designRate=p["manualHour"] or p["designer"]/h, printRate=p["operator"]*p["workers"]/h)
+	p["productiveHours"] = h * p["productivePct"] / 100
+	return dict(p, designRate=p["manualHour"] or p["designer"]/p["productiveHours"], printRate=p["operator"]*p["workers"]/h)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -42,6 +46,12 @@ def work_settings(data=None):
 		p = {k:number(d.get(k), maximum, 1) for k, maximum in
 			[("designer",1e8), ("operator",1e8), ("workers",100), ("days",31), ("hours",24)]}
 		p.update(saleHour=number(d.get("saleHour",1500)), manualHour=number(d.get("manualHour",0)))
+		old = rates()
+		p["productivePct"] = number(d.get("productivePct", old["productivePct"]), 100, 1)
+		minimums = d.get("minimums", {})
+		if not isinstance(minimums, dict):
+			frappe.throw("راجع الأسعار الدنيا للتصميم")
+		p["minimums"] = {k: float(cash(number(minimums.get(k, old["minimums"][k])))) for k in DESIGN_PRODUCTS}
 		if not p["workers"].is_integer():
 			frappe.throw("عدد عمال الطباعة يجب أن يكون صحيحًا")
 		_store_archive(_key("wages", api._company()), [p])
@@ -55,7 +65,14 @@ def values(d):
 
 
 def new_row(line, data):
-	return dict(row=line.name, hourly=rates()["designRate"], overhead=overhead() or 0,
+	pricing = rates()
+	product = data.get("product") if data.get("service") == "design" and not data.get("outside") else None
+	if product and product not in DESIGN_PRODUCTS:
+		frappe.throw("نوع التصميم غير صالح")
+	if product and not data.get("fixed") and "minimum" in data and number(data.get("minimum")) != pricing["minimums"][product]:
+		frappe.throw("تغيّر الحد الأدنى للتصميم. راجع السعر قبل حفظ الطلب.")
+	return dict(row=line.name, hourly=pricing["designRate"], overhead=overhead() or 0,
+		product=product, minimum=pricing["minimums"].get(product, 0), productivePct=pricing["productivePct"],
 		seconds=0, started=0, service=data.get("service",""), outside=bool(data.get("outside")), fixed=bool(data.get("fixed")), saleHour=number(data.get("saleHour") or 0), **values(data))
 
 
