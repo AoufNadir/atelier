@@ -160,9 +160,9 @@ def _purchase(item_code, company):
 
 def can_view_cost():
 	from atelier import api
-	from atelier.simple import is_worker
+	from atelier.simple import cost_admin
 
-	return not is_worker() and api._can("GL Entry")
+	return cost_admin() and api._can("GL Entry")
 
 
 def _purchase_cost(plan, company):
@@ -189,7 +189,7 @@ def calculate_montage(data, pricing=None):
 		plan = studio.plan(raw, company)
 		if can_view_cost():
 			plan["prices"] = studio.purchase(plan, company)
-		if pricing:
+		if pricing and can_view_cost():
 			from atelier.pricing_followup import studio_price
 			return {"plan":public_plan(plan), "pricing":studio_price(plan,frappe.parse_json(pricing))}
 		return {"plan": public_plan(plan)}
@@ -210,9 +210,10 @@ def read_plan(value):
 
 
 def public_plan(plan, can_price=None):
-	if not plan or not plan.get("execution", {}).get("mode") == "outside":
+	if not plan or (can_price if can_price is not None else can_view_cost()):
 		return plan
-	if can_price if can_price is not None else can_view_cost():
+	plan = {k:v for k,v in plan.items() if k not in ("purchase","prices","supplier_fee")}
+	if (plan.get("execution") or {}).get("mode") != "outside":
 		return plan
 	execution = {k: v for k, v in plan["execution"].items() if k != "rate"}
 	raw = {**plan["input"], "execution": {k: v for k, v in plan["input"]["execution"].items() if k != "rate"}}
@@ -380,7 +381,7 @@ def _candidate(row, job, can_cost=False):
 
 @frappe.whitelist()
 def suggest_roll_montage(material, unit, width, height, pieces, options=None, grade=None, service=None):
-	from atelier import api, materials, simple
+	from atelier import api, materials
 
 	api._require("Bin")
 	job = _job(unit, width, height, pieces, frappe.parse_json(options) if options else {})
@@ -394,7 +395,7 @@ def suggest_roll_montage(material, unit, width, height, pieces, options=None, gr
 	if not seed and not grade:
 		frappe.throw(_("اختر لفّة مفعّلة من المخزون."))
 	group = materials.material_cfg(seed.atelier_packs)["print_grade"].casefold() if seed else str(grade).strip().casefold()
-	can_cost = simple.app_role() == "manager" and api._can("GL Entry")
+	can_cost = can_view_cost()
 	candidates = []
 	for code, row in rolls.items():
 		if code == material or (group and group == materials.material_cfg(row.atelier_packs)["print_grade"].casefold()):

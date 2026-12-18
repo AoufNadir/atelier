@@ -589,3 +589,13 @@ dialog.trade-preview[open]{display:flex;flex-direction:column}
 .trade-preview iframe{width:100%;min-height:0;flex:1;border:0}
 .trade-preview small{font-weight:600;color:#405773}
 .trade-preview p{margin:auto}
+
+.od .row-editor .line-cost{grid-column:1/-1;width:100%;min-width:0;border-top:1px solid #dce6ef;padding-top:8px}
+.od .row-editor .line-cost>summary{cursor:pointer;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#153a56;font-size:15px;font-weight:700;list-style:none}
+.od .row-editor .line-cost>summary::before{content:"◀";font-size:12px;color:#00659b}
+.od .row-editor .line-cost[open]>summary::before{content:"▼"}
+.od .row-editor .line-cost>summary strong{margin-inline-start:auto;color:#006b55;font-size:17px}
+.od .row-editor .line-cost>summary strong.bad{color:#b32146}
+.od .row-editor .line-cost .cost-facts{display:flex;align-items:end;flex-wrap:wrap;gap:8px 22px;margin-top:8px;font-size:14px}
+.od .row-editor .line-cost .cost-facts label{width:190px}
+.od .row-editor .roll-detail[open]>summary{margin-bottom:8px}

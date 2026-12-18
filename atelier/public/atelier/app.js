@@ -2009,7 +2009,7 @@ const BoardPanel = {
       try { grades.value = await call("roll_grades"); } catch { /* manual selection remains available */ }
     });
     // a new order is a draft kept in this browser until it is saved: a misclick, a closed tab or a power cut lose nothing
-    const DRAFT = "atelier.orderDraft", DRAFT_VERSION = 2, draftNote = ref(""), otherDraft = ref(null);
+    const DRAFT = "atelier.orderDraft." + state.boot.user, DRAFT_VERSION = 2, draftNote = ref(""), otherDraft = ref(null);
     const draftKeys = ["customer", "phone", "type", "subject", "lines", "advance", "due", "assignee", "tags", "column", "mode", "description", "checklist", "cover_color", "status", "labels"];
     const hasContent = () => !!(f.customer || newName.value || f.subject.trim() || f.description.trim() || f.checklist.length || f.lines.some((l) => l.text.trim()));
     const draftPick = (o) => Object.fromEntries(draftKeys.map((k) => [k, o[k]]));
@@ -2563,6 +2563,11 @@ const BoardPanel = {
         if (props.offerMode) return;
       }
       if (props.edit || props.offerMode || props.offerName) return;
+      // Unscoped legacy drafts may contain supplier prices.
+      if (canQuoteCost.value && !store.get(DRAFT) && store.get("atelier.orderDraft")) {
+        store.set(DRAFT,store.get("atelier.orderDraft"));
+        if (store.get(DRAFT)) store.del("atelier.orderDraft");
+      }
       const d = store.get(DRAFT);
       if (d && d.f && Date.now() - (d.at || 0) < 30 * 86400000) {
         if (!props.fill && (!props.preset || d.f.customer?.name === props.preset.name)) applyDraft(d); else otherDraft.value = d;
@@ -3012,28 +3017,28 @@ const BoardPanel = {
                         <label><input type="checkbox" :checked="l.includeCut??!!l.montage.input.block_count" @change="l.includeCut=$event.target.checked"> احتساب القص</label>
                         <small v-if="costBusy">جارٍ حساب التكلفة…</small>
                         <small v-if="costError" role="alert">{{ costError }}</small>
-                        <section v-for="r in rollCard(l)">
-                          <div class="roll-numbers">
-                            <span>التكلفة المقدّرة<b>{{ money(r.cost) }}</b>{{ num(r.cost/l.qty) }} دج للقطعة</span>
-                            <span>سعرك للعميل<b>{{ r.sale==null?'—':money(r.sale) }}</b>{{ l.rate || '—' }} دج للقطعة</span>
-                            <span>اقتراح نسق<b>{{ r.goal==null?'—':money(r.goal) }}</b>{{ r.unit??'—' }} دج للقطعة</span>
-                          </div>
-                          <div v-if="r.gain!=null" class="roll-profit" :class="{loss:r.gain<0,low:r.gain>=0&&r.sale<r.goal}">
-                            {{ r.gain<0?'خسارة متوقعة':'ربح متوقع' }} {{ money(Math.abs(r.gain)) }} <template v-if="r.pct!=null"> · {{ r.pct }}٪</template>
-                            <template v-if="r.sale<r.goal"> · أقل من المقترح بـ {{ money(r.goal-r.sale) }}</template>
+                        <details v-for="r in rollCard(l)" class="line-cost roll-detail">
+                          <summary><span>التكلفة <b>{{money(r.cost)}}</b></span>
+                            <strong v-if="r.gain!=null" :class="{bad:r.gain<0}">{{r.gain<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(r.gain))}}</strong>
+                          </summary>
+                          <div class="cost-facts">
+                            <span>تكلفة القطعة <b>{{num(r.cost/l.qty)}} دج</b></span>
+                            <span v-if="r.goal!=null">اقتراح نسق <b>{{money(r.goal)}}</b> ({{r.unit}} دج للقطعة)</span>
+                            <span v-if="r.pct!=null">الهامش <b>{{r.pct}}٪</b></span>
+                            <span class="bad" v-if="r.sale!=null && r.sale<r.goal">أقل من المقترح بـ {{money(r.goal-r.sale)}}</span>
                           </div>
                           <small v-if="filled.length>1">يشمل حصة البند من المصاريف المشتركة حسب سعر البيع</small>
-                          <details class="ns-breakdown"><summary>تفاصيل التكلفة والاحتياطي <span>سعر التعادل {{ r.even }} دج للقطعة</span></summary>
+                          <div class="ns-breakdown"><b>سعر التعادل {{r.even}} دج للقطعة</b>
                             <div class="ns-break-grid"><div class="ns-break-list">
-                            <div v-for="(title,k) in {material:'الخامة',ink:'الحبر',printing:'الطباعة',cutting:'القص',labour:'العمل والتجهيز',operating:'المصاريف',reserve:'الاحتياطي'}" class="ns-break-row"><span>{{ title }}</span><b>{{ money(r.parts[k]) }}</b></div></div><div class="ns-break-info">
+                            <div v-for="(title,k) in {material:'الخامة',ink:'الحبر',printing:'الطباعة',cutting:'القص',labour:'العمل والتجهيز',operating:'المصاريف',reserve:'احتياطي التسعير فقط'}" class="ns-break-row"><span>{{ title }}</span><b>{{ money(r.parts[k]) }}</b></div></div><div class="ns-break-info">
                             <strong>بيانات التشغيل</strong>
                             <div>مساحة التصاميم <b>{{ num(r.parts.printed) }} م²</b></div>
                             <div>الحبر المقدّر <b>{{ num(r.parts.ink_ml) }} مل</b></div>
                             <div v-if="r.parts.cut_m">طول القص المقدّر <b>{{ num(r.parts.cut_m) }} م</b></div>
                             <small v-if="(fees || r.cost>rollSum) && filled.length===1">إضافات الطلب مع التشغيل {{ money(r.cost-rollSum+reserve) }}</small>
                             <label>سرعة الطباعة <select @change="l.rollSpeed=+$event.target.value" :value="l.rollSpeed||14"><option v-for="v in [10,14,20]" :value="v">{{v}} م² / ساعة</option></select></label></div></div>
-                          </details>
-                        </section>
+                          </div>
+                        </details>
                       </template>
                     </div>
                     <div v-else-if="validMontage(l)" class="approved-feed">
@@ -3076,15 +3081,31 @@ const BoardPanel = {
                       <span>سعر العميل ثابت</span>
                       <button type="button" class="cl-link" :disabled="!(+l.hours||+l.workMinutes)||!(+l.saleHour>0)" @click="l.fixed=false;billTime(l)">العودة للسعر التلقائي</button>
                     </div>
-                    <label v-if="canQuoteCost&&!hourly(l)">{{outside(l)?'تكلفة المورد كاملة':'التكلفة الكاملة'}} (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
+                    <details v-if="canQuoteCost&&!hourly(l)" class="line-cost">
+                      <summary><span>{{outside(l)?'تكلفة الخدمة':'التكلفة'}} <b>{{lineStudy(l)[0] ? money(lineStudy(l)[0].cost) : 'إدخال التكلفة'}}</b></span>
+                        <strong v-for="r in lineStudy(l)" v-show="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(r.profit))}}</strong>
+                      </summary>
+                      <div class="cost-facts">
+                        <label>{{outside(l)?'تكلفة المورد كاملة':'التكلفة الكاملة'}} (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
+                        <template v-for="r in lineStudy(l)"><span v-if="r.share">مصاريف مشتركة {{money(r.share)}}</span><span>اقتراح نسق {{money(r.target)}}</span></template>
+                      </div>
+                    </details>
                   </section>
-                  <template v-if="canQuoteCost&&!pricedRoll(l)"><div v-for="r in lineStudy(l)" class="nw-bar nw-inline"><details v-if="hourly(l)" class="design-breakdown">
+                  <template v-if="canQuoteCost&&!pricedRoll(l)&&kindOf(l)==='print'&&!outside(l)">
+                    <details v-for="r in lineStudy(l)" class="line-cost">
+                      <summary><span>التكلفة <b>{{money(r.cost)}}</b></span>
+                        <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(r.profit))}}</strong>
+                      </summary>
+                      <div class="cost-facts"><span>الإنتاج والتشغيل {{money(r.cost-r.share)}}</span><span v-if="r.share">مصاريف مشتركة {{money(r.share)}}</span><span>اقتراح نسق {{money(r.target)}}</span></div>
+                    </details>
+                  </template>
+                  <template v-if="canQuoteCost&&hourly(l)"><div v-for="r in lineStudy(l)" class="nw-bar nw-inline"><details v-if="hourly(l)" class="design-breakdown">
                       <summary>التكلفة <b>{{money(r.cost)}}</b></summary>
                       <div v-if="quoteCost.designParts?.length"><span v-for="x in quoteCost.designParts">{{x.name}} <b>{{money(x.rate*workInput(l).minutes/60)}}</b></span></div>
                       <span v-else>{{money(quoteCost.hourly)}} للساعة · التشغيل {{quoteCost.overhead||0}}٪</span>
                       <span v-if="+l.workOther">إضافات {{money(l.workOther)}}</span>
                       <span v-if="r.share">حصة البند {{money(r.share)}}</span>
-                    </details><span v-else>التكلفة <b>{{money(r.cost)}}</b></span><details v-if="!hourly(l)"><summary>اقتراح نسق</summary>{{money(r.target)}}</details>
+                    </details>
                     <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':hourly(l)&&!quoteCost?.designParts?.length&&!+quoteCost?.overhead?'الربح قبل التشغيل':'صافي تقديري'}} {{money(r.profit)}}</strong></div></template>
                 </template>
               </div></div></fieldset>

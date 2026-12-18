@@ -71,7 +71,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
           Math.max(job.width,job.height)>Math.max(m.width_mm,m.height_mm);
       });
       const ready = computed(() => !!savedMedium.value || !!medium.value && !!tech.value && (mode.value === "inside" ? !!press.value :
-        mode.value === "outside" && !!source.value && !!supplier.value && !!basis.value && (+rate.value > 0 || (prior.rate === undefined && !props.boot.can.finance && !!input.studio))));
+        mode.value === "outside" && !!source.value && !!supplier.value && !!basis.value && (+rate.value > 0 || (prior.rate === undefined && !(props.boot.admin && props.boot.can.finance) && !!input.studio))));
       const gridRevision=ref(0), running = ref(false), comparison = ref(null), comparing = ref(false), compareError = ref("");
       const plannedMedia = ref("");
       const liveSpec = shallowRef(null), carried = shallowRef(null);
@@ -287,7 +287,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
             const execution = mode.value === "inside" ? {mode:"inside",tech:tech.value,press:pressId.value} :
               {mode:"outside",tech:tech.value,source:source.value,supplier:supplier.value,basis:basis.value,rate:+rate.value,
                media_width:medium.value.width_mm,media_height:medium.value.height_mm};
-            if (!props.boot.can.finance && mode.value === "outside") throw new Error("تعديل تكلفة المورد متاح لحساب المالية.");
+            if (!(props.boot.admin && props.boot.can.finance) && mode.value === "outside") throw new Error("تعديل تكلفة المورد متاح للمسؤول فقط.");
             const input = { ...job, execution, cover_code: job.kind === "booklet" ? cover.value || null : null };
             verified = await call("calculate_montage", { data: JSON.stringify(input),pricing:props.context?.pricing }, true);
             if (job.kind === "roll") {
@@ -414,7 +414,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
         </div>
         <div v-show="!running || expanded" class="pf-fields">
           <div class="pf-line"><strong>مكان التنفيذ</strong><div class="pf-switch">
-            <button v-for="(label,k) in {inside:'داخل المطبعة',outside:'عند مورد'}" type="button" :aria-pressed="mode===k" @click="chooseMode(k)" :disabled="busy || calculator || (k==='outside' && !boot.can.finance)">{{label}}</button>
+            <button v-for="(label,k) in {inside:'داخل المطبعة',outside:'عند مورد'}" type="button" :aria-pressed="mode===k" @click="chooseMode(k)" :disabled="busy || calculator || (k==='outside' && !(boot.admin && boot.can.finance))">{{label}}</button>
           </div></div>
           <div class="pf-line"><strong>تقنية الطباعة</strong><div class="pf-switch">
             <button v-for="(label,k) in {digital:'رقمية',offset:'أوفست',roll:'رولو'}" v-show="!context?.kind || (context.kind==='roll')===(k==='roll')" type="button" :disabled="busy" :aria-pressed="tech===k" @click="tech=k"><svg width="25" height="22" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" style="vertical-align:middle;margin-inline-end:6px">
@@ -449,14 +449,14 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
               <button v-for="(label,k) in {supplier:'خامة المورد',stock:'من مخزون المطبعة'}" type="button" :disabled="busy" :aria-pressed="source===k" @click="source=k">{{label}}</button>
             </div></div>
             <small v-if="source">{{source==='supplier'?'لن تُخصم خامة من مخزون المطبعة':'تُخصم الخامة عند تسجيل الصرف'}}</small>
-            <div class="pf-line"><strong>تسعير المورد</strong><div class="pf-switch">
+            <template v-if="boot.admin && boot.can.finance"><div class="pf-line"><strong>تسعير المورد</strong><div class="pf-switch">
               <button v-for="(label,k) in {job:'العمل كاملًا',piece:'القطعة',sheet:'الورقة',area:'م² خامة'}" v-show="k!=='sheet'||tech!=='roll'" type="button" :disabled="busy" :aria-pressed="basis===k" @click="basis=k">{{label}}</button>
             </div></div>
             <label class="cl-fgroup"><span>سعر المورد (دج)</span><input class="input" type="number" min="0.001" step="any" v-model.number="rate" :disabled="busy"></label>
             <small v-if="templateRate">السعر المحفوظ {{ money(templateRate.rate) }}</small>
             <template v-if="boot.role==='manager' && supplier && basis && source">
               <button type="button" class="cl-btn" :disabled="busy || !(rate>0)" @click="manage('save')">{{ templateRate?'تحديث السعر المحفوظ':'حفظ السعر للمورد' }}</button>
-              <button v-if="templateRate" type="button" class="cl-btn" :disabled="busy" @click="rate=templateRate.rate; manage('delete')">حذف السعر المحفوظ</button>
+              <button v-if="templateRate" type="button" class="cl-btn" :disabled="busy" @click="rate=templateRate.rate; manage('delete')">حذف السعر المحفوظ</button></template>
             </template>
           </template>
         </div>

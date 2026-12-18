@@ -352,9 +352,7 @@ def unbilled_print_lines(order, supplier):
 
 
 def rate_templates(company):
-	from atelier import api
-
-	if not api._can("GL Entry", "read"):
+	if not montage.can_view_cost():
 		return []
 	return frappe.parse_json(frappe.db.get_default("atelier_print_rates:" + company) or "[]")
 
@@ -362,7 +360,6 @@ def rate_templates(company):
 @frappe.whitelist(methods=["POST"])
 def manage_studio_option(action, info=None, press_id=None):
 	from atelier.simple import _manager_only
-	from atelier import api
 
 	_manager_only()
 	company = montage._company()
@@ -382,7 +379,7 @@ def manage_studio_option(action, info=None, press_id=None):
 			row["archived"] = True
 		frappe.db.set_default("atelier_presses:" + company, json.dumps(rows, ensure_ascii=False))
 		return presses(company)
-	if action not in ("save", "delete") or not api._can("GL Entry", "read"):
+	if action not in ("save", "delete") or not montage.can_view_cost():
 		frappe.throw(_("غير مسموح"), frappe.PermissionError)
 	info = frappe.parse_json(info)
 	clean, _press = execution({"execution": info, "kind": info.get("tech")}, company)

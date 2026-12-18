@@ -48,9 +48,9 @@ def ink_profile(quality=None, area=None, ml=None, ref=None, remove=None):
 @frappe.whitelist(methods=["POST"])
 def cost_links(order, row=None, calc=None, revision=None, previous=None):
 	from atelier.api import _company
-	from atelier.simple import _cost_manager
+	from atelier.simple import require_cost_admin
 	from atelier.calculator import _locked_calcs, _archive_rows, _store_archive
-	_cost_manager()
+	require_cost_admin()
 	from atelier.calculator import get_calc, pricing_preview
 	doc = frappe.get_doc("Sales Order", order)
 	doc.check_permission("read")
