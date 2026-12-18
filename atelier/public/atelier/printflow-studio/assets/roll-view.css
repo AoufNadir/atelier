@@ -338,9 +338,19 @@
 #root .ns-block .ns-simple details[open]{flex-basis:100%;text-align:start}
 #root .ns-block .ns-simple details:not([open]){margin:0}
 
-#root .ns-count-step{display:grid;grid-template-columns:1fr 38px;grid-template-rows:25px 25px;gap:2px}
-#root .ns-count-step input{grid-row:1/3;height:52px!important;text-align:center;font-weight:750}
-#root .ns-count-step button{border:1px solid #bdd3e2;background:#eff6fc;color:#124e76;min-height:0!important;height:25px!important;border-radius:5px;padding:0!important;font-size:11px}
+#root .ns-count-step{position:relative;min-width:0}
+#root .ns-count-step input{padding:0 12px 0 42px!important;text-align:right!important;direction:ltr;font-variant-numeric:tabular-nums}
+#root .ns-count-step button{
+ position:absolute;left:3px;top:2px;width:32px!important;
+ height:calc(50% - 2px)!important;min-height:0!important;
+ border:0!important;border-radius:4px!important;background:transparent;color:#878d93;
+ display:grid;place-items:center;padding:0!important;font-size:0;cursor:pointer
+}
+#root .ns-count-step button+button{top:50%}
+#root .ns-count-step button::before{content:"";width:10px;height:6px;background:currentColor;clip-path:polygon(50% 0,100% 100%,0 100%)}
+#root .ns-count-step button+button::before{transform:rotate(180deg)}
+#root .ns-count-step button:is(:hover,:focus-visible){background:#edf5fa;color:#075e91}
+#root .ns-count-step button:active{background:#d3e7f5}
 #root .ns-size-tip{font-size:14px;color:#09594f;background:#eef8f6;padding:6px;border-radius:6px;line-height:1.7}
 #root .ns-repeat{display:grid;gap:12px;padding:16px;background:#f3f8fa;font-weight:650;color:#143752}
 #root .ns-repeat svg{max-height:48vh;width:100%;touch-action:none}

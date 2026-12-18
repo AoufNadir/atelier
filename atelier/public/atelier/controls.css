@@ -1,0 +1,47 @@
+/* Shared form controls for Atelier, authentication and embedded PrintFlow. */
+:root {
+  --ns-field-size: 46px;
+  --ns-field-radius: 8px;
+  --ns-field-border: #91a5bb;
+  --control-h: var(--ns-field-size);
+  --ns-control-height: var(--ns-field-size);
+  --ns-control-radius: var(--ns-field-radius);
+}
+@media (pointer:coarse) { :root { --ns-field-size:48px } }
+
+/* Exclude drawing tools, toggles, links, dropdown options and compound field internals. */
+html body :is(.cl-btn,.btn,.od-pbtn,.lp-pill,.sb3-new,.pf-switch button,.pf-media-button,.seg button,
+  .ns-bar button,.ns-scope button,.ns-inspect,.ns-space button,.ns-fields button,.nasaq-grid form button,
+  .ns-simple>button,.box:has(>input[type=password],>input[type=email])),
+html body :is(select:not([multiple],[size]),input:is(:not([type]),.input,[type=text],[type=search],[type=number],[type=tel],[type=date],[type=time],[type=email],[type=password],[inputmode=numeric],[inputmode=decimal])):not(.box input,[hidden],[type=hidden],[type=checkbox],[type=radio],[type=range],[type=file],[type=color]),
+#root .ns-count-step input,
+#root .ns-block :is(.ns-bar,.ns-scope) :is(button,select) {
+  box-sizing:border-box!important;
+  min-height:var(--ns-field-size)!important;
+  height:var(--ns-field-size)!important;
+  border-radius:var(--ns-field-radius)!important;
+  font-family:inherit;
+  font-weight:600;
+  padding-block:0!important;
+}
+html body :is(.cl-btn,.btn,.pf-media-button,.seg button,.pf-switch button):not(.icon){
+  height:auto!important;
+  line-height:1.45;
+}
+html body .cl-btn.icon{width:var(--ns-field-size)!important}
+html body :is(select:not([multiple],[size]),input.input,input[type=number],.ns-count-step input):not(:disabled,:focus,[aria-invalid=true],.miss,.invalid,.box input){
+  border-color:var(--ns-field-border)!important;
+}
+html body select:not([multiple],[size]){
+  appearance:auto!important;background-image:none!important;
+  padding-inline:10px 6px!important;
+}
+html body input[type=number] {appearance:auto;font-variant-numeric:tabular-nums}
+html body input[type=number]::-webkit-inner-spin-button{opacity:1;cursor:pointer}
+html body :is(select,input.input,input[type=number],.ns-count-step input):focus-visible{
+  outline:2px solid #0676ae;outline-offset:1px
+}
+html body textarea.lb-desc{box-sizing:border-box;min-height:var(--ns-field-size)!important;padding-block:10px!important;border-radius:var(--ns-field-radius)!important}
+@media print { :root { --ns-field-size:auto } }
+#root div:has(> .ns-count-step){grid-template-rows:auto auto 1fr;align-content:start}
+#root .ns-size-tip{align-self:stretch}
