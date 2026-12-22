@@ -47,7 +47,7 @@ def device_input(row):
 			frappe.throw("مدة القطعة عدد صحيح من الأشهر")
 		components.append(dict(name=name.strip(),kind=x["kind"],start=x["start"],
 			amount=number(x.get("amount"),minimum=0.01),months=int(n)))
-	return dict(start=start,months=int(months),components=components)
+	return dict(start=start,months=int(months),components=components,reserve=number(row.get('reserve',0)))
 
 
 def monthly_cost(row,current):
@@ -81,7 +81,12 @@ def operating_inputs(d):
 			else:
 				if group=="devices":
 					item.update(device_input(row))
-				elif row.get("split") is not None:
+				else:
+					period = number(row.get("period",1),120,1)
+					if not period.is_integer():
+						frappe.throw("دورة المصروف عدد صحيح من الأشهر")
+					item["period"] = int(period)
+				if group=="expenses" and row.get("split") is not None:
 					item["split"] = admin_split(row["split"])
 				item.update({k:number(row.get(k,0),100) for k in DEPTS})
 				if abs(sum(item[k] for k in DEPTS)-100)>1e-7:
@@ -135,7 +140,7 @@ def calculate(p, current=None):
 	allocated = dict.fromkeys(split,0)
 	admin = 0
 	for x in p.get("devices", []) + p.get("expenses", []):
-		monthly = monthly_cost(x,current)+sum(monthly_cost(c,current) for c in x.get("components",[]))
+		monthly = x.get("reserve",0)+monthly_cost(x,current)/x.get("period",1)+sum(monthly_cost(c,current) for c in x.get("components",[]))
 		shared = monthly*x["admin"]/100
 		admin += shared
 		ratios = expense_split(x,split)
@@ -166,6 +171,26 @@ def number(value, maximum=100000000, minimum=0):
 	return n
 
 
+def founding_equipment(p):
+	"""Upgrade only the known initial pricing list. Never post or mutate saved quotes."""
+	devices = p.get("devices", [])
+	if p.get("equipmentVersion") or len(devices)!=5 or {x["name"]:x["amount"] for x in devices} != {
+		"PC":250000, "PC Operateur":55000, "locor":2300000, "SkyCut":250000, "Anneaux":18000}:
+		return
+	if not founding_site(api._company()):
+		return
+	prices = {"PC Operateur":52000,"locor":1280000,"SkyCut":225000,"Anneaux":16000}
+	p["devices"] = [dict(x,amount=prices.get(x["name"],x["amount"])) for x in devices] + [
+		dict(name="المكبس الحراري",amount=78000,months=4,design=0,print=0,finish=100,admin=0),
+		dict(name="هاتف realme C67",amount=35000,months=4,design=0,print=0,finish=0,admin=100)]
+
+
+def founding_site(company):
+	rows = frappe.db.sql("""select user_remark from `tabJournal Entry` where company=%s and docstatus=1
+		and name in ('ACC-JV-2026-00001','ACC-JV-2026-00002')""",(company,))
+	return {x[0].split(" |")[0] for x in rows if x[0]} == {"TP-LOCOR-36/26","TP-CAISSE-20261220"}
+
+
 def rates():
 	key = _key("wages", api._company())
 	cache = frappe.local
@@ -173,6 +198,7 @@ def rates():
 		cache.atelier_wage_data = (_archive_rows(key) or [DEFAULTS])[0]
 		cache.atelier_wage_key = key
 	p = {"manualHour":0, **cache.atelier_wage_data}
+	founding_equipment(p)
 	p.pop("saleHour", None)
 	p.setdefault("productivePct", 100)
 	return calculate(p)
@@ -189,7 +215,7 @@ def work_settings(data=None):
 		old = rates()
 		p["productivePct"] = number(d.get("productivePct", old["productivePct"]), 100, 1)
 		if "team" in d:
-			p.update(operating_inputs(d))
+			p.update(operating_inputs(d),equipmentVersion=1)
 			p["adminSplit"] = admin_split(d.get("adminSplit", old["adminSplit"]))
 			p["designer"] = p["team"][0]["amount"]
 			p["manualHour"] = 0

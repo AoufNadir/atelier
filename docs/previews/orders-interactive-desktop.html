@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>معاينة تفاعلية — الطلبيات ونافذة الطلب</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --font: "Cairo", "Segoe UI", Tahoma, sans-serif;
+    --bg:#F3F4F7; --surface:#FFFFFF; --surface-2:#EEF0F4;
+    --line:#E2E5EC; --line-strong:#CCD2DC; --ink:#0E1730; --ink-2:#465069; --ink-3:#53617A;
+    --primary:#08649F; --primary-hover:#074D7D; --primary-weak:#E6F2FA; --primary-line:#BFDDF0;
+    --accent:#00A0DC; --danger:#C2185B; --danger-weak:#FCE8F0; --danger-line:#F6C3D7;
+    --warning:#9A5B00; --warning-weak:#FFF6E5; --warning-line:#F5D9A3;
+    --success:#0F7B53; --success-weak:#E8F6EF; --success-line:#B5E2CC;
+    --info:#0B72B5; --info-weak:#E6F2FA; --info-line:#BFDDF0;
+    --nav-bg:#0E1730; --nav-ink:#A9B4CC; --nav-ink-strong:#fff; --nav-hover:#17223F; --nav-active:#1B2745; --nav-line:#1E2A48;
+    --r-sm:6px; --r:8px; --r-lg:12px;
+    --brand-navy:#014b6c; --brand-orange:#f68b1f;
+    --shadow-modal: 0 24px 64px rgba(16,24,40,.28);
+    --sidebar-w:232px;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--ink); font-family:var(--font); font-size:14px; line-height:1.5; }
+  button, input, select { font:inherit; color:inherit; }
+
+  .top-banner { background:var(--nav-bg); color:#fff; padding:10px 18px; font-size:13px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .top-banner b { color:var(--accent); }
+  .top-banner .chip { background:#1B2745; border:1px solid var(--nav-line); border-radius:999px; padding:3px 12px; font-size:12px; color:var(--nav-ink); }
+
+  .shell { display:flex; min-height:calc(100vh - 42px); }
+
+  /* ---- sidebar ---- */
+  .sidebar { width:var(--sidebar-w); flex-shrink:0; background:var(--nav-bg); color:var(--nav-ink); display:flex; flex-direction:column; padding:14px 12px; gap:14px; }
+  .brand { display:flex; align-items:center; gap:8px; padding:4px 4px 10px; border-bottom:1px solid var(--nav-line); margin-bottom:4px; }
+  .brand .mark { width:34px; height:34px; border-radius:9px; background:linear-gradient(135deg, var(--brand-orange), var(--brand-navy)); flex-shrink:0; }
+  .brand .word { display:flex; flex-direction:column; line-height:1.15; }
+  .brand .word b { color:#fff; font-size:16px; font-weight:800; letter-spacing:.2px; }
+  .brand .word span { color:var(--nav-ink); font-size:10px; }
+  .side-search { background:#121C34; border:1px solid var(--nav-line); border-radius:var(--r); padding:8px 10px; font-size:13px; color:var(--nav-ink); }
+  .side-new { background:var(--primary); color:#fff; border:none; border-radius:var(--r); height:38px; font-weight:700; font-size:14px; cursor:pointer; }
+  .side-new:hover { background:var(--primary-hover); }
+  nav.side-nav { display:flex; flex-direction:column; gap:1px; margin-top:4px; }
+  nav.side-nav a { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:var(--r-sm); color:var(--nav-ink); text-decoration:none; font-size:13.5px; cursor:pointer; }
+  nav.side-nav a:hover { background:var(--nav-hover); color:#fff; }
+  nav.side-nav a.active { background:var(--nav-active); color:#fff; font-weight:700; position:relative; }
+  nav.side-nav a.active::before { content:""; position:absolute; inset-inline-start:-12px; top:6px; bottom:6px; width:3px; background:var(--accent); border-radius:3px; }
+  .side-group { font-size:11px; color:#7C88A3; margin:10px 10px 0; text-transform:none; }
+  .side-foot { margin-top:auto; display:flex; flex-direction:column; gap:6px; border-top:1px solid var(--nav-line); padding-top:10px; }
+  .side-user { display:flex; align-items:center; gap:8px; padding:6px 4px; }
+  .side-user .av { width:30px; height:30px; border-radius:50%; background:var(--accent); color:#06283b; display:grid; place-items:center; font-weight:800; font-size:12px; flex-shrink:0; }
+  .side-user .who b { display:block; font-size:13px; color:#fff; }
+  .side-user .who span { font-size:11px; color:var(--nav-ink); }
+
+  /* ---- main ---- */
+  .main { flex:1; min-width:0; }
+  .page { max-width:1680px; margin:0 auto; padding:18px 22px 60px; }
+
+  .page-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
+  .ph-title h1 { margin:0; font-size:24px; font-weight:800; }
+  .view-tabs { display:inline-flex; background:var(--surface-2); border-radius:var(--r); padding:3px; gap:2px; }
+  .view-tabs button { border:none; background:none; padding:7px 16px; border-radius:6px; font-size:13.5px; font-weight:600; color:var(--ink-3); cursor:pointer; }
+  .view-tabs button.active { background:#fff; color:var(--ink); box-shadow:0 1px 2px rgba(16,24,40,.12); }
+  .head-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .cl-btn { height:36px; padding:0 14px; border-radius:var(--r); border:1px solid var(--line-strong); background:#fff; font-size:13.5px; font-weight:600; color:var(--ink-2); cursor:pointer; white-space:nowrap; }
+  .cl-btn.primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+  .cl-btn.primary:hover { background:var(--primary-hover); }
+
+  .stat-row { display:flex; gap:0; background:#fff; border:1px solid var(--line); border-radius:var(--r); margin-bottom:12px; overflow:hidden; }
+  .stat-row .cell { flex:1; padding:10px 16px; border-inline-end:1px solid var(--line); cursor:pointer; }
+  .stat-row .cell:last-child { border-inline-end:none; }
+  .stat-row .cell .n { font-size:18px; font-weight:800; }
+  .stat-row .cell .l { font-size:12px; color:var(--ink-3); }
+  .stat-row .cell.warn .n { color:var(--warning); }
+  .stat-row .cell.danger .n { color:var(--danger); }
+  .stat-row .cell.success .n { color:var(--success); }
+
+  .filter-row { display:flex; align-items:center; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
+  .filter-row select, .filter-row input { height:32px; border:1px solid var(--line-strong); border-radius:var(--r-sm); padding:0 10px; font-size:13px; background:#fff; }
+  .filter-row .grow { flex:1; min-width:140px; }
+
+  .board { display:flex; gap:12px; align-items:flex-start; overflow-x:auto; padding-bottom:8px; }
+  .col { width:270px; flex-shrink:0; background:var(--surface-2); border-radius:var(--r-lg); padding:10px; }
+  .col-head { display:flex; align-items:center; justify-content:space-between; padding:4px 6px 10px; }
+  .col-head .name { font-weight:700; font-size:13.5px; display:flex; align-items:center; gap:6px; }
+  .col-head .dot { width:8px; height:8px; border-radius:50%; }
+  .col-head .sum { font-size:12px; color:var(--ink-3); }
+  .card { background:#fff; border:1px solid var(--line); border-radius:var(--r); padding:10px 12px; margin-bottom:8px; cursor:pointer; transition:box-shadow .12s; }
+  .card:hover { box-shadow:0 2px 10px rgba(16,24,40,.10); border-color:var(--line-strong); }
+  .card .num { font-size:11px; color:var(--ink-3); }
+  .card .cust { font-weight:700; font-size:13.5px; margin:2px 0 1px; }
+  .card .proj { font-size:12px; color:var(--ink-3); margin-bottom:8px; }
+  .card .foot { display:flex; align-items:center; justify-content:space-between; }
+  .card .amt { font-weight:800; font-size:13.5px; font-variant-numeric:tabular-nums; }
+  .card .st { font-size:11px; padding:2px 8px; border-radius:999px; display:inline-flex; align-items:center; gap:4px; }
+  .st.work { background:var(--info-weak); color:var(--info); }
+  .st.wait { background:var(--warning-weak); color:var(--warning); }
+  .st.stop { background:var(--danger-weak); color:var(--danger); }
+  .add-card { width:100%; border:1px dashed var(--line-strong); background:transparent; border-radius:var(--r); height:34px; color:var(--ink-3); font-size:13px; cursor:pointer; }
+
+  .list-view { display:none; background:#fff; border:1px solid var(--line); border-radius:var(--r); overflow:hidden; }
+  .list-view table { width:100%; border-collapse:collapse; font-size:13px; }
+  .list-view th { text-align:start; padding:10px 14px; background:var(--surface-2); color:var(--ink-3); font-weight:600; font-size:12px; border-bottom:1px solid var(--line); }
+  .list-view td { padding:10px 14px; border-bottom:1px solid var(--line); }
+  .list-view tr:last-child td { border-bottom:none; }
+  .list-view tr:hover td { background:#FAFBFC; cursor:pointer; }
+
+  .cal-view { display:none; background:#fff; border:1px solid var(--line); border-radius:var(--r); padding:40px; text-align:center; color:var(--ink-3); font-size:13px; }
+
+  /* ---- modal ---- */
+  .scrim { position:fixed; inset:0; background:rgba(16,24,40,.48); display:none; align-items:flex-start; justify-content:center; padding:4vh 0; z-index:50; overflow:auto; }
+  .scrim.open { display:flex; }
+  .dialog { width:min(1040px, 94vw); max-height:92vh; background:#fff; border-radius:var(--r-lg); box-shadow:var(--shadow-modal); overflow:hidden; display:flex; flex-direction:column; }
+  .dlg-head { display:flex; align-items:center; justify-content:space-between; padding:14px 20px; border-bottom:1px solid var(--line); flex-shrink:0; }
+  .dlg-head .ttl { display:flex; flex-direction:column; }
+  .dlg-head .ttl b { font-size:16px; }
+  .dlg-head .ttl small { color:var(--ink-3); font-size:12.5px; font-weight:500; }
+  .dlg-head .x { width:32px; height:32px; border-radius:50%; border:1px solid var(--line-strong); background:#fff; display:grid; place-items:center; color:var(--ink-3); cursor:pointer; flex-shrink:0; }
+  .stage-bar { display:flex; border-bottom:1px solid var(--line); flex-shrink:0; }
+  .stage-bar .s { flex:1; text-align:center; padding:10px 6px; font-size:12.5px; font-weight:600; color:var(--ink-3); border-inline-end:1px solid var(--line); cursor:pointer; }
+  .stage-bar .s:last-child { border-inline-end:none; }
+  .stage-bar .s.current { background:var(--primary); color:#fff; }
+  .stage-bar .s.done { color:var(--success); }
+
+  .dlg-body { display:grid; grid-template-columns:1fr 280px; overflow:auto; flex:1; }
+  .main-col { padding:18px; border-inline-end:1px solid var(--line); }
+  .side-col { padding:18px; background:var(--surface-2); display:flex; flex-direction:column; gap:14px; }
+
+  .item { border:1px solid var(--line); border-radius:var(--r); padding:12px; margin-bottom:10px; background:#fff; }
+  .item-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:9px; }
+  .item-name { font-weight:600; font-size:13.5px; }
+  .type-badge { font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:999px; white-space:nowrap; }
+  .type-badge.service { background:var(--primary-weak); color:var(--primary); border:1px solid var(--primary-line); }
+  .type-badge.stock { background:var(--info-weak); color:var(--info); border:1px solid var(--info-line); }
+  .type-badge.hourly { background:var(--warning-weak); color:var(--warning); border:1px solid var(--warning-line); }
+  .type-badge.area { background:var(--success-weak); color:var(--success); border:1px solid var(--success-line); }
+  .type-badge.montage { background:#F2EEFB; color:#6941C6; border:1px solid #E4D7FA; }
+  .type-badge.outside { background:var(--danger-weak); color:var(--danger); border:1px solid var(--danger-line); }
+  .item-row { display:grid; grid-template-columns: 1fr 80px 100px 100px; gap:8px; align-items:end; margin-bottom:8px; }
+  .item-row label { display:block; font-size:11.5px; color:var(--ink-3); margin-bottom:4px; }
+  .item-row input { width:100%; height:34px; border:1px solid var(--line-strong); border-radius:var(--r-sm); padding:0 9px; font:inherit; font-size:12.5px; background:#fff; }
+  .item-foot { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--ink-3); border-top:1px dashed var(--line); padding-top:8px; }
+  .item-foot .actions { display:flex; gap:6px; }
+  .mini-btn { font-size:11.5px; height:26px; padding:0 9px; border-radius:var(--r-sm); border:1px solid var(--line-strong); background:#fff; color:var(--ink-2); cursor:pointer; }
+  .add-item-btn { width:100%; height:38px; border-radius:var(--r); border:1px dashed var(--line-strong); background:#fff; color:var(--primary); font:inherit; font-weight:700; cursor:pointer; font-size:13px; }
+
+  .summary-card { background:#fff; border:1px solid var(--line); border-radius:var(--r); padding:13px; }
+  .summary-card h3 { margin:0 0 9px; font-size:13px; }
+  .summary-row { display:flex; align-items:center; justify-content:space-between; font-size:12.5px; padding:4px 0; }
+  .summary-row.total { border-top:1px solid var(--line); margin-top:5px; padding-top:9px; font-weight:800; font-size:14.5px; }
+  .summary-row .num { font-variant-numeric: tabular-nums; }
+  aside .block { background:#fff; border:1px solid var(--line); border-radius:var(--r); padding:13px; }
+  aside .block h3 { margin:0 0 8px; font-size:12px; color:var(--ink-3); font-weight:700; }
+
+  .dlg-foot { padding:13px 20px; border-top:1px solid var(--line); flex-shrink:0; }
+  .btn-row { display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+
+  .hint { position:fixed; bottom:14px; left:14px; background:#0E1730; color:#fff; font-size:12px; padding:8px 14px; border-radius:999px; opacity:.85; z-index:60; }
+</style>
+</head>
+<body>
+
+<div class="top-banner">
+  <span>معاينة تفاعلية — <b>ليست التطبيق الحي</b>. لم يُعدَّل أي كود فعلي بعد. اضغط على أي بطاقة أو "طلب جديد" لتجربة نافذة الطلب الموحّدة.</span>
+  <span class="chip">نسخة مقترحة · 1440px</span>
+</div>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="mark"></div>
+      <div class="word"><b>touche print</b><span>La touche qui marque</span></div>
+    </div>
+    <input class="side-search" placeholder="بحث  Ctrl K" readonly>
+    <button class="side-new" onclick="openOrder('new')">+ طلب جديد</button>
+    <nav class="side-nav">
+      <a>الرئيسية</a>
+      <a class="active">الطلبات</a>
+      <a>المشاريع</a>
+      <a>العملاء</a>
+      <a>الموردون</a>
+      <a>المال</a>
+      <div class="side-group">إدارة المطبعة</div>
+      <a>المخزون</a>
+      <a>طلبات الشراء</a>
+      <a>الماكينات</a>
+      <a>قائمة الأسعار</a>
+      <a>المونتاج الذكي</a>
+      <a>حاسبة التكلفة</a>
+      <a>التقارير</a>
+      <a>الفريق</a>
+    </nav>
+    <div class="side-foot">
+      <a style="padding:6px 10px;color:var(--nav-ink);font-size:13px;">الدليل</a>
+      <a style="padding:6px 10px;color:var(--nav-ink);font-size:13px;">الإعدادات</a>
+      <div class="side-user">
+        <div class="av">AN</div>
+        <div class="who"><b>Aouf Nadir</b><span>مدير المطبعة</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="page">
+      <div class="page-head">
+        <div class="ph-title">
+          <h1>الطلبيات</h1>
+        </div>
+        <div class="view-tabs">
+          <button class="active" onclick="setView('board', this)">لوحة</button>
+          <button onclick="setView('list', this)">قائمة</button>
+          <button onclick="setView('cal', this)">تقويم</button>
+        </div>
+        <div class="head-actions">
+          <button class="cl-btn">دردشة الدوفي</button>
+          <button class="cl-btn">عروض الأسعار</button>
+          <button class="cl-btn">متابعة العملاء 7</button>
+          <button class="cl-btn primary" onclick="openOrder('new')">+ طلب جديد</button>
+        </div>
+      </div>
+
+      <div class="stat-row">
+        <div class="cell"><div class="n">12</div><div class="l">طلبات مفتوحة</div></div>
+        <div class="cell warn"><div class="n">1</div><div class="l">تحتاج تدخّلي</div></div>
+        <div class="cell danger"><div class="n">0</div><div class="l">متأخرة</div></div>
+        <div class="cell"><div class="n">12</div><div class="l">بلا موعد</div></div>
+        <div class="cell success"><div class="n">148,100 دج</div><div class="l">باقي المسلّمة للتحصيل</div></div>
+      </div>
+
+      <div class="filter-row">
+        <select><option>الأحدث أولًا</option></select>
+        <select><option>كل الأعمدة</option></select>
+        <select><option>كل الحالات</option></select>
+        <input class="grow" placeholder="العميل أو رقم الطلب">
+      </div>
+
+      <div class="board" id="boardView">
+        <div class="col">
+          <div class="col-head"><span class="name"><span class="dot" style="background:#98A2B3"></span>Devais</span><span class="sum">0</span></div>
+          <button class="add-card">+ إضافة بطاقة</button>
+        </div>
+        <div class="col">
+          <div class="col-head"><span class="name"><span class="dot" style="background:var(--info)"></span>تصميم</span><span class="sum">12 · 91,000 دج</span></div>
+          <div class="card" onclick="openOrder('48')"><div class="num">#48</div><div class="cust">Khodja Pharmacie</div><div class="proj">Étiquettes Pharmacie</div><div class="foot"><span class="amt">5,500 دج</span><span class="st work">قيد العمل</span></div></div>
+          <div class="card" onclick="openOrder('47')"><div class="num">#47</div><div class="cust">Arteam</div><div class="proj">Revue Tofola</div><div class="foot"><span class="amt">36,000 دج</span><span class="st work">قيد العمل</span></div></div>
+          <div class="card" onclick="openOrder('7')" style="border-color:var(--warning-line);background:var(--warning-weak)"><div class="num">#7</div><div class="cust">El Wissam</div><div class="proj">El Wissam Catalogue</div><div class="foot"><span class="amt" style="color:var(--warning)">بلا سعر</span><span class="st wait">ننتظر العميل</span></div></div>
+          <div class="card" onclick="openOrder('44')"><div class="num">#44</div><div class="cust">El Wissam</div><div class="proj">FPRO</div><div class="foot"><span class="amt">6,000 دج</span><span class="st work">قيد العمل</span></div></div>
+          <div class="card" onclick="openOrder('34')"><div class="num">#34</div><div class="cust">Mahfoud Kara</div><div class="proj">BALLOONS</div><div class="foot"><span class="amt">0 دج</span><span class="st stop">متوقف</span></div></div>
+          <button class="add-card">+ إضافة بطاقة</button>
+        </div>
+        <div class="col">
+          <div class="col-head"><span class="name"><span class="dot" style="background:var(--warning)"></span>طباعة</span><span class="sum">0</span></div>
+          <button class="add-card">+ إضافة بطاقة</button>
+        </div>
+        <div class="col">
+          <div class="col-head"><span class="name"><span class="dot" style="background:var(--success)"></span>جاهز</span><span class="sum">0</span></div>
+          <button class="add-card">+ إضافة بطاقة</button>
+        </div>
+      </div>
+
+      <div class="list-view" id="listView">
+        <table>
+          <tr><th>الطلب</th><th>العميل</th><th>حالة العمل</th><th>الموعد</th><th>المبلغ</th></tr>
+          <tr onclick="openOrder('48')"><td>#48 Étiquettes Pharmacie</td><td>Khodja Pharmacie</td><td>قيد العمل</td><td>—</td><td>5,500 دج</td></tr>
+          <tr onclick="openOrder('47')"><td>#47 Revue Tofola</td><td>Arteam</td><td>قيد العمل</td><td>—</td><td>36,000 دج</td></tr>
+          <tr onclick="openOrder('7')"><td>#7 El Wissam Catalogue</td><td>El Wissam</td><td>ننتظر العميل</td><td>بلا موعد</td><td style="color:var(--warning)">بلا سعر</td></tr>
+          <tr onclick="openOrder('44')"><td>#44 FPRO</td><td>El Wissam</td><td>قيد العمل</td><td>—</td><td>6,000 دج</td></tr>
+        </table>
+      </div>
+
+      <div class="cal-view" id="calView">عرض التقويم — لم يُراجَع ضمن هذه المرحلة بعد.</div>
+    </div>
+  </main>
+</div>
+
+<div class="scrim" id="scrim" onclick="if(event.target===this) closeOrder()">
+  <div class="dialog">
+    <div class="dlg-head">
+      <div class="ttl"><b id="dlgTitle">El Wissam Catalogue</b><small id="dlgSub">بون #00007 · El Wissam · أُنشئ 1 ديسمبر</small></div>
+      <div class="x" onclick="closeOrder()">×</div>
+    </div>
+    <div class="stage-bar">
+      <div class="s done">Devais ✓</div>
+      <div class="s current">تصميم</div>
+      <div class="s">طباعة</div>
+      <div class="s">جاهز</div>
+      <div class="s">سُلّم</div>
+    </div>
+    <div class="dlg-body">
+      <div class="main-col">
+        <div class="item">
+          <div class="item-head"><span class="item-name">تصميم شعار + دليل هوية</span><span class="type-badge service">خدمة</span></div>
+          <div class="item-row">
+            <div><label>الوصف</label><input value="تصميم شعار + دليل هوية"></div>
+            <div><label>الكمية</label><input value="1"></div>
+            <div><label>سعر الوحدة</label><input value="15,000"></div>
+            <div><label>المجموع</label><input value="15,000" disabled></div>
+          </div>
+          <div class="item-foot"><span>بند خدمة عادي</span><div class="actions"><button class="mini-btn">تشطيب</button><button class="mini-btn">حذف</button></div></div>
+        </div>
+        <div class="item">
+          <div class="item-head"><span class="item-name">ورق A3 300g — مخزون</span><span class="type-badge stock">من المخزون</span></div>
+          <div class="item-row">
+            <div><label>الخامة</label><input value="ورق A3 300g"></div>
+            <div><label>الكمية</label><input value="500"></div>
+            <div><label>سعر الوحدة</label><input value="12"></div>
+            <div><label>المجموع</label><input value="6,000" disabled></div>
+          </div>
+          <div class="item-foot"><span>يُخصم من المخزون عند التأكيد</span><div class="actions"><button class="mini-btn">اختيار الخامة</button><button class="mini-btn">حذف</button></div></div>
+        </div>
+        <div class="item">
+          <div class="item-head"><span class="item-name">تعديل تصميم بالساعة</span><span class="type-badge hourly">بالساعة</span></div>
+          <div class="item-row">
+            <div><label>الوصف</label><input value="تعديل تصميم"></div>
+            <div><label>الساعات</label><input value="2"></div>
+            <div><label>سعر الساعة</label><input value="2,500"></div>
+            <div><label>المجموع</label><input value="5,000" disabled></div>
+          </div>
+          <div class="item-foot"><span>تصميم بالساعة</span><div class="actions"><button class="mini-btn">حذف</button></div></div>
+        </div>
+        <div class="item">
+          <div class="item-head"><span class="item-name">كتيّب A5 — مونتاج لفّة معتمد</span><span class="type-badge montage">مونتاج معتمد</span></div>
+          <div class="item-row">
+            <div><label>اللفّة</label><input value="لفّة 1.07م" disabled></div>
+            <div><label>الكمية</label><input value="1,000"></div>
+            <div><label>سعر الوحدة</label><input value="35"></div>
+            <div><label>المجموع</label><input value="35,000" disabled></div>
+          </div>
+          <div class="item-foot"><span>هندسة المونتاج محفوظة في البند</span><div class="actions"><button class="mini-btn">فتح المونتاج</button><button class="mini-btn">حذف</button></div></div>
+        </div>
+        <button class="add-item-btn">+ بند جديد</button>
+      </div>
+      <aside class="side-col">
+        <div class="summary-card">
+          <h3>ملخّص الطلب</h3>
+          <div class="summary-row"><span>بنود مسعّرة (4)</span><span class="num">61,000 دج</span></div>
+          <div class="summary-row"><span>المدفوع</span><span class="num" style="color:var(--success)">0 دج</span></div>
+          <div class="summary-row total"><span>الإجمالي المتوقع</span><span class="num">61,000 دج</span></div>
+        </div>
+        <div class="block"><h3>المسؤول عن الطلب</h3>Aouf Nadir</div>
+        <div class="block"><h3>موعد التسليم</h3>بلا موعد</div>
+        <div class="block"><h3>حالة العمل</h3>ننتظر العميل</div>
+      </aside>
+    </div>
+    <div class="dlg-foot">
+      <div class="btn-row">
+        <button class="cl-btn" onclick="closeOrder()">انقل إلى طباعة</button>
+        <button class="cl-btn primary" onclick="closeOrder()">إغلاق</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function setView(v, btn) {
+    document.querySelectorAll('.view-tabs button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('boardView').style.display = v === 'board' ? 'flex' : 'none';
+    document.getElementById('listView').style.display = v === 'list' ? 'block' : 'none';
+    document.getElementById('calView').style.display = v === 'cal' ? 'block' : 'none';
+  }
+  const orders = {
+    '48': ['Étiquettes Pharmacie', 'Khodja Pharmacie', 'بون #00048 · Khodja Pharmacie'],
+    '47': ['Revue Tofola', 'Arteam', 'بون #00047 · Arteam'],
+    '7': ['El Wissam Catalogue', 'El Wissam', 'بون #00007 · El Wissam · أُنشئ 1 ديسمبر'],
+    '44': ['FPRO', 'El Wissam', 'بون #00044 · El Wissam'],
+    '34': ['BALLOONS', 'Mahfoud Kara', 'بون #00034 · Mahfoud Kara'],
+    'new': ['طلب جديد', '', 'مسودة جديدة'],
+  };
+  function openOrder(id) {
+    const o = orders[id] || orders['7'];
+    document.getElementById('dlgTitle').textContent = o[0];
+    document.getElementById('dlgSub').textContent = o[2];
+    document.getElementById('scrim').classList.add('open');
+  }
+  function closeOrder() { document.getElementById('scrim').classList.remove('open'); }
+</script>
+</body>
+</html>

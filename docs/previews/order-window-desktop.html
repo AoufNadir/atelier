@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>معاينة — نافذة الطلب الموحّدة</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --font: "Cairo", "Segoe UI", Tahoma, sans-serif;
+    --ink-brand:#0E1730; --bg:#F3F4F7; --surface:#FFFFFF; --surface-2:#EEF0F4;
+    --line:#E2E5EC; --line-strong:#CCD2DC; --ink:#0E1730; --ink-2:#465069; --ink-3:#53617A;
+    --primary:#08649F; --primary-hover:#074D7D; --primary-weak:#E6F2FA; --primary-line:#BFDDF0; --on-primary:#FFFFFF;
+    --accent:#00A0DC; --danger:#C2185B; --danger-weak:#FCE8F0; --danger-line:#F6C3D7;
+    --warning:#9A5B00; --warning-weak:#FFF6E5; --warning-line:#F5D9A3;
+    --success:#0F7B53; --success-weak:#E8F6EF; --success-line:#B5E2CC;
+    --info:#0B72B5; --info-weak:#E6F2FA; --info-line:#BFDDF0;
+    --r-sm:6px; --r:8px; --r-lg:12px;
+    --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px;
+    --shadow-modal: 0 24px 64px rgba(16,24,40,.24);
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:var(--font); font-size:14px; line-height:1.6; }
+  .wrap { max-width:1300px; margin:0 auto; padding:28px 20px 80px; }
+  .note-banner { background:var(--ink-brand); color:#fff; border-radius:var(--r-lg); padding:16px 20px; margin-bottom:24px; font-size:14px; }
+  .note-banner b { color:var(--accent); }
+  .legend { display:flex; gap:16px; margin:8px 0 28px; flex-wrap:wrap; font-size:13px; color:var(--ink-3); }
+  .legend span { display:inline-flex; align-items:center; gap:6px; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  .dot.fix { background:var(--success); }
+  .dot.new { background:var(--info); }
+
+  h2.sec { font-size:18px; font-weight:700; margin:36px 0 6px; display:flex; align-items:center; gap:10px; }
+  .sec .tag { font-size:12px; font-weight:600; padding:2px 10px; border-radius:999px; }
+  .tag.fix { background:var(--success-weak); color:var(--success); border:1px solid var(--success-line); }
+  .sec-desc { font-size:13px; color:var(--ink-3); margin:0 0 16px; max-width:760px; }
+
+  .dialog { background:var(--surface); border-radius:var(--r-lg); box-shadow:var(--shadow-modal); overflow:hidden; border:1px solid var(--line); }
+  .dlg-head { display:flex; align-items:center; justify-content:space-between; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--surface); }
+  .dlg-head .ttl { display:flex; align-items:center; gap:10px; font-weight:700; font-size:16px; }
+  .dlg-head .ttl small { font-weight:500; color:var(--ink-3); font-size:13px; }
+  .dlg-head .x { width:32px; height:32px; border-radius:50%; border:1px solid var(--line-strong); background:#fff; display:grid; place-items:center; color:var(--ink-3); cursor:pointer; }
+
+  .body2 { display:grid; grid-template-columns: 1fr 300px; gap:0; }
+  .main-col { padding:20px; border-inline-end:1px solid var(--line); }
+  .side-col { padding:20px; background:var(--surface-2); display:flex; flex-direction:column; gap:16px; }
+
+  /* item cards: unified */
+  .item { border:1px solid var(--line); border-radius:var(--r); padding:14px; margin-bottom:12px; background:#fff; }
+  .item-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+  .item-name { font-weight:600; font-size:14px; }
+  .type-badge { font-size:12px; font-weight:600; padding:3px 10px; border-radius:999px; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+  .type-badge.service { background:var(--primary-weak); color:var(--primary); border:1px solid var(--primary-line); }
+  .type-badge.stock { background:var(--info-weak); color:var(--info); border:1px solid var(--info-line); }
+  .type-badge.hourly { background:var(--warning-weak); color:var(--warning); border:1px solid var(--warning-line); }
+  .type-badge.area { background:var(--success-weak); color:var(--success); border:1px solid var(--success-line); }
+  .type-badge.montage { background:#F2EEFB; color:#6941C6; border:1px solid #E4D7FA; }
+  .type-badge.outside { background:var(--danger-weak); color:var(--danger); border:1px solid var(--danger-line); }
+  .item-row { display:grid; grid-template-columns: 1fr 90px 110px 110px; gap:8px; align-items:end; margin-bottom:8px; }
+  .item-row label { display:block; font-size:12px; color:var(--ink-3); margin-bottom:4px; }
+  .item-row input, .item-row select { width:100%; height:36px; border:1px solid var(--line-strong); border-radius:var(--r-sm); padding:0 10px; font:inherit; font-size:13px; background:#fff; }
+  .item-foot { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--ink-3); border-top:1px dashed var(--line); padding-top:8px; margin-top:4px; }
+  .item-foot .actions { display:flex; gap:6px; }
+  .mini-btn { font-size:12px; height:28px; padding:0 10px; border-radius:var(--r-sm); border:1px solid var(--line-strong); background:#fff; color:var(--ink-2); cursor:pointer; }
+
+  .add-item-btn { width:100%; height:40px; border-radius:var(--r); border:1px dashed var(--line-strong); background:#fff; color:var(--primary); font:inherit; font-weight:600; cursor:pointer; }
+
+  /* unified summary (replaces r3-sum + order-breakout duplication) */
+  .summary-card { background:#fff; border:1px solid var(--line); border-radius:var(--r); padding:14px; }
+  .summary-card h3 { margin:0 0 10px; font-size:14px; }
+  .summary-row { display:flex; align-items:center; justify-content:space-between; font-size:13px; padding:5px 0; }
+  .summary-row.total { border-top:1px solid var(--line); margin-top:6px; padding-top:10px; font-weight:700; font-size:15px; }
+  .summary-row .num { font-variant-numeric: tabular-nums; }
+
+  aside .block { background:#fff; border:1px solid var(--line); border-radius:var(--r); padding:14px; }
+  aside .block h3 { margin:0 0 10px; font-size:13px; color:var(--ink-3); font-weight:600; }
+
+  /* footer: always one btn-row */
+  .dlg-foot { padding:14px 20px; border-top:1px solid var(--line); background:var(--surface); }
+  .btn-row { display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-start; }
+  .btn-row.end { justify-content:flex-end; }
+  .cl-btn { height:40px; padding:0 18px; border-radius:var(--r); font:inherit; font-weight:600; font-size:14px; cursor:pointer; border:1px solid var(--line-strong); background:#fff; color:var(--ink-2); white-space:nowrap; }
+  .cl-btn.primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+  .cl-btn.primary:hover { background:var(--primary-hover); }
+
+  /* before/after mini demo for footer */
+  .compare { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .compare .col { background:#fff; border-radius:var(--r-lg); border:1px solid var(--line); overflow:hidden; }
+  .compare .col .cap { font-size:12px; font-weight:700; padding:8px 14px; }
+  .compare .col.before .cap { background:var(--danger-weak); color:var(--danger); }
+  .compare .col.after .cap { background:var(--success-weak); color:var(--success); }
+  .compare .demo-foot { padding:14px; border-top:1px solid var(--line); }
+  .bare-btn { display:inline-block; height:36px; line-height:36px; padding:0 14px; border-radius:var(--r); border:1px solid var(--line-strong); background:#fff; margin-inline-end:8px; font-size:13px; }
+  .bare-btn.primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+
+  .dead-code { background:#fff; border:1px solid var(--danger-line); border-radius:var(--r); padding:16px; font-size:13px; color:var(--ink-2); }
+  .dead-code code { background:var(--danger-weak); color:var(--danger); padding:1px 6px; border-radius:4px; font-family:monospace; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="note-banner">
+    معاينة ثابتة — <b>نافذة الطلب</b> بعد توحيد الهوية. لا يمثّل هذا الملف تطبيق رقمي الحي، ولم يُعدَّل أي كود فعلي بعد. الأرقام والأسماء أمثلة.
+  </div>
+  <div class="legend">
+    <span><span class="dot fix"></span> إصلاح تناقض موجود</span>
+    <span><span class="dot new"></span> دمج/توحيد عرض مكرر</span>
+  </div>
+
+  <h2 class="sec">1. تذييل النافذة <span class="tag fix">إصلاح</span></h2>
+  <p class="sec-desc">حاليًا: بعض حالات التذييل (مثل "انقل إلى" و"إغلاق" لدور الموظف) أزرار مباشرة بلا غلاف <code>.btn-row</code>، بينما البقية داخل الغلاف. المقترح: صف واحد دائمًا، بأي عدد من الأزرار.</p>
+  <div class="compare">
+    <div class="col before">
+      <div class="cap">قبل — بلا غلاف موحّد</div>
+      <div class="demo-foot">
+        <span class="bare-btn">انقل إلى تصميم</span><span class="bare-btn">إغلاق</span>
+      </div>
+    </div>
+    <div class="col after">
+      <div class="cap">بعد — صف واحد ثابت</div>
+      <div class="demo-foot">
+        <div class="btn-row">
+          <button class="cl-btn">انقل إلى تصميم</button>
+          <button class="cl-btn primary">إغلاق</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2 class="sec">2. دمج الإجمالي المكرر <span class="tag fix">توحيد</span></h2>
+  <p class="sec-desc">حاليًا يظهر إجمالي الطلب في قسمين بصياغتين مختلفتين (ملخص البنود، وملخّص جانبي ثانٍ). المقترح: بطاقة ملخّص واحدة في العمود الجانبي.</p>
+  <div class="summary-card" style="max-width:360px">
+    <h3>ملخّص الطلب</h3>
+    <div class="summary-row"><span>بنود مسعّرة (3)</span><span class="num">91,000 دج</span></div>
+    <div class="summary-row"><span>بنود بلا سعر (1)</span><span class="num" style="color:var(--warning)">—</span></div>
+    <div class="summary-row"><span>المدفوع</span><span class="num" style="color:var(--success)">0 دج</span></div>
+    <div class="summary-row total"><span>الإجمالي المتوقع</span><span class="num">91,000 دج</span></div>
+  </div>
+
+  <h2 class="sec">3. حذف فرع العرض القديم المكرر <span class="tag fix">حذف</span></h2>
+  <p class="sec-desc">فرع كامل (<code>bd-form</code>, app.js:3711-3732) يعرض نسخة أقدم من بطاقة الطلب بهوية بصرية مختلفة تمامًا (كلاسات <code>bd-*</code>) ولا يبدو مستعملًا في المسار الحالي. مقترح: التأكد من عدم استدعائه ثم حذفه بالكامل بدل الإبقاء عليه معلّقًا داخل الملف.</p>
+  <div class="dead-code">
+    سيُراجَع أولًا قبل الحذف: من أين يُستدعى <code>bd-form</code> فعليًا (إن وُجد مسار واحد متبقٍّ)، لضمان عدم كسر أي استخدام حالي، تمشيًا مع قاعدة "لا تعد بناء المشروع" — هذا حذف كود ميت موثّق، لا إعادة بناء.
+  </div>
+
+  <h2 class="sec">4. توحيد شارات أنواع البند <span class="tag fix">توحيد</span></h2>
+  <p class="sec-desc">الأنواع الستة الحالية (خدمة، مخزون، بالساعة، بالمساحة، مونتاج، تنفيذ خارجي) لها أزرار وتنبيهات بصياغات متفرقة. المقترح: شارة لونية ثابتة الشكل لكل نوع، بنفس بنية البطاقة.</p>
+
+  <div class="dialog" style="margin-top:10px">
+    <div class="dlg-head">
+      <div class="ttl">El Wissam Catalogue <small>بون #00007 · El Wissam</small></div>
+      <div class="x">×</div>
+    </div>
+    <div class="body2">
+      <div class="main-col">
+        <div class="item">
+          <div class="item-head">
+            <span class="item-name">تصميم شعار + دليل هوية</span>
+            <span class="type-badge service">خدمة</span>
+          </div>
+          <div class="item-row">
+            <div><label>الوصف</label><input value="تصميم شعار + دليل هوية"></div>
+            <div><label>الكمية</label><input value="1"></div>
+            <div><label>سعر الوحدة</label><input value="15,000"></div>
+            <div><label>المجموع</label><input value="15,000" disabled></div>
+          </div>
+          <div class="item-foot"><span>بند خدمة عادي</span><div class="actions"><button class="mini-btn">تشطيب</button><button class="mini-btn">حذف</button></div></div>
+        </div>
+
+        <div class="item">
+          <div class="item-head">
+            <span class="item-name">ورق A3 300g — مخزون</span>
+            <span class="type-badge stock">من المخزون</span>
+          </div>
+          <div class="item-row">
+            <div><label>الخامة</label><input value="ورق A3 300g"></div>
+            <div><label>الكمية</label><input value="500"></div>
+            <div><label>سعر الوحدة</label><input value="12"></div>
+            <div><label>المجموع</label><input value="6,000" disabled></div>
+          </div>
+          <div class="item-foot"><span>يُخصم من المخزون عند التأكيد</span><div class="actions"><button class="mini-btn">اختيار الخامة</button><button class="mini-btn">حذف</button></div></div>
+        </div>
+
+        <div class="item">
+          <div class="item-head">
+            <span class="item-name">تعديل تصميم بالساعة</span>
+            <span class="type-badge hourly">بالساعة</span>
+          </div>
+          <div class="item-row">
+            <div><label>الوصف</label><input value="تعديل تصميم"></div>
+            <div><label>الساعات</label><input value="2"></div>
+            <div><label>سعر الساعة</label><input value="2,500"></div>
+            <div><label>المجموع</label><input value="5,000" disabled></div>
+          </div>
+          <div class="item-foot"><span>تصميم بالساعة</span><div class="actions"><button class="mini-btn">حذف</button></div></div>
+        </div>
+
+        <div class="item">
+          <div class="item-head">
+            <span class="item-name">بانر 3×1.5م</span>
+            <span class="type-badge area">بالمساحة</span>
+          </div>
+          <div class="item-row">
+            <div><label>المقاس</label><input value="3 × 1.5 م"></div>
+            <div><label>المساحة</label><input value="4.5 م²"></div>
+            <div><label>سعر المتر</label><input value="2,000"></div>
+            <div><label>المجموع</label><input value="9,000" disabled></div>
+          </div>
+          <div class="item-foot"><span>طباعة بالمساحة</span><div class="actions"><button class="mini-btn">حذف</button></div></div>
+        </div>
+
+        <div class="item">
+          <div class="item-head">
+            <span class="item-name">كتيّب A5 — مونتاج لفّة معتمد</span>
+            <span class="type-badge montage">مونتاج معتمد</span>
+          </div>
+          <div class="item-row">
+            <div><label>اللفّة</label><input value="لفّة 1.07م" disabled></div>
+            <div><label>الكمية</label><input value="1,000"></div>
+            <div><label>سعر الوحدة</label><input value="35"></div>
+            <div><label>المجموع</label><input value="35,000" disabled></div>
+          </div>
+          <div class="item-foot"><span>هندسة المونتاج محفوظة في البند</span><div class="actions"><button class="mini-btn">فتح المونتاج</button><button class="mini-btn">حذف</button></div></div>
+        </div>
+
+        <div class="item">
+          <div class="item-head">
+            <span class="item-name">تجليد — تنفيذ عند مورد</span>
+            <span class="type-badge outside">تنفيذ خارجي</span>
+          </div>
+          <div class="item-row">
+            <div><label>المورد</label><input value="مطبعة الشراكة"></div>
+            <div><label>الكمية</label><input value="1"></div>
+            <div><label>سعر التنفيذ</label><input value="21,000"></div>
+            <div><label>المجموع</label><input value="21,000" disabled></div>
+          </div>
+          <div class="item-foot"><span>لا يُخصم من مخزوننا</span><div class="actions"><button class="mini-btn">أمر شراء</button><button class="mini-btn">حذف</button></div></div>
+        </div>
+
+        <button class="add-item-btn">+ بند جديد</button>
+      </div>
+
+      <aside class="side-col">
+        <div class="summary-card">
+          <h3>ملخّص الطلب</h3>
+          <div class="summary-row"><span>بنود مسعّرة (6)</span><span class="num">91,000 دج</span></div>
+          <div class="summary-row"><span>المدفوع</span><span class="num" style="color:var(--success)">0 دج</span></div>
+          <div class="summary-row total"><span>الإجمالي المتوقع</span><span class="num">91,000 دج</span></div>
+        </div>
+        <div class="block">
+          <h3>المسؤول عن الطلب</h3>
+          Aouf Nadir
+        </div>
+        <div class="block">
+          <h3>موعد التسليم</h3>
+          بلا موعد
+        </div>
+      </aside>
+    </div>
+    <div class="dlg-foot">
+      <div class="btn-row end">
+        <button class="cl-btn">انقل إلى طباعة</button>
+        <button class="cl-btn primary">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

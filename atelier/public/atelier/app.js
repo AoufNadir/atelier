@@ -68,8 +68,8 @@ function receiptAttempt() {
   };
 }
 
-const recoverableWrites = new Set(["quick_order", "update_card", "update_lines", "partial_deliver",
-  "create_return", "issue_order_materials", "record_expense", "pay_supplier", "add_opening", "reverse_opening"]);
+const recoverableWrites = new Set(["owner_move", "quick_order", "update_card", "update_lines", "partial_deliver",
+  "create_return", "purchase_bill", "issue_order_materials", "record_expense", "pay_supplier", "add_opening", "reverse_opening"]);
 const pendingWrites = new Map();
 async function call(method, args = {}, post = false) {
   if (!post || (!recoverableWrites.has(method) && !(method === "record_payment" && args.request_id))) {
@@ -291,7 +291,7 @@ const route = computed(() => {
   if (p === "/suppliers") return { name: "suppliers" };
   if ((m = p.match(/^\/suppliers\/(.+)$/))) return { name: "supplier", id: decodeURIComponent(m[1]) };
   if ((m = p.match(/^\/customers\/(.+)$/))) return { name: "customer", id: decodeURIComponent(m[1]) };
-  if (["/money", "/reports", "/prices", "/team", "/board-settings", "/settings", "/stock", "/calc", "/box", "/help", "/projects", "/purchase-requests", "/montage"].includes(p)) return { name: p.slice(1) };
+  if (["/money", "/reports", "/prices", "/machines", "/team", "/board-settings", "/settings", "/stock", "/calc", "/box", "/help", "/projects", "/purchase-requests", "/montage"].includes(p)) return { name: p.slice(1) };
   return { name: "home" };
 });
 
@@ -587,6 +587,34 @@ const pdfUrl = (doctype, name, format, lang = "") =>
   (format ? `&format=${encodeURIComponent(format + " — " + doctype)}&no_letterhead=1` : "") + (lang ? `&lang=${encodeURIComponent(lang)}` : "");
 
 
+const financeDocLabels = { "Sales Invoice": "فاتورة", "Delivery Note": "بون تسليم", "Payment Entry": "دفعة" };
+const docLabel = doc => {
+  const label = doc.doctype === "Sales Order" ? "بون الطلب" :
+    doc.payment_type === "Receive" ? "وصل الدفع" : doc.atelier_waiver_invoice ? "إشعار دائن" : financeDocLabels[doc.doctype];
+  return label + " " + (doc.name.split("-").pop().replace(/^0+(?=\d)/,""));
+};
+async function shareDocumentPdf(url,name,stillCurrent=()=>true){
+  try{
+    const res=await fetch(url,{cache:"no-store"});
+    if(!res.ok)throw Error();
+    const bytes=await res.arrayBuffer();
+    if(!stillCurrent())return;
+    if(new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw Error();
+    const file=new File([bytes],name+".pdf",{type:"application/pdf"});
+    if(navigator.share && navigator.canShare?.({files:[file]})){
+      try{
+        await navigator.share({files:[file]});
+        return;
+      }catch(e){if(e.name==="AbortError")return;}
+    }
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(file);
+    a.download=file.name;
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    toast("تعذّرت المشاركة المباشرة. أرفق ملف PDF المنزّل في واتساب.");
+  }catch{if(stillCurrent())toast("تعذّر تجهيز ملف PDF. أعد المحاولة.","error");}
+}
 function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, preferred="fr") {
   const dialog=document.createElement("dialog");
   dialog.className="trade-preview";
@@ -605,11 +633,36 @@ function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, p
       <iframe sandbox="allow-same-origin allow-modals" title="معاينة المستند" hidden></iframe>
     </div>
     <footer><a class="cl-btn primary">تحميل PDF</a><button type="button" class="cl-btn">طباعة</button>
-      <a class="cl-btn" target="_blank" rel="noopener">فتح واتساب</a><small></small></footer>`;
+      <button type="button" class="cl-btn share-file">مشاركة ملف PDF</button><small role="status"></small></footer>`;
   const el=q=>dialog.querySelector(q);
   const frame=el("iframe"), status=el("p"), language=el("select"), print=el("footer button");
-  const [download,chat]=dialog.querySelectorAll("a");
-  const contact=validPhone(phone||"") && waLink(phone);
+  const download=el("footer a"), share=el(".share-file"), note=el("small");
+  let pdf;
+  async function getFile(request){
+    const filename=download.download;
+    const res=await fetch(download.href,{cache:"no-store",signal:request.signal});
+    const bytes=await res.arrayBuffer();
+    if(!res.ok||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw Error();
+    return new File([bytes],filename,{type:"application/pdf"});
+  }
+  share.onclick=async()=>{
+    const request=controller;
+    share.disabled=true;
+    try{
+      const file=await (pdf ||= getFile(request));
+      if(request.signal.aborted)return;
+      if(!navigator.canShare?.({files:[file]})){
+        note.textContent="مشاركة الملفات غير متاحة هنا. استخدم تحميل PDF.";
+        return;
+      }
+      await navigator.share({files:[file]});
+    }catch(e){
+      if(!request.signal.aborted && e.name!=="AbortError"){
+        pdf=null;
+        note.textContent="تعذّرت المشاركة. أعد المحاولة أو حمّل الملف.";
+      }
+    }finally{if(!request.signal.aborted)share.disabled=false;}
+  };
   el("h2").textContent=titles[docType];
   el("bdi").textContent=name;
   language.value=preferred==="ar"?"ar":"fr";
@@ -659,11 +712,14 @@ function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, p
       }</style>`;
       download.href=url.href;
       download.download=name+"-"+(lang||"client")+".pdf";
-      const [ar,fr]={profile:["المستند","document"],order:["بون الطلب","bon de commande"],devis:["عرض السعر","devis"],proforma:["الفاتورة الشكلية","document pro forma"]}[kind];
-      const msg=lang==="fr"?"Bonjour, voici votre "+fr:lang==="ar"?"السلام عليكم، إليكم "+ar:"السلام عليكم / Bonjour — "+ar+" / "+fr;
-      chat.hidden=!!profileDoc || !contact;
-      if(!chat.hidden)chat.href=contact+"?text="+encodeURIComponent(msg+" "+name);
-      el("small").textContent=profileDoc?"":contact?"حمّل الملف وأرفقه في محادثة واتساب.":"لا يوجد رقم صالح للواتساب.";
+      pdf=null;
+      share.hidden=!!profileDoc && state.boot.role!=="manager";
+      share.disabled=!navigator.share || !navigator.canShare;
+      note.textContent=share.hidden?"":share.disabled?"مشاركة الملفات غير متاحة هنا. استخدم تحميل PDF.":"اختر واتساب من نافذة المشاركة.";
+      if(!share.hidden && !share.disabled){
+        pdf=getFile(request);
+        pdf.catch(()=>{if(!request.signal.aborted)pdf=null;});
+      }
       status.hidden=true;
       frame.hidden=el("footer").hidden=false;
     }catch(e){
@@ -687,17 +743,16 @@ function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, p
     download.dataset.busy="1";
     download.textContent="جارٍ التحميل…";
     try{
-      const res=await fetch(download.href,{cache:"no-store",signal:request.signal});
-      const bytes=await res.arrayBuffer();
+      const file=await (pdf ||= getFile(request));
       if(request.signal.aborted)return;
-      if(!res.ok||new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw Error();
       const a=document.createElement("a");
-      a.href=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+      a.href=URL.createObjectURL(file);
       a.download=download.download;
       a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),60000);
     }catch{
       if(!request.signal.aborted){
+        pdf=null;
         toast("تعذّر تنزيل PDF. أعد المحاولة أو اختر طباعة.","error");
       }
     }finally{
@@ -808,6 +863,7 @@ const PaymentSheet = {
   props: ["opts"], components: { Icon, CustomerPicker, PaymentMethodStrip },
   setup(props) {
     const f = reactive({ customer: props.opts.customer || null, amount: "", mode: "", order: props.opts.order || "", ref: "", refDate: "" });
+    const waive=ref(false);
     const editing = !!props.opts.edit;
     const original = ref(null), loading = ref(editing), loadError = ref(null), amountInput = ref(null);
     const orders = ref([]), customerBalance = ref(null), saving = ref(false), error = ref(null), attempted = ref(false), receipt = ref(null);
@@ -821,6 +877,7 @@ const PaymentSheet = {
         original.value = data;
         Object.assign(f, { customer: data.customer, amount: String(data.amount), mode: data.mode || "", order: data.order || "",
           ref: data.reference_no || "", refDate: data.reference_date || "" });
+        waive.value=!!(props.opts.waive || data.waive_amount);
       } catch (e) { loadError.value = e.message; } finally { loading.value = false; }
     };
     const readingBalance = ref(false);
@@ -844,7 +901,8 @@ const PaymentSheet = {
         customerBalance.value = balance;
         const prior = details.orders.find(o=>o.name===original.value?.order && o.docstatus===1);
         if(prior) originalOrderLeft.value = cents(prior.grand_total - (prior.paid || 0));
-        orders.value = details.orders.filter((o) => o.docstatus === 1 && (o.per_billed < 100 || o.paid < o.grand_total - 0.005));
+        orders.value = details.orders.filter((o) => o.docstatus === 1 && (o.per_billed < 100 || o.paid < o.grand_total - 0.005 || o.name===original.value?.order));
+        if (!editing && !f.order && props.opts.customer?.name===name && orders.value.length===1 && orders.value[0].grand_total>orders.value[0].paid) f.order=orders.value[0].name;
       } catch {
         if (current && !editing) error.value = "تعذّرت قراءة الرصيد. أعد اختيار العميل.";
       } finally {
@@ -893,16 +951,21 @@ const PaymentSheet = {
     const paymentAttempt = receiptAttempt();
     async function save() {
       attempted.value = true; error.value = null;
-      if (saving.value || loading.value || receipt.value || (editing && !original.value) || Object.values(errs.value).some(Boolean)) return;
-      const args = { customer: f.customer.name, amount: cents(moneyValue(f.amount)), mode_of_payment: f.mode, sales_order: f.order || null,
+      if (readingBalance.value || (f.order && remaining.value<0) || saving.value || loading.value || receipt.value || (editing && !original.value) || Object.values(errs.value).some(Boolean)) return;
+      const args = { ...(canWaive.value && waive.value ? {waive_amount:concession.value} : editing && original.value?.waive_amount ? {waive_amount:0} : {}), customer: f.customer.name, amount: cents(moneyValue(f.amount)), mode_of_payment: f.mode, sales_order: f.order || null,
         ...(f.mode === "Cheque" ? { reference_no: f.ref.trim(), reference_date: f.refDate } : {}) };
-      const submitted = { customer: f.customer.customer_name, amount: args.amount, mode: modeLabel(args.mode_of_payment) };
+      const submitted = { waived:args.waive_amount, customer: f.customer.customer_name, amount: args.amount, mode: modeLabel(args.mode_of_payment) };
       saving.value = true;
       try {
         if (!editing && (args.sales_order ? orderBalance(args.sales_order) == null : !receiptRevision)) {
           error.value = "لم تكتمل قراءة الرصيد. راجع العميل والطلب قبل التحصيل."; return;
         }
-        if (editing && !(await confirmCorrection(args))) return;
+        if (editing) {
+          const unchanged = sameCustomer.value && original.value.order===args.sales_order && cents(original.value.amount)===args.amount && original.value.mode===args.mode_of_payment && args.mode_of_payment!=="Cheque";
+          if (unchanged && (args.waive_amount || original.value.waive_amount)) {
+            if (!(await ask(args.waive_amount ? "تأكيد التنازل عن "+money(args.waive_amount)+" من نفس الطلب؟" : "عكس التنازل السابق؟"))) return;
+          } else if (!(await confirmCorrection(args))) return;
+        }
         const name = await call(editing ? "correct_customer_payment" : "record_payment", editing ? { ...args, name: original.value.name } : paymentAttempt({ ...args, receipt_revision: receiptRevision, expected_balance: orderBalance(args.sales_order) }), true);
         if (name) receipt.value = { name, ...submitted };
         state.rev++;
@@ -918,11 +981,24 @@ const PaymentSheet = {
       const sameOrder = sameCustomer.value && f.order && f.order === original.value.order;
       const left = f.order ? orderBalance(f.order) ?? (sameOrder ? originalOrderLeft.value : null) : owesNow.value;
       if (left == null) return 0;
-      return cents(+left + (sameOrder || (!f.order && sameCustomer.value) ? +original.value.amount : 0));
+      return cents(+left + (sameOrder || (!f.order && sameCustomer.value) ? +original.value.amount + (sameOrder ? +(original.value.waive_amount||0) : 0) : 0));
     });
     const showOriginalOrder = computed(() => sameCustomer.value && original.value.order && !orders.value.some((order) => order.name === original.value.order));
-    const balanceLabel = (value) => value < -0.005 ? `${money(-value)} رصيد دائن` : money(value);
-    return { editing, original, loading, loadError, loadOriginal, amountInput, paymentMax, owesNow, after, sameCustomer, showOriginalOrder, balanceLabel,
+    const balanceLabel = (value) => value < -0.005 ? `${money(-value)} لصالح العميل` : money(value);
+    const selected=computed(()=>orders.value.find(o=>o.name===f.order));
+    const received=computed(()=>cents(moneyValue(f.amount)||0));
+    const remaining=computed(()=>cents(paymentMax.value-received.value));
+    const canWaive=computed(()=>!!state.boot.can_settle_receipt && !readingBalance.value && selected.value && !selected.value.price_pending &&
+      !["Closed","On Hold"].includes(selected.value.status) && received.value>0 && remaining.value>0);
+    const partial=computed(()=>selected.value && selected.value.per_billed<99.999 && !!(+selected.value.per_delivered || +selected.value.per_billed));
+    const invoiceDue=computed(()=>Math.max(0,cents((+selected.value?.invoice_due||0)+(editing && original.value?.order===f.order ? +original.value.amount : 0)-received.value)));
+    const concession=computed(()=>{
+      if(!partial.value) return remaining.value;
+      if(original.value?.waive_amount && +original.value.amount===received.value) return +original.value.waive_amount;
+      return invoiceDue.value>0 ? Math.min(invoiceDue.value,remaining.value) : remaining.value;
+    });
+    watch(()=>[f.customer?.name,f.order,f.amount],()=>{waive.value=false},{flush:"sync"});
+    return { cents,partial,invoiceDue,concession,waive,canWaive,remaining,received,selected, editing, original, loading, loadError, loadOriginal, amountInput, paymentMax, owesNow, after, sameCustomer, showOriginalOrder, balanceLabel,
       f, orders, readingBalance, saving, error, attempted, errs, save, close, receipt, t, money, state };
   },
   template: `
@@ -944,6 +1020,7 @@ const PaymentSheet = {
             <div class="pay-receipt-summary">
               <span id="pay-receipt-summary-label">ملخّص الدفعة</span>
               <dl class="pay-summary" aria-labelledby="pay-receipt-summary-label">
+                <div v-if="receipt.waived"><dt>التنازل</dt><dd>{{money(receipt.waived)}}</dd></div>
                 <div class="pay-receipt-reference"><dt>مرجع الدفعة</dt><dd><bdi>{{ receipt.name }}</bdi></dd></div>
                 <div class="pay-result"><dt>المبلغ</dt><dd>{{ money(receipt.amount) }}</dd></div>
                 <div><dt>طريقة الدفع</dt><dd><bdi>{{ receipt.mode }}</bdi></dd></div>
@@ -964,13 +1041,16 @@ const PaymentSheet = {
           <CustomerPicker v-model="f.customer" input-id="p-c" :invalid="attempted && !!errs.customer"/>
           <span v-if="attempted && errs.customer" class="error-text">{{ errs.customer }}</span>
         </div>
-        <div class="field f2-amt"><label for="p-a" class="req">المبلغ</label>
+        <div class="field"><label for="p-o">طلب مرتبط</label>
+          <select id="p-o" class="input" v-model="f.order"><option value="">بدون طلب محدد</option><option v-if="showOriginalOrder" :value="original.order">{{ original.order_title || original.order }}</option>
+            <option v-for="o in orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + money(o.grand_total - o.paid) }}</option></select></div>
+        <div class="receipt-pair">        <div class="field f2-amt"><label for="p-a" class="req">المبلغ المقبوض</label>
           <div class="pay-amount" :class="{'pay-amount-new': !editing}"><input data-amount inputmode="text" id="p-a" ref="amountInput" class="input num" :class="{invalid: attempted && errs.amount}" type="text" autocomplete="off" v-model="f.amount" :placeholder="editing ? '0' : 'مثلاً 5000 أو 2000+3000'"><AmountMax :limit="paymentMax" @fill="f.amount=$event" />
             <span class="pay-currency" aria-hidden="true">{{ t('currency') }}</span></div>
           <span v-if="attempted && errs.amount" class="error-text">{{ errs.amount }}</span></div>
-        <div class="field"><span class="label req">طريقة الدفع</span>
-          <PaymentMethodStrip v-model="f.mode" :modes="state.boot.modes" :aria-invalid="attempted && !!errs.mode"/>
-          <span v-if="attempted && errs.mode" class="error-text">{{ errs.mode }}</span></div>
+        <label class="field"><span class="label req">طريقة الدفع</span>
+          <select class="input" v-model="f.mode" :aria-invalid="attempted && !!errs.mode"><option disabled value="">اختر الطريقة</option><option v-for="m in state.boot.modes" :key="m.value" :value="m.value">{{m.label}}</option></select>
+          <span v-if="attempted && errs.mode" class="error-text">{{ errs.mode }}</span></label></div>
         <template v-if="f.mode === 'Cheque'">
           <div class="field">
             <label for="p-ref" class="req">رقم الصك</label>
@@ -983,10 +1063,22 @@ const PaymentSheet = {
             <span v-if="attempted && errs.refDate" class="error-text">{{ errs.refDate }}</span>
           </div>
         </template>
-        <div class="field"><label for="p-o">طلب مرتبط</label>
-          <select id="p-o" class="input" v-model="f.order"><option value="">بدون طلب محدد</option><option v-if="showOriginalOrder" :value="original.order">{{ original.order_title || original.order }}</option>
-            <option v-for="o in orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + money(o.grand_total - o.paid) }}</option></select></div>
-        <div class="field pay-account">
+        <div v-if="readingBalance" role="status">جارٍ قراءة رصيد العميل…</div><div v-else-if="f.order" class="receipt-order">
+          <div class="receipt-figures">
+            <div>المستحق على الطلب<b>{{money(paymentMax)}}</b></div>
+            <div>المقبوض<b>{{money(received)}}</b></div>
+            <div>{{remaining<0?'يتجاوز المستحق':'الباقي على الطلب'}}<b :class="{ok:remaining===0 || canWaive && waive && remaining===concession,bad:remaining<0}">{{money(canWaive && waive?cents(remaining-concession):Math.abs(remaining))}}</b></div>
+          </div>
+          <label v-if="canWaive" class="receipt-waiver"><input type="checkbox" v-model="waive">{{partial && invoiceDue>0 ? "التنازل عن باقي الفاتورة" : "التنازل عن الباقي"}} <b>{{money(concession)}}</b></label>
+          <div class="receipt-figures" v-if="partial && canWaive && waive">
+            <div>المقبوض فعليًا<b>{{money(received)}}</b></div>
+            <div>تسوية الفاتورة الحالية<b>{{money(Math.min(invoiceDue,concession))}}</b></div>
+            <div>خصم عند الفوترة القادمة<b>{{money(Math.max(0,cents(concession-invoiceDue)))}}</b></div>
+          </div>
+          <small v-else-if="canWaive && waive">{{ editing ? "المبلغ المقبوض " : "يدخل الصندوق " }}{{money(received)}}. {{selected?.per_billed>=99.999 ? "إشعار دائن مرتبط بالفاتورة " : "تخفيض الطلب قبل الفوترة "}}{{money(remaining)}}.</small>
+          <small v-else-if="selected && !selected.per_billed">دفعة مقدّمة مرتبطة بالطلب غير المفوتر.</small>
+        </div>
+        <div v-else class="field pay-account">
           <span class="label" id="pay-summary-label">ملخّص الحساب</span>
           <dl class="pay-summary" aria-labelledby="pay-summary-label">
             <div><dt>{{ owesNow < -0.005 ? 'الرصيد الحالي' : 'عليه الآن' }}</dt><dd>{{ f.customer ? balanceLabel(owesNow) : '—' }}</dd></div>
@@ -996,7 +1088,7 @@ const PaymentSheet = {
           </dl>
         </div>
         </div></div>
-        <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="saving || readingBalance">{{ readingBalance ? 'قراءة الرصيد…' : saving ? t('of_saving') : editing ? 'حفظ التعديل' : t('p_save') }}</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+        <div class="sh-foot"><strong v-if="f.order && received>0 && remaining>=0">{{canWaive && waive ? (remaining>concession ? "تسوية الفاتورة فقط" : "مسدّد مع تنازل") : remaining ? "دفع جزئي" : "دفع كامل"}}</strong><button type="submit" class="cl-btn primary" :disabled="saving || readingBalance || (!!f.order && remaining<0)">{{ readingBalance ? 'قراءة الرصيد…' : saving ? t('of_saving') : editing ? 'حفظ التعديل' : t('p_save') }}</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
       </template>
     </form>
   </div>`,
@@ -1124,7 +1216,7 @@ const SheetPricing = {
           <label v-if="draft.plates">مصدر سعر اللوح<select class="input" v-model="draft.item" @change="draft.rate=''">
             <option value="">سعر ثابت</option>
             <option v-if="draft.item && !plateItems.some(x=>x.item_code===draft.item)" :value="draft.item">{{ draft.item }}</option>
-            <option v-for="i in plateItems" :key="i.item_code" :value="i.item_code">{{ i.item_name }}</option>
+            <option v-for="i in plateItems" :key="i.item_code" :value="i.item_code">{{ $materialLabel(i) }}</option>
           </select></label>
           <label v-if="draft.plates && !draft.item">سعر اللوح (دج)<input class="input" type="number" min="0" step="0.01" v-model.number="draft.rate"></label>
           <button type="button" :disabled="saving" class="cl-btn sm primary" @click="saveProfile">حفظ الإعداد</button>
@@ -1232,7 +1324,7 @@ const ServicesPage = {
         <p v-if="printing" class="muted">يُستخدم فرق الجرد التاريخي عند توفر ثلاث دورات موثوقة، وإلا تُستخدم نسبة المخزون. يحلّ استهلاك المونتاج محلّ هذا التقدير عند اعتماده. التشطيب يُضاف كبند مستقل.</p>
         <table class="issue-items"><thead><tr><th>الخامة</th><th>المتاح</th><th v-if="printing">هدر إضافي</th><th>الخامة للوحدة</th><th v-if="printing">الحبر</th><th>مع التشغيل</th><th>البيع المقترح</th><th></th></tr></thead>
           <tbody><tr v-for="r in benchmarks" :key="r.item_code">
-            <td><bdi>{{ r.item_name }}</bdi><small>{{ r.grade }} · {{ uom(r.uom) }}</small></td><td>{{ num(r.available) }}</td>
+            <td><MaterialMark :item="r"/><bdi>{{ r.item_name }}</bdi><small>{{ r.grade }} · {{ uom(r.uom) }}</small></td><td>{{ num(r.available) }}</td>
             <td v-if="printing">{{ num(r.waste) }}%<small>{{ r.history ? num(r.history.cycles)+" دورات" : "إعداد المخزون" }}</small></td><td>{{ money(r.stock) }}</td><td v-if="printing">{{ money(r.ink || null) }}</td><td>{{ money(r.cost) }}</td>
             <td><small v-if="r.missing.length">ينقص {{ r.missing.join(' و') }}</small><strong v-else>{{ money(r.suggested) }}</strong></td>
             <td><button v-if="state.boot.can.order" class="cl-btn sm" @click="draftPrice(r)">عرض سعر</button></td>
@@ -1320,10 +1412,10 @@ const MarketPanel={
     }
   },
   template:`<details class="ns-market" name="price-tools"><summary>مقارنة أسعار السوق</summary>
-    <p>اكتب المنتج والكمية والمقاس والمدينة فقط. يُرسل نص البحث عند طلبك وقد يستهلك البحث آلاف التوكنز. الرابط المباشر لا يستهلك توكنز نسق.</p>
+    <p>اكتب المنتج والكمية والمقاس والمدينة فقط. يُرسل نص البحث عند طلبك وقد يستهلك البحث آلاف التوكنز. الرابط المباشر لا يستهلك توكنز توش برينت.</p>
     <div class="ns-fields">
       <label>مواصفات البحث<input class="input" :disabled="loading" v-model="query" maxlength="180" placeholder="1000 ملصق 4×5 سم مع القص، الجزائر"></label>
-      <label>أين نبحث؟<select class="input" v-model="channel" :disabled="loading"><option value="direct">Google مباشر · دون توكنز</option><option value="web">الويب · OpenAI</option><option value="social">منشورات عامة · Facebook وInstagram وTikTok</option><option value="google">Google داخل نسق</option></select></label>
+      <label>أين نبحث؟<select class="input" v-model="channel" :disabled="loading"><option value="direct">Google مباشر · دون توكنز</option><option value="web">الويب · OpenAI</option><option value="social">منشورات عامة · Facebook وInstagram وTikTok</option><option value="google">Google داخل توش برينت</option></select></label>
     </div>
     <div class="btn-row"><button type="button" class="cl-btn primary" :disabled="!valid||loading" v-if="channel!=='direct'&&(channel!=='google'||google)" @click="search">{{loading?'جارٍ البحث…':'ابحث في السوق'}}</button>
       <small v-else-if="channel==='direct'">اكتب المواصفات ثم افتح الرابط دون استدعاء الذكاء الاصطناعي.</small>
@@ -1446,11 +1538,11 @@ const PricingCoach={
   },
   template:`<section class="ns-coach">
     <div class="ns-coach-top"><div><b>{{items?'مساعد التسعير':'مساعد التكلفة'}}</b><small>{{items?'اكتب مواصفات المنتج أو اختر حسابًا محفوظًا.':'ابدأ بوصف الطلب في الدردشة أو أدخل البنود أدناه.'}}</small></div>
-      <button class="cl-btn primary" type="button" @click="toggle" :aria-expanded="chatOpen">{{chatOpen?'إخفاء المحادثة':'اسأل نسق'}}</button></div>
+      <button class="cl-btn primary" type="button" @click="toggle" :aria-expanded="chatOpen">{{chatOpen?'إخفاء المحادثة':'اسأل توش برينت'}}</button></div>
     <QuoteChat v-if="started" v-show="chatOpen" :pricing="preview" :desk="items?'prices':'calc'" @open="go" @use-calc="$emit('use-calc',$event)"/>
     <details :name="items?'price-tools':undefined" v-show="items||cost>0" ref="panel" @toggle.self="($event.target.open&&!preview)&&load()"><summary>{{items?'التسعير من حساب محفوظ':'قارن بعرض الزبون'}}</summary>
       <template v-if="items&&data"><div class="ns-fields">
-        <label>الخدمة<select class="input" v-model="selection" @change="choose"><option value="">كل الحسابات</option><option v-for="v in items" :value="v.item_code">{{v.item_name}}</option></select></label>
+        <label>الخدمة<select class="input" v-model="selection" @change="choose"><option value="">كل الحسابات</option><option v-for="v in items" :value="v.item_code">{{ $materialLabel(v) }}</option></select></label>
         <label>مصدر التكلفة<select class="input" v-model="source" @change="bid='';manual='';load()"><option value="">اختر حسابًا</option><option v-for="v in options" :value="v.id">{{v.title}} · {{v.qty}} قطعة · {{v.at}}</option><option value="manual">أدخل تكلفة وحدة يدويًا</option></select></label>
         <label v-if="source==='manual'">تكلفة الوحدة الكاملة<input class="input" inputmode="decimal" v-model="manual"></label>
       </div><small v-if="price?.cost>0">تكلفة الوصفة المتاحة {{money(price.cost)}} للوحدة. راجع التشغيل قبل اعتماد سعر نهائي.</small><small v-if="!options.length">احفظ التكلفة من الحاسبة واختر نفس الخدمة لتظهر هنا.</small></template>
@@ -1644,14 +1736,14 @@ const CustomerField = {
       timer = setTimeout(async () => { try { list.value = await call("customers", { q: v.trim() }); searched.value = true; open.value = true; } catch { list.value = []; } }, 200);
     });
     const pick = (c) => { emit("update:modelValue", { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type }); q.value = c.customer_name; open.value = false; };
-    const blur = () => setTimeout(() => (open.value = false), 150);
+    const blur = () => setTimeout(() => { if(!document.activeElement?.closest(".cf")) open.value=false; },150);
     return { q, list, open, searched, pick, blur };
   },
   template: `
   <div class="cf">
-    <input id="qo-customer" aria-required="true" class="input" v-model="q" autocomplete="off" placeholder="اكتب اسم العميل أو هاتفه…" @focus="open = true" @blur="blur" role="combobox" :aria-expanded="open && list.length > 0">
-    <div v-if="open && list.length && !modelValue" class="cf-list" role="listbox">
-      <button v-for="c in list" :key="c.name" type="button" role="option" @mousedown.prevent="pick(c)">{{ c.customer_name }} <span class="m" dir="ltr">{{ c.mobile_no || '' }}</span></button>
+    <input id="qo-customer" aria-required="true" class="input" v-model="q" autocomplete="off" placeholder="اكتب اسم العميل أو هاتفه…" @focus="open = true" @blur="blur" role="combobox" :aria-expanded="open && list.length > 0" @keydown.down.prevent="$event.target.nextElementSibling?.querySelector('button')?.focus()">
+    <div v-if="open && list.length && !modelValue" class="cf-list" role="listbox" @focusout="blur">
+      <button v-for="c in list" :key="c.name" type="button" role="option" @mousedown.prevent @click.prevent="pick(c)">{{ c.customer_name }} <span class="m" dir="ltr">{{ c.mobile_no || '' }}</span></button>
     </div>
     <div v-else-if="open && searched && !list.length && !modelValue && q.trim()" class="cf-list cf-none">لا يوجد عميل بهذا الاسم.</div>
   </div>`,
@@ -1683,7 +1775,7 @@ const BuyField = {
       else if (e.key === "Enter" && hi.value >= 0) { e.preventDefault(); pick(list.value[hi.value]); }
       else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); open.value = false; }
     };
-    const blur = () => setTimeout(() => (open.value = false), 150);
+    const blur = () => setTimeout(() => { if(!document.activeElement?.closest(".cf")) open.value=false; },150);
     return { list, open, hi, pick, forget, key, blur, emit, money, date };
   },
   template: `
@@ -1726,7 +1818,7 @@ const MatPick = {
       else if (e.key === "Escape" && open.value) { e.preventDefault(); e.stopPropagation(); open.value = false; }
     };
     const unit = (m) => stockUnitLabel(m.pack?.name || m.uom);
-    const blur = () => setTimeout(() => (open.value = false), 150);
+    const blur = () => setTimeout(() => { if(!document.activeElement?.closest(".cf")) open.value=false; },150);
     return { open, hi, groups, flat, canNew, typed, pick, key, unit, blur, emit, money, date };
   },
   template: `
@@ -1736,10 +1828,10 @@ const MatPick = {
     <div v-if="open && (flat.length || canNew) && !line.item_code" class="cf-list buy-list" role="listbox" aria-label="المواد">
       <template v-if="groups.mine.length"><div class="buy-head">اشتريتها من هذا المورد</div>
         <div v-for="m in groups.mine" :key="m.item_code" class="buy-row" :class="{hi: flat.indexOf(m) === hi}" role="option" @mousedown.prevent="pick(m)">
-          <span class="buy-main"><span class="buy-text" dir="auto">{{ m.item_name }}</span><span class="buy-meta">{{ money(m.last.rate) }} / {{ unit({uom: m.last.uom}) }} · {{ date(m.last.date) }}</span></span></div></template>
+          <MaterialMark :item="m"/><span class="buy-main"><span class="buy-text" dir="auto">{{ m.item_name }}</span><span class="buy-meta">{{ money(m.last.rate) }} / {{ unit({uom: m.last.uom}) }} · {{ date(m.last.date) }}</span></span></div></template>
       <template v-if="groups.rest.length"><div class="buy-head">{{ groups.mine.length ? 'كل المواد' : 'المواد' }}</div>
         <div v-for="m in groups.rest" :key="m.item_code" class="buy-row" :class="{hi: flat.indexOf(m) === hi}" role="option" @mousedown.prevent="pick(m)">
-          <span class="buy-main"><span class="buy-text" dir="auto">{{ m.item_name }}</span><span class="buy-meta">{{ supplier ? 'لم تُشترَ منه بعد · ' : '' }}وحدتها {{ unit(m) }}</span></span></div></template>
+          <MaterialMark :item="m"/><span class="buy-main"><span class="buy-text" dir="auto">{{ m.item_name }}</span><span class="buy-meta">{{ supplier ? 'لم تُشترَ منه بعد · ' : '' }}وحدتها {{ unit(m) }}</span></span></div></template>
       <button v-if="canNew" type="button" class="buy-new" @mousedown.prevent="open = false; emit('create', line.q.trim())">+ مادة جديدة باسم «{{ line.q.trim() }}»</button>
     </div>
   </div>`,
@@ -1755,7 +1847,14 @@ const matLastRate = (m) => { if (!m?.last) return null; const r = m.last.rate;
   return m.last.uom === m.uom ? r : null; };
 const matLineTotal = (l) => qnum(l.n) * (moneyValue(l.price) || 0);
 const matNewLine = (o = {}) => ({ item_code: "", q: "", n: "", price: "", create: null, ...o });
-const matNewCreate = (name) => ({ name: name || "", way: "count", unit: "قطعة", width: "", length: "", busy: false });
+const widthMeters = f => +(Number(latinDigits(String(f.width)).replace(/[,٫]/,"."))/(f.widthUnit==="cm"?100:1)).toFixed(9);
+function switchWidth(f, target) {
+  const meters=widthMeters(f);
+  if (f.width!=="" && !Number.isFinite(meters)) { target.value=f.widthUnit; return; }
+  f.widthUnit=target.value;
+  if (f.width!=="") f.width=+(meters*(f.widthUnit==="cm"?100:1)).toFixed(9);
+}
+const matNewCreate = (name) => ({ name: name || "", way: "count", unit: "قطعة", widthUnit:"m", width: "", length: "", busy: false });
 const matCanRemove = (lines, l) => lines.length > 1 || !!(l.item_code || l.q || l.n || l.price || l.create);
 const matRemoveLine = (lines, index) => lines.length > 1 ? lines.splice(index, 1) : lines.splice(index, 1, matNewLine());
 // what the purchase adds to the stock, one row per material
@@ -1764,13 +1863,65 @@ const matStockIn = (mats, lines) => lines.filter((l) => l.item_code && qnum(l.n)
     equivalent: p ? `${num(+(n * p.qty).toFixed(2))} ${stockUnitLabel(m.uom)}` : "",
     left: l.left && n < l.left ? ` · ${+(l.left - n).toFixed(2)} تبقى منتظرة في الأمر` : "" }; });
 const matPayload = (mats, lines) => JSON.stringify(lines.filter((l) => l.item_code && qnum(l.n) > 0).map((l) => ({ item_code: l.item_code, qty: qnum(l.n), rate: moneyValue(l.price),
-  uom: l.uom_fixed || matLinePack(mats, l)?.name || null, po_detail: l.po_detail || null })));
+  ml:l.ml??1000, uom: l.uom_fixed || matLinePack(mats, l)?.name || null, po_detail: l.po_detail || null })));
 const matCheck = (lines) => { const ok = lines.filter((l) => l.item_code && qnum(l.n) > 0);
   if (lines.some((l) => !l.item_code && l.q.trim())) throw new Error("اختر المادة من القائمة، أو أضفها كمادة جديدة");
   if (!ok.length) throw new Error("أضف مادة واحدة على الأقل بعددها");
   if (ok.some((l) => !(moneyValue(l.price) > 0))) throw new Error("اكتب سعر كل مادة"); };
+function purchaseCosts(form,mats){
+  const charges=form?.expenses||[], rows=(form?.lines||[]).map(l=>{
+    const m=matFind(mats,l), family=m?.family, stock=qnum(l.n)*(matLinePack(mats,l)?.qty||1);
+    const ml=family==="bottle"?+(l.ml??1000):1;
+    return {l,m,family,stock,ml,amount:cents(matLineTotal(l)),weight:stock*ml};
+  });
+  const fee=cents(charges.reduce((s,x)=>s+(readAmount(x.amount)||0),0));
+  const mixed=new Set(rows.map(r=>r.family+"|"+r.m?.uom)).size>1;
+  const basis=mixed?"قيمة الشراء":({roll:"المساحة",bottle:"حجم الحبر",weight:"الوزن",length:"الطول"}[rows[0]?.family]||"الكمية");
+  const weight=r=>mixed?r.amount:r.weight, total=rows.reduce((s,r)=>s+weight(r),0);
+  let acc=0,prev=0;
+  rows.forEach(r=>{
+    acc+=weight(r); const next=total?cents(fee*acc/total):0;
+    r.share=cents(next-prev);prev=next;
+    const unit=(r.amount+r.share)/r.weight, rate=n=>num(+n.toFixed(4))+" دج";
+    r.qty=r.stock; r.cost=r.weight>0 && r.amount>0?money(r.family==="bottle"?unit*1000:unit)+" / "+(r.family==="bottle"?"لتر":r.m?.uom||"وحدة"):"—";
+    r.sub=r.weight>0 && r.amount>0?(r.family==="bottle"?rate(unit)+" / مل":r.family==="roll"&&r.m?.width?money(unit*r.m.width)+" / م طولي":money(r.amount+r.share)+" إجمالي"):"";
+  });
+  const invalid=charges.some(x=>!x.name.trim()||!(readAmount(x.amount)>0)||cents(readAmount(x.amount))!==readAmount(x.amount))||rows.some(r=>!(r.ml>0&&r.ml<=1e6));
+  return {rows,basis,fee,invalid,net:cents(rows.reduce((s,r)=>s+r.amount,0)+fee),external:cents(charges.reduce((sum,x)=>sum+((x.included??form.included)?0:(readAmount(x.amount)||0)),0))};
+}
+function expenseArgs(f){
+  return {expenses:JSON.stringify((f.expenses||[]).map(x=>({name:x.name,amount:readAmount(x.amount),included:(x.included??f.included)?1:0}))),included:f.included?1:0};
+}
+const PurchaseExpenses={
+  props:["form","cost","total","tax"],setup(){return {money,state,moneyValue}},
+  template:`<div class="purchase-fees"><div class="purchase-add"><slot/><button type="button" class="cl-link" @click="if (!form.expenses?.length) form.included=true; (form.expenses ||= []).push({name:'',amount:'',included:true})">＋ إضافة مصروف</button></div>
+    <div v-for="(x,i) in form.expenses" class="fee-line">
+      <b>مصروف</b><input class="input" v-model="x.name" required maxlength="80" aria-label="اسم المصروف" placeholder="نقل، تحميل…">
+      <input class="input" data-amount inputmode="decimal" v-model="x.amount" aria-label="مبلغ المصروف" required placeholder="المبلغ (دج)">
+      <button type="button" class="cl-btn ghost" aria-label="إزالة المصروف" @click="form.expenses.splice(i,1); if(!form.expenses.length) form.included=true">×</button>
+      <small>{{(x.included??form.included)?"للمورد":"لجهة أخرى"}}</small>
+      <details class="fee-options" @keydown.esc.stop="$event.currentTarget.open=false">
+        <summary :aria-label="'خيارات المصروف '+(i+1)"  title="خيارات المصاريف">•••</summary>
+        <label><input type="checkbox" :checked="!(x.included??form.included)" @change="x.included=!$event.target.checked; $event.target.closest('details').open=false"> دفع هذا المصروف لجهة أخرى الآن</label>
+      </details>
+    </div>
+    <small v-if="cost.invalid" role="alert">راجع المصاريف وسعة القارورة.</small>
+
+    <div class="fee-recap">
+      <label class="buy-tax">الضريبة<select class="input" v-model="form.tva"><option :value="0">بلا</option><option :value="9">9%</option><option :value="19">19%</option></select></label>
+      <span>المواد {{money(cost.net-cost.fee)}}</span>
+      <span v-if="cost.fee">المصاريف {{money(cost.fee)}} · توزيع حسب {{cost.basis}}</span>
+      <span v-if="tax">الضريبة {{money(tax)}}</span>
+      <strong>إجمالي الشراء <small v-if="cost.fee">شامل المصاريف</small>　{{money(total+cost.external)}}</strong>
+    </div>
+    <div v-if="cost.external" class="fee-split">للمورد {{money(total)}}　·　لجهة أخرى {{money(cost.external)}} {{moneyValue(form.paid)>0?'بنفس طريقة الدفع':''}}</div>
+    <label v-if="cost.external && !(moneyValue(form.paid)>0)" class="fee-tools">دفع المصاريف الآن
+      <select class="input" v-model="form.feeMode" required aria-label="دفع المصاريف"><option disabled value="">اختر الطريقة</option><option v-for="m in state.boot.modes.filter(m=>m.value!=='Cheque')" :value="m.value">{{m.label}}</option></select>
+    </label>
+  </div>`
+};
 const MatLine = {
-  props: ["line", "mats", "removable", "reload", "supplier", "priceLocked", "requirePriceEntry"], emits: ["remove"], components: { MatPick },
+  props: ["cost", "line", "mats", "removable", "reload", "supplier", "priceLocked", "requirePriceEntry"], emits: ["remove"], components: { MatPick },
   setup(props) {
     const m = computed(() => matFind(props.mats, props.line));
     const sourceUnit = computed(() => matLineUnit(props.mats, props.line));
@@ -1786,25 +1937,25 @@ const MatLine = {
       if (!props.requirePriceEntry && !l.price) { const rate = matLastRate(x); if (rate !== null) l.price = rate; }
     };
     const create = async () => { const l = props.line, c = l.create; if (!c.name.trim() || invalidUnit.value) return;
-      if (c.way === "roll" && !(qnum(c.width) > 0 && qnum(c.length) > 0)) { toast("اكتب عرض اللفّة وطولها", "error"); return; }
+      if (c.way === "roll" && !(widthMeters(c) > 0 && qnum(c.length) > 0)) { toast("اكتب عرض اللفّة وطولها", "error"); return; }
       c.busy = true;
       try {
-        const packs = c.way === "roll" ? { width: qnum(c.width), length: qnum(c.length), pack: "لفّة", pack_qty: +(qnum(c.width) * qnum(c.length)).toFixed(3) } : {};
+        const packs = c.way === "roll" ? { width: widthMeters(c), length: qnum(c.length), pack: "لفّة", pack_qty: +(widthMeters(c) * qnum(c.length)).toFixed(3) } : {};
         const code = await call("add_material", { name: c.name.trim(), uom: c.way === "count" ? (c.unit.trim() || "قطعة") : "", min_qty: 0, family: c.way, packs: JSON.stringify(packs) }, true);
         const list = await props.reload(); const x = (list || props.mats || []).find((y) => y.item_code === code);
         if (x) pick(x); toast("أُضيفت المادة إلى المخزون");
       } catch (e) { toast(e.message, "error"); } finally { if (l.create) l.create.busy = false; } };
-    return { sourceUnit, unit, invalidUnit, isNumericStockUnit, hint, pick, create, money, matLineTotal, matNewCreate };
+    return { switchWidth, num, sourceUnit, unit, invalidUnit, isNumericStockUnit, hint, pick, create, money, matLineTotal, matNewCreate };
   },
   template: `
-  <div class="sp-mat-body">
+  <div class="sp-mat-body" :class="{'fee-material':cost}">
     <MatPick v-if="!line.uom_fixed" :line="line" :mats="mats" :supplier="supplier" @pick="pick" @create="line.create = matNewCreate($event)" />
     <div v-else class="input stk-ro sp-mat-name" dir="auto">{{ line.q }}</div>
     <div v-if="line.create" class="sp-mat-new">
       <b>مادة جديدة في المخزون</b>
       <input class="input" v-model="line.create.name" dir="auto" aria-label="اسم المادة" placeholder="اسم المادة">
       <div class="pay-methods three-options" role="group" aria-label="كيف تُحسب"><button type="button" :aria-pressed="line.create.way === 'roll'" @click="line.create.way = 'roll'">لفّة (م²)</button><button type="button" :aria-pressed="line.create.way === 'bottle'" @click="line.create.way = 'bottle'">قارورة / علبة</button><button type="button" :aria-pressed="line.create.way === 'count'" @click="line.create.way = 'count'">بالعدد</button></div>
-      <div v-if="line.create.way === 'roll'" class="sp-mat-pair"><div class="stk-suf"><input class="input" inputmode="decimal" v-model="line.create.width" aria-label="عرض اللفّة"><em>العرض م</em></div><div class="stk-suf"><input class="input" inputmode="decimal" v-model="line.create.length" aria-label="طول اللفّة"><em>الطول م</em></div></div>
+      <div v-if="line.create.way === 'roll'" class="sp-mat-pair"><div class="roll-width"><input class="input" dir="ltr" inputmode="decimal" v-model="line.create.width" placeholder="العرض" aria-label="عرض اللفّة"><select class="input" aria-label="وحدة عرض اللفّة" :value="line.create.widthUnit" @change="switchWidth(line.create,$event.target)"><option value="m">م</option><option value="cm">سم</option></select></div><div class="stk-suf"><input class="input" inputmode="decimal" v-model="line.create.length" aria-label="طول اللفّة"><em>الطول م</em></div></div>
       <label v-else-if="line.create.way === 'count'" class="sp-mat-measure"><span>وحدة العدّ</span><input class="input" v-model="line.create.unit" placeholder="مثل قطعة أو ورقة" :aria-invalid="invalidUnit || null"></label>
       <p v-if="invalidUnit" class="bad sp-mat-notice" role="alert">اكتب اسم وحدة مثل «قطعة». تُكتب الكمية في حقلها.</p>
       <div class="btn-row"><button type="button" class="cl-btn sm primary" :disabled="line.create.busy || !line.create.name.trim() || invalidUnit" @click="create">إضافة المادة</button><button type="button" class="cl-btn sm" @click="line.create = null">إلغاء</button></div>
@@ -1813,9 +1964,14 @@ const MatLine = {
       <label class="sp-mat-measure"><span>الكمية{{ requirePriceEntry ? ' *' : '' }}</span><span class="sp-mat-control"><input class="input" inputmode="decimal" v-model="line.n" :aria-required="requirePriceEntry || null"><small v-if="unit" aria-hidden="true">{{ unit }}</small></span></label>
       <label class="sp-mat-measure"><span>سعر الوحدة{{ requirePriceEntry ? ' *' : '' }}</span><span class="sp-mat-control"><input data-amount inputmode="text" class="input" v-model="line.price" :readonly="priceLocked" :aria-required="requirePriceEntry || null"><small aria-hidden="true">دج</small></span></label>
     </div>
+    <div v-if="cost" class="fee-cost">
+      <span><em>حصة المصاريف</em><b>{{money(cost.share)}}</b></span>
+      <span><em>التكلفة النهائية</em><b>{{cost.cost}}</b><small>{{cost.sub}}</small></span>
+    </div>
+    <label v-if="cost?.family==='bottle'" class="fee-volume">سعة القارورة (مل) <input class="input" type="number" min="1" :value="line.ml??1000" @input="line.ml=$event.target.value"></label>
     <p v-if="isNumericStockUnit(sourceUnit)" class="warn sp-mat-notice">وحدة المادة مسجّلة بالرقم «<bdi>{{ sourceUnit }}</bdi>». راجعها من المخزون ← تعديل المادة.</p>
-    <span class="sp-mat-hint"><span>المجموع <b>{{ money(matLineTotal(line)) }}</b><template v-if="line.ordered"> · طُلب {{ line.ordered }} {{ unit }}</template><template v-if="hint"> · {{ hint }}</template></span>
-      <button v-if="removable" type="button" class="cl-link" @click="$emit('remove')">إزالة البند</button></span>
+    <span class="sp-mat-hint"><span><template v-if="cost && cost.m?.pack">{{num(cost.qty)}} {{cost.m.uom}} · </template>المجموع <b>{{ money(matLineTotal(line)) }}</b><template v-if="line.ordered"> · طُلب {{ line.ordered }} {{ unit }}</template><template v-if="hint && !cost"> · {{ hint }}</template></span>
+      <button v-if="removable" type="button" class="cl-link" @click="$emit('remove')" aria-label="إزالة البند" title="إزالة البند">×</button></span>
   </div>`,
 };
 
@@ -1902,7 +2058,7 @@ const stockFilter = query => {
 };
 const matState = reactive({ list: null, loading: false, error: "" });
 const loadMats = async () => {
-  if (matState.list || matState.loading) return;
+  if (state.boot?.can?.stock === false || matState.list || matState.loading) return;
   matState.loading = true; matState.error = "";
   try { matState.list = (await call("stock")).items || []; }
   catch (e) { matState.error = e.message || "تعذّر تحميل المخزون."; }
@@ -1992,7 +2148,7 @@ const RollMontage = {
       </div></details>
       <p v-if="error" class="alert error" role="alert">{{ error }}</p>
       <template v-if="result">
-        <p v-if="!result.choices.length" class="alert warn">{{ result.has_fit ? 'الرصيد المتاح لا يكفي لطول المونتاج. تحقّق من اللفّة أو كمية الطلب.' : options.rotate ? 'بعد حساب الاتجاهين والهوامش، القياسات تتجاوز أبعاد اللفّات المقارَنة.' : 'المقاس يتجاوز أبعاد اللفّات في الاتجاه المثبّت. أزل التثبيت ليجرّب رقمي الاتجاهين.' }}</p>
+        <p v-if="!result.choices.length" class="alert warn">{{ result.has_fit ? 'الرصيد المتاح لا يكفي لطول المونتاج. تحقّق من اللفّة أو كمية الطلب.' : options.rotate ? 'بعد حساب الاتجاهين والهوامش، القياسات تتجاوز أبعاد اللفّات المقارَنة.' : 'المقاس يتجاوز أبعاد اللفّات في الاتجاه المثبّت. أزل التثبيت ليجرّب توش برينت الاتجاهين.' }}</p>
         <div v-for="(p, i) in result.choices" :key="p.item_code" class="montage-choice">
           <div class="montage-details"><b>{{ i === 0 ? (result.basis === 'cost' ? 'أقل تكلفة خامة' : 'أقل مساحة خامة') : 'بديل متاح' }}</b><span>طول متاح تقديريًا {{ num(p.continuous) }} م</span></div>
           <RollLayout :plan="p"/><div class="montage-details"><span v-if="i === 0 && savingText">{{ savingText }}</span><button type="button" class="cl-btn sm" :class="{primary: i === 0}" @click="apply(p)">اعتمد هذا المونتاج</button></div>
@@ -2111,6 +2267,8 @@ const BoardPanel = {
     const sugg = (l) => { const n = l.text.trim(); if (!n || l.item_code) return [];
       return (state.boot.items || []).filter((it) => it.item_code !== "SRV-GENERAL" && it.item_name.includes(n)).slice(0, 6); };
     const pick = (l, it) => {
+      if(hourly(l))selectUnit(l,l.unit);
+      l.alternatePrice=null;
       l.text = it.item_name; l.item_code = it.item_code; l.focus = false;
       if ((state.boot.units || []).some((u) => u.name === it.stock_uom)) l.unit = it.stock_uom;
       l.category = it.atelier_category || l.category;
@@ -2367,7 +2525,27 @@ const BoardPanel = {
       return guess||((l.item_code||editing.value||isOffer.value)?"print":"");
     };
     const outside=l=>!hasPlan(l)&&(l.outside??inferJob(l.text).outside);
-    const hourly=l=>kindOf(l)==="design"&&!outside(l);
+    const designUnit=l=>!editing.value&&!isOffer.value&&!l.stock_role&&kindOf(l)==="design"&&!outside(l)&&calcOf(l)==="count";
+    // Draft-only pricing alternatives. The actual order always uses a real stock unit.
+    const hourly=l=>designUnit(l)&&(l.byHour??(!!l.timed||+l.hours>0||+l.workMinutes>0||+l.saleHour>0));
+    const hourChoice=[{_v:"__design_hour",name:"بالساعة"}];
+    function selectUnit(l,v){
+      const next=designUnit(l)&&v===hourChoice[0]._v;
+      if(next!==hourly(l)){
+        const {qty,rate,auto,fixed,timed,hours,workMinutes,saleHour}=l;
+        const saved=l.alternatePrice;
+        l.alternatePrice={qty,rate,auto,fixed,timed,hours,workMinutes,saleHour};
+        Object.assign(l,saved||{qty:1,rate:"",auto:false,fixed:false,timed:false,hours:null,workMinutes:null,saleHour:null});
+        l.byHour=next;
+        l.service="design";
+        if(next){l.qty=1;return;}
+      }
+      const o=l.unit;
+      if(next||v===o)return;
+      if(pieceRoll(l)||(calcOf(l)!==unitOfName(v).calc&&(l.material||l.montage)))changeProduction(l,"");
+      l.unit=v;
+      unitChanged(l,o);
+    }
 
     const workInput=l=>({service:kindOf(l),outside:outside(l),fixed:!!l.fixed,
       minutes:hourly(l)?(+l.hours||0)*60+(+l.workMinutes||0):0,
@@ -2380,7 +2558,7 @@ const BoardPanel = {
     }
     // Inactive variants stay local to this editor, never in billing or stock payloads.
     const variants=new WeakMap(), previousKind=new WeakMap();
-    const variantDefaults=()=>({...newLine(),service:"",outside:undefined,timed:false,fixed:false,
+    const variantDefaults=()=>({...newLine(),service:"",outside:undefined,byHour:undefined,alternatePrice:null,timed:false,fixed:false,
       product:null,hours:null,workMinutes:null,workOther:null,saleHour:null,production:"",proof:null,montage:null,
       includeCut:undefined,rollSpeed:undefined});
     function rememberKind(l){
@@ -2429,7 +2607,7 @@ const BoardPanel = {
       }
       previousKind.set(l,hint.kind);
     }
-    const simpleDesign=l=>!editing.value&&!isOffer.value&&kindOf(l)==="design"&&+l.qty===1&&calcOf(l)==="count";
+
     const fee=l=>workFee(workInput(l).minutes,quoteCost.value?.hourly||0,quoteCost.value?.designParts?.length?0:quoteCost.value?.overhead,workInput(l).other);
     const fees=computed(()=>filled.value.reduce((a,l)=>a+fee(l),0));
     const reserve=computed(()=>Object.values(quoteCost.value?.rolls||{}).reduce((a,r)=>a+cents(r.parts.reserve),0));
@@ -2525,8 +2703,8 @@ const BoardPanel = {
       if (isOffer.value) return saveOffer();
       if(filled.value.some(l=>!kindOf(l)))return error.value="اختر نوع العمل بجانب الوصف غير الواضح";
       if(filled.value.some(l=>l.timed&&hourly(l)&&!l.fixed&&l.rate===""))return error.value="أكمل وقت التصميم وسعر الساعة أو أدخل المبلغ المتفق عليه";
-      if(filled.value.some(l=>kindOf(l)==="design" && (![+l.hours||0,+l.workMinutes||0].every(Number.isInteger)||+l.hours<0||+l.workMinutes>=60||+l.saleHour<0)))return (error.value="راجع الساعات وسعر الساعة وأدخل الدقائق من 0 إلى 59");
-      if(filled.value.some(l=>+l.workMinutes<0||+l.workOther<0))return (error.value="راجع وقت التصميم والمصاريف، لا تقبل القيم السالبة");
+      if(filled.value.some(l=>hourly(l) && (![+l.hours||0,+l.workMinutes||0].every(Number.isInteger)||+l.hours<0||+l.workMinutes>=60||+l.saleHour<0)))return (error.value="راجع الساعات وسعر الساعة وأدخل الدقائق من 0 إلى 59");
+      if(filled.value.some(l=>(hourly(l)&&+l.workMinutes<0)||+l.workOther<0))return (error.value="راجع وقت التصميم والمصاريف، لا تقبل القيم السالبة");
       if (montageProblem()) { error.value = "راجع كمية المونتاج أو اختر اللفة وأدخل طول السحب."; return; }
       if (!f.customer && !validPhone(f.phone)) return (error.value = "أدخل رقم هاتف صالحًا للتواصل");
       if (!filled.value.length) {
@@ -2572,7 +2750,20 @@ const BoardPanel = {
     const pay = () => (state.sheet = { type: "payment", customer: { name: o.value.customer, customer_name: o.value.customer_name }, order: o.value.name });
     const next = computed(() => COLS[COLS.findIndex((c) => c[0] === o.value.column) + 1]);
     const onKey = (e) => { if (e.key === "Escape" && !state.sheet && !state.montageContext) emit("close"); };
-    onMounted(() => { window.addEventListener("keydown", onKey); setTimeout(() => document.querySelector(".bd-panel input, .bd-panel button")?.focus(), 50); });
+    const trigger = document.activeElement;
+    const keepFocus = e => {
+      if(e.key!=="Tab" || e.defaultPrevented || !e.target.closest?.(".od-ov")) return;
+      const dialog=e.target.closest('[role="dialog"]');
+      if(!dialog?.matches(".od,.od-loading")) return;
+      const items=Array.from(dialog.querySelectorAll('a[href],button,input,textarea,select,[tabindex]')).filter(x=>x.tabIndex>=0&&!x.matches(":disabled")&&x.getClientRects().length&&getComputedStyle(x).visibility!=="hidden");
+      const edge=e.shiftKey?items[0]:items.at(-1);
+      if(!items.length || e.target===edge || !items.includes(e.target)) {
+        e.preventDefault(); (e.shiftKey?items.at(-1):items[0])?.focus();
+      }
+    };
+    onMounted(() => { window.addEventListener("keydown", onKey); document.addEventListener("keydown",keepFocus);
+      document.querySelector(".od-ov .od-loading,.od-ov .od-x")?.focus(); });
+    onBeforeUnmount(()=>{document.removeEventListener("keydown",keepFocus);nextTick(()=>{if(trigger?.isConnected && document.activeElement===document.body)trigger.focus({preventScroll:true})})});
     onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     // totals for the summary and the footer
     const priced = computed(() => filled.value.filter((l) => lineTotal(l) !== null).reduce((a, l) => a + lineTotal(l), 0));
@@ -2585,7 +2776,9 @@ const BoardPanel = {
     const locked = computed(() => (ed.value?.lines_locked || []).length > 0);
     const worker = computed(() => !!state.boot.worker || ed.value?.money === false);  // designer / production: no prices, no money
     const ro = computed(() => locked.value || worker.value);
-    onMounted(async () => {
+    const loadError=ref("");
+    async function loadExisting() {
+      loadError.value="";
       if (!props.edit) return;
       try {
         const d = await call("card", { name: props.edit }); ed.value = d;
@@ -2596,8 +2789,10 @@ const BoardPanel = {
           return { service:l.service, outside:l.outside,row: l.row, stock_role:l.stock_role, text: l.text || "", item_code: l.item_code && l.item_code !== "SRV-GENERAL" ? l.item_code : null, unit, width: l.width || "", height: l.height || "", length: l.length || "",
             qty: count ? (l.qty || 1) : (l.pieces || 1), rate: l.rate === null || l.rate === undefined ? "" : l.rate, category: l.category || "", auto: false, focus: false, material: l.material || "", per: l.per || 1, matOpen: !!l.material, approvedPieces:l.qty, montage: l.montage }; });
         await nextTick(); lastLines = linesPayload(); lastMeta = metaPayload(); metaRevision = d.meta_revision; linesRevision = d.lines_revision; ready.value = true;
-      } catch (e) { error.value = e.message; }
-    });
+      } catch (e) { loadError.value = e.message || "تعذر تحميل الطلب"; }
+      finally { await nextTick(); document.querySelector(".od-ov :is(.od-loading,.od-x):not([hidden])")?.focus(); }
+    }
+    onMounted(loadExisting);
     onMounted(() => {
       if (props.fill?.montage) {
         f.lines = (props.fill.quoteLines || [props.fill.montage]).map(line=>line.proof?line:{...line});
@@ -2665,7 +2860,7 @@ const BoardPanel = {
     const metaPayload = () => JSON.stringify({ title: f.subject.trim() || props.edit, status: f.status, labels: f.labels, members: members.value, description: f.description, checklist: f.checklist, due_time: f.due ? f.due_time || "" : "", due: f.due || null });
     // Keep versions paired with the editable fields even when activity refreshes ed.
     let lastMeta = "", metaRevision, linesRevision, writes = Promise.resolve();
-    const enqueue = fn => (writes = writes.then(fn));
+    const enqueue = fn => { const task = writes.then(fn); writes = task.catch(() => {}); return task; };
     const saveMeta = () => enqueue(async () => {
       const changes = metaPayload();
       if (changes === lastMeta) return;
@@ -2708,7 +2903,10 @@ const BoardPanel = {
     const fileCount = computed(() => (editing.value ? files.value.length : queued.value.length));
     const secHas = (k) => (k === "desc" ? !!f.description.trim() : k === "ck" ? f.checklist.length > 0 : k === "files" ? fileCount.value > 0 || !!(editing.value ? ed.value?.cover_color : f.cover_color) : false);
     const isOpen = (k) => (secOpen[k] === null ? secHas(k) : secOpen[k]);
-    const toggleSec = (k) => { secOpen[k] = !isOpen(k); };
+    const toggleSec = (k) => {
+      secOpen[k] = !isOpen(k);
+      if(secOpen[k]) nextTick(()=>document.querySelector('.od-ov [data-order-section="'+k+'"]')?.scrollIntoView({block:"nearest"}));
+    };
     const secLabel = (k) => k === "desc" ? (f.description.trim() ? "✓ الوصف" : "الوصف")
       : k === "ck" ? (f.checklist.length ? `المهام ${f.checklist.filter((c) => c.done).length}/${f.checklist.length}` : "قائمة مهام")
       : k === "files" ? (fileCount.value ? `المرفقات ${fileCount.value}` : "مرفق أو غلاف") : "التكلفة";
@@ -2744,9 +2942,10 @@ const BoardPanel = {
     };
     const copyPath = async () => { try { await navigator.clipboard.writeText(ed.value.folder); toast("نُسخ مسار المجلد"); } catch { /* selectable */ } };
     watch(() => props.edit ? [JSON.stringify(filled.value.map(lineData),compact), invalidLineRate.value] : null, () => { if (ready.value) later("lines", saveLinesNow, 900); });
-    let colRevert = false;
+    let colRevert = false, movingStage = false;
     watch(() => f.column, async (c, old) => { if (colRevert) { colRevert = false; return; } if (!(ready.value && c && old && c !== old)) return;
       const target = boardCols.value.find((x) => x.id === c);
+      if (!target || movingStage || colOff(target)) { colRevert = true; f.column = old; return; }
       // delivering from the window (the way on a phone, where cards cannot be dragged): it issues the invoice, so ask first
       if (target?.deliver && !(await ask(`تسليم «${f.subject || ed.value?.title || ""}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`, { rows: deliveryRows(ed.value?.grand_total, ed.value?.paid) }))) { colRevert = true; f.column = old; return; }
       if (!target?.deliver && ed.value?.per_delivered > 0) {
@@ -2755,7 +2954,20 @@ const BoardPanel = {
         if (!result) { colRevert = true; f.column = old; }
         return;
       }
-      await run(() => call("move_card", { name: props.edit, column: c }, true));
+      movingStage = true;
+      try {
+        await requireSaved();
+        sv.value = "saving";
+        await enqueue(() => call("move_card", { name: props.edit, column: c }, true));
+        state.rev++;
+        sv.value = "saved";
+      } catch (err) {
+        colRevert = true;
+        f.column = old;
+        if (sv.value === "saving") sv.value = "";
+        toast(err.message, "error");
+        return;
+      } finally { movingStage = false; }
       const col = boardCols.value.find((x) => x.id === c), e = ed.value || {};
       if (col && (col.supplier || col.materials || col.deliver)) toast(col.deliver ? "بعد إغلاق نافذة الطلب يُسأل عن التحصيل" : col.supplier ? "بعد إغلاق نافذة الطلب يُسأل عن تكلفة المورد" : "بعد إغلاق نافذة الطلب يُسأل عن المواد المستهلكة");
       afterColumnEnter({ name: props.edit, title: f.subject || e.title, customer: e.customer, customer_name: e.customer_name, grand_total: e.grand_total, paid: e.paid, price_pending: e.price_pending }, col, state.boot.role === "manager" || state.boot.can.cost, boardCols.value); });
@@ -2781,11 +2993,14 @@ const BoardPanel = {
         f.column = result.column;
       }
     };
-    const invoiceChat = name => {
-      const phone = validPhone(f.customer?.mobile_no || "") && waLink(f.customer.mobile_no);
-      if (!phone) return null;
-      const msg = orderDocLang.value === 'ar' ? 'السلام عليكم، إليكم الفاتورة ' : 'Bonjour, voici votre facture ';
-      return phone + '?text=' + encodeURIComponent(msg + name);
+    const invoiceBusy=ref(false);
+    const shareInvoice=async doc=>{
+      if(invoiceBusy.value || state.boot.role!=="manager")return;
+      invoiceBusy.value=true;
+      try{
+        await shareDocumentPdf(pdfUrl(doc.doctype,doc.name,"الورشة — عربي",orderDocLang.value),doc.name,
+          ()=>state.boot.role==="manager" && correctionDocs.value.some(item=>item.name===doc.name));
+      }finally{invoiceBusy.value=false;}
     };
     const correctionDocs = computed(() => (ed.value?.correction_docs || []).map((d) => ({
       ...d, kind: d.doctype === "Sales Invoice" ? "sales_invoice" : d.doctype === "Delivery Note" ? "delivery_note" : "payment",
@@ -2795,7 +3010,7 @@ const BoardPanel = {
       await flush();
       if (["error", "pending"].includes(sv.value)) throw new Error(svMsg.value);
     };
-    const closeEdit = async () => { if (ready.value) await flush(); if (["error","pending"].includes(sv.value) && !(await ask("لم تُحفظ كل التغييرات. إغلاق الطلب وتجاهل التعديلات غير المحفوظة؟"))) return; emit("close"); };
+    const closeEdit = async () => { if (movingStage) return; if (ready.value) await flush(); if (["error","pending"].includes(sv.value) && !(await ask("لم تُحفظ كل التغييرات. إغلاق الطلب وتجاهل التعديلات غير المحفوظة؟"))) return; emit("close"); };
     // header actions of an opened card
     const hdPop = ref(null);
     const docsMenuUp = ref(false), docsMenuHeight = ref(0);
@@ -2856,7 +3071,10 @@ const BoardPanel = {
     const tax = computed(() => Math.round(priced.value * taxRate.value) / 100);
     const gross = computed(() => priced.value + tax.value);
     const advanceValue = computed(() => cents(moneyValue(f.advance)));
-    const remain = computed(() => gross.value - (editing.value ? paid.value : advanceValue.value));
+    // Locked orders already include pre-invoice waivers in grand_total.
+    // Post-invoice settlements are included in paid by the server.
+    const savedTotal = computed(()=>editing.value && locked.value && ed.value?.grand_total!=null ? +ed.value.grand_total : null);
+    const remain = computed(() => (savedTotal.value ?? gross.value) - (editing.value ? paid.value : advanceValue.value));
     const popular = computed(() => (state.boot.items || []).filter((it) => it.item_code !== "SRV-GENERAL").slice(0, 3));
     const tpls = ref([]), tplOn = ref(null);
     onMounted(async () => { if (props.mode === "new") { try { tpls.value = await call("card_templates"); } catch { /* none */ } } });
@@ -2904,19 +3122,24 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceChat, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
-      openRow,folded,rowName,unitOfName,readAmount,inferJob,hasPlan,kindOf,rememberKind,jobChanged,hourly,outside,simpleDesign,billTime,setKind,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
+      openRow,folded,rowName,unitOfName,readAmount,inferJob,hasPlan,kindOf,rememberKind,jobChanged,hourly,outside,designUnit,hourChoice,selectUnit,billTime,setKind,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
   <aside v-show="!state.montageContext" class="bd-panel" :aria-label="mode === 'new' ? 'طلب جديد' : 'الطلب'">
     <div v-if="mode === 'new'" class="overlay od-ov" :class="{'od-new-ov': !editing}" @click.self="chatVisible ? chatVisible=false : editing ? closeEdit() : isOffer ? cancelNew() : $emit('close')">
     <QuoteChat v-if="chatStarted" v-show="chatVisible" embedded @apply="applyChat" @close="chatVisible=false" @keydown.esc.stop="chatVisible=false"/>
-    <form v-show="!chatVisible" class="od" :class="editing ? 'od-edit' : 'od-new'" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.esc.stop="offerPreview ? offerPreview = false : isOffer && cancelNew()">
+    <div v-if="editing && !ready" class="od-loading" role="dialog" aria-modal="true" tabindex="-1" @keydown.esc.stop="closeEdit">
+      <strong role="status">{{loadError?'تعذّر تحميل الطلب':'جارٍ تحميل تفاصيل الطلب…'}}</strong>
+      <button v-if="loadError" class="cl-btn primary" @click="loadExisting">إعادة المحاولة</button>
+      <button class="cl-btn" @click="closeEdit">إغلاق</button>
+    </div>
+    <form v-show="!chatVisible && (!editing || ready)" class="od" :class="editing ? 'od-edit' : 'od-new'" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.esc.stop="hdPop ? hdPop = null : offerPreview ? offerPreview = false : editing ? closeEdit() : isOffer ? cancelNew() : $emit('close')">
       <header class="od-hd"><a v-if="ed && ed.cover" class="od-ic od-cov" :href="ed.cover" target="_blank" rel="noopener" title="عرض صورة الغلاف"><img :src="ed.cover" alt=""></a>
         <span v-else-if="ed && ed.cover_color" class="od-ic od-cov" :style="{background: ed.cover_color}"><b>{{ (f.subject || ed.title || '?').trim().charAt(0).toUpperCase() }}</b></span>
 
@@ -2927,7 +3150,7 @@ const BoardPanel = {
           <span class="spacer" data-guide-order-ready></span>
           <button v-if="productionGuide" type="button" class="cl-btn icon od-more" title="جولة هذه النافذة" aria-label="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
           <span class="od-sv" :class="sv" role="status">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'saved' ? '✓ حُفظ' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : '' }}</span>
-          <span class="od-pop-host"><button type="button" class="cl-btn icon od-more" aria-label="خيارات البطاقة" :aria-expanded="hdPop === 'more'" @click.stop="hdPop = hdPop === 'more' ? null : 'more'"><Icon name="more" :size="16"/></button>
+          <span v-if="!worker || ed.can_delete" class="od-pop-host"><button type="button" class="cl-btn icon od-more" aria-label="خيارات البطاقة" :aria-expanded="hdPop === 'more'" @click.stop="hdPop = hdPop === 'more' ? null : 'more'"><Icon name="more" :size="16"/></button>
             <div v-if="hdPop === 'more'" class="tm-pop od-pop mx-pop card-operations" data-guide-window="order-options" @click.stop>
               <div v-if="!worker" class="mx-grp"><div class="card-operations-title">إجراءات البطاقة<button type="button" aria-label="إغلاق الإجراءات" @click="hdPop=null">×</button></div>
                 <button type="button" class="tm-pop-row mx-row" title="بطاقة جديدة بنفس البنود، بلا دفعات" @click="copyIt"><Icon name="file" :size="15"/><span class="mx-t"><b>نسخ البطاقة</b></span></button>
@@ -2955,9 +3178,9 @@ const BoardPanel = {
         <button v-if="editing" type="button" class="od-x" aria-label="إغلاق" @click="closeEdit"><Icon name="x" :size="18"/></button></header>
       <template v-if="editing && ed && stages.length > 1"><div class="tk-perf" aria-hidden="true"></div>
       <nav class="tk-stamps" aria-label="مراحل الطلب"><template v-for="(c, i) in stages" :key="c.id"><span v-if="i" class="tk-ln" :class="{done: i <= stageAt}"></span>
-        <button type="button" class="tk-stamp" :class="{done: i < stageAt, now: i === stageAt}" :aria-current="i === stageAt ? 'step' : null" :disabled="!ed.can_edit || i === stageAt" :title="i === stageAt ? 'المرحلة الحالية' : 'انقل إلى «' + c.name + '»'" @click="f.column = c.id"><span class="s"><Icon v-if="i < stageAt" name="check" :size="15"/><template v-else>{{ i + 1 }}</template></span><span class="t">{{ c.name }}</span></button></template>
+        <button type="button" class="tk-stamp" :class="{done: i < stageAt, now: i === stageAt}" :aria-current="i === stageAt ? 'step' : null" :disabled="!ed.can_edit || i === stageAt || colOff(c)" :title="i === stageAt ? 'المرحلة الحالية' : 'انقل إلى «' + c.name + '»'" @click="f.column = c.id"><span class="s"><Icon v-if="i < stageAt" name="check" :size="15"/><template v-else>{{ i + 1 }}</template></span><span class="t">{{ c.name }}</span></button></template>
         <span class="tk-cnt">المرحلة {{ stageAt + 1 }} من {{ stages.length }}</span></nav></template>
-      <iframe v-if="offerPreview" class="quote-print-frame" :src="quoteLink" title="معاينة عرض السعر داخل رقمي" sandbox=""></iframe>
+      <iframe v-if="offerPreview" class="quote-print-frame" :src="quoteLink" title="معاينة عرض السعر داخل توش برينت" sandbox=""></iframe>
       <p v-else-if="offerLoading" class="od-pad" role="status">جارٍ تحميل عرض السعر…</p>
       <div v-else class="od-bd" :inert="saving || (isOffer && !canChangeOffer)">
         <div class="od-main">
@@ -3001,21 +3224,27 @@ const BoardPanel = {
                 <button type="button" class="od-tpl-x" :aria-label="'حذف القالب ' + tp.title" @click="dropTpl(tp)">×</button></span>
               <button v-if="tplOn" type="button" class="cl-link" @click="clearTpl">طلب فارغ</button></div></details>
             <fieldset class="lb-list od-fs" :disabled="ro && (editing || isOffer || !state.boot.can.order)">
-              <div v-for="(l, i) in f.lines" :key="i" class="lb order-row" :class="{'lb-finish':l.stock_role==='finish','is-summary':folded(l)}">
+              <div v-for="(l, i) in f.lines" :key="l.row || i" class="lb order-row" :class="{'lb-finish':l.stock_role==='finish','is-summary':folded(l)}">
                 <button type="button" class="row-summary" v-if="folded(l)" @click="openRow=l">
                   <span class="lb-no">{{i+1}}</span>
                   <span><bdi>{{l.text}}</bdi><small>{{rowName(l)}} ·
                     <template v-if="hourly(l)&&(+l.hours||+l.workMinutes)">{{+l.hours||0}} س {{+l.workMinutes||0}} د</template>
-                    <template v-else-if="simpleDesign(l)">سعر ثابت</template>
+                    <template v-else-if="hourly(l)">سعر ثابت</template>
                     <template v-else>{{num(+l.qty)}} {{calcOf(l)==='count'?uom(l.unit):'قطعة'}} <template v-if="!worker && l.rate!==''"> · {{money(readAmount(l.rate))}} / {{uom(l.unit)}}</template></template>
                     <template v-if="l.montage"> · مونتاج معتمد</template>
                   </small></span>
                   <strong v-if="!worker">{{money(lineTotal(l))}}</strong><span>تعديل</span>
                 </button>
                 <div class="row-editor" @focusin="openRow=l" v-show="!folded(l)">
+                <div v-if="editing && locked && !worker" class="order-locked-line">
+                  <span class="lb-no">{{ i + 1 }}</span>
+                  <div><bdi>{{l.text}}</bdi><small v-if="calcOf(l)==='count'">{{num(+l.qty)}} {{uom(l.unit)}} · {{lineTotal(l)===null?'السعر لاحقًا':money(readAmount(l.rate))+' للوحدة'}}</small><small v-else>{{lineCalc(l)}}</small></div>
+                  <strong v-if="lineTotal(l)!==null">{{money(lineTotal(l))}}</strong>
+                </div>
+                <template v-else>
                 <div class="lb-top"><span class="lb-no">{{ i + 1 }}</span>
                   <strong v-if="l.stock_role" class="stock-title"><small>{{ l.stock_role==='finish' ? 'تشطيب' : 'من المخزون' }}</small> <bdi>{{ l.text }}</bdi></strong>
-                  <div v-else class="ol2-desc"><textarea class="input lb-desc" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true;rememberKind(l)" @blur="blurLine(l)" @keydown.enter.prevent :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟ مثل تصميم شعار أو طباعة ملصقات" autocomplete="off"></textarea>
+                  <div v-else class="ol2-desc"><label :for="'service-'+i">الخدمة</label><textarea :id="'service-'+i" class="input lb-desc" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true;rememberKind(l)" @blur="blurLine(l)" @keydown.enter.prevent :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟ مثل تصميم شعار أو طباعة ملصقات" autocomplete="off"></textarea>
                     <div v-if="!worker && l.focus && sugg(l).length" class="ol2-sug"><span class="m">من قائمة الأسعار</span>
                       <button v-for="it in sugg(l)" :key="it.item_code" type="button" class="tm-pop-row" @mousedown.prevent="pick(l, it)"><span style="flex:1;min-width:0"><b>{{ it.item_name }}</b>
                         <span class="m" style="display:block">{{ [it.atelier_category, uom(it.stock_uom), priceOf(it) !== '' ? fig(priceOf(it)) + ' دج' : 'بلا سعر'].filter(Boolean).join(' · ') }}</span></span></button></div></div>
@@ -3025,16 +3254,31 @@ const BoardPanel = {
                   <button type="button" class="cl-link" v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()&&kindOf(l)&&!hasPlan(l)&&!worker" @click="setKind(l,kindOf(l),null,!outside(l))">{{outside(l)?'عند مورد · العودة للتنفيذ الداخلي':'تنفيذ عند مورد'}}</button>
                   <button v-if="f.lines.length > 1 || l.stock_role" type="button" class="lb-del" :aria-label="'حذف البند ' + (i + 1)" @click="dropLine(i)"><Icon name="x" :size="14"/></button></div>
                 <small v-if="!editing&&!isOffer&&!l.stock_role&&hasPlan(l)&&inferJob(l.text).kind&&inferJob(l.text).kind!=='print'&&!inferJob(l.text).mixed" role="status">الوصف تغيّر. بقيت الطباعة لحماية الخامة والمونتاج. لتغيير الخدمة اختر نوع العمل بجانب الوصف.</small>
-                <div v-if="(kindOf(l)||isOffer||editing)&&!simpleDesign(l)" class="lb-f">
-                  <label class="lb-c"><span>الوحدة</span><b v-if="l.stock_role" class="stock-unit">{{ uom(l.unit) }}</b><ListPicker v-else class="lb-in" :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="(v) => { const o = l.unit; if (v === o) return; if(pieceRoll(l) || (calcOf(l) !== unitOfName(v).calc && (l.material || l.montage))) changeProduction(l,''); l.unit = v; unitChanged(l, o); }"/></label>
-                  <div v-if="calcOf(l) === 'area'" class="lb-c lb-measure lb-dimensions">
-                    <label class="lb-c"><span>العرض ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.width > 0)}" inputmode="decimal" v-model="l.width" :aria-label="'العرض ' + (i + 1)"></label>
-                    <label class="lb-c"><span>الارتفاع ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" :aria-label="'الارتفاع ' + (i + 1)"></label></div>
-                  <label v-else-if="calcOf(l) === 'length'" class="lb-c lb-measure"><span>الطول ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" :aria-label="'الطول ' + (i + 1)"></label>
-                  <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" :class="{miss: !(+l.qty > 0)}" inputmode="decimal" data-qty :readonly="!!l.timed && kindOf(l)==='design'" v-model="l.qty"></label>
-                  <label v-if="!worker" class="lb-c"><span>{{ isOffer ? 'سعر البيع للوحدة' : 'سعر الوحدة' }}</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false;l.timed=false" placeholder="لاحقًا"></label>
-                  <div v-if="!worker && l.text.trim()" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
+                <div v-if="kindOf(l)||isOffer||editing" class="lb-f" :class="{'by-hour':hourly(l)}">
+                  <label class="lb-c"><span>الوحدة</span><b v-if="l.stock_role" class="stock-unit">{{ uom(l.unit) }}</b><select v-else-if="designUnit(l)" class="input design-basis" aria-label="طريقة تسعير التصميم" :value="hourly(l)?'hour':'piece'" @change="selectUnit(l,$event.target.value==='hour'?hourChoice[0]._v:l.unit)">
+                    <option value="piece">{{uom(l.unit)}}</option><option value="hour">بالساعة</option>
+                  </select><ListPicker v-else :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="selectUnit(l,$event)"/></label>
+                  <template v-if="hourly(l)">
+                    <label class="lb-c"><span>ساعات</span><input class="input lb-in num" type="number" min="0" step="1" v-model.number="l.hours" @input="canQuoteCost&&billTime(l)" placeholder="0"></label>
+                    <label class="lb-c"><span>دقائق</span><input class="input lb-in num" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" @input="canQuoteCost&&billTime(l)" placeholder="0"></label>
+                    <label v-if="canQuoteCost" class="lb-c"><span>سعر الساعة (دج)</span><input class="input lb-in num" type="number" min="0" step="any" placeholder="اختياري" v-model.number="l.saleHour" @input="billTime(l)"></label>
+                    <label v-if="!worker" class="lb-c"><span>سعر العميل (دج)</span><input data-amount class="input lb-in num" v-model="l.rate" @input="l.fixed=$event.target.value.trim()!=='';l.timed=false;l.auto=false" placeholder="لاحقًا"></label>
+                  </template>
+                  <template v-else>
+                    <div v-if="calcOf(l) === 'area'" class="lb-c lb-measure lb-dimensions">
+                      <label class="lb-c"><span>العرض ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.width > 0)}" inputmode="decimal" v-model="l.width" :aria-label="'العرض ' + (i + 1)"></label>
+                      <label class="lb-c"><span>الارتفاع ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" :aria-label="'الارتفاع ' + (i + 1)"></label></div>
+                    <label v-else-if="calcOf(l) === 'length'" class="lb-c lb-measure"><span>الطول ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" :aria-label="'الطول ' + (i + 1)"></label>
+                    <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" :class="{miss: !(+l.qty > 0)}" inputmode="decimal" data-qty :readonly="!!l.timed && kindOf(l)==='design'" v-model="l.qty"></label>
+                    <label v-if="!worker" class="lb-c"><span>{{ isOffer ? 'سعر البيع للوحدة' : 'سعر الوحدة' }}</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false;l.timed=false" placeholder="لاحقًا"></label>
+                    <div v-if="!worker && l.text.trim()" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
+                  </template>
                 </div>
+                <div class="price-lock" v-if="hourly(l)&&canQuoteCost&&l.fixed">
+                  <span>سعر العميل ثابت</span>
+                  <button type="button" class="cl-link" :disabled="!(+l.hours||+l.workMinutes)||!(+l.saleHour>0)" @click="l.fixed=false;billTime(l)">العودة للسعر التلقائي</button>
+                </div>
+                </template>
                 <div v-if="l.stock_role && materialOf(l)" class="stock-status">
                   <button v-if="!ro && filled.length > 1 && stockPrice(l) && l.rate === ''" type="button" class="cl-link" @click="l.rate=stockPrice(l)">اعتماد {{ money(stockPrice(l)) }} للوحدة</button>
                   <span>المتاح {{ num(available(materialOf(l))) }} {{ uom(l.unit) }}</span>
@@ -3086,7 +3330,7 @@ const BoardPanel = {
                           </summary>
                           <div class="cost-facts">
                             <span>تكلفة القطعة <b>{{num(r.cost/l.qty)}} دج</b></span>
-                            <span v-if="r.goal!=null">اقتراح نسق <b>{{money(r.goal)}}</b> ({{r.unit}} دج للقطعة)</span>
+                            <span v-if="r.goal!=null">اقتراح توش برينت <b>{{money(r.goal)}}</b> ({{r.unit}} دج للقطعة)</span>
                             <span v-if="r.pct!=null">الهامش <b>{{r.pct}}٪</b></span>
                             <span class="bad" v-if="r.sale!=null && r.sale<r.goal">أقل من المقترح بـ {{money(r.goal-r.sale)}}</span>
                           </div>
@@ -3122,7 +3366,7 @@ const BoardPanel = {
                   <small v-if="needsPrintStock(l)" class="muted">إذا كانت الطباعة من مخزون المطبعة، اربط الخامة أو اعتمد المونتاج لحساب الصرف.</small>
                   <button v-if="!validMontage(l) && !l.matOpen && !l.material" type="button" class="cl-link lb-matadd" @click="openMat(l)">اختيار الخامة</button>
                   <div v-else-if="!priorRoll(l) && !validMontage(l)" class="lb-mat">
-                    <label class="lb-c"><span>المادة</span><select class="input lb-in" :value="l.material" @change="if (pieceRoll(l)) l.production='roll'; l.material=$event.target.value; l.per=1" @focus="openMat(l)" aria-label="المادة"><option value="">{{ matState.list ? 'بلا مادة' : 'جارٍ التحميل…' }}</option><option v-for="m in matChoices(l)" :key="m.item_code" :value="m.item_code">{{ m.item_name }}</option></select></label>
+                    <label class="lb-c"><span>المادة</span><select class="input lb-in" :value="l.material" @change="if (pieceRoll(l)) l.production='roll'; l.material=$event.target.value; l.per=1" @focus="openMat(l)" aria-label="المادة"><option value="">{{ matState.list ? 'بلا مادة' : 'جارٍ التحميل…' }}</option><option v-for="m in matChoices(l)" :key="m.item_code" :value="m.item_code">{{ $materialLabel(m) }}</option></select></label>
                     <label v-if="matKind(l) === 'sheet' && paper(materialOf(l)) && !validMontage(l)" class="lb-c lb-per"><span>في كل ورقة</span><input class="input lb-in num" inputmode="numeric" v-model="l.per"></label>
                     <span v-if="matInfo(l) && !validMontage(l)" class="lb-matinfo">عند تأكيد الصرف <b>{{ num(matInfo(l).need) }} {{ matInfo(l).unit }}</b><template v-if="!pieceRoll(l) && matInfo(l).waste"> (مع تالف {{ num(matInfo(l).waste) }}%)</template> · المتوفر {{ num(matInfo(l).has) }}
                       <b :class="matInfo(l).ok ? 'ok' : 'bad'">· {{ matInfo(l).ok ? 'يكفي' : 'لا يكفي، ينقص ' + num(matInfo(l).short) }}</b><template v-if="matInfo(l).cost"> · التكلفة ≈ {{ money(matInfo(l).cost) }}</template></span>
@@ -3132,25 +3376,14 @@ const BoardPanel = {
                 </template>
                 <RollMontage v-if="kindOf(l)==='print'&&!outside(l)&&!pieceRoll(l) && !validMontage(l) && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
                 <template v-if="!editing&&!isOffer&&l.text.trim()&&kindOf(l)">
-                  <section class="ns-service" v-if="simpleDesign(l)||((outside(l)||kindOf(l)==='other')&&canQuoteCost)">
-
-                    <div class="nw-fields" v-if="hourly(l)" @input="l.service='design';if(canQuoteCost)billTime(l)">
-                      <label>ساعات<input class="input" type="number" min="0" step="1" v-model.number="l.hours" placeholder="0"></label>
-                      <label>دقائق<input class="input" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" placeholder="0"></label>
-                      <label v-if="canQuoteCost">سعر الساعة (دج)<input class="input" type="number" min="0" step="any" placeholder="اختياري" v-model.number="l.saleHour"></label>
-                    </div>
-                    <label v-if="simpleDesign(l)&&!worker">سعر العميل (دج)<input data-amount class="input num" v-model="l.rate" @input="l.service='design';l.fixed=$event.target.value.trim()!=='';l.timed=false;l.auto=false" placeholder="لاحقًا"></label>
-                    <div class="price-lock" v-if="hourly(l)&&canQuoteCost&&l.fixed">
-                      <span>سعر العميل ثابت</span>
-                      <button type="button" class="cl-link" :disabled="!(+l.hours||+l.workMinutes)||!(+l.saleHour>0)" @click="l.fixed=false;billTime(l)">العودة للسعر التلقائي</button>
-                    </div>
+                  <section class="ns-service" v-if="(outside(l)||kindOf(l)==='other')&&canQuoteCost">
                     <details v-if="canQuoteCost&&!hourly(l)" class="line-cost">
                       <summary><span>{{outside(l)?'تكلفة الخدمة':'التكلفة'}} <b>{{lineStudy(l)[0] ? money(lineStudy(l)[0].cost) : 'إدخال التكلفة'}}</b></span>
                         <strong v-for="r in lineStudy(l)" v-show="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(r.profit))}}</strong>
                       </summary>
                       <div class="cost-facts">
                         <label>{{outside(l)?'تكلفة المورد كاملة':'التكلفة الكاملة'}} (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
-                        <template v-for="r in lineStudy(l)"><span v-if="r.share">مصاريف مشتركة {{money(r.share)}}</span><span>اقتراح نسق {{money(r.target)}}</span></template>
+                        <template v-for="r in lineStudy(l)"><span v-if="r.share">مصاريف مشتركة {{money(r.share)}}</span><span>اقتراح توش برينت {{money(r.target)}}</span></template>
                       </div>
                     </details>
                   </section>
@@ -3159,7 +3392,7 @@ const BoardPanel = {
                       <summary><span>التكلفة <b>{{money(r.cost)}}</b></span>
                         <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(r.profit))}}</strong>
                       </summary>
-                      <div class="cost-facts"><span>الإنتاج والتشغيل {{money(r.cost-r.share)}}</span><span v-if="r.share">مصاريف مشتركة {{money(r.share)}}</span><span>اقتراح نسق {{money(r.target)}}</span></div>
+                      <div class="cost-facts"><span>الإنتاج والتشغيل {{money(r.cost-r.share)}}</span><span v-if="r.share">مصاريف مشتركة {{money(r.share)}}</span><span>اقتراح توش برينت {{money(r.target)}}</span></div>
                     </details>
                   </template>
                   <template v-if="canQuoteCost&&hourly(l)"><div v-for="r in lineStudy(l)" class="nw-bar nw-inline"><details v-if="hourly(l)" class="design-breakdown">
@@ -3184,7 +3417,12 @@ const BoardPanel = {
             </section>
             <template v-if="ro">
               <div v-for="(l, i) in f.lines" v-show="validMontage(l)" :key="l.row || i" class="montage-line-tools">
-                <span v-if="validMontage(l)"><b>{{ l.text }}</b> · {{ montageSummary(l.montage) }}</span>
+                <span v-if="validMontage(l)" class="plan-identity"><bdi>{{ l.text }}</bdi>
+                  <small v-if="l.montage.kind==='roll' && l.montage.length_mm && l.montage.execution?.mode!=='outside'">
+                    <span>العرض {{num(l.montage.input.sheet_width/10)}} سم</span><span>طول السحب {{num(l.montage.length_mm/1000)}} م</span>
+                    <span v-for="r in l.montage.stock">{{r.item_name}} · {{num(r.need)}} {{r.uom}}</span>
+                    <span v-if="!l.montage.stock?.length">{{l.montage.item_name}} · {{num(l.montage.consumed_m2)}} م²</span>
+                  </small><small v-else>{{ montageSummary(l.montage) }}</small></span>
                 <button v-if="validMontage(l) && l.montage?.input?.studio && state.boot.can.montage" type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget, true)">عرض المخطط</button>
               </div>
             </template>
@@ -3200,7 +3438,7 @@ const BoardPanel = {
               <p v-if="matState.error" class="bad" role="alert">{{ matState.error }} <button type="button" class="cl-link" @click="loadMats()">إعادة المحاولة</button></p>
               <p v-else-if="!matches.length" role="status">{{ matState.loading ? 'جارٍ تحميل المخزون…' : 'لا توجد أصناف مطابقة' }}</p>
               <div v-else class="stock-hits"><button v-for="m in matches" :key="m.item_code" type="button" @click="chooseStock(m)">
-                <span><bdi>{{ m.item_name }}</bdi> <small v-if="m.item_code !== m.item_name"><bdi>{{ m.item_code }}</bdi></small></span>
+                <span><MaterialMark :item="m"/><bdi>{{ m.item_name }}</bdi> <small v-if="m.item_code !== m.item_name"><bdi>{{ m.item_code }}</bdi></small></span>
                 <small :class="{bad:available(m)<=0}">{{ available(m)>0 ? num(available(m)) + ' ' + uom(m.uom) : 'غير متوفر' }}</small>
               </button></div>
               <footer v-if="matches.length" class="m">{{ matches.length }} نتيجة · تنقّل بالأسهم واضغط Enter للاختيار</footer>
@@ -3213,7 +3451,11 @@ const BoardPanel = {
                 <div><span>المجموع مع الرسم</span><span class="num">{{ money(gross) }}</span></div></template>
               <div v-if="unpriced - noSize > 0"><span>بنود بلا سعر</span><span>{{ unpriced - noSize }}</span></div>
               <div v-if="noSize"><span>بنود ينقصها المقاس أو الكمية</span><span class="warn">{{ noSize }}</span></div>
-              <div v-if="editing && paid > 0.005"><span>المدفوع</span><span class="num od-ok">− {{ money(paid) }}</span></div>
+              <template v-if="savedTotal!=null && !unpriced && Math.abs(savedTotal-gross)>0.005">
+                <div v-if="ed.waived && Math.abs(gross-savedTotal-ed.waived+(ed.post_waiver||0))<0.005"><span>التنازل قبل الفوترة</span><span class="num">− {{money(gross-savedTotal)}}</span></div>
+                <div><span>إجمالي الطلب المعتمد</span><span class="num">{{money(savedTotal)}}</span></div>
+              </template>
+              <div v-if="editing && paid > 0.005"><span>{{ed?.post_waiver?"المسدّد مع التخفيض":"المدفوع"}}</span><span class="num od-ok">− {{ money(paid) }}</span></div>
               <div v-else-if="!editing && advanceValue > 0"><span>التسبيق</span><span class="num od-ok">− {{ money(advanceValue) }}</span></div>
               <div v-if="!unpriced" class="od-g-row"><span>الباقي على العميل</span><span class="num">{{ money(Math.max(0, remain)) }}</span></div></div></div>
           </section>
@@ -3221,10 +3463,10 @@ const BoardPanel = {
           <div class="od-secbar" role="group" aria-label="أقسام إضافية">
             <button v-for="k in (isOffer ? ['desc'] : editing && ed && canQuoteCost ? ['desc', 'ck', 'files', 'cost'] : ['desc', 'ck', 'files'])" :key="k" type="button" class="od-sec" :data-guide-section="k" :class="{on: isOpen(k), has: secHas(k)}" :aria-pressed="isOpen(k)" @click="toggleSec(k)">
               <Icon :name="isOpen(k) ? 'down' : 'plus'" :size="13"/>{{ secLabel(k) }}</button></div>
-          <section v-if="isOpen('desc')" class="od-card"><div class="od-ch"><Icon name="file" :size="18"/><b>الوصف</b><button type="button" class="od-fold" aria-label="طي الوصف" title="طي (يبقى المحتوى)" @click="secOpen.desc = false"><Icon name="x" :size="14"/></button><span class="m od-r hint">يظهر في البون والعرض إن فُعّل في الإعدادات</span></div>
+          <section data-order-section="desc" v-if="isOpen('desc')" class="od-card"><div class="od-ch"><Icon name="file" :size="18"/><b>الوصف</b><button type="button" class="od-fold" aria-label="طي الوصف" title="طي (يبقى المحتوى)" @click="secOpen.desc = false"><Icon name="x" :size="14"/></button><span class="m od-r hint">يظهر في البون والعرض إن فُعّل في الإعدادات</span></div>
             <div class="od-pad"><textarea class="input od-desc" v-model="f.description" rows="3" placeholder="المقاسات، الورق، الكمية، ملاحظات العميل…" aria-label="الوصف"></textarea></div></section>
 
-          <section v-if="!isOffer && isOpen('ck')" class="od-card"><div class="od-ch"><Icon name="check" :size="18"/><b>قائمة المهام</b><button type="button" class="od-fold" aria-label="طي قائمة المهام" title="طي (يبقى المحتوى)" @click="secOpen.ck = false"><Icon name="x" :size="14"/></button><span v-if="f.checklist.length" class="m">{{ f.checklist.filter((c) => c.done).length }} / {{ f.checklist.length }}</span>
+          <section data-order-section="ck" v-if="!isOffer && isOpen('ck')" class="od-card"><div class="od-ch"><Icon name="check" :size="18"/><b>قائمة المهام</b><button type="button" class="od-fold" aria-label="طي قائمة المهام" title="طي (يبقى المحتوى)" @click="secOpen.ck = false"><Icon name="x" :size="14"/></button><span v-if="f.checklist.length" class="m">{{ f.checklist.filter((c) => c.done).length }} / {{ f.checklist.length }}</span>
               <span class="od-r od-pop-host"><button type="button" class="cl-btn ns-dropdown-trigger" :aria-expanded="!!ckTpls" @click.stop="openCkTpls">من قالب</button>
                 <div v-if="ckTpls" class="tm-pop od-pop ns-dropdown-menu" data-guide-window="checklist-template" @click.stop><button v-for="tp in ckTpls" :key="tp.title" type="button" class="tm-pop-row" @click="useCkTpl(tp)">{{ tp.title }} <span class="m">· {{ tp.items.length }}</span></button>
                   <span v-if="!ckTpls.length" class="m tm3-hint">لا قوالب بعد.</span>
@@ -3234,7 +3476,7 @@ const BoardPanel = {
                 <input class="input lb-in" :class="{done: c.done}" v-model="c.text" :aria-label="'مهمة ' + (i + 1)"><button type="button" class="lb-del" :aria-label="'حذف ' + c.text" @click="f.checklist.splice(i, 1)"><Icon name="x" :size="14"/></button></div>
               <input class="input lb-in" v-model="newItem" placeholder="+ مهمة جديدة ثم Enter" aria-label="مهمة جديدة" @keydown.enter.prevent="addItem"></div></section>
 
-          <section v-if="!isOffer && isOpen('files')" class="od-card" data-guide-attachments><div class="od-ch"><Icon name="image" :size="18"/><b>المرفقات</b><button type="button" class="od-fold" aria-label="طي المرفقات" title="طي (يبقى المحتوى)" @click="secOpen.files = false"><Icon name="x" :size="14"/></button><span v-if="uploading" class="m">جارٍ الرفع…</span>
+          <section data-order-section="files" v-if="!isOffer && isOpen('files')" class="od-card" data-guide-attachments><div class="od-ch"><Icon name="image" :size="18"/><b>المرفقات</b><button type="button" class="od-fold" aria-label="طي المرفقات" title="طي (يبقى المحتوى)" @click="secOpen.files = false"><Icon name="x" :size="14"/></button><span v-if="uploading" class="m">جارٍ الرفع…</span>
               <span class="od-r btn-row"><label class="cl-btn sm"><Icon name="image" :size="14"/>تصوير<input type="file" accept="image/*" capture="environment" class="sr-only" @change="onFiles"></label>
                 <label class="cl-btn sm"><Icon name="plus" :size="14"/>إضافة<input ref="fileIn" type="file" multiple class="sr-only" @change="onFiles"></label></span></div>
             <div class="od-pad">
@@ -3256,16 +3498,16 @@ const BoardPanel = {
                 <button type="button" class="bs-sw none" :aria-pressed="!ed.cover && !ed.cover_color" title="بلا غلاف" aria-label="بلا غلاف" @click="cardSet({cover: '', cover_color: ''})"></button></div>
               <div v-if="ed.folder" class="od-folder"><span class="od-k">المجلد</span><div class="od-path"><code dir="ltr" :title="ed.folder">{{ ed.folder }}</code><button type="button" class="od-pbtn" title="نسخ المسار" @click="copyPath">نسخ</button><a class="od-pbtn pri" :href="folderLink(ed.folder)" title="يفتح المجلد في مستكشف Windows" @click="folderHint">فتح المجلد</a></div></div></div></div></section>
 
-          <section v-if="editing && ed && canQuoteCost && isOpen('cost')" class="od-card"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة</b><button type="button" class="od-fold" aria-label="طي التكلفة" title="طي" @click="secOpen.cost = false"><Icon name="x" :size="14"/></button><span class="m od-r">للمدير فقط</span></div>
+          <section data-order-section="cost" v-if="editing && ed && canQuoteCost && isOpen('cost')" class="od-card"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة</b><button type="button" class="od-fold" aria-label="طي التكلفة" title="طي" @click="secOpen.cost = false"><Icon name="x" :size="14"/></button><span class="m od-r">للمدير فقط</span></div>
             <div class="od-pad"><CostSection :name="ed.name" :version="lineVersion" :key="ed.name" :units="billable" :selling="unpriced?null:priced" @use-price="acceptPrice"/></div></section>
         </div>
 
         <aside class="od-side">
-          <section v-if="isOffer" class="od-card r3-sum"><div class="od-ch"><Icon name="file" :size="18"/><b>ملخص عرض السعر</b></div>
-            <div class="od-pad"><div v-if="offer" class="r3-sl"><span>صالح إلى</span><b>{{ date(offer.valid_till) }}</b></div>
+          <section v-if="isOffer || (!worker && !editing && filled.length)" class="od-card r3-sum"><div class="od-ch"><Icon name="file" :size="18"/><b>{{isOffer?'ملخص عرض السعر':'ملخص الطلب'}}</b></div>
+            <div class="od-pad"><div class="live-lines"><b>{{f.customer?.customer_name || newName || "اختر العميل"}} · {{f.subject || 'دون اسم مشروع'}}</b><div v-for="l in filled"><bdi>{{l.text}}</bdi> × {{hourly(l)?(+l.hours||0)+' س '+(+l.workMinutes||0)+' د':calcOf(l)==='count'?num(+l.qty)+' '+uom(l.unit):lineCalc(l)}}</div></div><div v-if="offer" class="r3-sl"><span>صالح إلى</span><b>{{ date(offer.valid_till) }}</b></div>
               <div class="r3-sl"><span>المجموع خارج الرسم</span><b>{{ money(priced) }}</b></div>
               <div v-if="taxRate" class="r3-sl"><span>TVA {{ taxRate }}%</span><b>{{ money(tax) }}</b></div>
-              <div class="r3-tot"><span>{{ unpriced ? 'مجموع البنود المسعّرة' : 'الإجمالي للعميل' }}</span><b>{{ filled.length > unpriced ? money(gross) : '—' }}</b></div>
+              <div class="r3-tot" aria-live="polite"><span>{{ unpriced ? 'مجموع البنود المسعّرة' : 'الإجمالي للعميل' }}</span><b>{{ filled.length > unpriced ? money(gross) : '—' }}</b></div>
               <div v-if="unpriced" class="r3-sl warn">{{ unpriced }} من البنود تحتاج سعرًا أو مقاسًا</div></div></section>
           <template v-if="!isOffer">
           <section class="od-card order-due"><div class="od-ch"><Icon name="calendar" :size="18"/><b>موعد التسليم</b></div><div class="od-pad">
@@ -3276,13 +3518,42 @@ const BoardPanel = {
             <div v-if="editing && ed" class="cl-fgroup"><span>العمود</span><ListPicker v-model="f.column" :list="boardCols" value-key="id" noun="عمود" :adapter="colAd" :is-disabled="colOff" move-note="طلباته تنتقل إلى"/></div>
             <div v-if="startColumns.length && !editing" class="cl-fgroup" :class="{'od-miss': miss.column && !f.column}"><span>يبدأ في عمود <b class="od-req">*</b></span><ListPicker id="qo-column" v-model="f.column" :list="startColumns" value-key="id" noun="عمود" placeholder="اختر العمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
               <em v-if="miss.column && !f.column" class="od-misstxt">اختر العمود الذي يبدأ فيه الطلب</em></div></div></section>
-          <section v-if="editing && ed && !worker" class="od-card"><div class="od-ch"><Icon name="wallet" :size="18"/><b>المال</b><span class="m od-r">{{ ed.price_pending ? 'السعر غير محدد' : 'المجموع ' + money(ed.grand_total) }}</span></div><div class="od-pad">
-            <div v-if="ed.price_pending" class="od-money"><span class="m">يُحدد المستحق بعد تسعير كل البنود</span><b>بلا سعر</b></div>
-            <div v-else class="od-money"><span class="m">{{ ed.grand_total - ed.paid > 0.005 ? 'الباقي' : 'دُفع بالكامل' }}</span><b :class="{bad: ed.grand_total - ed.paid > 0.005}">{{ money(Math.max(0, ed.grand_total - ed.paid)) }}</b></div>
-            <div v-if="!ed.price_pending" class="tm-paybar"><span :style="{width: Math.min(100, ed.grand_total ? ed.paid / ed.grand_total * 100 : 0) + '%'}"></span></div>
-            <span class="m">المدفوع: {{ money(ed.paid) }}</span>
-            <button v-if="state.boot.can.payment && !ed.price_pending && ed.grand_total - ed.paid > 0.005" type="button" class="cl-btn primary" data-g="card-pay" @click="payNow">استلمت دفعة</button>
-                      <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn ns-dropdown-trigger" :aria-expanded="hdPop === 'docs'" @click.stop="toggleDocsMenu"><Icon name="file" :size="16"/>المستندات</button>
+          <section v-if="editing && (ed?.material_used?.length || ed?.materials_pending)" class="od-card issue-overview">
+            <div class="od-ch"><b>صرف المواد</b>
+              <span v-if="ed.issue_status==='issued'" class="order-flag done">✓ اكتمل الصرف</span>
+              <span v-else-if="ed.issue_status==='review'" class="order-flag">يحتاج مراجعة</span>
+              <span v-else-if="ed.issue_status==='pending'" class="order-flag">بانتظار الصرف</span>
+            </div>
+            <div class="od-pad">
+              <article v-for="r in ed.material_used" class="issue-item">
+                <MaterialMark :item="r"/><bdi>{{r.item_name}}</bdi>
+                <div class="issue-compare">
+                  <span v-if="r.need!=null">المطلوب<b>{{num(r.need)}} {{r.uom}}</b></span>
+                  <span>المصروف فعليًا<b>{{num(r.qty)}} {{r.uom}}</b></span>
+                  <span v-if="r.need!=null">{{r.qty-r.need>0.000001?'الزيادة':'باقي الصرف'}}<b>{{num(Math.abs(r.need-r.qty))}} {{r.uom}}</b></span>
+                </div>
+                <table v-if="r.moves?.length"><thead><tr><th>البند وتاريخ الصرف</th><th>الكمية</th></tr></thead>
+                  <tbody><tr v-for="m in r.moves"><td><bdi>{{m.line_title || 'غير مرتبط ببند'}}</bdi><small>{{date(m.posting_date)}}</small></td>
+                    <td>{{num(m.qty)}} {{m.stock_uom}}<small v-if="m.amount!=null">{{money(m.amount)}}</small></td></tr></tbody>
+                </table>
+              </article>
+              <div v-if="ed.issue_cost !== undefined" class="issue-total">تكلفة المواد المصروفة <b>{{ed.issue_cost == null ? 'قيد التقييم' : money(ed.issue_cost)}}</b></div>
+              <button v-if="ed.materials_pending" type="button" class="cl-btn primary" @click="materials">{{ed.issue_status==='review'?'مراجعة الصرف':'مراجعة وصرف المواد'}}</button>
+
+            </div>
+          </section>
+          <section v-if="editing && ed && !worker" class="od-card order-balance">
+            <div class="od-ch"><b>دفع الطلب</b><span class="order-flag" :class="{done:ed.grand_total>0 && !ed.price_pending && ed.grand_total-ed.paid<=0.005}">{{ed.price_pending?'بلا سعر':!+ed.grand_total?'قيمة صفرية':ed.grand_total-ed.paid<=0.005?'مدفوع بالكامل':ed.paid>0?'مدفوع جزئيًا':'غير مدفوع'}}</span></div>
+            <div class="od-pad">
+              <template v-if="!ed.price_pending">
+                <div class="order-due">المتبقي على العميل<strong :class="{bad:ed.grand_total-ed.paid>0.005}">{{money(Math.max(0,ed.grand_total-ed.paid))}}</strong></div>
+                <div>قيمة الطلب<b>{{money(ed.grand_total)}}</b></div>
+              </template>
+              <span v-else>يُحدد المستحق بعد تسعير كل البنود</span>
+              <div>المدفوع<b>{{money(ed.paid-(ed.post_waiver||0))}}</b></div><div v-if="ed.waived">التنازل<b>{{money(ed.waived)}}</b></div>
+              <div class="balance-actions">
+                <button v-if="state.boot.can.payment && !ed.price_pending && ed.grand_total - ed.paid > 0.005" type="button" class="cl-btn primary" data-g="card-pay" @click="payNow">تسجيل دفعة</button>
+                <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn ns-dropdown-trigger" :aria-expanded="hdPop === 'docs'" @click.stop="toggleDocsMenu">المستندات</button>
             <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop ns-dropdown-menu" :class="{'od-docs-up': docsMenuUp}" :style="docsMenuHeight ? {maxHeight: docsMenuHeight + 'px'} : null" data-guide-window="order-docs" @click.stop>
               <div class="doc-top">مستندات الطلب
                 <select class="input" aria-label="لغة المستند" v-model="orderDocLang"><option value="fr" lang="fr">Français</option><option value="ar">العربية</option></select>
@@ -3296,7 +3567,7 @@ const BoardPanel = {
                 <div v-for="doc in correctionDocs" :key="doc.name" class="doc-line">
                   <div><b>{{ doc.kind==='payment'?'وصل دفع':doc.title }}</b><small><bdi dir="ltr">{{doc.name}}</bdi></small></div>
                   <a class="cl-btn doc-pdf" :aria-label="'PDF ' + doc.name" target="_blank" rel="noopener" :href="pdfUrl(doc.doctype,doc.name,'الورشة — عربي',orderDocLang)">PDF</a>
-                  <a v-if="doc.kind==='sales_invoice' && doc.grand_total>=0 && invoiceChat(doc.name)" class="cl-btn doc-chat" target="_blank" rel="noopener" title="حمّل الفاتورة وأرفقها في المحادثة" :href="invoiceChat(doc.name)">واتساب</a>
+                  <button type="button" v-if="doc.kind==='sales_invoice' && doc.grand_total>=0" class="cl-btn doc-chat" :disabled="invoiceBusy" @click="shareInvoice(doc)">مشاركة ملف PDF</button>
                   <button type="button" class="cl-btn" :aria-label="'إجراءات ' + doc.name" :aria-expanded="docMore===doc.name" @click="docMore=docMore===doc.name?'':doc.name">•••</button>
                   <div v-if="docMore===doc.name" class="doc-options"><small>{{date(doc.posting_date)}}</small><button type="button" class="cl-btn" @click="docMore='';correctCard(doc.kind,doc.name)">{{undoLabel(doc.doctype)}}</button></div>
                 </div>
@@ -3307,7 +3578,8 @@ const BoardPanel = {
                 <div class="mx-grp">
                   <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'return', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>إرجاع / فاتورة دائنة</b><small>يُخصم مبلغ الإرجاع من دين العميل.</small></span><span aria-hidden="true">‹</span></button></div>
                 <div class="mx-foot"><button type="button" class="tm-pop-row mx-row tm3-danger" @click="hdPop = null; state.sheet = {type: 'cancel', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>إلغاء الطلب</b><small>ستراجع أثر الإلغاء قبل التأكيد</small></span></button></div></template></div></span>
-            <button v-if="ed.materials_pending" type="button" class="cl-btn sm" @click="materials">مراجعة المواد وصرفها</button></div></section>
+              </div>
+            </div></section>
 
           <section v-else-if="state.boot.can.payment" class="od-card order-payment"><div class="od-ch"><span v-if="editing" class="r3-k">4</span><b>التسبيق</b></div><div class="od-pad">
             <div class="unit-wrap"><input data-amount inputmode="text" id="qo-adv" class="input num" v-model="f.advance" placeholder="0" aria-label="التسبيق"><AmountMax :limit="unpriced ? 0 : gross" @fill="f.advance=$event" /><span class="u">دج</span></div>
@@ -3316,7 +3588,8 @@ const BoardPanel = {
             <template v-if="editing"><button v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="members.includes(p)" @click="flipMember(p)"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="members.includes(p)" class="tm-tick">✓</span></button></template>
             <button v-else v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="f.assignee === p" @click="f.assignee = f.assignee === p ? '' : p"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="f.assignee === p" class="tm-tick">✓</span></button>
             <a v-if="!state.boot.team.length" href="/atelier/team" class="m" @click.prevent="go('/team')">أضف أسماء الفريق أولًا</a></div></section>
-          <section v-if="boardStatuses.length || boardLabels.length || canTag" class="od-card order-status" :class="{'od-miss': miss.status && !f.status.length && !editing}"><div class="od-ch"><Icon name="tag" :size="18"/><b>الحالات</b><b v-if="!editing && boardStatuses.length" class="od-req">*</b>
+          <section v-if="boardStatuses.length || boardLabels.length || canTag" class="od-card order-status" :class="{'od-miss': miss.status && !f.status.length && !editing}"><div class="od-ch"><Icon name="tag" :size="18"/><b>حالة العمل والوسوم</b><b v-if="!editing && boardStatuses.length" class="od-req">*</b>
+            <p class="alert warn" v-if="editing && boardCols.some(c=>c.id===f.column && c.deliver) && f.status.some(id=>id!=='l-done')">تم التسليم. راجع حالة العمل السابقة المحددة أدناه.</p>
               <em v-if="miss.status && !f.status.length && !editing" class="od-misstxt od-r">اختر حالة واحدة على الأقل</em></div><div class="od-pad">
             <template v-for="grp in [['statuses', boardStatuses, f.status, 'حالة'], ['labels', boardLabels, f.labels, 'وسم']]" :key="grp[0]">
               <div v-if="grp[0] === 'labels' && (boardLabels.length || canTag)" class="od-sub od-tagh">الوسوم</div>
@@ -3443,7 +3716,7 @@ const BoardPanel = {
         <div class="row" style="gap:8px"><div class="unit-wrap" style="flex:1"><input data-amount inputmode="text" id="op-price" class="input num" v-model="price" placeholder="0"><span class="u">دج</span></div><button type="button" class="cl-btn primary" :disabled="busy" @click="setPrice">حفظ</button></div></div>
       <div v-else class="bd-sums">
         <div><span class="m">السعر</span><span class="money strong">{{ money(o.grand_total) }}</span></div>
-        <div><span class="m">دفع</span><span class="money">{{ money(o.paid) }}</span></div>
+        <div><span class="m">دفع</span><span class="money">{{ money(o.paid-(o.post_waiver||0)) }}</span></div>
         <div><span class="m">الباقي</span><span class="money strong" :class="{'bd-late': left > 0.005}">{{ money(left) }}</span></div>
       </div>
       <div class="bd-line"><span class="m">الموعد</span><span>{{ date(o.delivery_date) }} · {{ dueWord(o.delivery_date) }}</span></div>
@@ -3509,11 +3782,54 @@ const ago = (iso) => { const m = Math.round((Date.now() - new Date(String(iso).r
   return m < 1 ? "الآن" : m < 60 ? `منذ ${m} دقيقة` : m < 1440 ? `منذ ${Math.round(m / 60)} ساعة` : `منذ ${Math.round(m / 1440)} يوم`; };
 
 const BoardCard = {
-  props: ["c", "labels", "statuses", "busy", "dropBefore", "columns", "nextCol", "ready"], emits: ["open", "drag", "dropon", "menu", "status", "hover", "cycle"], components: { Avatar, Icon },
+  props: ["c", "labels", "statuses", "busy", "dropBefore", "columns", "nextCol", "ready", "delivered"], emits: ["open", "drag", "dropon", "menu", "status", "hover", "cycle"], components: { Avatar, Icon },
   setup(props, { emit }) {
     const sts = computed(() => (props.statuses || []).filter((x) => (props.c.status || []).includes(x.id)));
     // a lifted, slightly tilted copy follows the pointer; the card left behind fades
+    let coverLayer, coverTimer;
+    const closeCover=()=>{
+      clearTimeout(coverTimer);
+      coverLayer?.remove();
+      coverLayer=null;
+      window.removeEventListener("scroll",closeCover,true);
+      window.removeEventListener("resize",closeCover);
+      window.removeEventListener("blur",closeCover);
+      window.removeEventListener("keydown",escapeCover);
+    };
+    function escapeCover(e){ if(e.key==="Escape")closeCover(); }
+    const peekCover=e=>{
+      if(e.buttons || e.pointerType==="touch")return;
+      const img=e.currentTarget;
+      closeCover();
+      coverTimer=setTimeout(()=>{
+        if(!img.isConnected || !img.matches(":hover") || !img.naturalWidth)return;
+        const r=img.closest(".board-ticket").getBoundingClientRect();
+        const left=r.left>innerWidth-r.right;
+        const width=Math.min(640,(left?r.left:innerWidth-r.right)-24);
+        if(width<160)return;
+        const layer=coverLayer=document.createElement("div");
+        layer.className="ticket-cover-peek";
+        layer.setAttribute("aria-hidden","true");
+        const photo=new Image();
+        photo.src=img.currentSrc;
+        layer.append(photo);
+        const height=Math.min(innerHeight-48,(width-16)*img.naturalHeight/img.naturalWidth);
+        Object.assign(layer.style,{width:width+"px",left:(left?r.left-width-10:r.right+10)+"px",
+          top:Math.max(12,Math.min(innerHeight-height-30,r.top+(r.height-height-16)/2))+"px"});
+        photo.style.height=height+"px";
+        document.body.append(layer);
+        const scale=layer.getBoundingClientRect().width/width;
+        if(scale && scale!==1)layer.style.zoom=String(1/scale);
+        window.addEventListener("scroll",closeCover,true);
+        window.addEventListener("resize",closeCover);
+        window.addEventListener("blur",closeCover);
+        window.addEventListener("keydown",escapeCover);
+      },180);
+    };
+    onBeforeUnmount(closeCover);
+    watch(()=>props.c.cover,closeCover);
     const dragStart = (e) => {
+      closeCover();
       const el = e.currentTarget, ghost = el.cloneNode(true), r = el.getBoundingClientRect();
       ghost.classList.add("tc-ghost"); ghost.style.width = r.width + "px"; document.body.appendChild(ghost);
       e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", props.c.name);
@@ -3532,7 +3848,7 @@ const BoardCard = {
     const otherLabels = computed(() => (props.c.labels || []).filter((id) => props.labels[id] && !(id === "l-urgent" || props.labels[id].name === "عاجل")));
     const today = computed(() => !!props.c.due && daysFromToday(props.c.due) === 0);
     const left = computed(() => Math.max(0, (+props.c.grand_total || 0) - (+props.c.paid || 0)));
-    return { dragStart, sts, inkOn, labelStyle, dueWord, daysFromToday, money, late, lateDays, cur, stText, urgent, otherLabels, today, left };
+    return { peekCover,closeCover,dragStart, sts, inkOn, labelStyle, dueWord, daysFromToday, money, late, lateDays, cur, stText, urgent, otherLabels, today, left };
   },
   template: `
   <article class="tc tc2 tc4 board-ticket" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" :class="{busy, 'drop-before': dropBefore, 'is-late': late, 'is-urgent': urgent}" draggable="true" tabindex="0" @dragstart="dragStart($event)" @dragend="$el.classList.remove('is-dragging')" @click="$emit('open', c)" @keydown.enter.self="$emit('open', c)"
@@ -3541,31 +3857,37 @@ const BoardCard = {
     <div class="tc-body">
       <div class="ticket-identity">
         <span class="ticket-mark" :style="c.cover_color ? {'--ticket-cover': c.cover_color} : null" aria-hidden="true">
-          <Icon name="file" :size="17"/>
-          <img v-if="c.cover" :key="c.cover" class="ticket-thumbnail" :src="c.cover" alt="" loading="lazy" @error="$event.target.style.display = 'none'">
+          <bdi class="client-mark" :style="{'--hue':((c.customer_name||'A').charCodeAt(0)*37)%360}">{{(c.customer_name||'—').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}}</bdi>
+          <img v-if="c.cover" :key="c.cover" class="ticket-thumbnail" draggable="false" @pointerenter="peekCover" @pointerleave="closeCover" @pointerdown="closeCover" :src="c.cover" alt="" loading="lazy" @error="$event.target.style.display = 'none'">
         </span>
-        <div class="ticket-name">
+        <div class="ticket-name" dir="auto">
+          <div class="tc-cust" dir="auto" :title="c.customer_name">{{ c.customer_name || "—" }}<template v-for="id in otherLabels" :key="id"> · {{ labels[id].name }}</template></div>
           <div class="tc-title" :title="c.title">{{ c.title }}</div>
-          <div class="tc-cust" :title="c.customer_name">{{ c.customer_name }}<template v-for="id in otherLabels" :key="id"> · {{ labels[id].name }}</template></div>
         </div>
+        <bdi class="ord-ref" dir="ltr" :title="c.name">#{{ Number(c.name.split('-').pop()) || c.name }}</bdi>
         <button type="button" class="tc2-more" aria-label="خيارات البطاقة" @click.stop="$emit('menu', c, $event)"><Icon name="more" :size="14"/></button>
       </div>
+      <div class="ord-foot">
       <div v-if="cur || urgent || (c.due && c.per_delivered < 100)" class="tc4-row ticket-progress">
-        <button v-if="cur" type="button" class="tc4-st" :title="'الحالة — اضغط للتالية، والزر الأيمن لكل الحالات'" :style="{'--ticket-status':cur.color}" @click.stop="$emit('cycle', c)" @contextmenu.prevent.stop="$emit('status', c, $event)"><i :style="{background: cur.color}"></i><span>{{ stText }}</span></button>
+        <button v-if="cur" type="button" class="tc4-st" :title="(delivered?'حالة العمل المسجلة: '+cur.name+' · ':'')+'الحالة — اضغط للتالية، والزر الأيمن لكل الحالات'" :style="{'--ticket-status':cur.color}" @click.stop="$emit('cycle', c)" @contextmenu.prevent.stop="$emit('status', c, $event)"><i :style="{background: cur.color}"></i><span>{{ delivered ? 'سُلّم' : stText }}</span></button>
         <span v-if="urgent" class="tc4-flag" title="عاجل" aria-label="عاجل"><Icon name="alert" :size="14"/></span>
-        <span v-if="c.due && c.per_delivered < 100" class="tc4-due" :class="{late: late, today: !late && today}"><Icon name="calendar" :size="13"/><span>{{ late ? 'متأخر ' + lateDays : dueWord(c.due) }}<template v-if="c.due_time && !late"> <bdi>{{ c.due_time }}</bdi></template></span></span>
+        <span v-if="c.due && c.per_delivered < 100" class="tc4-due" :class="{late: late, today: !late && today}"><Icon name="calendar" :size="13"/><span>{{ late ? 'تأخر التسليم ' + lateDays : dueWord(c.due) }}<template v-if="c.due_time && !late"> <bdi>{{ c.due_time }}</bdi></template></span></span>
       </div>
-      <div v-if="c.per_delivered<100 && (c.missing_cost || c.next_task)" class="ns-next">{{c.missing_cost?'أكمل تكلفة الطلب':c.next_task}}</div>
+
       <div v-if="c.price_pending || c.grand_total > 0 || c.comments || c.files || c.members.length" class="tc4-row ticket-details">
-        <template v-if="c.pending_item || (c.grand_total !== null && c.grand_total !== undefined)">
+        <template v-if="c.price_pending || c.pending_item || (c.grand_total !== null && c.grand_total !== undefined)">
           <span v-if="c.price_pending" class="tc4-np">أكمل السعر {{ c.pending_item || "" }}</span>
+          <span v-else-if="+c.grand_total===0" class="tc4-amt num" title="قيمة صفرية">{{money(0)}}</span>
+          <span v-else-if="delivered" class="tc4-amt num">{{left > 0.005 ? money(left) : 'خالص'}}</span>
           <span v-else-if="ready && left > 0.005" class="tc4-owe num">الباقي {{ money(left) }}</span>
-          <span v-else-if="c.grand_total > 0" class="tc4-amt num">{{ money(c.grand_total) }}</span></template>
+          <span v-else-if="c.grand_total > 0 && left <= 0.005 && c.paid > 0" class="tc4-amt num ticket-paid">مدفوع · {{money(c.grand_total)}}</span><span v-else-if="c.grand_total > 0" class="tc4-amt num">{{ money(c.grand_total) }}</span></template>
         <span class="spacer"></span>
         <span v-if="c.comments" class="tc4-mi" :title="c.comments + ' تعليق'"><Icon name="msg" :size="13"/>{{ c.comments }}</span>
         <span v-if="c.files" class="tc4-mi" :title="c.files + ' مرفق'"><Icon name="image" :size="13"/>{{ c.files }}</span>
         <span v-if="c.members.length" class="tc-members"><Avatar v-for="m in c.members.slice(0, 3)" :key="m" :name="m"/></span>
       </div>
+      </div>
+      <div v-if="c.per_delivered<100 && (c.missing_cost || c.next_task)" class="ns-next">{{c.missing_cost?'أكمل تكلفة الطلب':c.next_task}}</div>
     </div>
   </article>`,
 };
@@ -3614,7 +3936,17 @@ const CostLinks={
 };
 
 const WorkSettings = {
-  setup(){
+  props:["proposal"],
+  setup(props){
+    function propose(){
+      const devices=form.value.devices;
+      for(const x of devices)if(Object.hasOwn(props.proposal,x.name)){
+        x.amount=props.proposal[x.name];x.months=4;
+      }
+      if(!devices.some(x=>/حراري|heat|chaud/i.test(x.name)))devices.push({name:"المكبس الحراري",amount:props.proposal["المكبس الحراري"],months:4,design:0,print:0,finish:100,admin:0});
+    }
+    const deviceName=x=>({PC:"حاسوب المصمم · تقديري",locor:"LOCOR Easyjet 1801","PC Operateur":"Lenovo M710q",SkyCut:"SKY CUT V48",Anneaux:"مكبس الحلقات","هاتف realme C67":"هاتف realme C67 · تقديري"})[x.name]||x.name;
+    const trialMinutes=ref(60);
     const form=ref(null), busy=ref(false), error=ref("");
     const edits=reactive(new Map());
     const begin=x=>edits.set(x,JSON.parse(JSON.stringify(x)));
@@ -3629,7 +3961,7 @@ const WorkSettings = {
     const duration=x=>x.kind==="repair"?1:Math.max(1,x.months||1);
     const status=x=>!x.start?"دون تاريخ":elapsed(x)<0?"لم يبدأ":elapsed(x)>=duration(x)?"اكتمل":"مضى "+elapsed(x)+" · متبقي "+(duration(x)-elapsed(x))+" شهر";
     const charge=x=>elapsed(x)>=0&&elapsed(x)<duration(x)?x.amount/duration(x):0;
-    const monthly=(g,x)=>g==="team"?x.amount*x.count:g==="devices"?charge(x)+(x.components||[]).reduce((n,c)=>n+charge(c),0):+x.amount;
+    const monthly=(g,x)=>g==="team"?x.amount*x.count:g==="devices"?charge(x)+Number(x.reserve||0)+(x.components||[]).reduce((n,c)=>n+charge(c),0):+x.amount/Math.max(1,x.period||1);
     const invalidParts=x=>(x.components||[]).some(c=>!c.name.trim()||!c.start||!(c.amount>0)||
       (c.kind==="part"&&(!Number.isInteger(c.months)||c.months<1||c.months>600)));
     function addPart(x){
@@ -3663,7 +3995,7 @@ const WorkSettings = {
         return;
       }
       form.value[g].push(g==="team"?{name:"",amount:0,count:1}:
-        {name:"",amount:0,...(g==="devices"?{months:48}:{}),design:100,print:0,finish:0,admin:0});
+        {name:"",amount:0,...(g==="devices"?{months:4}:{}),design:100,print:0,finish:0,admin:0});
       edits.set(form.value[g].at(-1),null);
     }
     const sum=x=>Object.keys(departments).reduce((n,k)=>n+(+x[k]||0),0);
@@ -3703,35 +4035,36 @@ const WorkSettings = {
       }
       return t;
     });
-    return {labels,rule,ratios,target,assign,valid,invalidParts,addPart,status,charge,edits,begin,cancel,monthly,total,form,busy,error,sync,money,groups,departments,add,sum,totals};
+    return {deviceName,propose,route,trialMinutes,labels,rule,ratios,target,assign,valid,invalidParts,addPart,status,charge,edits,begin,cancel,monthly,total,form,busy,error,sync,money,groups,departments,add,sum,totals};
   },
   template:`<section class="op-layout" :inert="busy">
     <p v-if="error" role="alert" class="alert error">{{error}}</p>
     <template v-if="form">
       <div>
         <article class="panel38">
+          <div class="tp-tabs" v-if="route.name==='money'"><button v-if="proposal" class="cl-btn" @click="propose">أسعار معدات التأسيس · 4 أشهر</button><button class="cl-btn primary" @click="sync(true)">حفظ تكاليف التشغيل</button><button class="cl-btn" @click="sync(false)">تراجع</button></div>
           <h3>وقت العمل وتسعير التصميم</h3>
           <p v-if="form.manualHour" class="bad">الحفظ يستبدل تكلفة الساعة اليدوية بالحساب المفصل.</p>
           <div class="op-base"><label v-for="(title,k) in {days:'أيام العمل شهريًا',hours:'ساعات اليوم',productivePct:'وقت التصميم ٪'}">{{title}}
             <input class="input" type="number" min="1" step="any" v-model.number="form[k]"></label></div>
           <small>من كل {{form.hours}} ساعات دوام، يقضي المصمم {{+(form.hours*form.productivePct/100).toFixed(2)}} ساعة في التصميم.</small>
         </article>
-        <details v-for="(title,g) in groups" class="panel38" :open="g==='team'">
+        <details v-for="(title,g) in groups" class="panel38" :open="g===(proposal||route.name==='machines'?'devices':'team')">
           <summary>{{title}} <span>{{g==='team'?'':money(total(g))+' شهريًا'}}</span></summary>
-          <small v-if="g==='devices'">شهر الحساب {{form.currentMonth}} · شهر البدء يُحسب كاملًا. دون تاريخ يستمر الحساب كالسابق.</small>
+          <small v-if="g==='devices'">الاحتياطي ووقت الشريك للتسعير فقط. شهر الحساب {{form.currentMonth}} · شهر البدء يُحسب كاملًا. دون تاريخ يستمر الحساب كالسابق.</small>
           <div class="grid38" :class="{team38:g==='team'}">
-            <div v-if="form[g].some(x=>!edits.has(x)) || g==='team'" class="head38"><span>{{g==='team'?'الوظيفة':'الاسم'}}</span><span>{{g==='team'?'العدد':g==='devices'?'المدة':'تصميم مباشر'}}</span><span>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'مباشر دج'}}</span><span>شهريًا</span><span></span></div>
+            <div v-if="form[g].some(x=>!edits.has(x)) || g==='team'" class="head38"><span>{{g==='team'?'الوظيفة':'الاسم'}}</span><span>{{g==='team'?'العدد':g==='devices'?'المدة':'تصميم مباشر'}}</span><span>{{g==='team'?'مرجع الفرد':g==='devices'?'قيمة الجهاز':'مباشر دج'}}</span><span>شهريًا</span><span></span></div>
             <template v-for="(x,i) in form[g]">
-              <div v-if="!edits.has(x)"><span>{{x.name}}<small v-if="g==='devices'" style="display:block">{{status(x)}}{{x.components?.length?' · صيانة وقطع: '+x.components.length:''}}</small></span><span>{{g==='team'?x.count:g==='devices'?x.months+' شهر':x.design+'٪'}}</span><span>{{money(g==='expenses'?x.amount*x.design/100:x.amount)}}</span><b>{{money(monthly(g,x))}}</b><button class="cl-link" @click="begin(x)">تعديل</button></div>
+              <div v-if="!edits.has(x)"><span>{{g==='devices'?deviceName(x):x.name}}<small v-if="g==='devices'" style="display:block">{{status(x)}}{{x.reserve?" · احتياطي "+money(x.reserve):""}}{{x.components?.length?' · صيانة وقطع: '+x.components.length:''}}</small></span><span>{{g==='team'?x.count:g==='devices'?x.months+' شهر':x.design+'٪'}}</span><span>{{money(g==='expenses'?x.amount*x.design/100:x.amount)}}</span><b>{{money(monthly(g,x))}}</b><button class="cl-link" @click="begin(x)">تعديل</button></div>
               <div v-else class="editor38 op-edit">
                 <div class="op-main" :class="{pair:g==='expenses'}"><label>الاسم<input class="input" v-model="x.name"></label>
-                <label>{{g==='team'?'أجر الفرد':g==='devices'?'ثمن الشراء':'شهريًا'}} (دج)<input class="input" type="number" min="0" v-model.number="x.amount"></label>
+                <label>{{g==='team'?'مرجع الفرد':g==='devices'?'قيمة الجهاز':'شهريًا'}} (دج)<input class="input" type="number" min="0" v-model.number="x.amount"></label>
                 <label v-if="g==='team'">العدد<input class="input" type="number" min="1" v-model.number="x.count"></label>
-                <label v-if="g==='devices'">المدة بالأشهر<input class="input" type="number" min="1" v-model.number="x.months"></label></div>
+                <label v-if="g==='devices'">المدة بالأشهر<input class="input" type="number" min="1" max="600" v-model.number="x.months"></label></div>
                 <template v-if="g==='devices'">
                   <div class="op-main">
                     <label>شهر بدء التشغيل<input class="input" type="month" v-model="x.start"></label>
-                    <small>{{status(x)}}</small><b>الجهاز {{money(charge(x))}} شهريًا</b>
+                    <label>احتياطي أعطال شهري (دج)<input class="input" type="number" min="0" placeholder="0" v-model.number="x.reserve"></label><b>الجهاز {{money(charge(x))}} شهريًا</b>
                   </div>
                   <div class="device-parts" v-for="(part,j) in x.components" :key="j">
                     <label>النوع<select class="input" v-model="part.kind"><option value="part">قطعة غيار</option><option value="repair">إصلاح لمرة واحدة</option></select></label>
@@ -3743,7 +4076,7 @@ const WorkSettings = {
                     <button type="button" class="cl-link bad" @click="x.components.splice(j,1)">حذف</button>
                   </div>
                   <div class="op-actions"><button type="button" class="cl-link" @click="addPart(x)">＋ قطعة أو إصلاح</button>
-                    <small>بنفس توزيع الجهاز. لا تسجّل المبلغ في المصاريف مرة أخرى.</small><b>هذا الشهر {{money(monthly(g,x))}}</b></div>
+                    <small>الاحتياطي للتسعير فقط. لا تُضف الإصلاح نفسه هنا وفي المصاريف الشهرية.</small><b>هذا الشهر {{money(monthly(g,x))}}</b></div>
                 </template>
                 <div v-if="g!=='team'" class="op-shares">
                   <label v-for="(label,k) in departments">{{label}} ٪<input type="number" min="0" max="100" class="input" v-model.number="x[k]"></label>
@@ -3760,15 +4093,15 @@ const WorkSettings = {
               <div v-else class="editor38"><label>أجر عامل الطباعة<input class="input" type="number" v-model.number="form.operator"></label><label>عمّال الطباعة معًا<input class="input" type="number" v-model.number="form.workers"></label><button class="cl-link" @click="edits.delete(form)">تم</button><button class="cl-link" @click="cancel(g,form)">إلغاء</button></div>
             </template>
           </div>
-          <button class="cl-link" @click="add(g)">+ {{g==='team'?'إضافة مصمم':g==='devices'?'إضافة جهاز':'إضافة مصروف'}}</button>
+          <button class="cl-btn" @click="add(g)">+ {{g==='team'?'إضافة مصمم':g==='devices'?'إضافة جهاز':'إضافة مصروف'}}</button>
         </details>
         <article class="panel38 expense-panel">
-          <h3>المصاريف الشهرية <small>{{money(total('expenses'))}}</small></h3>
-          <div class="expense-line expense-head"><span>المصروف</span><span>شهريًا (دج)</span><span>من يستفيد منه؟</span></div>
+          <h3>المصاريف الدورية <small>{{money(total('expenses'))}} شهريًا</small></h3>
+          <p>للتسعير فقط · أدخل الكهرباء والإنترنت والاشتراكات بمبلغ الدورة. الربحية تعتمد القيود الفعلية وحصة عقد الإيجار.</p><div class="expense-line expense-head"><span>المصروف</span><span>مبلغ الدورة (دج)</span><span>من يستفيد منه؟</span></div>
           <div v-for="(x,i) in form.expenses" :key="i" class="expense-row">
             <div class="expense-line">
               <input class="input" aria-label="اسم المصروف" v-model="x.name" placeholder="مثال: الكهرباء">
-              <input class="input" aria-label="المبلغ الشهري" type="number" min="0" step="any" v-model.number="x.amount">
+              <input class="input" aria-label="مبلغ الدورة" type="number" min="0" step="any" v-model.number="x.amount">
               <select class="input" aria-label="من يستفيد منه؟" :value="x.split?'custom':target(x)" @change="assign(x,$event.target.value)">
                 <option value="admin">مشترك بين الجميع</option>
                 <option v-for="(title,k) in labels" :value="k">{{title}}</option>
@@ -3777,6 +4110,7 @@ const WorkSettings = {
               </select>
               <button type="button" class="cl-link bad" :aria-label="'حذف '+x.name" @click="form.expenses.splice(i,1)">حذف</button>
             </div>
+            <div class="tp-cycle"><label>كل <input class="input" type="number" min="1" max="120" :value="x.period??1" @input="x.period=$event.target.valueAsNumber"> شهر</label><b>{{money(monthly('expenses',x))}} شهريًا</b></div>
             <div class="op-base" v-if="x.split||target(x)==='mixed'">
               <label v-for="(title,k) in (x.split?labels:departments)">{{title}} ٪
                 <input v-if="x.split" class="input" type="number" min="0" max="100" step="any" v-model.number="x.split[k]">
@@ -3807,13 +4141,23 @@ const WorkSettings = {
           </details>
         </article>
       </div>
-      <aside v-if="totals.valid" class="panel38"><h3>حساب ساعة التصميم</h3>
+      <aside v-if="totals.valid" class="panel38"><template v-if="form.days>0 && form.hours>0"><h3>تكلفة الساعة</h3><div>الطباعة مع الأجر<b>{{money((form.operator*form.workers+totals.print)/(form.days*form.hours))}}</b></div><div>التشطيب دون الأجر<b>{{money(totals.finish/(form.days*form.hours))}}</b></div></template><h3>حساب ساعة التصميم</h3>
         <section>تكلفة الساعة<strong>{{totals.hours?money((totals.pay+totals.design)/totals.hours):'—'}}</strong></section>
-        <div>أجور التصميم<b>{{money(totals.pay)}}</b></div>
+        <div>وقت التصميم للتسعير<b>{{money(totals.pay)}}</b></div>
         <div v-for="g in ['devices','expenses']">{{g==='devices'?'استهلاك الأجهزة المباشر':'المصاريف المباشرة'}}<b>{{money(form[g].reduce((n,x)=>n+monthly(g,x)*x.design/100,0))}}</b></div>
         <div>حصة التصميم من المشترك<b>{{money(totals.allocated.design)}}</b></div>
         <div>المجموع الشهري<b>{{money(totals.pay+totals.design)}}</b></div>
         <div>الساعات الإنتاجية<b>{{+totals.hours.toFixed(2)}} ساعة</b></div>
+        <details class="cost-trial"><summary>محاكاة التكلفة</summary>
+          <label><span>المدة بالدقائق</span><input class="input" type="number" min="1" v-model.number="trialMinutes"></label>
+          <template v-if="form.days>0 && form.hours>0 && trialMinutes>0 && Number.isFinite(trialMinutes)">
+            <p>التصميم <b>{{totals.hours ? money((totals.pay+totals.design)*trialMinutes/(60*totals.hours)) : '—'}}</b></p>
+            <p>الطباعة <b>{{money((form.operator*form.workers+totals.print)*trialMinutes/(60*form.days*form.hours))}}</b></p>
+            <p>التشطيب <b>{{money(totals.finish*trialMinutes/(60*form.days*form.hours))}}</b></p>
+            <small>يشمل أجر الطباعة، ويستثني أجر التشطيب والخامات والحبر.</small>
+          </template>
+          <small v-else>أدخل مدة موجبة وتحقق من ساعات العمل.</small>
+        </details>
 
       </aside>
     </template>
@@ -4132,7 +4476,7 @@ const FollowClients = {
         const day=new Date().toLocaleDateString();
         if(total && localStorage.getItem("nasaq.follow.alert")==="yes" && Notification.permission==="granted" &&
           (force || localStorage.getItem("nasaq.follow.day")!==day)){
-          new Notification("نسق · متابعة العملاء",{body:total+" أعمال تحتاج إلى متابعة",tag:"nasaq-follow"});
+          new Notification("توش برينت · متابعة العملاء",{body:total+" أعمال تحتاج إلى متابعة",tag:"nasaq-follow"});
           localStorage.setItem("nasaq.follow.day",day);
         }
       }catch{if(force) toast("تعذر عرض التنبيه","warn")}
@@ -4177,8 +4521,124 @@ const FollowClients = {
     </div>
   </dialog></Teleport>`
 };
+const ProjectReminder={
+  props:["ticket"],emits:["close"],
+  setup(props,{emit}){
+    const box=ref(null),zoom=ref(null),info=ref(null),reason=ref(""),message=ref(""),attach=ref(false),group=ref(false),chosen=ref([]),busy=ref(false),confirming=ref(false),notice=ref("");
+    const reasons={waiting:"بانتظار موافقة العميل",approval:"مراجعة التصميم",work:"متابعة عمل قيد التنفيذ",stop:"طلب معلومات ناقصة",ready:"جاهز للاستلام",partial:"تسليم جزئي"};
+    const main=computed(()=>info.value?.rows.find(o=>o.name===props.ticket));
+    const others=computed(()=>info.value?.rows.filter(o=>o.name!==props.ticket)||[]);
+    const jobs=computed(()=>main.value?[main.value,...others.value.filter(o=>group.value&&chosen.value.includes(o.name))]:[]);
+    const pictures=computed(()=>[...new Set(jobs.value.map(o=>o.cover).filter(Boolean))]);
+    const short=o=>Number(o.name.split("-").pop())||o.name;
+    const blocked=o=>o.paused||o.recent;
+    const compose=()=>{
+      const phrases={waiting:"ننتظر موافقتكم على التصميم لمواصلة العمل.",approval:"نرجو مراجعة التصميم وإبلاغنا بموافقتكم أو ملاحظاتكم.",work:"نتابع معكم سير العمل. هل لديكم أي ملاحظات قبل إتمامه؟",stop:"يرجى تزويدنا بالمعلومات الناقصة لاستكمال العمل.",ready:"طلبكم جاهز للاستلام. يرجى إبلاغنا بموعد مروركم.",partial:"بقي جزء من طلبكم للاستلام. يرجى التواصل معنا لتنسيق استلامه."};
+      const multi={waiting:"ننتظر موافقتكم على التصاميم التالية.",approval:"نرجو مراجعة التصاميم التالية وإبلاغنا بملاحظاتكم.",ready:"طلباتكم التالية جاهزة للاستلام.",partial:"يرجى التواصل معنا لاستلام باقي الكميات للطلبات التالية."};
+      message.value=["السلام عليكم،",(jobs.value.length>1&&multi[reason.value])||phrases[reason.value],...jobs.value.map(o=>"• "+o.title+" (بون "+short(o)+")"),"شكرًا لثقتكم.","Touche Print"].join("\n");
+    };
+    watch([jobs,reason],()=>{if(main.value&&!confirming.value)compose()});
+    watch(group,v=>{chosen.value=v?others.value.filter(o=>!blocked(o)).map(o=>o.name).slice(0,49):[]});
+    watch([message,attach,jobs],()=>notice.value="");
+    onMounted(async()=>{
+      box.value.showModal();
+      try{
+        const data=await call("project_reminder",{name:props.ticket},true);
+        info.value=data;reason.value=data.reason;
+        attach.value=!!main.value.cover&&["waiting","approval"].includes(reason.value);
+      }catch(e){notice.value=e.message;}
+    });
+    const send=async()=>{
+      if(busy.value||confirming.value||jobs.value.some(blocked)||!message.value.trim())return;
+      busy.value=true;notice.value="";
+      try{
+        if(attach.value&&pictures.value.length){
+          const files=await Promise.all(pictures.value.map(async src=>{
+            const url=new URL(src,location.href);
+            if(url.origin!==location.origin)throw Error("تعذّر إرفاق الغلاف الخارجي.");
+            const r=await fetch(url),blob=await r.blob();
+            if(!r.ok||!/^image\/(jpeg|png|webp)$/i.test(blob.type))throw Error("تعذّر تجهيز الغلاف. راجع الصورة أو أرسل النص فقط.");
+            return new File([blob],"Touche-Print-"+short(jobs.value.find(o=>o.cover===src))+"."+blob.type.split("/")[1],{type:blob.type});
+          }));
+          if(!box.value?.open)return;
+          const payload={files,text:message.value};
+          if(!navigator.share||!navigator.canShare?.(payload))throw Error("مشاركة الصور غير متاحة هنا. ألغِ الإرفاق لفتح المحادثة بالنص فقط.");
+          await navigator.share(payload);
+        }else{
+          const phone=info.value.phone;
+          if(!validPhone(phone||""))throw Error("أضف رقم هاتف صالحًا للعميل.");
+          const tab=window.open("about:blank","_blank");
+          if(!tab)throw Error("اسمح بفتح نافذة واتساب.");
+          tab.opener=null;tab.location.replace(waLink(phone)+"?text="+encodeURIComponent(message.value));
+        }
+        confirming.value=true;
+      }catch(e){if(e.name!=="AbortError")notice.value=e.message;}
+      finally{busy.value=false;}
+    };
+    const record=async()=>{
+      if(!confirming.value||busy.value)return;
+      busy.value=true;
+      try{
+        info.value=await call("project_reminder",{name:props.ticket,customer:info.value.customer,reason:info.value.reason,names:JSON.stringify(jobs.value.map(o=>o.name))},true);
+        confirming.value=false;
+        toast("سُجّل التذكير في متابعة الطلبات");
+      }catch(e){notice.value=e.message;}
+      finally{busy.value=false;}
+    };
+    const enlarged=ref(null),stageEl=ref(null),editor=ref(null),cancelSend=ref(null),sendBtn=ref(null);
+    const enlarge=o=>{enlarged.value=o;nextTick(()=>zoom.value?.showModal());};
+    const resizeMessage=()=>{
+      if(!editor.value)return;
+      editor.value.style.height="auto";
+      editor.value.style.height=editor.value.scrollHeight+3+"px";
+    };
+    watch([editor,message,main,confirming],()=>nextTick(resizeMessage),{flush:"post"});
+    watch(confirming,async value=>{
+      await nextTick();
+      if(stageEl.value)stageEl.value.scrollTop=0;
+      (value?cancelSend:sendBtn).value?.focus({preventScroll:true});
+    });
+    onMounted(()=>window.addEventListener("resize",resizeMessage));
+    onBeforeUnmount(()=>window.removeEventListener("resize",resizeMessage));
+    const covers=computed(()=>attach.value?pictures.value.map(src=>jobs.value.find(o=>o.cover===src)):[]);
+    return {enlarged,stageEl,editor,cancelSend,sendBtn,enlarge,covers,box,zoom,info,reason,message,attach,group,chosen,busy,confirming,notice,reasons,main,others,jobs,pictures,short,blocked,compose,send,record};
+  },
+  template:`<Teleport to="body"><dialog class="tp-rem" ref="box" dir="rtl" aria-labelledby="rem-title" @close.self="$emit('close')" @click.stop @keydown.stop>
+  <header><span class="rem-symbol"><svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none"><path d="M5 10a7 7 0 0 1 14 0v4l2 4H3l2-4zM10 21h4"/></svg></span><b id="rem-title">تذكير العميل</b><span v-if="info"> / </span><bdi>{{info?.client}}</bdi><button class="cl-btn rem-x" aria-label="إغلاق" @click="box.close()">×</button></header>
+  <div v-if="main" ref="stageEl" class="tp-rem-grid" :class="{'rem-confirming':confirming}">
+    <section>
+      <div class="tp-ident"><button v-if="main.cover" @click="enlarge(main)" aria-label="تكبير الغلاف"><img :src="main.cover" alt="غلاف المشروع"></button>
+      <div><strong><bdi>{{main.title}}</bdi></strong><div>بون {{short(main)}} · <span class="rem-tag">{{reasons[info.reason]}}</span></div><small>آخر تذكير · <bdi>{{main.last||'لا يوجد'}}</bdi></small></div></div>
+      <div v-if="confirming" class="rem-confirm">
+        <strong>هل أرسلت الرسالة إلى <bdi>{{info.client}}</bdi>؟</strong>
+        <p>البونات المختارة · {{jobs.map(short).join('، ')}}</p>
+        <small>أكّد الإرسال لتسجيل التذكير لكل بون ومنع تكراره لمدة 24 ساعة.</small>
+        <div class="rem-actions"><button class="cl-btn primary" :disabled="busy" @click="record">نعم، سجّل التذكير</button><button ref="cancelSend" class="cl-btn" :disabled="busy" @click="confirming=false">لم أرسل</button></div>
+      </div>
+      <fieldset v-else :disabled="busy">
+        <label class="rem-line">سبب التذكير<select class="input" v-model="reason"><option v-for="(text,key) in reasons" :value="key" :disabled="['ready','partial'].includes(key)&&key!==info.reason">{{text}}</option></select></label>
+        <label class="tp-choice" v-if="others.length"><input type="checkbox" v-model="group">ضم أعمال أخرى بنفس الحالة <span>{{others.length}}</span></label>
+        <div v-if="group" class="tp-others"><label v-for="o in others" :key="o.name"><input type="checkbox" v-model="chosen" :value="o.name" :disabled="blocked(o)||(!chosen.includes(o.name)&&chosen.length>=49)"><img v-if="o.cover" :src="o.cover" alt=""><bdi>#{{short(o)}}</bdi><span><bdi>{{o.title}}</bdi><small v-if="blocked(o)">{{o.paused?'متابعة موقوفة':'ذُكّر خلال 24 ساعة'}}</small></span></label></div>
+        <label v-if="pictures.length" class="tp-choice"><input type="checkbox" v-model="attach">إرفاق صور الأغلفة <span>{{pictures.length}}</span></label>
+        <div class="rem-line"><label for="rem-text">نص الرسالة</label><button class="cl-btn rem-reset" @click="compose">استعادة النص المقترح</button></div>
+        <textarea id="rem-text" ref="editor" class="input" rows="3" v-model="message"></textarea>
+      </fieldset>
+    </section>
+    <aside><div class="rem-line"><strong>معاينة واتساب</strong><span>{{jobs.length}} طلب · {{covers.length}} صور</span></div>
+      <article><div v-if="covers.length" class="tp-pics"><button v-for="o in covers" :key="o.name" @click="enlarge(o)" :aria-label="'تكبير البون '+short(o)"><img :src="o.cover" alt=""><bdi>#{{short(o)}}</bdi></button></div><div class="rem-text">{{message}}</div></article>
+      <small>إلى <bdi>{{info.client}}</bdi> · رسالة واحدة</small>
+    </aside>
+  </div>
+  <p v-else-if="!notice">جارٍ تحميل الأعمال…</p><p role="alert" v-if="notice">{{notice}}</p>
+  <footer v-if="main&&!confirming"><small v-if="blocked(main)">{{main.paused?'متابعة الطلب موقوفة':'سُجّل لهذا الطلب تذكير خلال آخر 24 ساعة.'}}</small><small v-else>{{covers.length?'اختر واتساب وتحقق من المستلم والصور قبل الإرسال.':'تغيير السبب أو الأعمال يعيد صياغة النص.'}}</small>
+    <div class="rem-actions"><button v-if="!blocked(main)" ref="sendBtn" class="cl-btn primary tp-send" :disabled="busy||!message.trim()" @click="send">{{busy?'جارٍ التجهيز…':covers.length?'مشاركة الصور والنص':'فتح واتساب'}}</button><button class="cl-btn" @click="box.close()">إلغاء</button></div>
+  </footer>
+  <dialog ref="zoom" class="tp-zoom" @close.stop><div class="rem-line"><bdi>{{enlarged?.title}}</bdi><button class="cl-btn" @click="zoom.close()">إغلاق</button></div><img v-if="enlarged" :src="enlarged.cover"></dialog>
+  </dialog></Teleport>`
+};
+
 const Board = {
-  props: ["startNew", "openCard"], components: { FollowClients, Icon, BoardCard, BoardPanel, Avatar, TransitionGroup, StatusMenu, SizeControl, MorningPanel },
+  props: ["startNew", "openCard"], components: { ProjectReminder, FollowClients, Icon, BoardCard, BoardPanel, Avatar, TransitionGroup, StatusMenu, SizeControl, MorningPanel },
   setup(props) {
     const { s, load } = useLoad(() => call("board2"));
     const productionGuide = productionGuideId();
@@ -4187,41 +4647,69 @@ const Board = {
     watch(() => state.rev, load);
     const cfg = computed(() => s.data?.config || { columns: [], labels: [], statuses: [] });
     const labels = computed(() => Object.fromEntries(cfg.value.labels.map((l) => [l.id, l])));
-    const mine = ref(false), label = ref(""), q = ref(""), view = ref(localStorage.getItem("atelier.view") || "board");
-    watch(view, (v) => { try { localStorage.setItem("atelier.view", v); } catch { /* private mode */ } });
+    const mine = ref(false), label = ref(""), q = ref(""), view = ref("board");
     const me = computed(() => state.boot.me || state.boot.full_name || "");
     const needle = computed(() => q.value.trim().toLowerCase());
     const fCust = ref(""), fMember = ref(""), when = ref("");
     const custOpts = computed(() => [...new Map((s.data?.cards || []).map((c) => [c.customer, c.customer_name])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), "ar")));
     const memberOpts = computed(() => [...new Set((s.data?.cards || []).flatMap((c) => c.members))].sort());
+    const stage = ref(""), expandAll = ref(true);
+    const visibleStages = computed(() => cfg.value.columns.filter(c => !c.hidden));
+    const delivered = c => visibleStages.value.some(x => x.deliver && x.id===c.column);
+    const outstanding = c => Math.max(0,(+c.grand_total||0)-(+c.paid||0));
+    const selectStage = id => { if(view.value==="calendar" && stageCounts.value.find(c=>c.id===id)?.deliver)view.value="list"; stage.value=stage.value===id?"":id; when.value=""; if(colsEl.value)colsEl.value.scrollLeft=0; };
+    const selectMetric = key => { if(view.value==="calendar" && key==="owed")view.value="list"; stage.value=""; when.value=when.value===key?"":key; if(colsEl.value)colsEl.value.scrollLeft=0; };
+    watch(visibleStages, list => { if(!list.some(x=>x.id===stage.value))stage.value="" });
+    watch(view, v=>{ if(v==="calendar"){if(stageCounts.value.find(c=>c.id===stage.value)?.deliver)stage.value="";if(when.value==="owed")when.value=""} });
     const isWhen = (c, w) => {
+      if(w==="undated")return c.per_delivered<100 && !c.due;
+      if(w==="open")return c.per_delivered<100;
+      if(w==="owed")return !s.data?.worker && delivered(c) && outstanding(c)>0.005;
       if (w === "review") return c.per_delivered < 100 && (c.missing_cost || (!s.data?.worker && c.price_pending) || (c.due && daysFromToday(c.due)<=0) || c.labels.some(id=>labels.value[id]?.name==="عاجل"));
       if (!c.due || c.per_delivered >= 100) return false; const d = daysFromToday(c.due);
       return w === "late" ? d < 0 : w === "today" ? d === 0 : d >= 0 && d <= 6; };
     const inWhen = (c) => !when.value || isWhen(c, when.value);
-    const filtersOn = computed(() => !!(label.value || mine.value || fCust.value || fMember.value || when.value || q.value));
-    const clearFilters = () => { label.value = ""; mine.value = false; fCust.value = ""; fMember.value = ""; when.value = ""; q.value = ""; };
+    const filtersOn = computed(() => !!(stage.value || label.value || mine.value || fCust.value || fMember.value || when.value || q.value));
+    const clearFilters = () => { stage.value=""; label.value = ""; mine.value = false; fCust.value = ""; fMember.value = ""; when.value = ""; q.value = ""; };
+    function showAllColumns(){
+      clearFilters();
+      view.value="board";
+      expandAll.value=true;
+      fopen.value=false;
+      nextTick(()=>{
+        if(colsEl.value)colsEl.value.scrollLeft=0;
+        fitSoon();
+      });
+    }
     const colTip = (c) => [c.deliver ? (c.owed > 0.005 ? "لم يُحصَّل " + money(c.owed) : "محصّل بالكامل") : "قيمة الأعمال " + money(c.sum),
       c.paid > 0.005 && !c.deliver ? "مُسبَّق " + money(c.paid) : "", c.unpriced ? c.unpriced + " بلا سعر" : "", c.late ? c.late + " متأخرة" : ""].filter(Boolean).join(" · ");
-    const WHEN = [["review", "تحتاج تدخلي"], ["late", "متأخرة"], ["today", "اليوم"], ["week", "هذا الأسبوع"]];
+    const WHEN = [["open","مفتوحة"],["owed","باقي المسلّم"],["review", "تحتاج تدخلي"], ["late", "متأخرة"], ["today", "اليوم"], ["week", "هذا الأسبوع"], ["undated","بلا موعد"]];
     const activeFilters = computed(() => { const out = [], all = [...(cfg.value?.statuses || []), ...(cfg.value?.labels || [])];
       if (when.value) out.push({ k: "w", t: WHEN.find((w) => w[0] === when.value)?.[1], off: () => (when.value = "") });
       if (fCust.value) out.push({ k: "c", t: (custOpts.value.find((o) => o[0] === fCust.value) || [, fCust.value])[1], off: () => (fCust.value = "") });
       if (fMember.value) out.push({ k: "m", t: fMember.value, off: () => (fMember.value = "") });
-      if (label.value) out.push({ k: "l", t: all.find((l) => l.id === label.value)?.name || label.value, off: () => (label.value = "") });
+      if (label.value) out.push({ k: "l", t: label.value==="_conflict"?"مراجعة حالة المسلّم":all.find((l) => l.id === label.value)?.name || label.value, off: () => (label.value = "") });
       if (mine.value) out.push({ k: "me", t: "بطاقاتي", off: () => (mine.value = false) });
       return out; });
     const nFilters = computed(() => activeFilters.value.length);
-    // the quick chips (late, today, this week, mine) sit in the bar; the other filters live in «تصفية أخرى»
-    const otherFilters = computed(() => activeFilters.value.filter((x) => x.k !== "w" && x.k !== "me"));
-    const whenN = computed(() => Object.fromEntries(WHEN.map((w) => [w[0], (s.data?.cards || []).filter((c) => isWhen(c, w[0])).length])));
-    // an empty column shrinks to a narrow strip (a click opens it; it opens by itself while a card is dragged)
-    const openEmpty = reactive({});
-    // an empty column stays open like the others (user: «اتركها مفتوحة»): the board keeps its shape
-    const isThin = () => false;
-    const rows = computed(() => (s.data?.cards || []).filter((c) => (!mine.value || c.members.includes(me.value)) && (!label.value || c.labels.includes(label.value) || (c.status || []).includes(label.value))
-      && (!fCust.value || c.customer === fCust.value) && (!fMember.value || c.members.includes(fMember.value)) && inWhen(c)
-      && (!needle.value || [c.title, c.customer_name, c.name].some((v) => String(v || "").toLowerCase().includes(needle.value)))));
+    const otherFilters = activeFilters;
+    const matching = computed(() => (s.data?.cards || []).filter(c =>
+      visibleStages.value.some(x=>x.id===c.column) &&
+      (!mine.value || c.members.includes(me.value)) && (label.value==="_conflict" ? conflict(c) : !label.value || c.labels.includes(label.value) || (c.status || []).includes(label.value))
+      && (!fCust.value || c.customer === fCust.value) && (!fMember.value || c.members.includes(fMember.value))
+      && (!needle.value || [c.title,c.customer_name,c.name,"#"+Number(c.name.split("-").pop())].some(v=>String(v||"").toLowerCase().includes(needle.value)))));
+    const rows = computed(()=>matching.value.filter(c=>(view.value!=="calendar" || c.per_delivered<100)&&(!stage.value||c.column===stage.value)&&inWhen(c)));
+    watch(()=>s.data?.cards, cards=>{
+      if(cards && !s.data.worker)state.openOrders=cards.filter(c=>c.per_delivered<100 && visibleStages.value.some(x=>x.id===c.column)).length;
+    },{immediate:true});
+    const stageCounts = computed(()=>visibleStages.value.map(x=>({...x,count:matching.value.filter(c=>c.column===x.id).length})));
+    const whenN = computed(()=>Object.fromEntries(WHEN.map(([key])=>[key,matching.value.filter(c=>isWhen(c,key)).length])));
+    const conflict = c => delivered(c) && (c.status||[]).some(id=>id!=="l-done");
+    const summary = computed(()=>Object.fromEntries(WHEN.map(([key])=>[key,rows.value.filter(c=>isWhen(c,key)).length])));
+    const workLabel = c => delivered(c) ? "سُلّم" : (cfg.value.statuses||[]).filter(x=>c.status?.includes(x.id)).map(x=>x.name).join("، ") || "غير محددة";
+    const toCollect = computed(()=>rows.value.filter(c=>isWhen(c,"owed")).reduce((n,c)=>n+outstanding(c),0));
+    const sortMode=ref("created");
+    const priority=computed({get:()=>sortMode.value==="priority",set:v=>{sortMode.value=v?"priority":"manual"}});
     const urgent = (c) => (c.labels.some((x) => labels.value[x]?.name === "عاجل") ? 0 : 1);
     const order = (a, b) => (a.pos && b.pos ? a.pos - b.pos : a.pos ? -1 : b.pos ? 1 : urgent(a) - urgent(b) || String(a.due || "9").localeCompare(String(b.due || "9")));
     let saved0 = {}; try { saved0 = JSON.parse(localStorage.getItem("atelier.colsort") || "{}"); } catch { /* private mode */ }
@@ -4229,17 +4717,71 @@ const Board = {
     watch(colSort, (v) => { try { localStorage.setItem("atelier.colsort", JSON.stringify(v)); } catch { /* private mode */ } });
     const SORTS = { due: (a, b) => String(a.due || "9").localeCompare(String(b.due || "9")), created: (a, b) => String(b.name).localeCompare(String(a.name)), amount: (a, b) => (+b.grand_total || 0) - (+a.grand_total || 0) };
     const isLate = (c) => c.due && c.per_delivered < 100 && daysFromToday(c.due) < 0;
-    const cols = computed(() => cfg.value.columns.filter((col) => !col.hidden).sort((a, b) => (liveOrder.value ? liveOrder.value.indexOf(a.id) - liveOrder.value.indexOf(b.id) : 0)).map((col) => { const items = rows.value.filter((c) => c.column === col.id).sort(SORTS[colSort[col.id]] || order);
+    const cols = computed(() => cfg.value.columns.filter((col) => !col.hidden).sort((a, b) => (liveOrder.value ? liveOrder.value.indexOf(a.id) - liveOrder.value.indexOf(b.id) : 0)).map((col) => { const items = rows.value.filter((c) => c.column === col.id).sort(SORTS[colSort[col.id]] || (sortMode.value==="created" ? SORTS.created : sortMode.value==="oldest" ? (a,b)=>SORTS.created(b,a) : (a,b)=> (priority.value && Number(!!isWhen(b,"review"))-Number(!!isWhen(a,"review"))) || order(a,b)));
       // work columns show the value in progress (and what was paid ahead); the delivery column shows what is still owed
       const sum = items.reduce((a, c) => a + (+c.grand_total || 0), 0), paid = items.reduce((a, c) => a + (+c.paid || 0), 0);
-      const owed = items.reduce((a, c) => a + Math.max(0, (+c.grand_total || 0) - (+c.paid || 0)), 0);
+      const owed = items.reduce((a, c) => a + outstanding(c), 0);
       return { ...col, items, sum, paid, owed, late: items.filter(isLate).length, unpriced: items.filter((c) => c.price_pending).length }; }));
     // while filtering, only the columns that hold results: the late cards come into view instead of hiding off-screen
     // the board fills exactly what is left of the screen: the sideways scrollbar stays at the screen's bottom edge
     // (any zoom, any number of cards) and each column scrolls up and down on its own
     const colsEl = ref(null), colsH = ref(0);
     // screen pixels per CSS pixel measured on the board itself: right with any zoom, whatever the browser reports
-    const fitCols = () => { const el = colsEl.value; if (!el || window.innerWidth < 1024) { colsH.value = 0; return; }
+    watch(expandAll, () => nextTick(() => {
+      if (colsEl.value) colsEl.value.scrollTo({left: 0, behavior: "instant"});
+    }));
+    const selectedTicket=ref(""), deskWidth=ref(0);
+    const reviewList=computed(()=>shownCols.value.flatMap(x=>x.items).filter(c=>isWhen(c,"review")).sort((a,b)=>Number(!!isLate(b))-Number(!!isLate(a))));
+    const focusTicket=computed(()=>shownCols.value.flatMap(x=>x.items).find(c=>c.name===selectedTicket.value)||reviewList.value[0]||shownCols.value.find(x=>x.items.length)?.items[0]);
+    const railProfile=ref(null), railExpanded=ref(false);
+    const previewRail=doc=>previewTradeDocument("profile",doc.name,railProfile.value.mobile_no,"",doc,"fr");
+    const railDocs=computed(()=>{
+      const profile=railProfile.value, name=focusTicket.value?.name;
+      const order=profile?.orders?.find(o=>o.name===name);
+      if(!order || order.docstatus===2)return [];
+      const docs=new Map();
+      if(order.print_order && !order.price_pending)
+        docs.set(name,{doctype:"Sales Order",name,printable:order.docstatus===1});
+      if(state.boot.role==="manager")for(const doc of profile.documents||[]){
+        if(doc.printable && financeDocLabels[doc.doctype] && doc.orders?.includes(name))
+          docs.set(doc.doctype+":"+doc.name,doc);
+      }
+      return [...docs.values()];
+    });
+
+
+    const hasRail=computed(()=>view.value==="board" && deskWidth.value>=950 && !!focusTicket.value);
+    const reason=c=>isLate(c)?"متأخر":c.price_pending?"ينقصه سعر":c.labels.some(id=>labels.value[id]?.name==="عاجل")?"عاجل":c.missing_cost?"راجع التكلفة":"اليوم";
+    function inspectTicket(c, reveal=false){
+      if(!hasRail.value){open.value=c.name;return}
+      selectedTicket.value=c.name;
+      if(reveal)nextTick(()=>Array.from(colsEl.value?.querySelectorAll("[data-guide-ticket]")||[]).find(e=>e.dataset.guideTicket===c.name)?.scrollIntoView({block:"nearest",inline:"nearest"}));
+    }
+    function railMove(e,c){const id=e.target.value;e.target.value=c.column;if(id!==c.column&&!busy.value)moveTo(c,id,null)}
+    const boardWide = ref(false), leftEdge = ref(false), rightEdge = ref(true);
+    function measureBoard(event) {
+      const el = colsEl.value;
+      if (el && el.clientWidth && !event) {
+        const css=getComputedStyle(el), gap=parseFloat(css.columnGap)||0;
+        const space=el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)+gap;
+        const width=space/Math.max(1,Math.round(space/370))-gap;
+        el.style.setProperty("--lane-size",width+"px");
+      }
+      const span = el ? el.scrollWidth - el.clientWidth : 0;
+      const offset = Math.abs(el?.scrollLeft || 0);
+      boardWide.value = span > 1;
+      leftEdge.value = span - offset <= 1;
+      rightEdge.value = offset <= 1;
+    }
+    function scrollBoard(direction) {
+      const el = colsEl.value, col = el?.querySelector(".tb-col:not(.thin)");
+      if (!col) return;
+      const step = col.offsetWidth + parseFloat(getComputedStyle(el).columnGap);
+      el.scrollTo({left:(Math.round(el.scrollLeft / step) + direction) * step, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+    }
+    const fitCols = () => { const el = colsEl.value;
+      deskWidth.value=el?.parentElement.clientWidth||0; measureBoard();
+      if (!el || window.innerWidth < 1024) { colsH.value = 0; return; }
       const r = el.getBoundingClientRect(), css = parseFloat(getComputedStyle(el).height) || 0, k = css > 0 && r.height > 0 ? r.height / css : zoomOf();
       const h = Math.max(260, Math.floor((window.innerHeight - r.top) / k - 6));
       if (Math.abs(h - colsH.value) > 1) colsH.value = h;
@@ -4251,7 +4793,9 @@ const Board = {
     let fitTick = null;
     onMounted(() => { window.addEventListener("resize", fitSoon); fitSoon(); fitTick = setInterval(fitCols, 500); });
     onBeforeUnmount(() => { window.removeEventListener("resize", fitSoon); clearInterval(fitTick); });
-    const shownCols = computed(() => (filtersOn.value ? cols.value.filter((c) => c.items.length) : cols.value));
+    const shownCols = computed(() => cols.value.filter(c=>stage.value ? c.id===stage.value :
+      (expandAll.value && !filtersOn.value) || c.items.length || adding.value===c.id || (!matching.value.length && !filtersOn.value)));
+    watch([hasRail, shownCols, colsEl], fitSoon, {flush:"post"});
     const flash = ref(null);  // {col, kind}: briefly marks the late or unpriced cards of one column
     const flashCards = (col, kind) => { flash.value = { col, kind }; setTimeout(() => (flash.value = null), 2200); };
     const hiddenCols = computed(() => cfg.value.columns.filter((c) => c.hidden));
@@ -4344,7 +4888,7 @@ const Board = {
       await saveCols(cfg.value.columns.map((c) => ({ ...c, materials: on && c.id === id ? 1 : 0 }))); toast(on ? "تُخصم المواد عند دخول البطاقة إلى هذا العمود" : "تُخصم المواد عند التسليم"); };
     const setSupplierCol = async (id) => { colMenu.value = null; const on = !cfg.value.columns.find((x) => x.id === id)?.supplier;
       await saveCols(cfg.value.columns.map((c) => (c.id === id ? { ...c, supplier: on ? 1 : 0 } : c))); toast(on ? "البطاقات التي تمر بهذا العمود لا تُخصم موادها" : "أُلغيت علامة «عند مورد»"); };
-    const sortCol = (id, k) => { if (k) colSort[id] = k; else delete colSort[id]; colMenu.value = null; };
+    const sortCol = (id, k) => { if (!k)priority.value=false; if (k) colSort[id] = k; else delete colSort[id]; colMenu.value = null; };
     const moveAll = async (from, to) => {
       colMenu.value = null; const list = (s.data?.cards || []).filter((c) => c.column === from.id); if (!list.length) return;
       busy.value = "*";
@@ -4381,7 +4925,9 @@ const Board = {
         if (c.column !== col) { await call("move_card", { name: c.name, column: col }, true); const toCol = cfg.value.columns.find((x) => x.id === col);
           afterColumnEnter(c, toCol, s.data?.manager || state.boot.can.cost, cfg.value.columns); toast(`نُقلت إلى «${cfg.value.columns.find((x) => x.id === col).name}»`); }
         if (beforeName !== undefined) {
-          const list = cols.value.find((x) => x.id === col).items.map((x) => x.name).filter((n) => n !== c.name);
+          const list = s.data.cards.filter(x=>x.column===col && x.name!==c.name)
+            .sort(SORTS[colSort[col]] || (sortMode.value==="created" ? SORTS.created : sortMode.value==="oldest" ? (a,b)=>SORTS.created(b,a) : order)).map(x=>x.name);
+          if(c.column===col) priority.value=false;
           const i = beforeName ? list.indexOf(beforeName) : -1;
           list.splice(i >= 0 ? i : list.length, 0, c.name);
           await call("reorder", { column: col, names: JSON.stringify(list) }, true);
@@ -4407,7 +4953,7 @@ const Board = {
       const v = newCol.value.trim(); if (!v) { addingCol.value = false; return; }
       const list = [...cfg.value.columns]; const di = list.findIndex((c) => c.deliver);
       list.splice(di >= 0 ? di : list.length, 0, { name: v, color: BOARD_COLORS[list.length % BOARD_COLORS.length] });
-      try { await call("save_board", { config: JSON.stringify({ columns: list, labels: cfg.value.labels }) }, true); newCol.value = ""; addingCol.value = false; await load(); } catch (e) { toast(e.message, "error"); }
+      try { await call("save_board", { config: JSON.stringify({ columns: list, labels: cfg.value.labels }) }, true); newCol.value = ""; addingCol.value = false; expandAll.value=true; clearFilters(); await load(); } catch (e) { toast(e.message, "error"); }
     };
     const startCol = () => { addingCol.value = true; nextTick(() => document.getElementById("new-col")?.focus()); };
     const archivePaid = async (col) => {
@@ -4429,12 +4975,18 @@ const Board = {
       const r = box(ev);
       nextTick(() => {
         const el = document.querySelector(".tb-menu"); if (!el || !m.value) return;
-        const h = Math.min(el.scrollHeight, r.vh - 16), below = r.vh - r.bottom - 8, above = r.top - 8;
-        m.value.top = h <= below ? r.bottom + 6 : h <= above ? r.top - 6 - h : Math.max(8, r.vh - 8 - h);
-        m.value.maxh = Math.max(160, r.vh - m.value.top - 8);  // never past the bottom of the window: scroll inside instead
+        el.scrollTop=0;
+        const z=el.getBoundingClientRect().width/el.offsetWidth || r.z;
+        const vh=innerHeight/z, vw=innerWidth/z;
+        const top=r.top*r.z/z, bottom=r.bottom*r.z/z;
+        const available=Math.max(1,vh-24);
+        const h=Math.min(el.scrollHeight+el.offsetHeight-el.clientHeight+2,available);
+        m.value.left=Math.max(8,Math.min(r.right*r.z/z-el.offsetWidth,vw-el.offsetWidth-8));
+        m.value.top=Math.max(12, bottom+6+h<=vh-12 ? bottom+6 : top-6-h>=12 ? top-6-h : vh-12-h);
+        m.value.maxh=available;
       });
     };
-    const openMenu = (c, ev) => { stMenu.value = null; menu.value = { c, view: null, ...place(ev, 236) }; menu.anchor = ev.type === "contextmenu" ? { type: "contextmenu", clientX: ev.clientX, clientY: ev.clientY } : { type: "click", currentTarget: ev.currentTarget }; fitPop(menu, ev); };
+    const openMenu = (c, ev) => { closeMenu(); bell.value = false; menu.value = { c, view: null, ...place(ev, 236) }; menu.anchor = ev.type === "contextmenu" ? { type: "contextmenu", clientX: ev.clientX, clientY: ev.clientY } : { type: "click", currentTarget: ev.currentTarget }; fitPop(menu, ev); };
     // sub-views of the card menu: statuses, members, due date
     const menuView = (v) => { if (!menu.value) return; menu.value.view = v; if (menu.anchor) fitPop(menu, menu.anchor); };
     const team = computed(() => state.boot.team || []);
@@ -4447,7 +4999,7 @@ const Board = {
     // Space over a card: take it (add myself as a member) or let it go
     const hovered = ref(null);
     const onSpace = (e) => {
-      if (e.code !== "Space" || e.ctrlKey || e.altKey || e.metaKey || !hovered.value) return;
+      if (e.defaultPrevented || e.target?.closest?.("button,a,[role=button],dialog,.tm-pop") || e.code !== "Space" || e.ctrlKey || e.altKey || e.metaKey || !hovered.value) return;
       const t = e.target; if (t instanceof HTMLElement && (t.matches("input, textarea, select, [contenteditable]") || t.isContentEditable)) return;
       if (open.value || panel.value || document.querySelector(".overlay")) return;
       e.preventDefault();
@@ -4474,8 +5026,8 @@ const Board = {
       catch (e) { c.status = before; toast(e.message, "error"); }
     };
     const fopen = ref(false), more = ref(false);
-    const openCount = computed(() => (s.data?.cards || []).filter((c) => c.per_delivered < 100).length);
-    const openValue = computed(() => (s.data?.cards || []).filter((c) => c.per_delivered < 100 && !c.price_pending).reduce((a, c) => a + (+c.grand_total || 0), 0));
+    const openCount = computed(() => whenN.value.open);
+    const openValue = computed(() => rows.value.filter((c) => c.per_delivered < 100 && !c.price_pending).reduce((a, c) => a + (+c.grand_total || 0), 0));
     const closeMenu = () => { menu.value = null; stMenu.value = null; fopen.value = false; more.value = false; colMenu.value = null; };
     onMounted(() => window.addEventListener("click", closeMenu));
     onBeforeUnmount(() => window.removeEventListener("click", closeMenu));
@@ -4501,7 +5053,13 @@ const Board = {
     // archive list
     const archive = ref(null), archTab = ref("archived");
     const showArchive = async (tab = "archived") => { archTab.value = tab; archive.value = [];
-      try { archive.value = await call("archived_cards", { cancelled: tab === "cancelled" ? 1 : 0 }); } catch (e) { toast(e.message, "error"); } };
+      await nextTick();
+      const dialog = document.querySelector(".tb-archive");
+      if (!dialog?.contains(document.activeElement)) dialog?.querySelector("button")?.focus();
+      try {
+        const rows = await call("archived_cards", { cancelled: tab === "cancelled" ? 1 : 0 });
+        if (archive.value && archTab.value === tab) archive.value = rows;
+      } catch (e) { toast(e.message, "error"); } };
     const restore = async (n) => { await cardActions.archive(n, 0); archive.value = archive.value.filter((x) => x.name !== n); await load(); };
     // notifications
     const notes = ref({ logs: [], due: [], unread: 0 }), bell = ref(false);
@@ -4509,7 +5067,21 @@ const Board = {
     let timer;
     onMounted(() => { loadNotes(); timer = setInterval(loadNotes, 60000); });
     onBeforeUnmount(() => clearInterval(timer));
-    const toggleBell = async () => { bell.value = !bell.value; if (bell.value && notes.value.logs.some((l) => !l.read)) { await call("mark_read", {}, true).catch(() => {}); } };
+    const dismissBoardPopup = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (document.querySelector(".overlay:not(.tb-confirm)")) return;
+      if (!(delAsk.value || tplAsk.value || menu.value || colMenu.value || stMenu.value || more.value || fopen.value || bell.value)) return;
+      if (delBusy.value || tplBusy.value) return;
+      const anchor = (menu.value || tplAsk.value || delAsk.value) && menu.anchor?.currentTarget;
+      delAsk.value = tplAsk.value = null;
+      closeMenu();
+      bell.value = false;
+      e.preventDefault();
+      nextTick(() => anchor?.focus?.({preventScroll:true}));
+    };
+    onMounted(() => window.addEventListener("keydown", dismissBoardPopup));
+    onBeforeUnmount(() => window.removeEventListener("keydown", dismissBoardPopup));
+    const toggleBell = async () => { closeMenu(); bell.value = !bell.value; if (bell.value && notes.value.logs.some((l) => !l.read)) { await call("mark_read", {}, true).catch(() => {}); } };
     watch(bell, (v) => !v && loadNotes());
     // calendar
     // the week starts on Saturday; off days and the daily limit come from the workshop's settings
@@ -4547,22 +5119,33 @@ const Board = {
     const saved = async () => { await load(); panel.value = null; };
     const closePanel = () => { panel.value = null; if (route.value.name === "order-new") go("/"); };
     const sumTick = ref(0);
-    return { openValue, delCol, sumTick, inkOn, urgent, daysFromToday, otherFilters, whenN, openEmpty, isThin, colsEl, colsH, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
+    watch(()=>[focusTicket.value,s.data?.worker,state.boot.can.order,state.boot.role],async ([ticket,worker,allowed],_,cleanup)=>{
+      railExpanded.value=false;
+      railProfile.value=null;
+      if(!ticket?.customer || worker || !allowed)return;
+      let stale=false;
+      const timer=setTimeout(async()=>{
+        try{
+          const profile=await call("customer2",{name:ticket.customer});
+          if(!stale)railProfile.value=profile;
+        }catch(e){if(!stale)toast(e.message,"error");}
+      },180);
+      cleanup(()=>{stale=true;clearTimeout(timer);});
+    },{immediate:true});
+    return { summary, conflict, workLabel, remindTicket:ref(""),railDocs,railExpanded,previewRail,docLabel,resultRows:rows, reviewList, focusTicket, hasRail, reason, inspectTicket, railMove, openValue, delCol, sumTick, inkOn, urgent, daysFromToday, otherFilters, whenN, stage, stageCounts, showAllColumns, selectStage, selectMetric, matching, toCollect, sortMode, expandAll, colsEl, colsH, boardWide, measureBoard, leftEdge, rightEdge, scrollBoard, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
       tplAsk, tplName, tplBusy, saveTpl, BOARD_COLORS, money, me, delAsk, delBusy, doDelete, stMenu, openStatus, pickStatus, fopen, more, openCount, s, load, cfg, labels, mine, label, q, view, cols, panel, open, busy, dragging, over, before, moveTo, drop, dropOn, adding, newTitle, addCard, startAdd,
       newCol, addingCol, addColumn, startCol, archivePaid, paidCount, menu, openMenu, act, photoInput, onPhoto, archive, archTab, showArchive, restore,
       productionGuide, boardTour, notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
   },
   template: `
   <div class="page tb cb orders-workspace" :data-guide-board="s.loading && !s.data ? 'loading' : s.error ? 'error' : 'ready'">
+    <ProjectReminder v-if="remindTicket" :ticket="remindTicket" @close="remindTicket=''"/>
     <div class="tb-head ph r3-ph">
-      <div class="ph-title" data-guide-launcher><h1>الطلبات</h1></div>
-      <button v-if="state.boot.can.order" class="cl-btn primary orders-create" data-tour="new-order" type="button" :disabled="!!state.montageContext" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
-      <dl v-if="s.data" class="workspace-summary orders-summary" aria-label="ملخص الطلبات">
-        <div><dt>مفتوحة</dt><dd class="num">{{ openCount }}</dd></div>
-        <div v-if="whenN.late"><dt>متأخرة</dt><dd class="num bad">{{ whenN.late }}</dd></div>
-        <div v-if="whenN.today"><dt>للتسليم اليوم</dt><dd class="num orders-due-today">{{ whenN.today }}</dd></div>
-        <div v-if="!s.data.worker && openValue > 0.005"><dt class="sr-only">قيمة الطلبات المفتوحة</dt><dd class="num">{{ money(openValue) }}</dd></div>
-      </dl>
+      <div class="ph-title" data-guide-launcher><h1>الطلبيات</h1></div>
+      <div class="vtabs vt-in r3-seg" role="tablist" aria-label="طريقة العرض">
+        <button type="button" role="tab" class="vt" :aria-selected="view === 'board'" @click="view = 'board'"><Icon name="grid" :size="15"/>لوحة</button>
+        <button type="button" role="tab" class="vt" :aria-selected="view === 'list'" @click="view = 'list'"><Icon name="file" :size="15"/>قائمة</button>
+        <button type="button" role="tab" class="vt" :aria-selected="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div><button v-if="state.boot.can.order" class="cl-btn primary orders-create" data-tour="new-order" type="button" :disabled="!!state.montageContext" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/>طلب جديد</button>
       <span class="spacer"></span>
       <button class="cl-btn" v-if="state.boot.can.finance && state.boot.role==='manager'" @click="go('/calc?chat=1')">دردشة الدوفي</button>
       <button v-if="state.boot.can.order && s.data && !s.data.worker" type="button" class="cl-btn" @click="state.sheet = {type: 'offers'}"><Icon name="file" :size="16"/>عروض الأسعار</button>
@@ -4588,30 +5171,63 @@ const Board = {
           <div class="tb-more-size"><span>حجم الخط</span><div class="who-seg"><button v-for="x in SCALES" :key="x[0]" type="button" dir="ltr" :aria-pressed="sizeState.zoom === x[0]" @click="setScale(x[0])">{{ x[1] }}</button></div></div></div></div>
     </div>
 
-    <div class="ph-bar r3-tb">
-      <div v-if="s.data && view !== 'calendar'" class="ph-chips r3-tabs" role="group" aria-label="تصفية سريعة">
-        <button type="button" class="fchip" :aria-pressed="!when && !mine" @click="when = ''; mine = false">الكل<b class="num">{{ openCount }}</b></button>
-        <button v-for="w in WHEN" :key="w[0]" type="button" class="fchip" :class="w[0]" :aria-pressed="when === w[0]" @click="when = when === w[0] ? '' : w[0]">{{ w[1] }}<b v-if="whenN[w[0]]" class="num">{{ whenN[w[0]] }}</b><span v-if="when === w[0]" class="fchip-x" aria-hidden="true">×</span></button>
-        <button v-if="memberOpts.includes(me)" type="button" class="fchip" :aria-pressed="mine" @click="mine = !mine">بطاقاتي<span v-if="mine" class="fchip-x" aria-hidden="true">×</span></button>
+    <div role="group" v-if="s.data" class="order-result-metrics" aria-label="ملخص نتائج البحث والتصفية">
+      <button v-for="m in [['open','طلبات مفتوحة'],['review','تحتاج تدخّلي'],['late','متأخرة'],['undated','بلا موعد']]" :key="m[0]" :aria-pressed="when===m[0]" @click="selectMetric(m[0])">
+        <i class="metric-mark"><Icon :name="({open:'grid',review:'alert',late:'clock',undated:'calendar'})[m[0]]" :size="21"/></i><span>{{m[1]}}<small v-if="m[0]==='late'">تستثني بلا موعد</small></span><b>{{summary[m[0]]}}</b>
+      </button>
+      <button v-if="!s.data.worker && view!=='calendar'" :aria-pressed="when==='owed'" @click="selectMetric('owed')"><i class="metric-mark"><Icon name="wallet" :size="21"/></i><span>باقي المسلّمة<small>المتبقي للتحصيل</small></span><b>{{money(toCollect)}}</b></button>
+    </div><div class="ph-bar r3-tb orders-strip">
+
+      <div v-if="s.data" class="desk-stage"><select class="input" aria-label="المرحلة" :value="stage" @change="selectStage($event.target.value)"><option value="">كل الأعمدة</option><option v-for="x in stageCounts" :key="x.id" :value="x.id">{{x.name}}　{{x.count}}</option></select></div>
+      <div v-if="s.data" class="ord-stages" v-show="dragging" role="group" aria-label="مراحل الطلب">
+        <button type="button" class="all-columns" :aria-pressed="!filtersOn && view==='board'" @click="showAllColumns"><Icon name="grid" :size="15"/>مسح الفلاتر</button>
+        <button v-if="dragging" v-for="c in stageCounts" :key="c.id" :aria-pressed="stage===c.id" @click="selectStage(c.id)"
+          :class="{over:dragging && over===c.id}" @dragover.prevent="dragging && (over=c.id,before=null)" @dragleave="over=null" @drop.prevent="drop(c.id)">
+          <i :style="{background:c.color}"></i>{{c.name}}<b>{{c.count}}</b>
+        </button>
       </div>
-      <span class="spacer"></span>
-      <label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="اسم العميل أو رقم الطلب أو عنوانه" @keydown.esc.stop="q=''"></label>
+      <select v-if="s.data" class="input orders-state" v-model="label" aria-label="حالة العمل">
+        <option value="">كل الحالات</option><option v-for="l in cfg.statuses" :value="l.id">{{l.name}}</option>
+        <option value="_conflict">مراجعة حالة المسلّم</option>
+        <optgroup label="الوسوم"><option v-for="l in cfg.labels" :value="l.id">{{l.name}}</option></optgroup>
+      </select><label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في البطاقات</span><input type="search" v-model="q" placeholder="العميل أو رقم الطلب" @keydown.esc.stop="q=''"></label>
       <div v-if="s.data" class="cl-pop-host"><button type="button" class="cl-btn" :class="{on: otherFilters.length}" :aria-expanded="fopen" @click.stop="fopen = !fopen; more = false; bell = false"><Icon name="filter" :size="15"/>تصفية<b v-if="otherFilters.length" class="tb-fn">{{ otherFilters.length }}</b></button>
         <div v-if="fopen" class="cl-pop tb-fpop" data-guide-window="order-filter" role="group" aria-label="تصفية البطاقات" @click.stop>
+          <label class="cl-fgroup"><span>الموعد والمتابعة</span><select class="input" v-model="when" @change="stage=''"><option value="">الكل</option><option v-for="w in WHEN.filter(x=>x[0]!=='owed'||(!s.data.worker && view!=='calendar'))" :value="w[0]">{{w[1]}} ({{whenN[w[0]]}})</option></select></label>
+          <label v-if="memberOpts.includes(me)"><input type="checkbox" v-model="mine"> بطاقاتي</label>
           <label class="cl-fgroup"><span>العميل</span><select class="input" v-model="fCust"><option value="">كل العملاء</option><option v-for="o in custOpts" :key="o[0]" :value="o[0]">{{ o[1] }}</option></select></label>
           <label v-if="memberOpts.length" class="cl-fgroup"><span>من يعمل عليه</span><select class="input" v-model="fMember"><option value="">الجميع</option><option v-for="m in memberOpts" :key="m" :value="m">{{ m }}</option></select></label>
-          <label class="cl-fgroup"><span>الحالة أو الوسم</span><select class="input" v-model="label"><option value="">الكل</option><optgroup label="الحالة"><option v-for="l in cfg.statuses" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup><optgroup v-if="cfg.labels.length" label="الوسوم"><option v-for="l in cfg.labels" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup></select></label>
+          <label class="cl-fgroup"><span>الحالة أو الوسم</span><select class="input" v-model="label"><option value="">الكل</option><option value="_conflict">مراجعة حالة المسلّم</option><optgroup label="الحالة"><option v-for="l in cfg.statuses" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup><optgroup v-if="cfg.labels.length" label="الوسوم"><option v-for="l in cfg.labels" :key="l.id" :value="l.id">{{ l.name }}</option></optgroup></select></label>
           <div class="btn-row"><button type="button" class="cl-btn primary sm" @click="fopen = false">تم</button><button v-if="filtersOn" type="button" class="cl-btn sm" @click="clearFilters">مسح الكل</button></div>
         </div></div>
-      <div class="vtabs vt-in r3-seg" role="tablist" aria-label="طريقة العرض">
-        <button type="button" role="tab" class="vt" :aria-selected="view === 'board'" @click="view = 'board'"><Icon name="grid" :size="15"/>لوحة</button>
-        <button type="button" role="tab" class="vt" :aria-selected="view === 'list'" @click="view = 'list'"><Icon name="file" :size="15"/>قائمة</button>
-        <button type="button" role="tab" class="vt" :aria-selected="view === 'calendar'" @click="view = 'calendar'"><Icon name="calendar" :size="15"/>تقويم</button></div>
+
+      <button v-if="s.data && !dragging" type="button" class="cl-btn strip-clear" @click="view==='board'?showAllColumns():clearFilters()" :disabled="!filtersOn">مسح التصفية</button>
+      <div v-if="s.data" class="strip-result" role="status">
+        <span>{{resultRows.length}} من {{s.data.cards?.length || resultRows.length}} طلبًا</span>
+        <b v-if="!s.data.worker && view!=='calendar' && resultRows.some(c=>c.per_delivered<100)">المفتوحة المسعّرة · {{resultRows.some(c=>c.per_delivered<100 && !c.price_pending)?money(openValue):'بلا سعر'}}</b>
+      </div>
+      <div v-if="s.data && view!=='calendar'" class="strip-actions">
+      <select v-if="view==='board'" class="input ord-sort" v-model="sortMode" aria-label="ترتيب البطاقات الافتراضي">
+        <option value="created">الأحدث أولًا</option><option value="oldest">الأقدم أولًا</option><option value="priority">تحتاج تدخّلي أولًا</option><option value="manual">ترتيب يدوي</option>
+      </select>
+      <button class="cl-btn" v-if="!filtersOn" type="button" @click="expandAll=!expandAll">{{expandAll?'إخفاء الفارغة':'إظهار الفارغة'}}</button>
+      <div v-if="s.data.manager && view==='board'" class="ord-create-column">
+        <form v-if="addingCol" @submit.prevent="addColumn"><input id="new-col" class="input" v-model="newCol" placeholder="اسم العمود" aria-label="اسم العمود الجديد" @keydown.esc="addingCol = false">
+          <div class="row" ><button type="submit" class="cl-btn primary sm">إضافة</button><button type="button" class="cl-btn ghost sm" @click="addingCol = false">إلغاء</button></div></form>
+        <button v-else type="button" class="cl-btn" @click="startCol">+ إضافة عمود</button>
+      </div>
+      <div class="ord-scroll" v-if="view==='board' && boardWide">
+        <button type="button" aria-label="الأعمدة السابقة" :disabled="rightEdge" @click="scrollBoard(1)">→</button>
+        <button type="button" aria-label="الأعمدة التالية" :disabled="leftEdge" @click="scrollBoard(-1)">←</button>
+      </div>
+      <button class="cl-btn" v-if="(!filtersOn && !expandAll) || sortMode!=='created'" type="button" @click="clearFilters();expandAll=true;sortMode='created';selectStage('')">إعادة الضبط</button>
+    </div>
     </div>
     <div v-if="s.data && (filtersOn || view === 'calendar')" class="tb-filters" role="group" aria-label="التصفية المفعّلة">
+      <span v-if="stage" class="tb-af">{{stageCounts.find(c=>c.id===stage)?.name}}<button type="button" aria-label="إلغاء تحديد المرحلة" @click="selectStage('')">×</button></span>
       <span v-for="x in otherFilters" :key="x.k" class="tb-af">{{ x.t }}<button type="button" :aria-label="'إزالة ' + x.t" @click="x.off()">×</button></span>
       <span v-if="filtersOn && view !== 'calendar'" class="m tb-fres">{{ shownCols.reduce((a, c) => a + c.items.length, 0) }} بطاقة</span>
-      <button v-if="filtersOn" type="button" class="cl-link" @click="clearFilters">عرض كل الطلبات</button>
+      <button v-if="filtersOn && view!=='board'" type="button" class="cl-link" @click="clearFilters">مسح التصفية</button>
       <template v-if="view === 'calendar'"><span class="spacer"></span>
         <b class="cal2-range">{{ calMode === 'week' ? date(days[0].iso) + ' — ' + date(days[6].iso, true) : monthTitle }}</b>
         <div class="cal2-seg" role="group" aria-label="العرض"><button type="button" :aria-pressed="calMode === 'week'" @click="calMode = 'week'">أسبوع</button><button type="button" :aria-pressed="calMode === 'month'" @click="calMode = 'month'">شهر</button></div>
@@ -4637,7 +5253,7 @@ const Board = {
           <div v-for="h in calHead" :key="h" class="cal2-mh">{{ h }}</div>
           <div v-for="d in monthDays" :key="d.iso" class="cal2-mc" :class="{out: d.out, off: d.off, today: d.today, over: over === d.iso}" role="button" tabindex="0" :aria-label="d.name + ' ' + d.num"
             @click="openWeek(d.iso)" @keydown.enter="openWeek(d.iso)" @keydown.space.prevent="openWeek(d.iso)" @dragover.prevent="over = d.iso" @dragleave="over === d.iso && (over = null)" @drop.prevent="dropDay(d.iso)">
-            <span class="cal2-mn">{{ d.num }}<span v-if="d.items.length" class="cal2-cnt" :class="{full: d.full}">{{ d.items.length }}</span></span>
+            <span class="cal2-mn"><span class="agenda-name">{{d.name}} </span>{{ d.num }}<span v-if="d.items.length" class="cal2-cnt" :class="{full: d.full}">{{ d.items.length }}</span></span>
             <span v-for="c in d.items.slice(0, 3)" :key="c.name" class="cal2-pill" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart.stop="dragging = c" @click.stop="open = c.name">{{ c.title }}</span>
             <span v-if="d.items.length > 3" class="cal2-more">+ {{ d.items.length - 3 }} المزيد</span></div></div>
         <span class="m cal2-hint">اسحب بطاقة إلى يوم لتغيير موعدها. الرقم في رأس اليوم عدد الطلبات، ويصبح برتقاليًا إذا تجاوز الحد اليومي ({{ calCfg.day_limit }}).</span>
@@ -4652,38 +5268,38 @@ const Board = {
 
     <div v-else-if="view === 'list'" class="tb-lv">
       <p v-if="filtersOn && !shownCols.some((c) => c.items.length)" class="tb-none" role="status">لا بطاقات تطابق التصفية. <button type="button" class="cl-link" @click="clearFilters">إلغاء التصفية</button></p>
-      <table class="lv-t"><thead><tr><th>الطلب</th><th>العميل</th><th>المسؤول</th><th>الموعد</th><th>الأولوية</th><th v-if="!s.data.worker" class="n">المبلغ</th><th class="n" aria-label="تعليقات"><Icon name="msg" :size="14"/></th></tr></thead>
+      <table class="lv-t"><thead><tr><th>الطلب</th><th>العميل</th><th>حالة العمل</th><th>المسؤول</th><th>الموعد</th><th>الأولوية</th><th v-if="!s.data.worker" class="n">المبلغ</th><th class="n" aria-label="تعليقات"><Icon name="msg" :size="14"/></th></tr></thead>
         <tbody v-for="c in shownCols.filter((x) => x.items.length || !filtersOn)" :key="c.id">
-          <tr class="lv-g"><td :colspan="s.data.worker ? 6 : 7"><span class="tb-cdot" :style="{background: c.color}"></span><b class="lv-gn">{{ c.name }}</b><span class="lv-n">{{ c.items.length }}</span>
+          <tr class="lv-g"><td :colspan="s.data.worker ? 7 : 8"><span class="tb-cdot" :style="{background: c.color}"></span><b class="lv-gn">{{ c.name }}</b><span class="lv-n">{{ c.items.length }}</span>
             <span v-if="!s.data.worker && c.sum" class="lv-sum num">{{ money(c.sum) }}</span></td></tr>
           <tr v-for="card in c.items" :key="card.name" class="lv-r" :data-guide-ticket="card.per_delivered < 100 ? card.name : null" tabindex="0" @click="open = card.name" @keydown.enter="open = card.name">
-            <td><span class="lv-sq" :style="{borderColor: c.color}"></span><b>{{ card.title }}</b><small class="ns-next" v-if="card.per_delivered<100 && (card.missing_cost || card.pending_item || card.next_task)">{{card.missing_cost?'أكمل تكلفة الطلب':card.pending_item?'أكمل السعر · '+card.pending_item:card.next_task}}</small></td>
-            <td class="m">{{ card.customer_name }}</td>
-            <td><span class="tc-members"><Avatar v-for="m in card.members.slice(0, 3)" :key="m" :name="m"/></span></td>
-            <td><span class="lv-due" :class="{late: isLate(card), today: card.due && daysFromToday(card.due) === 0}">{{ card.due && card.per_delivered < 100 ? dueWord(card.due) : '—' }}</span></td>
-            <td><span v-if="urgent(card) === 0" class="lv-pri"><Icon name="alert" :size="14"/>عاجل</span><span v-else class="m">—</span></td>
-            <td v-if="!s.data.worker" class="n num"><span v-if="card.price_pending" class="lv-np">بلا سعر</span><template v-else-if="card.grand_total > 0">{{ money(card.grand_total) }}</template></td>
-            <td class="n m">{{ card.comments || '' }}</td></tr>
-          <tr v-if="!c.deliver && state.boot.can.order" class="lv-add"><td :colspan="s.data.worker ? 6 : 7"><button type="button" class="cl-link" @click="startAdd(c.id); view = 'board'">+ إضافة طلب</button></td></tr>
+            <td data-label="الطلب"><span class="lv-sq" :style="{borderColor: c.color}"></span><b>{{ card.title }}</b> <bdi class="ord-ref">#{{Number(card.name.split('-').pop())||card.name}}</bdi><small class="ns-next" v-if="card.per_delivered<100 && (card.missing_cost || card.pending_item || card.next_task)">{{card.missing_cost?'أكمل تكلفة الطلب':card.pending_item?'أكمل السعر · '+card.pending_item:card.next_task}}</small></td>
+            <td data-label="العميل" class="m"><bdi>{{ card.customer_name }}</bdi></td>
+            <td data-label="حالة العمل" class="order-work">{{workLabel(card)}}<small v-if="conflict(card)">حالة سابقة للمراجعة</small></td>
+            <td data-label="المسؤول"><span v-if="!card.members.length" class="m">—</span><span class="tc-members"><Avatar v-for="m in card.members.slice(0, 3)" :key="m" :name="m"/></span></td>
+            <td data-label="الموعد"><span class="lv-due" :class="{late: isLate(card), today: card.due && daysFromToday(card.due) === 0}">{{ card.due && card.per_delivered < 100 ? dueWord(card.due) : '—' }}</span></td>
+            <td data-label="الأولوية"><span v-if="urgent(card) === 0" class="lv-pri"><Icon name="alert" :size="14"/>عاجل</span><span v-else class="m">—</span></td>
+            <td data-label="المبلغ" v-if="!s.data.worker" class="n num"><span v-if="card.price_pending" class="lv-np">بلا سعر</span><template v-else>{{ money(+card.grand_total) }}<small>{{!+card.grand_total?'قيمة صفرية':card.grand_total-card.paid>0.005?'الباقي '+money(card.grand_total-card.paid):'مدفوع بالكامل'}}</small></template></td>
+            <td data-label="التعليقات" :class="{empty:!+card.comments}" class="n m">{{ +card.comments || '' }}</td></tr>
+          <tr v-if="!c.deliver && state.boot.can.order" class="lv-add"><td :colspan="s.data.worker ? 7 : 8"><button type="button" class="cl-link" @click="startAdd(c.id); view = 'board'">+ إضافة طلب</button></td></tr>
         </tbody></table>
     </div>
 
-    <div v-else ref="colsEl" class="tb-cols fit" :style="colsH ? {height: colsH + 'px'} : null">
+    <div v-else class="production-desk" :class="{split:hasRail, 'rail-shadow':!leftEdge}"><div ref="colsEl" @scroll.passive="measureBoard" class="tb-cols fit" :style="{'--ord-count':Math.max(1,shownCols.length),height:colsH?colsH+'px':null}">
       <p v-if="filtersOn && !shownCols.length" class="tb-none" role="status">لا بطاقات تطابق التصفية. <button type="button" class="cl-link" @click="clearFilters">إلغاء التصفية</button></p>
-      <section v-for="c in shownCols" :key="c.id" class="tb-col" :data-col="c.id" :class="{thin: isThin(c), over: over === c.id, 'col-moving': colDrag === c.id, deliver: c.deliver, full: c.limit && c.items.length > c.limit}" :aria-label="c.name" :style="{'--cc': c.color}"
+      <section v-for="c in shownCols" :key="c.id" class="tb-col" :data-col="c.id" :class="{over: over === c.id, 'col-moving': colDrag === c.id, deliver: c.deliver, full: c.limit && c.items.length > c.limit}" :aria-label="c.name" :style="{'--cc': c.color}"
         @dragover.prevent="dragging && (over = c.id, before = null)" @dragleave="over === c.id && !before && (over = null)" @drop.prevent="drop(c.id)">
-        <button v-if="isThin(c)" type="button" class="tb-thin" :title="c.name + ' — فارغ، اضغط لفتحه'" @click="openEmpty[c.id] = true"><i :style="{background: c.color}"></i><span>{{ c.name }} · 0</span></button>
-        <template v-else>
         <h2 class="tb-ch" :class="{'col-grab': s.data.manager}" :title="s.data.manager ? 'اسحب العنوان لتغيير ترتيب العمود' : null" @pointerdown="colPointer(c, $event)"><span class="tb-cdot" :style="{background: c.color}"></span><span class="tb-cname">{{ c.name }}</span><span v-if="c.deliver" title="عمود التسليم" class="cb-truck"><Icon name="truck" :size="15"/></span>
           <span class="bd-n" :class="{over: c.limit && c.items.length > c.limit}">{{ c.items.length }}<template v-if="c.limit"> / {{ c.limit }}<template v-if="c.items.length > c.limit"> !</template></template></span>
           <button type="button" class="tb-cdots" :aria-label="'خيارات العمود ' + c.name" :aria-expanded="colMenu && colMenu.col.id === c.id" @click.stop="openColMenu(c, $event)"><Icon name="more" :size="16"/></button></h2>
         <div v-if="(c.sum && !s.data.worker) || colSort[c.id]" class="tb-cstat" :title="colTip(c)">
-          <template v-if="!s.data.worker && c.items.length"><span v-if="c.deliver && c.owed > 0.005" class="tb-owed">لم يُحصَّل <b class="num">{{ money(c.owed) }}</b></span><span v-else-if="c.sum">القيمة <b class="num">{{ money(c.sum) }}</b></span></template>
+          <template v-if="!s.data.worker && c.items.length"><span v-if="c.deliver" class="tb-owed">المتبقي للتحصيل <b class="num">{{ money(c.owed) }}</b></span><span v-else-if="c.sum">قيمة الطلبات <b class="num">{{ money(c.sum) }}</b></span></template>
           <span v-if="colSort[c.id]" class="m">مرتّبة {{ {due: 'بالموعد', created: 'بالأحدث', amount: 'بالمبلغ'}[colSort[c.id]] }}</span></div>
+        <p v-if="!c.items.length" class="ord-blank">لا توجد طلبيات هنا</p>
         <TransitionGroup name="tcm" tag="div" class="tb-list">
-          <BoardCard v-for="card in c.items" :key="card.name" :c="card" :labels="labels" :statuses="cfg.statuses" :busy="busy === card.name" :drop-before="before === card.name" :next-col="nextOf(c.id)?.name" :ready="!!nextOf(c.id)?.deliver"
-            :class="{'tc-flash': flash && flash.col === c.id && (flash.kind === 'late' ? isLate(card) : card.price_pending)}"
-            @open="open = card.name" @drag="dragging = $event" @dropon="dropOn" @menu="openMenu" @status="openStatus" @cycle="cycleStatus" @hover="hovered = $event"/>
+          <BoardCard v-for="card in c.items" :key="card.name" :c="card" :delivered="!!c.deliver" :labels="labels" :statuses="cfg.statuses" :busy="busy === card.name" :drop-before="before === card.name" :next-col="nextOf(c.id)?.name" :ready="!!nextOf(c.id)?.deliver"
+            :class="{'desk-selected':hasRail && focusTicket?.name===card.name,'tc-flash': flash && flash.col === c.id && (flash.kind === 'late' ? isLate(card) : card.price_pending)}"
+            @open="inspectTicket(card)" @drag="dragging = $event" @dropon="dropOn" @menu="openMenu" @status="openStatus" @cycle="cycleStatus" @hover="hovered = $event"/>
         </TransitionGroup>
         <div v-if="dragging && over === c.id && !before && dragging.column !== c.id" class="tb-ph" aria-hidden="true"></div>
         <button v-if="c.deliver && paidCount(c) && state.boot.can.payment" type="button" class="tb-addbtn" @click="archivePaid(c.id)">أرشفة المدفوع كله ({{ paidCount(c) }})</button>
@@ -4693,17 +5309,39 @@ const Board = {
             <div class="row" style="gap:6px"><button type="submit" class="cl-btn primary sm">إضافة</button><button type="button" class="cl-btn ghost sm" @click="adding = null">إلغاء</button></div></form>
           <button v-else-if="state.boot.can.order" type="button" class="tb-addbtn" @click="startAdd(c.id)">+ إضافة بطاقة</button>
         </template>
-        </template>
       </section>
-      <div v-if="s.data && s.data.manager" class="tb-newcol">
-        <form v-if="addingCol" @submit.prevent="addColumn"><input id="new-col" class="input" v-model="newCol" placeholder="اسم العمود" aria-label="اسم العمود الجديد" @keydown.esc="addingCol = false">
-          <div class="row" style="gap:6px;margin-top:8px"><button type="submit" class="cl-btn primary sm">إضافة</button><button type="button" class="cl-btn ghost sm" @click="addingCol = false">إلغاء</button></div></form>
-        <button v-else type="button" class="tb-newcol-btn" @click="startCol">+ إضافة عمود</button>
-      </div>
+
     </div>
 
+    <aside v-if="hasRail" class="production-rail" :style="{height:colsH?colsH+'px':null}">
+        <section><h2><Icon name="alert" :size="18"/> تحتاج تدخّلي<b>{{reviewList.length}}</b></h2>
+        <button v-for="r in reviewList" :key="r.name" :aria-pressed="r.name===focusTicket.name" @click="inspectTicket(r,true)">
+        <small>#{{Number(r.name.split('-').pop())}}</small><span>{{r.customer_name}}<small>{{r.title}}</small></span><em>{{reason(r)}}</em></button>
+        <p v-if="!reviewList.length">لا طلبات تحتاج تدخّلك ضمن النتائج</p></section>
+        <section class="desk-detail" :key="focusTicket.name">
+        <h3>تفاصيل الطلب　#{{Number(focusTicket.name.split('-').pop())}}</h3>
+        <strong>{{focusTicket.title}}</strong>{{focusTicket.customer_name}}
+        <p>موعد التسليم<b>{{focusTicket.due||'بلا موعد'}}</b></p>
+        <p>المسؤول<b>{{focusTicket.members.join('، ')||'غير معيّن'}}</b></p>
+        <template v-if="!s.data.worker && state.boot.can.finance">
+        <p>قيمة الطلب<b>{{focusTicket.price_pending?'بلا سعر':money(focusTicket.grand_total)}}</b></p>
+        <p>المقبوض<b>{{money(focusTicket.paid)}}</b></p>
+        <p v-if="!focusTicket.price_pending" :class="focusTicket.grand_total>focusTicket.paid?'balance-due':'balance-ok'">{{focusTicket.grand_total>focusTicket.paid?'الباقي':focusTicket.grand_total?'مدفوع بالكامل':'قيمة صفرية'}}<b>{{money(Math.max(0,focusTicket.grand_total-focusTicket.paid))}}</b></p>
+        </template>
+        <label v-if="state.boot.can.order && !s.data.worker">نقل إلى مرحلة<select class="input" :value="focusTicket.column" :disabled="!!busy" @change="railMove($event,focusTicket)"><option v-for="x in stageCounts" :key="x.id" :value="x.id" :disabled="x.deliver && state.boot.can.deliver===false">{{x.name}}</option></select></label>
+        <div class="rail-actions">
+          <button class="cl-btn primary" @click="open=focusTicket.name">فتح الطلب كاملًا</button>
+          <button v-if="railDocs.length" class="cl-btn" :aria-expanded="railExpanded" @click="railExpanded=!railExpanded">المستندات ({{railDocs.length}})</button>
+        </div>
+        <div v-if="railExpanded && railDocs.length" class="rail-files" @keydown.esc="railExpanded=false">
+          <div v-for="doc in railDocs" :key="doc.doctype+doc.name" class="rail-file">
+            <b :title="doc.name">{{docLabel(doc)}}</b>
+            <button class="cl-btn" @click="previewRail(doc)">معاينة</button>
+          </div>
+        </div></section>
+      </aside></div>
     <div v-if="menu" class="tm-pop tb-menu" data-guide-window="board-card-menu" :style="{top: menu.top + 'px', left: menu.left + 'px', maxHeight: menu.maxh ? menu.maxh + 'px' : null}" @click.stop>
-      <template v-if="menu.view === 'status'"><b>الحالات</b><StatusMenu :statuses="cfg.statuses || []" :current="menu.c.status" @pick="menuStatus"/>
+      <template v-if="menu.view === 'status'"><StatusMenu :statuses="cfg.statuses || []" :current="menu.c.status" @pick="menuStatus"/>
         <hr class="tm2-hr"><button type="button" class="tm-pop-row tb-back" @click="menuView(null)">‹ رجوع</button></template>
       <template v-else-if="menu.view === 'members'"><b>الأعضاء</b>
         <button v-for="p in team" :key="p" type="button" class="tm-pop-row" :aria-pressed="(menu.c.members || []).includes(p)" @click="toggleMember(menu.c, p)"><Avatar :name="p" :size="22"/><span class="ellipsis" style="flex:1">{{ p }}</span><b v-if="(menu.c.members || []).includes(p)" class="tb-ok">✓</b></button>
@@ -4716,13 +5354,14 @@ const Board = {
       <template v-else>
       <b class="ellipsis">{{ menu.c.title }}</b>
       <button type="button" class="tm-pop-row" @click="open = menu.c.name; menu = null"><Icon name="ext" :size="15"/>فتح البطاقة</button>
+      <button v-if="state.boot.role==='manager' && menu.c.per_delivered<100 && !stageCounts.some(x=>x.id===menu.c.column && x.deliver)" class="tm-pop-row" type="button" @click="remindTicket=menu.c.name;menu=null"><Icon name="clock" :size="15"/>تذكير العميل</button>
       <button v-if="state.boot.can.order" type="button" class="tm-pop-row" @click="state.sheet = {type: 'order', edit: menu.c.name}; menu = null"><Icon name="file" :size="15"/>تعديل الطلب</button>
-      <button v-if="(cfg.statuses || []).length" type="button" class="tm-pop-row tb-new" @click="menuView('status')"><Icon name="tag" :size="15"/>الحالات<span class="tb-ch">‹</span></button>
-      <button type="button" class="tm-pop-row tb-new" @click="menuView('members')"><Icon name="users" :size="15"/>الأعضاء<span class="tb-ch">‹</span></button>
-      <button type="button" class="tm-pop-row tb-new" @click="menuView('due')"><Icon name="clock" :size="15"/>الموعد<span class="tb-ch">‹</span></button>
+      <button v-if="(cfg.statuses || []).length" type="button" class="tm-pop-row tb-new" @click="menuView('status')"><Icon name="tag" :size="15"/>الحالات<span class="ticket-menu-arrow" aria-hidden="true">‹</span></button>
+      <button type="button" class="tm-pop-row tb-new" @click="menuView('members')"><Icon name="users" :size="15"/>الأعضاء<span class="ticket-menu-arrow" aria-hidden="true">‹</span></button>
+      <button type="button" class="tm-pop-row tb-new" @click="menuView('due')"><Icon name="clock" :size="15"/>الموعد<span class="ticket-menu-arrow" aria-hidden="true">‹</span></button>
       <hr class="tm2-hr">
       <button type="button" class="tm-pop-row" @click="act('photo')"><Icon name="image" :size="15"/>تصوير وإرفاق</button>
-      <button type="button" class="tm-pop-row" @click="act('copy')"><Icon name="file" :size="15"/>نسخ البطاقة</button>
+      <button type="button" class="tm-pop-row" v-if="state.boot.can.order" @click="act('copy')"><Icon name="file" :size="15"/>نسخ البطاقة</button>
       <button v-if="!s.data.worker" type="button" class="tm-pop-row" @click="act('template')"><Icon name="grid" :size="15"/>حفظ كقالب</button>
       <button type="button" class="tm-pop-row" @click="act('archive')"><Icon name="box" :size="15"/>أرشفة</button>
       <hr class="tm2-hr"><b>نقل إلى</b>
@@ -4752,7 +5391,7 @@ const Board = {
         <button type="button" class="tm-pop-row" :aria-pressed="!!colMenu.col.materials" @click="setStockCol(colMenu.col.id)">{{ colMenu.col.materials ? '✓ ' : '' }}خصم المواد عند الدخول إلى هذا العمود</button>
         <hr class="tm2-hr"></template>
       <span class="m tb-cm-h">ترتيب البطاقات</span>
-      <button v-for="o in [['','الترتيب اليدوي'],['due','حسب الموعد'],['created','حسب تاريخ الإنشاء'],['amount','حسب المبلغ']]" :key="o[0]" type="button" class="tm-pop-row" :aria-pressed="(colSort[colMenu.col.id] || '') === o[0]" @click="sortCol(colMenu.col.id, o[0])">{{ o[1] }}<span v-if="(colSort[colMenu.col.id] || '') === o[0]" class="tb-cm-on">✓</span></button>
+      <button v-for="o in [['','الترتيب اليدوي'],['due','حسب الموعد'],['created','حسب تاريخ الإنشاء'],['amount','حسب المبلغ']].filter(opt => !s.data.worker || opt[0] !== 'amount')" :key="o[0]" type="button" class="tm-pop-row" :aria-pressed="(colSort[colMenu.col.id] || '') === o[0]" @click="sortCol(colMenu.col.id, o[0])">{{ o[1] }}<span v-if="(colSort[colMenu.col.id] || '') === o[0]" class="tb-cm-on">✓</span></button>
       <template v-if="state.boot.can.order && colMenu.col.items.length"><hr class="tm2-hr">
         <button type="button" class="tm-pop-row" :aria-expanded="colMove" @click="colMove = !colMove">نقل كل البطاقات ({{ colMenu.col.items.length }}) إلى…</button>
         <template v-if="colMove"><button v-for="to in cfg.columns.filter(x => x.id !== colMenu.col.id)" :key="to.id" type="button" class="tm-pop-row tb-cm-sub" @click="moveAll(colMenu.col, to)"><i class="st-sw" :style="{background: to.color}"></i>{{ to.name }}</button></template></template>
@@ -4776,7 +5415,7 @@ const Board = {
     </div>
     <input ref="photoInput" type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" @change="onPhoto">
 
-    <div v-if="archive" class="overlay tm-overlay" @click.self="archive = null">
+    <div v-if="archive" class="overlay tm-overlay" @keydown.esc.stop="archive = null" @click.self="archive = null">
       <div class="tm tb-archive form2 aligned-form dialog-surface" role="dialog" aria-modal="true" aria-label="الأرشيف" data-guide-window="order-archive">
         <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span><h2>الأرشيف</h2><button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="archive = null"><Icon name="x"/></button></header>
         <div class="dialog-message">
@@ -4885,9 +5524,8 @@ const SimpleCustomers = {
         const profile = await call("customer2", { name });
         if (request !== profileRequest) return;
         d.value = profile;
-        // the works open on what is under way; a customer with nothing under way opens on all of them
         if (!keep) {
-          jf.value = (profile.orders || []).some(isOpenJob) ? "open" : "all";
+          jf.value = "all";
           jobLimit.value = 20;
           nextTick(() => profileHeading.value?.focus({ preventScroll: true }));
         }
@@ -4905,43 +5543,35 @@ const SimpleCustomers = {
       rows.value.map((c) => [c.customer_name, c.customer_type === "Company" ? "مؤسسة" : "فرد", c.mobile_no || "", c.orders || 0, c.last_order || "", (c.balance || 0).toFixed(2)])); };
     const newOrderFor = (c) => { state.sheet = { type: "order", customer: { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type, mobile_no: c.mobile_no } }; };
     const pay = () => (state.sheet = { type: "payment", customer: { name: d.value.name, customer_name: d.value.customer_name } });
-    const financeDocLabels = { "Sales Invoice": "فاتورة", "Delivery Note": "بون تسليم", "Payment Entry": "دفعة" };
+
     const financeDocKinds = { "Sales Invoice": "sales_invoice", "Delivery Note": "delivery_note", "Payment Entry": "payment" };
     const docMore = ref(""), expandedDocs = ref(""), allDocs = ref(false);
+    watch(expandedDocs, async name => {
+      if (!name) return;
+      await nextTick();
+      const menu = document.querySelector(".cp .smart-links .profile-options");
+      if (!menu) return;
+      const box = menu.getBoundingClientRect();
+      const anchor = menu.parentElement.getBoundingClientRect();
+      if (box.bottom > innerHeight - 8 && anchor.top > innerHeight - anchor.bottom) {
+        menu.style.top = "auto";
+        menu.style.bottom = "calc(100% + 4px)";
+        menu.style.maxHeight = Math.max(80,anchor.top-12)+"px";
+      }
+      if (box.left < 8 || box.right > innerWidth-8)
+        menu.style.transform = "translateX("+(box.left<8 ? 8-box.left : innerWidth-8-box.right)+"px)";
+    });
     watch(() => d.value?.name, () => { docMore.value = expandedDocs.value = ""; allDocs.value = false; });
     const customerFinance = computed(() => state.boot.role === "manager" ?
       (d.value?.documents || []).filter(doc => financeDocKinds[doc.doctype]) : []);
-    const docLabel = doc => {
-      const label = doc.doctype === "Sales Order" ? "بون الطلب" :
-        doc.payment_type === "Receive" ? "وصل الدفع" : financeDocLabels[doc.doctype];
-      return label + " " + (doc.name.split("-").pop().replace(/^0+(?=\d)/,""));
-    };
     const profileDocLang = ref("fr"), sendingDoc = ref("");
     const docLink = (doc, lang = profileDocLang.value) => pdfUrl(doc.doctype, doc.name, "الورشة — عربي", lang);
     const previewDoc = doc => previewTradeDocument("profile", doc.name, d.value.mobile_no, "", doc, profileDocLang.value);
     const sendDoc=async doc=>{
-      const profile=d.value, lang=profileDocLang.value;
-      if(state.boot.role!=="manager" || !doc.printable || sendingDoc.value || !validPhone(profile.mobile_no||""))return;
-      const chat=window.open("about:blank","_blank");
-      if(!chat){toast("اسمح بفتح نافذة واتساب","error");return;}
-      chat.opener=null;
+      const profile=d.value;
+      if(state.boot.role!=="manager" || !doc.printable || sendingDoc.value)return;
       sendingDoc.value=doc.name;
-      try{
-        const r=await call("share_customer_pdf",{customer:profile.name,doctype:doc.doctype,name:doc.name,lang},true);
-        if(profile!==d.value){chat.close();return;}
-        let msg=lang==="fr"?"Bonjour, voici votre document ":"السلام عليكم، إليكم المستند ";
-        msg+=doc.name;
-        if(r.url) msg+="\n"+r.url+(lang==="fr"?"\nLien valable 24 h.":"\nالرابط صالح لمدة 24 ساعة.");
-        else {
-          const res=await fetch(docLink(doc, lang),{cache:"no-store"});
-          if(!res.ok||!res.headers.get("content-type")?.includes("application/pdf"))throw Error("تعذّر تحميل ملف PDF");
-          const a=document.createElement("a");
-          a.href=URL.createObjectURL(await res.blob());a.download=doc.name+".pdf";a.click();
-          setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-          toast("أرفق ملف PDF المنزّل في المحادثة. المشاركة برابط تتطلب عنوانًا عامًا آمنًا.");
-        }
-        chat.location.replace(waLink(profile.mobile_no)+"?text="+encodeURIComponent(msg));
-      } catch(error){chat.close();toast(error.message,"error");}
+      try{await shareDocumentPdf(docLink(doc),doc.name,()=>profile===d.value && state.boot.role==="manager");}
       finally{sendingDoc.value="";}
     };
     const orderDocs = computed(() => {
@@ -4955,7 +5585,8 @@ const SimpleCustomers = {
       for (const o of d.value?.orders || []) {
         const group = result[o.name];
         const receipt = group.docs.find(x=>x.doctype==="Payment Entry");
-        const invoice = group.docs.find(x=>x.doctype==="Sales Invoice");
+        group.receipt=receipt;
+        const invoice = group.docs.find(x=>x.doctype==="Sales Invoice" && !x.atelier_waiver_invoice);
         if (state.boot.can.order && o.print_order && o.docstatus!==2 && !o.price_pending)
           group.docs.push({doctype:"Sales Order",name:o.name,date:o.transaction_date,printable:o.docstatus===1});
         const first = receipt || invoice || group.docs[0];
@@ -4967,7 +5598,7 @@ const SimpleCustomers = {
       return result;
     });
     const correctCustomerDoc = (doc) => correctionReview(financeDocKinds[doc.doctype], doc.name, { subject: d.value.customer_name });
-    const editCustomerReceipt = (doc) => { state.sheet = { type: "payment", edit: doc.name }; };
+    const editCustomerReceipt = (doc, waive = false) => { if(state.boot.can_settle_receipt && doc) {expandedDocs.value=docMore.value="";state.sheet = { type: "payment", edit: doc.name, waive };} };
     // profile
     const pmenu = ref(false), merging = ref(null), editNote = ref(false), note = ref(""), remind = ref(null), phOpen = ref(false), jobLimit = ref(20);
     const closeMenus = () => { docMore.value=expandedDocs.value=""; pmenu.value = false; more.value = false; stOpen.value = false; fmenu.value = null; phOpen.value = false; };
@@ -5021,10 +5652,56 @@ const SimpleCustomers = {
         setPeriod("custom");stFrom.value=saved.from;stTo.value=saved.to;
       }else if(["m","y"].includes(saved.period))setPeriod(saved.period);
     };
+    const sitPage=ref(""), situationBox=ref(null), choices=ref([]), sitLang=ref("ar"), sitURL=ref(""), sitNote=ref(""), sitBusy=ref(false);
+    const eligible=computed(()=> (d.value?.orders||[]).filter(o=>o.docstatus===1 && !o.price_pending && o.grand_total!=null));
+    const sitTotal=computed(()=>eligible.value.filter(o=>choices.value.includes(o.name)).reduce((v,o)=>v+Math.round(o.grand_total*100)-Math.round(o.paid*100),0)/100);
+    let sitFile, sitRequest;
+    function clearSituation(){
+      sitRequest?.abort();
+      if(sitURL.value)URL.revokeObjectURL(sitURL.value);
+      sitFile=null;
+      sitPage.value=sitURL.value=sitNote.value="";
+      sitBusy.value=false;
+    }
+    watch([choices,sitLang],clearSituation,{flush:"sync"});
+    watch(()=>d.value?.name,()=>{clearSituation();situationBox.value?.close();});
+    onBeforeUnmount(clearSituation);
+    function openSituation(){
+      stOpen.value=false;
+      clearSituation();
+      choices.value=eligible.value.filter(o=>o.grand_total>0).map(o=>o.name);
+      sitLang.value=d.value.doc_lang||stLang.value||"ar";
+      situationBox.value.showModal();
+    }
+    async function buildSituation(){
+      clearSituation();
+      const req=sitRequest=new AbortController();
+      sitBusy.value=true;
+      try{
+        const result=await call("situation_pdf",{name:d.value.name,orders:JSON.stringify(choices.value),lang:sitLang.value},true);
+        if(req.signal.aborted)return;
+        const bytes=Uint8Array.from(atob(result.pdf),c=>c.charCodeAt(0));
+        sitPage.value=result.html;
+        if(new TextDecoder().decode(bytes.slice(0,5))!=="%PDF-")throw Error("تعذّر تجهيز ملف PDF.");
+        sitFile=new File([bytes],"Situation-"+d.value.customer_name+".pdf",{type:"application/pdf"});
+        sitURL.value=URL.createObjectURL(sitFile);
+        sitNote.value=navigator.canShare?.({files:[sitFile]})?"اختر واتساب من نافذة المشاركة.":"حمّل الملف وأرفقه في واتساب.";
+      }catch(e){if(!req.signal.aborted)sitNote.value=e.message;}
+      finally{if(!req.signal.aborted)sitBusy.value=false;}
+    }
+    async function shareSituation(){
+      if(!sitFile || !navigator.canShare?.({files:[sitFile]})){sitNote.value="حمّل الملف وأرفقه في واتساب.";return;}
+      try{await navigator.share({files:[sitFile]});}
+      catch(e){if(e.name!=="AbortError")sitNote.value="تعذّرت المشاركة. حمّل الملف وأرفقه في واتساب.";}
+    }
     const statementUrl = computed(() => (d.value ? `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(d.value.name)}&from_date=${stFrom.value}&to_date=${stTo.value}&mode=${stMode.value}&lang=${stLang.value || "fr"}` : "#"));
-    const sendStatement = () => { window.open(statementUrl.value, "_blank", "noopener");
-      const text = stLang.value==="fr" ? `Bonjour, voici votre relevé de compte du ${stFrom.value} au ${stTo.value}.` : `السلام عليكم ${d.value.customer_name}،\nنرسل لكم كشف حسابكم من ${date(stFrom.value)} إلى ${date(stTo.value)}.\n${state.boot.company_label || ""}`;
-      window.open(waLink(d.value.mobile_no) + "?text=" + encodeURIComponent(text), "_blank", "noopener"); };
+    const sendStatement=async ()=>{
+      const profile=d.value;
+      if(sendingDoc.value || !stAmounts.value || profile.balance===undefined)return;
+      sendingDoc.value="statement";
+      try{await shareDocumentPdf(statementUrl.value,"Releve-"+profile.customer_name,()=>profile===d.value);}
+      finally{sendingDoc.value="";}
+    };
     const STATE_DOT = (o) => (o.archived ? "#98A2B3" : o.per_delivered >= 100 ? "#12B76A" : o.docstatus === 0 ? "#F79009" : "#2E90FA");
     const owesNow = computed(() => d.value && d.value.balance > 0.005);
     const TABS = computed(() => [["log", "التواصل"], ["files", "الملفات"], ...(d.value?.balance !== undefined ? [["account", "كشف الحساب"]] : []), ["stats", "الإحصاء"], ["data", "البيانات"]]);
@@ -5230,7 +5907,7 @@ const SimpleCustomers = {
     const ageBar = computed(() => { const tot = ageing.value.reduce((a, r) => a + r[2], 0) || 1;
       return ageing.value.map((r, i) => ({ k: r[0], t: r[1], v: r[2], w: (r[2] / tot) * 100, c: ["#94A3B8", "#F59E0B", "#EA580C", "#C0174C"][i] })); });
     if (sel.value) open(sel.value);
-    return { profileDocLang,sendingDoc,sendDoc,previewDoc,validPhone,docMore, expandedDocs, allDocs, orderDocs, docLabel, docLink, undoLabel, pdfUrl, customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
+    return { sitPage,situationBox,choices,sitLang,sitURL,sitNote,sitBusy,eligible,sitTotal,clearSituation,openSituation,buildSituation,shareSituation,profileDocLang,sendingDoc,sendDoc,previewDoc,validPhone,docMore, expandedDocs, allDocs, orderDocs, docLabel, docLink, undoLabel, pdfUrl, customerFinance, financeDocLabels, correctCustomerDoc, editCustomerReceipt, phOpen, jobLimit, JOB_SEG, JF_WORD, showFrom, groups, stageLine, dotOf, flagOf, balParts, missing, ageBar, directoryHeading, profileHeading,
       s, load, sel, d, err, tab, q, f, draft, fopen, more, openFilters, applyFilters, resetFilters, TYPES, STATUSES, SORTS, everyone, ctags, rows, active, clearOne,
       kpi, quick, open, bal, lastWord, exportList, newOrderFor, pay, pmenu, merging, editNote, note, startNote, saveExtra, remind, startRemind, sendRemind, toggleDisabled,
       doMerge, exportOrders, reorder, uploading, onFile, copyText, LOG_KINDS, logKind, logText, logOpen, logInput, toggleLog, addLog, months6, maxMonth, stFrom, stTo, stLang, stMode, ST_PERIODS, setPeriod, stPeriod, stHelp, stAmounts, stError, statementUrl, sendStatement, STATE_DOT,
@@ -5286,7 +5963,7 @@ const SimpleCustomers = {
             <div class="c4-directory-list">
               <div v-if="!rows.length" class="cl-empty">لا عملاء يطابقون البحث أو التصفية.</div>
               <button v-for="c in rows" :key="c.name" type="button" class="r3-ci" :class="{on: sel === c.name, off: c.disabled}" :data-cs="c.name" :aria-current="sel === c.name ? 'true' : null" @click="open(c.name)">
-                <img v-if="c.image" :src="c.image" class="ns-mini" alt="" loading="lazy"><Avatar v-else :name="c.customer_name" :size="36"/>
+                <img v-if="c.image" :src="c.image" @error="c.image=null" class="ns-mini" alt="" loading="lazy"><Avatar v-else :name="c.customer_name" :size="36"/>
                 <span class="t"><b>{{ c.customer_name }}<Icon v-if="c.vip" name="star" :size="13" class="cl-star"/></b><small>{{ c.customer_type === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="c.open_orders"> · {{ c.open_orders }} جارية</template><template v-else-if="c.orders"> · {{ c.orders }} {{ c.orders === 1 ? 'عمل' : 'أعمال' }}</template></small></span>
                 <span class="v"><b :class="bal(c.balance).cls" :title="c.unbilled?'يشمل الطلبات غير المفوترة':'الرصيد'"><small v-if="c.unbilled && c.balance!=null">المتوقع </small>{{ c.balance === null ? '' : bal(c.balance).text }}</b><small :class="{warn: c.away}">{{ c.overdue_days ? 'متأخر ' + c.overdue_days + ' يومًا' : lastWord(c.last_order) }}</small></span>
               </button>
@@ -5302,7 +5979,7 @@ const SimpleCustomers = {
           <div class="c4-banner">
             <div class="c4-identity">
               <button type="button" class="cl-btn icon ghost cp-back" aria-label="العودة إلى العملاء" title="العملاء" @click="closeCustomer"><Icon name="back" :size="16"/></button>
-              <button type="button" class="c4-avatar ns-face" :disabled="!d.can_edit" title="تعديل الصورة والبيانات" @click="state.sheet = {type: 'customer', name: d.name}"><img v-if="d.image" :src="d.image" alt="صورة الملف"><span v-else>{{ initial(d.customer_name) }}</span></button>
+              <button type="button" class="c4-avatar ns-face" :disabled="!d.can_edit" title="تعديل الصورة والبيانات" @click="state.sheet = {type: 'customer', name: d.name}"><img v-if="d.image" :src="d.image" alt="صورة الملف" @error="d.image=null"><span v-else>{{ initial(d.customer_name) }}</span></button>
               <div class="cp-id">
                 <h2 ref="profileHeading" tabindex="-1">{{ d.customer_name }}</h2>
                 <div class="c4-sub">
@@ -5319,15 +5996,9 @@ const SimpleCustomers = {
                 </div>
               </div>
             </div>
-            <div v-if="d.balance != null || account.total > 0.005" class="c4-bal">
-              <div v-if="d.received != null && !account.unbilled && !d.overdue_days && !d.credit_limit" class="profile-totals">
-                <span>إجمالي الطلبات<b>{{money(account.all)}}</b></span><span>المدفوع<b>{{money(d.received)}}</b></span>
-                <span>{{account.invoices<0?'له عندنا':'الباقي'}}<b :class="account.invoices>0?'bad':'c4-paid'">{{money(Math.abs(account.invoices))}}</b></span>
-              </div>
-              <div v-else-if="account.invoices > 0.005" class="c4-big c4-owed"><small>{{ account.unbilled ? "المتبقي على الفواتير" : "الباقي على العميل" }}</small>{{ money(account.invoices) }}</div>
-              <div v-else-if="account.invoices < -0.005" class="c4-big c4-credit"><small>له عندنا</small>{{ money(-account.invoices) }}</div>
-              <div v-else class="c4-big c4-settled">لا رصيد مفوتر مستحق</div>
-              <div v-if="balParts.length" class="c4-why"><template v-for="x in balParts" :key="x.t"><button v-if="x.k" type="button" class="c4-pick" @click="showFrom(x.k)">{{ x.t }}</button><b v-else-if="x.b">{{ x.t }}</b><span v-else :class="{'c4-owed': x.cls === 'bad'}">{{ x.t }}</span></template></div>
+            <div v-if="d.balance != null" class="c4-bal profile-compact-balance">
+              <div v-if="d.received != null"><small>المقبوض</small><b>{{money(d.received)}}</b></div>
+              <div><small>{{account.total< -0.005?"رصيد لصالح العميل":"المتبقي على العميل"}}</small><b :class="account.total>0.005?'bad':'c4-paid'">{{money(Math.abs(account.total))}}</b></div>
             </div>
           </div>
           <div class="cp-acts btn-row" role="group" aria-label="إجراءات ملف العميل">
@@ -5335,8 +6006,26 @@ const SimpleCustomers = {
             <button v-if="state.boot.can.payment" type="button" class="cl-btn" data-g="cust-pay" @click="pay">استلمت دفعة</button>
             <div v-if="d.balance !== undefined" class="cl-pop-host c4-statement">
               <button type="button" class="cl-btn c4-stl" aria-label="كشف الحساب" :aria-expanded="stOpen" @click.stop="stOpen = !stOpen; pmenu = false; phOpen = false"><Icon name="file" :size="16"/><span>كشف الحساب</span></button>
+              <Teleport to="body"><dialog dir="rtl" ref="situationBox" class="sit-box" @close="clearSituation" @click.stop>
+                <header><strong>كشف الأعمال · {{d.customer_name}}</strong><button class="cl-btn" @click="situationBox.close()">إغلاق</button></header>
+                <div class="sit-grid"><section>
+                  <label>لغة الكشف<select class="input" v-model="sitLang"><option value="ar">العربية</option><option value="fr">Français</option></select></label>
+                  <h3>اختر الأعمال ({{choices.length}})</h3>
+                  <div class="sit-list">
+                    <label v-for="o in eligible" :key="o.name"><input type="checkbox" v-model="choices" :value="o.name">
+                    <span><bdi>{{o.atelier_subject||o.name}}</bdi><small>بون {{Number(o.name.split('-').pop())||o.name}} · {{date(o.transaction_date)}}</small></span><b>{{money(o.grand_total)}}</b></label>
+                  </div>
+                  <small>تظهر الطلبات المعتمدة والمُسعّرة فقط.</small>
+                  <p>المتبقي للأعمال المختارة <b>{{money(sitTotal)}}</b></p>
+                  <button class="cl-btn primary" @click="buildSituation" :disabled="sitBusy||!choices.length||choices.length>100">{{sitBusy?'جارٍ التجهيز…':'معاينة الكشف'}}</button>
+                  <small v-if="choices.length>100">اختر 100 عمل على الأكثر.</small>
+                  <div v-if="sitURL" class="sit-buttons"><a class="cl-btn" :href="sitURL" :download="'Situation-'+d.customer_name+'.pdf'">تحميل PDF</a><button class="cl-btn" @click="shareSituation">مشاركة ملف PDF</button></div>
+                  <small role="status">{{sitNote}}</small>
+                </section><iframe v-if="sitURL" :srcdoc="sitPage" sandbox="allow-same-origin" title="معاينة كشف الأعمال"></iframe><div v-else class="sit-empty">اختر الأعمال ثم اضغط «معاينة الكشف»</div></div>
+              </dialog></Teleport>
               <div v-if="stOpen" class="cl-pop cp-stpop" data-guide-window="statement" @click.stop>
                 <div class="st-h"><b>كشف الحساب</b><span class="muted">{{ d.customer_name }}</span></div>
+                <button v-if="eligible.length && state.boot.can.order" type="button" class="cl-btn primary" @click="openSituation">كشف أعمال محددة · Situation</button>
                 <div class="st-sec"><span class="st-l">الفترة</span>
                   <div class="st-seg"><button v-for="p in ST_PERIODS" :key="p.id" type="button" :aria-pressed="stPeriod === p.id" @click="setPeriod(p.id)">{{ p.label }}</button></div>
                   <div v-if="stPeriod==='custom'" class="cp-stdates"><label class="cl-fgroup">من<input type="date" class="input" v-model="stFrom"></label><label class="cl-fgroup">إلى<input type="date" class="input" v-model="stTo"></label></div>
@@ -5357,8 +6046,8 @@ const SimpleCustomers = {
                 <div class="st-sec"><span class="st-l">لغة الكشف</span>
                   <div class="st-seg two"><button type="button" :aria-pressed="(stLang || 'fr') === 'fr'" @click="stLang = 'fr'">Français</button><button type="button" :aria-pressed="(stLang || 'fr') === 'ar'" @click="stLang = 'ar'">العربية</button></div></div>
                 <div class="st-act"><a class="cl-btn primary" target="_blank" rel="noopener" :href="stAmounts ? statementUrl : null" :aria-disabled="!stAmounts" @click="stAmounts && (stOpen = false)">تحميل PDF</a>
-                  <button v-if="waLink(d.mobile_no)" type="button" class="cl-btn" :disabled="!stAmounts" @click="sendStatement(); stOpen = false">إرسال بواتساب</button></div>
-                <span v-if="waLink(d.mobile_no)" class="muted st-note">واتساب لا يقبل الإرفاق من رابط: يُحمَّل الملف ثم أرفقه في المحادثة.</span></div>
+                  <button type="button" class="cl-btn" :disabled="!stAmounts || !!sendingDoc" @click="sendStatement">{{sendingDoc==='statement'?'جارٍ التجهيز…':'مشاركة ملف PDF'}}</button></div>
+                <span class="muted st-note">اختر واتساب من نافذة المشاركة.</span></div>
             </div>
             <div class="cl-pop-host c4-profile-more">
               <button type="button" class="cl-btn icon" aria-label="مزيد من إجراءات العميل" :aria-expanded="pmenu" @click.stop="pmenu = !pmenu; stOpen = false; phOpen = false"><Icon name="more" :size="18"/></button>
@@ -5389,48 +6078,48 @@ const SimpleCustomers = {
           <div class="row" style="gap:8px"><button type="button" class="cl-btn primary" @click="sendRemind">فتح في واتساب</button><button type="button" class="cl-btn ghost" @click="remind = null">إلغاء</button></div></div>
 
         <div class="cp-2col"><div class="cp-main">
-        <section v-if="customerFinance.length || (state.boot.can.order && d.orders?.length)" class="cp-card smart-finance">
-          <header><b>{{customerFinance.length?"مستندات العميل":"مستندات الطلبات في جدول الأعمال"}} <span v-if="customerFinance.length" class="cl-quick-n">{{customerFinance.length}}</span></b>
-            <label>لغة المستندات <select class="input" v-model="profileDocLang" :disabled="!!sendingDoc">
-              <option value="fr">Français</option><option value="ar">العربية</option></select></label></header>
-          <table v-if="customerFinance.length" class="profile-files">
-            <thead><tr><th>المستند</th><th>المرجع</th><th>التاريخ</th><th>المبلغ</th><th>الإجراءات</th></tr></thead>
-            <tbody><tr v-for="doc in customerFinance.slice(0,allDocs?customerFinance.length:3)" :key="doc.name">
-              <td><b>{{docLabel(doc)}}</b></td><td><bdi>{{doc.name}}</bdi></td><td>{{date(doc.date)}}</td><td>{{money(doc.amount)}}</td>
-              <td><div class="file-actions">
-                <button class="cl-btn" v-if="doc.printable" @click="previewDoc(doc)"><Icon name="file" :size="16"/>معاينة</button>
-                <button class="cl-btn file-wa" v-if="doc.printable" :disabled="!!sendingDoc||!validPhone(d.mobile_no||'')" :title="validPhone(d.mobile_no||'')?'مشاركة عبر واتساب':'أضف رقم هاتف صالحًا'" @click="sendDoc(doc)"><Icon name="msg" :size="16"/>{{sendingDoc===doc.name?'تجهيز…':'واتساب'}}</button>
-                <button class="cl-btn icon" :aria-label="'إجراءات '+doc.name" :aria-expanded="docMore===doc.name" @click.stop="docMore=docMore===doc.name?'':doc.name;expandedDocs=''">•••</button>
-                <div v-if="docMore===doc.name" class="profile-options">
-                  <a v-if="doc.printable" :href="docLink(doc)" download>تحميل PDF</a>
-                  <button v-if="doc.payment_type==='Receive'" @click="editCustomerReceipt(doc)">تعديل الدفعة</button>
-                  <button @click="correctCustomerDoc(doc)">{{undoLabel(doc.doctype)}}</button>
-                </div>
-              </div></td>
-            </tr></tbody>
-          </table>
-          <footer v-if="customerFinance.length>3"><small>الأحدث أولًا</small><button class="cl-link" :aria-expanded="allDocs" @click="allDocs=!allDocs">{{allDocs?'عرض الأحدث':'عرض جميع المستندات'}}</button></footer>
-        </section>
         <section class="cp-card cp-hist" aria-label="أعماله">
           <div class="cp-hist-head c4-work-head" :class="{'cpg-head': hview === 'gallery'}">
             <div class="c4-work-title">
-              <h2>الأعمال <span class="muted">{{ d.orders.length }}</span></h2>
-              <div class="c4-seg c4-views" role="group" aria-label="طريقة العرض"><button type="button" :aria-pressed="hview === 'list'" @click="hview = 'list'">قائمة</button><button type="button" :aria-pressed="hview === 'gallery'" @click="hview = 'gallery'">صور</button><button type="button" :aria-pressed="hview === 'files'" @click="hview = 'files'">ملفات {{ d.card_files.length }}</button></div>
+              <div class="c4-seg c4-views" role="group" aria-label="طريقة العرض"><button type="button" :aria-pressed="hview === 'list'" @click="hview = 'list'">الأعمال {{d.orders.length}}</button><button v-if="state.boot.role==='manager'" type="button" :aria-pressed="hview==='docs'" @click="hview='docs'">المستندات {{customerFinance.length}}</button><button type="button" :aria-pressed="hview === 'gallery'" @click="hview = 'gallery'">صور</button><button type="button" :aria-pressed="hview === 'files'" @click="hview = 'files'">ملفات {{ d.card_files.length }}</button><button type="button" :aria-pressed="hview==='info'" @click="hview='info'">بيانات العميل</button></div>
             </div>
             <div class="c4-work-tools">
-              <template v-if="hview !== 'files' && d.orders.length">
+              <template v-if="['list','gallery'].includes(hview) && d.orders.length>1">
                 <div class="c4-seg" role="group" aria-label="الأعمال"><button v-for="c in JOB_SEG" :key="c.k" type="button" :aria-pressed="jf === c.k" @click="jf = c.k; jobLimit = 20">{{ c.k === 'all' ? c.t : c.t + ' ' + c.n }}</button></div>
                 <button v-if="JF_WORD[jf]" type="button" class="cl-chip" :aria-label="'إلغاء: ' + JF_WORD[jf]" @click="jf = 'all'">{{ JF_WORD[jf] }}<Icon name="x" :size="13"/></button></template>
               <template v-if="hview === 'files'"><button v-for="k in [['all', 'الكل'], ['final', 'نهائي'], ['source', 'مصدر'], ['ref', 'مراجع'], ['identity', 'الهوية']]" :key="k[0]" v-show="k[0] === 'all' || kindCount[k[0]]" type="button" class="bd-chip" :aria-pressed="fk === k[0]" @click="fk = k[0]">{{ k[1] }} <span class="cl-quick-n">{{ kindCount[k[0]] || 0 }}</span></button></template>
               <label v-if="hview === 'files'" class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الملفات</span><input type="search" v-model="fq" placeholder="اسم الملف أو العمل"></label>
-              <label v-else-if="d.orders.length" class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في أعماله</span><input type="search" v-model="jq" placeholder="ابحث في أعماله"></label>
+              <label v-else-if="['list','gallery'].includes(hview) && d.orders.length" class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في أعماله</span><input type="search" v-model="jq" placeholder="ابحث في أعماله"></label>
               <div v-if="hview === 'gallery'" class="btn-row cpg-tools" role="group" aria-label="أدوات الصور">
                 <template v-if="!picking"><button type="button" class="cl-btn" @click="picking = true">مشاركة نماذج</button>
                   <select class="input cpg-sort" v-model="gSort" aria-label="الترتيب"><option value="new">الأحدث</option><option value="price">الأعلى سعرًا</option></select></template>
                 <template v-else><span class="cpg-pickn">اختر الأعمال: {{ picked.size }}</span><button type="button" class="cl-btn primary" :disabled="!picked.size" @click="startShare">مشاركة</button><button type="button" class="cl-btn" @click="endShare">إلغاء</button></template></div>
             </div>
           </div>
-          <div v-if="hview === 'files'" class="cpf">
+                  <section v-if="hview==='docs'" class="smart-finance">
+          <header><b>المستندات</b>
+            <label>لغة المستندات <select class="input" v-model="profileDocLang" :disabled="!!sendingDoc">
+              <option value="fr">Français</option><option value="ar">العربية</option></select></label></header>
+          <table v-if="customerFinance.length" class="profile-files">
+            <thead><tr><th>المستند</th><th>المرجع</th><th>التاريخ</th><th>المبلغ</th><th>الإجراءات</th></tr></thead>
+            <tbody><tr v-for="doc in customerFinance.slice(0,allDocs?customerFinance.length:20)" :key="doc.name">
+              <td><b>{{docLabel(doc)}}</b></td><td><bdi>{{doc.name}}</bdi></td><td>{{date(doc.date)}}</td><td>{{money(doc.amount)}}</td>
+              <td><div class="file-actions">
+                <button class="cl-btn" v-if="doc.printable" @click="previewDoc(doc)"><Icon name="file" :size="16"/>معاينة</button>
+                <button type="button" class="cl-btn file-wa" v-if="doc.printable" :disabled="!!sendingDoc" @click="sendDoc(doc)">{{sendingDoc===doc.name?'جارٍ التجهيز…':'مشاركة ملف PDF'}}</button>
+                <button class="cl-btn icon" :aria-label="'إجراءات '+doc.name" :aria-expanded="docMore===doc.name" @click.stop="docMore=docMore===doc.name?'':doc.name;expandedDocs=''">•••</button>
+                <div v-if="docMore===doc.name" class="profile-options">
+                  <a v-if="doc.printable" :href="docLink(doc)" download>تحميل PDF</a>
+                  <button v-if="state.boot.can_settle_receipt && doc.payment_type==='Receive'" @click="editCustomerReceipt(doc)">تعديل الدفعة</button>
+                  <button v-if="!doc.atelier_waiver_invoice" @click="correctCustomerDoc(doc)">{{undoLabel(doc.doctype)}}</button><small v-else>يُعكس التخفيض من تعديل الدفعة المرتبطة</small>
+                </div>
+              </div></td>
+            </tr></tbody>
+          </table>
+          <footer v-if="customerFinance.length>20"><small>الأحدث أولًا</small><button class="cl-link" :aria-expanded="allDocs" @click="allDocs=!allDocs">{{allDocs?'عرض الأحدث':'عرض جميع المستندات'}}</button></footer>
+        </section>
+<div v-else-if="hview==='info'" hidden></div>
+<div v-else-if="hview === 'files'" class="cpf">
             <nav class="cpf-tree" aria-label="مجموعات الملفات"><button type="button" :aria-pressed="!fsel" @click="fsel = null">كل الأعمال<i>{{ d.card_files.length }}</i></button>
               <button v-for="G in fileGroups" :key="G.key" type="button" :aria-pressed="fsel === G.key" :class="{id: G.key === '__id'}" @click="fsel = G.key"><span class="ellipsis">{{ G.title }}</span><i>{{ G.n }}</i></button>
 </nav>
@@ -5478,17 +6167,21 @@ const SimpleCustomers = {
                   </div></th>
                   <td class="c4-status"><span class="c4-st"><i :style="{background: dotOf(o)}" aria-hidden="true"></i><span>{{ stageLine(o) || '—' }}<em v-if="flagOf(o)">{{ flagOf(o) }}</em></span></span></td>
                   <td class="c4-date" data-label="التاريخ"><bdi>{{ date(o.transaction_date) }}</bdi></td>
-                  <td class="c4-amount" data-label="المبلغ"><span v-if="o.price_pending" class="muted">—</span><bdi v-else>{{ fig(o.grand_total) }}</bdi></td>
-                  <td class="c4-amount" data-label="الباقي"><span v-if="remaining(o) === null" class="muted">—</span><bdi v-else-if="remaining(o) > 0.005" class="cp-pay bad">{{ fig(remaining(o)) }}</bdi><span v-else class="c4-paid">مدفوع</span></td>
+                  <td class="c4-amount" data-label="المبلغ"><span v-if="o.price_pending" class="muted">—</span><bdi v-else>{{ fig(o.grand_total-(o.post_waiver||0)) }}</bdi><small v-if="o.waived" class="muted">تنازل {{money(o.waived)}}</small></td>
+                  <td class="c4-amount" data-label="الباقي"><span v-if="remaining(o) === null" class="muted">—</span><bdi v-else-if="remaining(o) > 0.005" class="cp-pay bad">{{ fig(remaining(o)) }}</bdi><span v-else class="c4-paid">{{o.pending_waiver?"0 دج · خصم عند الفوترة":o.waived?"0 دج · مسدّد مع تنازل":"مدفوع"}}</span></td>
                   <td class="smart-cell" @click.stop>
                     <div class="smart-links" v-if="orderDocs[o.name]?.primary.length">
                       <div class="smart-doc-control">
                       <a v-for="doc in orderDocs[o.name].primary" :key="doc.name" class="cl-btn" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}}</a>
-                      <button type="button" v-if="orderDocs[o.name].more.length || orderDocs[o.name].order" aria-label="بقية المستندات" class="cl-btn icon ns-dropdown-icon" :aria-expanded="expandedDocs===o.name" @click="docMore='';expandedDocs=expandedDocs===o.name?'':o.name"></button>
+                      <button type="button" v-if="orderDocs[o.name].more.length || orderDocs[o.name].order || (state.boot.can_settle_receipt && orderDocs[o.name].receipt)" aria-label="بقية المستندات" class="cl-btn icon ns-dropdown-icon" :aria-expanded="expandedDocs===o.name" @click="docMore='';expandedDocs=expandedDocs===o.name?'':o.name"></button>
                       </div>
-                      <div class="profile-options" v-if="expandedDocs===o.name">
+                      <div class="profile-options" v-if="expandedDocs===o.name"><button v-if="state.boot.can_settle_receipt && orderDocs[o.name].receipt" @click="editCustomerReceipt(orderDocs[o.name].receipt)">تعديل الدفعة</button><button v-if="state.boot.can_settle_receipt && orderDocs[o.name].receipt && remaining(o)>0.005 && !['Closed','On Hold'].includes(o.status)" @click="editCustomerReceipt(orderDocs[o.name].receipt,true)">التنازل عن الباقي</button>
+                        <template v-if="orderDocs[o.name].receipt">
+                          <a :href="docLink(orderDocs[o.name].receipt)" target="_blank" rel="noopener">معاينة الوصل</a>
+                          <button type="button" :disabled="!!sendingDoc" @click="sendDoc(orderDocs[o.name].receipt);expandedDocs=''">مشاركة وصل الدفع PDF</button>
+                        </template>
                         <a v-for="doc in orderDocs[o.name].more" :key="doc.name" :href="docLink(doc)" target="_blank" rel="noopener" :title="doc.name">{{docLabel(doc)}} · {{date(doc.date)}}</a>
-                        <button type="button" v-if="orderDocs[o.name].order" :disabled="!!sendingDoc||!validPhone(d.mobile_no||'')" @click="sendDoc(orderDocs[o.name].order);expandedDocs=''">بون الطلب عبر واتساب</button>
+                        <button type="button" v-if="orderDocs[o.name].order" :disabled="!!sendingDoc" @click="sendDoc(orderDocs[o.name].order);expandedDocs=''">مشاركة بون الطلب PDF</button>
                       </div>
                     </div>
                     <span v-else>—</span>
@@ -5530,7 +6223,7 @@ const SimpleCustomers = {
         </section>
 
         </div>
-        <aside class="cp-side">
+        <aside v-if="hview==='info'" class="cp-side">
         <div v-if="showNote" class="cl-note cp-sidenote">
           <Icon name="pin" :size="15"/>
           <template v-if="editNote"><div style="flex:1"><textarea class="input" v-model="note" rows="3" aria-label="الملاحظة الثابتة" placeholder="تظهر في كل بطاقة جديدة لهذا العميل"></textarea>
@@ -5843,8 +6536,175 @@ const BoxPage = {
     </div>
   </div>`,
 };
+const ProfitPanel = {
+  props:["period","month","previous"],
+  setup(props) {
+    const data=ref(null), error=ref(""), busy=ref(false), dialog=ref(null), pendingOnly=ref(false);
+    const labels={design:"تصميم",print:"طباعة",other:"خدمات أخرى",unknown:"غير محدد"};
+    const colors={design:"#057eb8",print:"#009577",other:"#825bc3",unknown:"#da8721"};
+    const contract=ref(""), confirmed=ref(false);
+    async function saveRent(){
+      if(busy.value||!contract.value||!confirmed.value)return;
+      busy.value=true;
+      try{await call("confirm_rent_start",{start:contract.value},true);await refresh()}
+      catch(e){error.value=e.message}finally{busy.value=false}
+    }
+    const result=computed(()=>data.value?.[props.previous?"previous":"current"]);
+    const unclear=computed(()=>result.value?.rows.filter(x=>x.service==="unknown")||[]);
+    const attention=computed(()=>result.value?.rows.filter(x=>x.missing.length)||[]);
+    const showMoney=v=>v==null?"—":money(v/100);
+    let sequence=0;
+    async function refresh(){
+      const requestId=++sequence;
+      error.value="";
+      try {
+        const info=await call("profitability",{month:props.period});
+        if(requestId===sequence)data.value=info;
+      } catch(e){if(requestId===sequence){data.value=null;error.value=e.message}}
+    }
+    watch([()=>props.period,()=>state.rev],()=>{data.value=null;refresh()},{immediate:true});
+    const open=only=>{pendingOnly.value=only;error.value="";dialog.value.showModal();dialog.value.scrollTop=0};
+    async function change(row,event,verify=false){
+      const service=event.target.value;
+      event.target.value=row.service;
+      if(busy.value||(!verify&&row.service===service))return;
+      busy.value=true;
+      try{
+        await call("classify_service",{row:row.id,service},true);
+        await refresh();
+        if(pendingOnly.value&&!unclear.value.length)dialog.value?.close();
+      }catch(e){error.value=e.message}finally{busy.value=false}
+    }
+    return {contract,confirmed,saveRent,labels,colors,data,error,busy,dialog,pendingOnly,result,unclear,attention,showMoney,refresh,open,change};
+  },
+  template:`
+  <div class="tp-profit">
+    <div v-if="error" class="alert error" role="alert">{{error}} <button class="cl-btn" @click="refresh">إعادة المحاولة</button></div>
+    <p v-if="!result&&!error" role="status">جارٍ مطابقة الفواتير والتكاليف…</p>
+    <template v-if="result">
+      <section class="rp-net">
+        <div>{{previous?'الأعمال السابقة للشركة':'مبيعات '+month}}<strong>{{showMoney(result.sales)}}</strong>
+          <small>عدد الفواتير {{result.invoices}} · {{previous?'خارج نتيجة الشهر':'بعد فصل الأعمال السابقة'}}</small></div>
+        <div>صافي الربح التقديري<b>{{!result.rows.length?'—':result.net==null?'قيد المراجعة':showMoney(result.net)}}</b>
+          <small>{{result.net==null?'لا يُعامل النقص كتكلفة صفرية':'بعد التكاليف المتاحة وقبل اعتماد التوزيع'}}</small></div>
+        <div>حصة كل شريك<b>{{result.share==null?'50٪ من الربح':showMoney(result.share)}}</b><small>محاكاة فقط · لا تنشئ دفعة أو قيدًا</small></div>
+      </section>
+      <div class="tp-grid" v-if="!previous && data.policy">
+        <article class="tp-box"><h2>إيجار المحل · مدفوع عند التأسيس</h2>
+          <div class="tp-line"><span>6 سبتمبر 2026 · سنة كاملة</span><b>600,000 دج</b></div>
+          <div class="tp-line"><span>حصة الشهر · دون سحب من الصندوق</span><b>{{data.policy.rent==null?'قيد المراجعة':showMoney(data.policy.rent)}}</b></div>
+          <p v-if="data.policy.start">بداية العقد {{data.policy.start}} · 50,000 دج للشهر الكامل</p>
+          <template v-else-if="data.policy.canEdit"><div class="tp-cycle"><label>بداية العقد <input type="date" class="input" v-model="contract" min="2026-01-01" max="2026-12-31"></label>
+          <button class="cl-btn primary" :disabled="!contract||!confirmed||busy" @click="saveRent">اعتماد التاريخ</button></div>
+          <label><input type="checkbox" v-model="confirmed"> تحققت من العقد ومن عدم تحميل الإيجار سابقًا</label></template>
+          <p v-for="h in result.holds" class="profit-warn">{{h}}</p>
+        </article>
+        <article class="tp-box"><h2>عمل الشريك وتكاليف التشغيل</h2>
+          <div class="tp-line">أجر الشريك المخصوم من الربح<b>0 دج</b></div>
+          <div class="tp-line">المصاريف العامة المسجلة<b>{{showMoney(data.totals.general||0)}}</b></div>
+          <p>وقت التصميم والطباعة واسترداد المعدات واحتياطي الأعطال للتسعير فقط. تُخصم الأجور والصيانة والفواتير الفعلية من القيود مرة واحدة.</p>
+          <details><summary>ميزانية التشغيل الشهرية · للتسعير فقط</summary>
+          <div class="tp-line" v-for="x in data.policy.recurring"><bdi>{{x.name}}</bdi><b>{{showMoney(x.monthly)}}</b></div>
+          <small>راجع فواتير الإنترنت والكهرباء والاشتراكات والإهلاك قبل توزيع أي ربح.</small></details>
+        </article>
+      </div>
+      <div class="tp-grid">
+        <article class="tp-box">
+          <div class="profit-title"><h2>مبيعات النشاط</h2><button class="cl-btn" @click="open(false)" :disabled="!result.rows.length">تفاصيل التصنيف</button></div>
+          <div class="profit-bars" v-if="result.sales>0 && result.groups.every(g=>g.sales>=0)"><i v-for="g in result.groups" :style="{background:colors[g.key],flex:g.sales}"></i></div>
+          <div class="tp-line" v-for="g in result.groups" :key="g.key">
+            <span><i class="profit-dot" :style="{background:colors[g.key]}"></i>{{labels[g.key]}}</span>
+            <b>{{showMoney(g.sales)}}</b>
+            <small>{{g.margin==null?'التكلفة غير مكتملة':'الهامش المباشر '+showMoney(g.margin)}}</small>
+          </div>
+          <small>التصنيف من بيانات الخدمة أو وصف البند. يمكنك تصحيحه دون تغيير الفاتورة.</small>
+        </article>
+        <article class="tp-box">
+          <h2>ما الذي يحتاج انتباهك؟</h2>
+          <div v-if="unclear.length" class="profit-warn">بانتظار تحديد الخدمة · {{unclear.length}} بنود · {{showMoney(unclear.reduce((v,x)=>v+x.sale,0))}}</div>
+          <button v-if="unclear.length" class="cl-btn primary" @click="open(true)">تحديد نوع الخدمة ←</button>
+          <p v-if="!result.rows.length">لا توجد فواتير معتمدة لهذه الفترة.</p>
+          <p v-else-if="!attention.length">اكتملت بيانات البنود. راجع المصاريف والتسويات قبل الإقفال.</p>
+          <div class="tp-line" v-for="r in attention.slice(0,2)" :key="r.id"><span><bdi>{{r.label}}</bdi><small> · {{r.customer}}</small></span><small>{{r.missing.join('، ')}}</small></div>
+          <button class="cl-btn" v-if="attention.length" @click="open(false)">مراجعة التكاليف · {{attention.length}}</button>
+        </article>
+        <article class="tp-box">
+          <h2>{{previous?'نتيجة الأعمال السابقة':'كيف حُسبت نتيجة الشهر؟'}}</h2>
+          <small v-if="previous">تشمل الأعمال المنقولة والحساب القديم حتى نهاية الشهر المحدد. تحصيلها لا يضيف بيعًا جديدًا.</small>
+          <div class="tp-line"><span>صافي المبيعات دون الرسم</span><b>{{showMoney(result.sales)}}</b></div>
+          <div class="tp-line"><span>تكاليف التنفيذ المرتبطة</span><b>{{attention.length && result.cost===result.overhead ? 'غير مكتملة' : showMoney(result.cost-result.overhead)}}</b></div>
+          <div class="tp-line" v-if="!previous"><span>المصاريف العامة مع حصة الإيجار</span><b>{{showMoney(result.overhead)}}</b></div>
+          <small>يُستبعد التمويل والتسبيقات. شراء المخزون لا يُخصم مرة ثانية عند الصرف.</small>
+          <details v-if="!previous"><summary>تفاصيل الاستبعادات</summary>
+            <div class="tp-line">قوارير مركّبة قبل توزيع الاستهلاك<b>{{showMoney(data.totals.installed||0)}}</b></div>
+            <div class="tp-line">مصروفات مشاريع خارج الفواتير المعروضة<b>{{showMoney(data.totals.deferred||0)}}</b></div>
+          </details>
+        </article>
+        <article class="tp-box"><h2>حساب الشريكين</h2>
+          <div class="tp-people"><div v-for="person in ['الشريك المالي','الشريك بالعمل']">{{person}} · 50٪<b>{{result.share==null?'بانتظار الإقفال':showMoney(result.share)}}</b></div></div>
+          <p>الحصة التقديرية من الربح الموجب فقط. اعتماد التوزيع يتطلب مراجعة الضرائب والاحتياطي والخسائر السابقة.</p>
+          <small v-if="result.remainder">يبقى سنتيم واحد في الشركة.</small>
+        </article>
+      </div>
+      <dialog ref="dialog" class="profit-dialog" aria-label="مراجعة الخدمات والتكاليف">
+        <div class="profit-title"><h2>{{pendingOnly?'ما الخدمة التي قدّمتها؟':'تفاصيل الفواتير والتكاليف'}}</h2><button class="cl-btn" @click="dialog.close()">إغلاق</button></div>
+        <small>يُحفظ نوع الخدمة للتقارير فقط. تُعرض التكاليف المرتبطة بالبند دون المصاريف العامة.</small>
+        <p v-if="error" role="alert">{{error}}</p>
+        <div class="tp-line" v-for="r in pendingOnly?unclear:result.rows" :key="r.id">
+          <div><bdi>{{r.label}}</bdi> · {{showMoney(r.sale)}}<small>{{r.customer}} · <bdi>{{r.invoice}}</bdi> <a v-if="r.so" :href="'/atelier/orders/'+encodeURIComponent(r.so)" target="_blank" rel="noopener">فتح الطلب ↗</a></small></div>
+          <select class="input" :aria-label="'نوع الخدمة '+r.label" :disabled="busy" :value="r.service" @change="change(r,$event)">
+            <option v-for="(label,k) in labels" :value="k">{{label}}</option>
+          </select>
+          <small v-if="!pendingOnly"><button class="cl-btn" v-if="r.missing.includes('تأكيد التصميم وحده أو اختيار الطباعة')" @click="change(r,{target:{value:'design'}},true)" :disabled="busy">تأكيد تصميم فقط</button><template v-if="r.operation">تشغيل {{showMoney(r.operation)}} </template><template v-if="r.booked">قيود مباشرة {{showMoney(r.booked)}} </template><template v-if="r.quote">للتسعير فقط {{showMoney(r.quote)}} </template><template v-if="r.ink">حبر مقدّر {{showMoney(r.ink)}}</template>
+            <span v-if="r.missing.length"> مطلوب {{r.missing.join('، ')}}</span></small>
+        </div>
+      </dialog>
+    </template>
+  </div>`
+};
+
+const ExpenseLedger = {
+  setup() {
+    const ledger=ref({rows:[],history:[],accounts:[]}), search=ref(""), scope=ref("all"), error=ref(""), notice=ref(""), busy=ref(false), draft=ref(null);
+    const historyTotal=computed(()=>ledger.value.history.reduce((n,r)=>n+r.amount,0));
+    const cashTotal=computed(()=>list.value.filter(r=>["cash","refund"].includes(r.source)).reduce((n,r)=>n+r.amount,0));
+    const labels={cash:"الصندوق",due:"من مالي · مستحق لي",capital:"من مالي · مساهمة",refund:"استرداد من الصندوق",old:"من الشيت"};
+    const states={sent:"تمت المزامنة",pending:"بانتظار المزامنة",retry:"ستعاد المحاولة",review:"تحتاج مراجعة"};
+    const reload=async()=>{try{ledger.value=await call("expense_overview")}catch(e){error.value=e.message}};
+    onMounted(reload);
+    const list=computed(()=>ledger.value.rows.map(r=>({...r,...JSON.parse(r.details)})));
+    const refunded=r=>list.value.some(a=>a.original===r.name);
+    const owed=computed(()=>list.value.filter(r=>r.source==="due"&&!refunded(r)).reduce((v,r)=>v+r.amount,0));
+    const rows=computed(()=>[...list.value,...ledger.value.history].filter(r=>(scope.value==="all"||scope.value===r.source)&&[r.description,r.account,r.date,r.journal].join(" ").toLowerCase().includes(search.value.toLowerCase())));
+    const key="expense-draft:"+JSON.stringify([state.boot.user,state.boot.company]);
+    try{const stored=sessionStorage.getItem(key);if(stored)draft.value=JSON.parse(stored)}catch{}
+    watch(draft,v=>{try{if(v)sessionStorage.setItem(key,JSON.stringify(v));else sessionStorage.removeItem(key)}catch{}},{deep:true});
+    const open=(r=null)=>{if(draft.value)return;error.value="";notice.value="";draft.value={token:crypto.randomUUID(),description:r?"استرداد · "+r.description:"",amount:r?.amount||"",account:r?.account||"",source:r?"refund":"cash",date:todayISO(),original:r?.name||null}};
+    const save=async()=>{if(busy.value)return;busy.value=true;error.value="";try{
+      const journal=await call("book_expense_transfer",draft.value,true);
+      notice.value="سُجّل القيد "+journal;draft.value=null;await reload();state.rev++;
+    }catch(e){error.value=e.message}finally{busy.value=false}};
+    const category=ref("");
+    const labelAccount=name=>ledger.value.accounts.find(a=>a.name===name)?.account_name||name;
+    const choices=computed(()=>[...new Set([...list.value,...ledger.value.history].map(r=>r.account))]);
+    const visible=computed(()=>rows.value.filter(r=>!category.value||r.account===category.value));
+    return {visible,choices,category,labelAccount,ledger,historyTotal,cashTotal,rows,scope,search,owed,draft,error,notice,busy,labels,states,open,save,reload,refunded,money};
+  },
+  template:`<section class="tp-box expense-ledger"><div class="tp-line"><h2>سجل المصاريف</h2><button class="cl-btn primary" @click="open()">＋ تسجيل مصروف</button></div>
+  <div class="expense-stats"><div>مدفوعات الشيت السابقة<b>{{money(historyTotal)}}</b><small>{{ledger.history.length}} حركة حتى 20 ديسمبر 2026</small></div><div>خرج من الصندوق بعد الربط<b>{{money(cashTotal)}}</b><small>المصروفات والاستردادات المسجلة</small></div><div>مستحق للشريك<b>{{money(owed)}}</b><small>المبالغ الشخصية المطلوب ردّها</small></div><div>بانتظار المزامنة<b>{{ledger.rows.filter(r=>r.sync_status!=='sent').length}}</b><small>حركات قيد الإرسال أو المراجعة</small></div></div>
+  <div class="btn-row"><input class="input" aria-label="بحث في المصاريف" placeholder="البيان أو القيد" v-model="search"><select class="input" aria-label="مصدر الدفع" v-model="scope"><option value="all">كل الحركات</option><option v-for="(v,k) in labels" :value="k">{{v}}</option></select><select class="input" v-model="category" aria-label="التصنيف"><option value="">كل التصنيفات</option><option v-for="v in choices" :value="v">{{labelAccount(v)}}</option></select><button class="cl-btn" @click="reload">تحديث</button></div>
+  <p v-if="error" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p>
+  <form v-if="draft" @submit.prevent="save" class="expense-entry"><label>سبب الدفع<input class="input" required v-model.trim="draft.description"></label>
+  <label>المبلغ بالدينار<input class="input" type="number" min=".01" step=".01" required :disabled="!!draft.original" v-model="draft.amount"></label>
+  <label>تاريخ الشراء أو الاسترداد<input class="input" type="date" required v-model="draft.date"></label>
+  <label>حساب المصروف<select class="input" required :disabled="!!draft.original" v-model="draft.account"><option value="">اختر الحساب</option><option v-for="a in ledger.accounts" :value="a.name">{{a.account_name}}</option></select></label>
+  <label>من دفع؟<select class="input" v-model="draft.source" :disabled="!!draft.original"><option v-for="k in (draft.original?['refund']:['cash','due','capital'])" :value="k">{{labels[k]}}</option></select></label>
+  <div class="btn-row"><button class="cl-btn primary" :disabled="busy">حفظ</button><button class="cl-btn" type="button" :disabled="busy" @click="draft=null">إلغاء</button></div></form>
+  <div class="expense-list"><table><thead><tr><th>التاريخ</th><th>سبب الدفع</th><th>حساب / تصنيف</th><th>من دفع؟</th><th>المبلغ</th><th>القيد والمزامنة</th></tr></thead><tbody><tr v-for="r in visible" :key="r.name"><td>{{r.date}}</td><td>{{r.description}}</td><td>{{labelAccount(r.account)}}</td><td>{{labels[r.source]}} <small v-if="r.source==='due'&&refunded(r)">تم الاسترداد</small></td><td>{{money(r.amount)}}</td><td>{{r.journal}} · {{states[r.sync_status]||'سجل سابق'}} <button type="button" class="cl-btn" v-if="r.source==='due'&&!refunded(r)" @click="open(r)">استرداد</button></td></tr></tbody></table><p v-if="!visible.length">لا توجد حركات مطابقة</p></div></section>`
+};
+
 const SimpleMoney = {
-  components: { Icon, BeforeAfterTable },
+  components: { Icon, BeforeAfterTable, WorkSettings, ProfitPanel, ExpenseLedger },
   setup() {
     const offset = ref(0);
     const { s, load } = useLoad(() => call("money3", { offset: offset.value }));
@@ -5861,10 +6721,10 @@ const SimpleMoney = {
     const month = computed(() => d.value ? monthFmt.format(parseDate(d.value.month)) : "");
     const kind = ref("all"), q = ref(""), fundSel = ref(null), debtTab = ref("customers");
     const mainKinds = [["all", "المسجّلة"], ["in", "دخل"], ["out", "مصاريف"], ["transfer", "تحويلات"]];
-    const moreKinds = [["owner", "سحب شخصي / إيداع"], ["handover", "تسليم صناديق"]];
+    const moreKinds = [["opening","رصيد مرحّل"],["owner", "سحب شخصي / إيداع"], ["handover", "تسليم صناديق"]];
     const cancelledCount = computed(() => (d.value?.moves || []).filter((m) => m.cancelled && (!fundSel.value || m.account === fundSel.value)).length);
     const otherKind = computed(() => moreKinds.some(([key]) => key === kind.value) ? kind.value : "");
-    const kindLabels = { cancelled: "ملغاة", in: "دخل", out: "مصروف", transfer: "تحويل", owner: "المالك", handover: "تسليم صندوق" };
+    const kindLabels = { opening:"ترحيل", cancelled: "ملغاة", in: "دخل", out: "مصروف", transfer: "تحويل", owner: "الشركاء", handover: "تسليم صندوق" };
     const funds = computed(() => d.value?.funds || []);
     const fundLabel = (key) => funds.value.find((f) => f.name === key)?.label || "";
     const fundNote = (f) => f.type === "Cash"
@@ -5879,23 +6739,22 @@ const SimpleMoney = {
         && (!fundSel.value || m.account === fundSel.value)
         && (!search || [m.title, m.category, m.order_title, m.by, m.ref, m.fund, m.voucher_no].some((part) => String(part || "").toLowerCase().includes(search))));
     });
-    const days = computed(() => {
-      const groups = new Map();
-      for (const m of moves.value) {
-        const key = String(m.posting_date);
-        if (!groups.has(key)) groups.set(key, { key, items: [], total: 0 });
-        const group = groups.get(key);
-        group.items.push(m);
-        if (!m.cancelled && m.kind !== "transfer" && m.kind !== "handover") group.total += m.amount;
-      }
-      return [...groups.values()];
-    });
     const dayFmt = new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { weekday: "long", day: "numeric", month: "long" });
     const dayLabel = (iso) => {
       const n = daysFromToday(iso);
       return (n === 0 ? "اليوم · " : n === -1 ? "أمس · " : "") + dayFmt.format(parseDate(iso));
     };
-    const signed = (value) => (cents(value) < 0 ? "−" : cents(value) > 0 ? "+" : "") + money(Math.abs(value));
+    const movementTotals = computed(() => {
+      let income = 0, expenses = 0;
+      for (const m of moves.value) {
+        if (m.cancelled || ["transfer","handover","owner","opening"].includes(m.kind)) continue;
+        const amount = Math.round(m.amount * 100);
+        if (amount > 0) income += amount;
+        else expenses -= amount;
+      }
+      return { income: income / 100, expenses: expenses / 100, net: (income - expenses) / 100 };
+    });
+    const signed = (value) => LRI + (cents(value) < 0 ? "−" : cents(value) > 0 ? "+" : "") + money(Math.abs(value)) + PDI;
     const moveAmount = (m) => m.handover ? money(m.handover.received) : m.kind === "transfer" ? money(m.moved || Math.abs(m.amount)) : signed(m.amount);
     const dateTime = (at) => ago(String(at).replace(" ", "T"));
     const exportMoves = () => {
@@ -5908,6 +6767,17 @@ const SimpleMoney = {
       setTimeout(() => URL.revokeObjectURL(a.href), 0);
     };
     const totalOf = (rows) => (rows || []).reduce((sum, row) => sum + row.amount, 0);
+    const dueQuery = ref("");
+    watch(debtTab, () => { dueQuery.value = ""; });
+    const dues = computed(() => {
+      const term = dueQuery.value.trim().toLowerCase();
+      const clients = debtTab.value === "customers";
+      const rows = ((clients ? d.value?.debtors : d.value?.payables) || []).filter(r =>
+        !term || String(clients ? r.customer_name : r.supplier_name).toLowerCase().includes(term));
+      const total = cents(totalOf(rows));
+      const pending = clients ? cents(rows.reduce((a,r)=>a+(+r.unbilled || 0),0)) : 0;
+      return {rows,total,pending,billed:cents(total-pending)};
+    });
     const owed = computed(() => totalOf(d.value?.debtors));
     const owe = computed(() => totalOf(d.value?.payables));
     const chequeTotal = computed(() => totalOf(d.value?.cheques));
@@ -5997,13 +6867,13 @@ const SimpleMoney = {
     const validMovement = computed(() => {
       if (panel.value?.type !== "movement" || movementAmount.value === null) return false;
       if (panel.value.kind === "transfer") return !!movementFrom.value && !!movementTo.value && !sameMovementAccount.value;
-      return panel.value.kind === "withdraw" ? !!movementFrom.value : !!movementTo.value;
+      if(state.boot.role==="manager"&&!panel.value.partner)return false; return panel.value.kind === "withdraw" ? !!movementFrom.value : !!movementTo.value;
     });
     const saveMovement = () => {
       if (!validMovement.value) return;
       const t = panel.value, amount = movementAmount.value;
       if (t.kind === "transfer") return perform("transfer_funds", { from_account: t.from, to_account: t.to, amount, note: t.note }, "تم التحويل");
-      return perform("owner_move", { kind: t.kind, account: t.kind === "withdraw" ? t.from : t.to, amount, note: t.note }, t.kind === "withdraw" ? "سُجّل السحب الشخصي" : "سُجّل الإيداع");
+      return perform("owner_move", { kind: t.kind, account: t.kind === "withdraw" ? t.from : t.to, amount, note: t.note,partner:t.partner }, t.kind === "withdraw" ? "سُجّل السحب الشخصي" : "سُجّل الإيداع");
     };
 
     const cashFunds = computed(() => funds.value.filter((f) => f.type === "Cash"));
@@ -6032,7 +6902,7 @@ const SimpleMoney = {
       if (corrected && panel.value?.type === "detail") closePanel();
     };
     const canCancel = (m) => state.boot.role === "manager" && !m.cancelled && m.voucher_type === "Payment Entry";
-    const canEditPayment = (m) => canCancel(m) && m.customer_receipt;
+    const canEditPayment = (m) => state.boot.can_settle_receipt && canCancel(m) && m.customer_receipt;
     const editPayment = (m) => {
       if (!canEditPayment(m)) return;
       if (panel.value) closePanel();
@@ -6071,17 +6941,40 @@ const SimpleMoney = {
     const rejectHandover = () => perform("reject_handover", { id: panel.value.item.id }, "رُفض التسليم");
     const markCheque = () => perform("clear_cheque", { name: panel.value.item.name }, "سُجّل تحصيل الصك");
 
-    return { s, load, d, offset, month, kind, q, fundSel, debtTab, mainKinds, moreKinds, otherKind, kindLabels, funds, fundLabel, fundNote,
-      days, dayLabel, signed, moveAmount, dateTime, exportMoves, moves, cancelledCount, owed, owe, chequeTotal, catTotal, catShare, incomeChange,
+    const sim=ref("fund"),simVal=ref(100000);
+    const page=ref(state.boot.role==="manager"?5:0),ov=ref(null),overviewError=ref(""),mail=ref(""),saving=ref(false),accessNote=ref(""),profit=ref(""),classify=ref(["","","",""]),reviewed=ref(false);
+    const tabs=["الحركات","المستحقات"];
+    if(state.boot.role==="manager")tabs.push("الأصول","رأس المال والشركاء","التقارير");
+    const selected=k=>ov.value.funding.reduce((n,x,i)=>n+(classify.value[i]===k?x[1]:0),0);
+    async function access(email){
+      if(!window.confirm(email?"السماح لهذا الحساب بقراءة الملخص المالي؟ "+email:"إلغاء وصول الشريك؟"))return;
+      saving.value=true;
+      try{ov.value.email=await call("partner_access",{email},true);accessNote.value="تم تحديث الوصول"}catch(e){accessNote.value=e.message}finally{saving.value=false}
+    }
+    watch([page,()=>state.rev],async()=>{
+      if(state.boot.role!=="manager")return;
+      overviewError.value="";
+      try{ov.value=await call("finance_overview");mail.value=ov.value.email}catch(e){overviewError.value=e.message}
+    },{immediate:true});
+    const reportWeek = ref(null), reportTab=ref(0);
+    watch(d, () => { reportWeek.value = null; });
+    const cashTrend = computed(() => {
+      const weeks = d.value?.weeks || [];
+      const peak = Math.max(1, ...weeks.flatMap(w => [w.in,w.out]));
+      const selected = weeks.find(w => w.from === reportWeek.value) || weeks.at(-1);
+      return {weeks,peak,selected};
+    });
+    const reportDues = tab => {
+      dueQuery.value = "";
+      debtTab.value = tab;
+      page.value = 1;
+    };
+    return { reportTab,reportWeek,cashTrend,reportDues,sim,simVal,page,ov,overviewError,tabs,profit,classify,reviewed,selected,mail,access,saving,accessNote,s, load, d, offset, month, kind, q, fundSel, debtTab, dues, dueQuery, mainKinds, moreKinds, otherKind, kindLabels, funds, fundLabel, fundNote,
+      movementTotals, dayLabel, date, signed, moveAmount, dateTime, exportMoves, moves, cancelledCount, owed, owe, chequeTotal, catTotal, catShare, incomeChange,
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, selectedMovement, panelTitle, openMovement, chooseMovementKind, movementFrom, movementTo, movementAmount, sameMovementAccount,
       validMovement, saveMovement, cashFunds, openClose, expected, countedAmount, validCount, difference, diffText, saveClosing,
-      positionActions(event) {
-        const button = event.currentTarget, menu = button.popoverTargetElement;
-        const box = button.getBoundingClientRect();
-        menu.style.left = Math.max(6, Math.min(box.left, innerWidth - 186)) + "px";
-        menu.style.top = Math.max(6, box.bottom + 120 > innerHeight ? box.top - 112 : box.bottom + 4) + "px";
-      },
+      positionActions,
       showMove, correctExpense, canCancel, canEditPayment, editPayment, openCancelPayment, backFromCancellation, cancelEffectRows, canConfirmCancellation, cancelPayment,
       pending, handover, acceptHandover, rejectHandover, markCheque, waLink, money, date, dueWord, daysFromToday, state, t, go };
   },
@@ -6109,7 +7002,109 @@ const SimpleMoney = {
     <div v-if="s.loading && !d" class="money-body" role="status"><p class="money-empty">جارٍ التحميل…</p></div>
     <div v-else-if="s.error" class="money-body"><div class="alert error" role="alert">{{ s.error }}</div><div><button type="button" class="cl-btn" @click="load">إعادة المحاولة</button></div></div>
     <div v-else-if="d" class="money-body" :aria-busy="s.loading">
-      <section class="money-card" aria-labelledby="mn-funds-title">
+      <nav class="tp-tabs tp-nav" aria-label="أقسام المال"><button v-if="state.boot.role==='manager'" class="cl-btn" :class="{primary:page===5}" @click="page=5">نظرة عامة</button><template v-for="(title,i) in tabs" :key="title"><button class="cl-btn" :aria-pressed="page===i" :class="{primary:page===i}" @click="page=i">{{title}}</button><button v-if="i===0 && state.boot.role==='manager'" class="cl-btn" :class="{primary:page===6}" @click="page=6">المصاريف</button></template></nav>
+<ExpenseLedger v-if="page===6"/><div v-else-if="page>=2 && overviewError" class="alert error">{{overviewError}}</div>
+<div v-else-if="page>=2 && !ov">جارٍ التحميل…</div>
+<template v-else-if="page===5">
+<company-funds :summary="JSON.stringify(ov)"></company-funds>
+<div class="tp-box"><div class="tp-line"><b>حركة {{month}}</b><span>المقبوضات {{money(d.income)}}</span><span>المدفوعات {{money(d.expenses)}}</span><span>صافي الحركة {{money(d.income-d.expenses)}}</span><button class="cl-btn" @click="page=0">عرض الحركات</button><a href="/partner" target="_blank" rel="noopener">معاينة الشريك ↗</a></div>
+<details><summary>محاكاة دون تسجيل</summary><div class="tp-grid"><select class="input" v-model="sim" aria-label="نوع المحاكاة"><option value="fund">ضخ تمويل إضافي</option><option value="receipt">قبض من عميل</option><option value="profit">ربح معتمد للتوزيع</option></select><input type="number" min="0" step="0.01" aria-label="مبلغ المحاكاة" class="input" v-model.number="simVal"></div>
+<p v-if="!(simVal>0)">أدخل مبلغًا موجبًا</p><p v-else-if="sim==='profit'">حصة كل شريك بالتقريب {{money(simVal/2)}} · دون صرف</p><p v-else>الصندوق {{money(ov.cash+Number(simVal))}} · متبقي التمويل {{money(ov.funded+(sim==='fund'?Number(simVal):0))}} · المقبوضات {{money(ov.receipts+(sim==='receipt'?Number(simVal):0))}}</p></details></div>
+</template>
+<template v-else-if="page===2">
+ <company-funds v-if="ov.reference" assets-only :summary="JSON.stringify(ov)"></company-funds>
+ <div class="tp-box"><div class="tp-line"><b>الأصول وحاسبة التشغيل</b><button class="cl-btn" @click="go('/machines')">إعدادات التكلفة ←</button></div>
+ <small>إذا موّل أحدكما الشراء، سجّل إيداعه أولًا. سجّل الشراء مرة واحدة من الصندوق. إضافة جهاز للتسعير لا تنشئ قيدًا.</small><button type="button" class="cl-btn" @click="openMovement('deposit')">إيداع شريك</button>
+ <div v-if="ov.shop" class="tp-shop"><h2>تجهيز المحل والأدوات</h2>
+ <small>مرجع التأسيس · المبالغ مسجّلة سابقًا ولا تُخصم من جديد. أرقام الأسطر من الشيت.</small>
+ <details v-for="(title,k) in {direct:'السباكة والزجاج',tools:'الأثاث والشبكة والأدوات',fit:'تجهيز المحل · مصاريف عمر بعد المرتجع'}">
+ <summary>{{title}} · {{money(ov.shop[k].reduce((a,x)=>a+x[3],0))}}</summary>
+ <p v-if="k==='fit'">تسبيقات عمر البالغة 180,000 دج مستبعدة من هذا التفصيل.</p>
+ <div class="tp-line" v-for="x in ov.shop[k]"><span><bdi>{{x[2]}}</bdi><small> · {{x[1]}} · سطر {{x[0]}}</small></span><b>{{money(x[3])}}</b></div></details>
+ <details><summary>اشتراكات التأسيس · {{money(ov.shop.subscription[3])}}</summary><p>GPT PLUS · 18 ديسمبر · دفعة مسجلة. يلزم تأكيد فترة التجديد.</p></details>
+ </div></div>
+ <div class="tp-pricing"><WorkSettings :proposal="ov.devices" /></div>
+</template>
+<template v-else-if="page===3">
+<section class="rp-net tp-equity" aria-label="ملخص الشراكة">
+  <div v-if="ov.reference">التمويل الأولي<strong>{{money(ov.initial)}}</strong><small>النقد والمعدات عند التأسيس</small></div>
+  <div>حصة كل شريك من الأرباح<b>50٪</b><small>بعد اعتماد التوزيع</small></div>
+  <div>حساب الانتظار · 478<b>{{money(ov.pending)}}</b><small>الرصيد الفعلي قبل التصنيف</small></div>
+</section>
+<div class="tp-grid tp-capital">
+<article class="tp-box"><h2>حسابات الشركاء</h2>
+  <small>صافي الإيداعات والسحوبات بعد التأسيس</small>
+  <div class="tp-people"><div v-for="(title,key) in {finance:'الشريك المالي',work:'الشريك بالعمل'}">
+    <span>{{title}}</span><b>{{signed(ov.net[key])}}</b>
+  </div></div>
+  <div class="tp-line"><span>حركات غير منسوبة</span><b>{{money(ov.net.other)}}</b></div>
+  <div class="tp-tabs"><button class="cl-btn primary" @click="openMovement('deposit')">إيداع شريك</button><button class="cl-btn" @click="openMovement('withdraw')">سحب شخصي</button></div>
+  <small>الإيداع يزيد السيولة ويحافظ على نسب الشراكة.</small></article>
+<article class="tp-box"><h2>تصنيف التمويل</h2><small>محاكاة فقط · لا تغيّر رصيد حساب الانتظار</small>
+<template v-if="ov.reference"><div v-for="(a,i) in ov.funding" class="tp-line"><span>{{a[0]}}</span><b>{{money(a[1])}}</b><select class="input" :aria-label="'تصنيف تمويل ' + a[0]" v-model="classify[i]"><option value="">بانتظار الإثبات</option><option value="current">جارٍ للشريك</option><option value="capital">رأس مال موثّق</option></select></div>
+
+<details><summary>نتيجة المحاكاة ومراجعة المدفوعات</summary>
+<p>رأس المال المختار {{money(selected('capital'))}} · الجاري {{money(selected('current'))}}</p>
+<label><input type="checkbox" v-model="reviewed"> محاكاة مراجعة {{money(ov.unposted)}} من مدفوعات الشيت بعد استبعاد {{money(ov.overlap)}} المسجلة سابقًا</label>
+<p v-if="ov.pending===ov.opening+ov.ink">المتبقي في المحاكاة {{money(ov.pending-(classify[2]?ov.ink:0)-(reviewed&&classify[0]&&classify[1]?ov.opening:0))}}</p></details></template>
+<p v-if="!ov.reference">تفاصيل تمويل التأسيس غير متاحة.</p></article>
+<article class="tp-box"><h2>محاكاة توزيع الأرباح</h2><label>الربح الصافي المعتمد للتوزيع بعد الإقفال<input type="number" class="input" step=".01" min="0" v-model="profit" placeholder="أدخل المبلغ بالدينار"></label>
+<div class="tp-line" v-if="profit>0"><span>نصيب كل شريك · 50٪</span><b>{{money(profit/2)}}</b></div><small>حساب تقديري فقط. لا ينشئ دفعة أو دينًا. تُسوّى فروق السنتيم عند التوزيع.</small></article>
+<article class="tp-box"><div class="tp-line"><h2>دخول الشريك</h2><a href="/partner" target="_blank" rel="noopener">معاينة الملخص ↗</a></div>
+<p>للاطلاع فقط بحساب موقع مفعّل بلا أدوار أخرى. لا تظهر أسماء العملاء أو الأجور.</p><b>{{ov.email||'لا يوجد حساب مرتبط'}}</b>
+<input type="email" aria-label="بريد الشريك" class="input" dir="ltr" v-model.trim="mail" placeholder="partner@example.com">
+<div class="tp-tabs"><button class="cl-btn" :disabled="!mail||saving" @click="access(mail)">ربط الحساب</button><button v-if="ov.email" class="cl-btn" :disabled="saving" @click="access('')">إلغاء الوصول</button></div><small>{{accessNote}}</small></article>
+</div></template>
+<template v-else-if="page===4 && state.boot.role==='manager'">
+<nav class="tp-tabs profit-tabs" aria-label="تقرير المال"><button v-for="(title,i) in ['الربحية','الأعمال السابقة','حركة الصندوق']" :aria-pressed="reportTab===i" class="cl-btn" :class="{primary:reportTab===i}" @click="reportTab=i">{{title}}</button></nav>
+<ProfitPanel v-if="reportTab!==2" :month="month" :period="d.month" :previous="reportTab===1"/>
+<section v-else class="tp-report" aria-label="التقرير المالي">
+  <article class="rp-net">
+    <div>صافي الحركة النقدية · {{month}}<strong>{{signed(d.income-d.expenses)}}</strong>
+    <small>بعد خصم المدفوعات من المقبوضات، قبل احتساب الربح.</small></div>
+    <div v-for="(v,k) in {'المقبوضات':d.income,'المدفوعات':d.expenses}" :key="k">
+      {{k}}<b>{{money(v)}}</b>
+      <small>الشهر السابق بالكامل · {{money(k==='المقبوضات'?d.prev_income:d.prev_expenses)}}</small>
+    </div>
+  </article>
+  <article class="tp-box rp-trend">
+    <h2>حركة الصندوق خلال 8 أسابيع</h2>
+    <template v-if="cashTrend.selected">
+      <div class="rp-key"><span>المقبوضات</span><span>المدفوعات</span><small>اختر أسبوعًا للتفاصيل</small></div>
+      <div class="rp-bars" dir="ltr">
+        <button v-for="w in cashTrend.weeks" :key="w.from" :aria-pressed="w.from===cashTrend.selected.from"
+          :aria-label="w.from+' — '+w.to+' · مقبوضات '+money(w.in)+' · مدفوعات '+money(w.out)"
+          @click="reportWeek=w.from">
+          <span><i :style="{height:100*w.in/cashTrend.peak+'%'}"></i><i :style="{height:100*w.out/cashTrend.peak+'%'}"></i></span>
+          {{w.to.slice(8)}}/{{w.to.slice(5,7)}}
+        </button>
+      </div>
+      <div aria-live="polite" class="rp-period">
+        <b>{{date(cashTrend.selected.from)}} — {{date(cashTrend.selected.to)}}</b>
+        <div><span>المقبوضات<b>{{money(cashTrend.selected.in)}}</b></span>
+        <span>المدفوعات<b>{{money(cashTrend.selected.out)}}</b></span>
+        <span>الصافي<b>{{signed(cashTrend.selected.in-cashTrend.selected.out)}}</b></span></div>
+      </div>
+    </template>
+    <p v-else>لا تتوفر بيانات أسبوعية.</p>
+  </article>
+  <article class="tp-box rp-now"><h2>الأرصدة الحالية</h2>
+    <small>تبقى هذه الأرصدة ثابتة عند تغيير شهر التقرير.</small>
+    <div>رصيد الصناديق<b>{{money(ov.cash)}}</b></div>
+    <div>قيمة المخزون<b>{{money(ov.stock)}}</b></div>
+    <button @click="reportDues('customers')">لنا عند العملاء<b>{{money(owed)}}</b></button>
+    <button @click="reportDues('suppliers')">علينا للموردين<b>{{money(owe)}}</b></button>
+  </article>
+</section></template>
+      <section v-show="page===0" class="rp-net" aria-labelledby="mn-summary-title">
+        <div><span id="mn-summary-title">صافي حركة النشاط · {{month}}</span><strong>{{signed(d.profit)}}</strong>
+          <small v-if="d.owner_in || d.owner_out">إيداع الشركاء {{money(d.owner_in)}} · سحب {{money(d.owner_out)}}</small>
+          <small v-else>كل الصناديق · باستثناء تمويل الشركاء والتحويلات</small>
+        </div>
+        <div>المقبوضات<b>{{money(d.income)}}</b><small>{{incomeChange || 'الشهر السابق · '+money(d.prev_income)}}</small></div>
+        <div>المدفوعات<b>{{money(d.expenses)}}</b><small>مصاريف الحسابات مع المواد · {{money(catTotal)}}</small></div>
+      </section>
+      <section v-show="page===0" class="money-card tp-wallets" aria-labelledby="mn-funds-title">
         <div class="money-card-head">
           <h2 id="mn-funds-title">أرصدة الصناديق اليوم</h2>
           <button v-if="cashFunds.length" type="button" class="cl-btn sm" data-g="money-close" @click="openClose">إغلاق الصندوق</button>
@@ -6123,14 +7118,6 @@ const SimpleMoney = {
           </button>
         </div>
       </section>
-      <section class="money-card" aria-labelledby="mn-summary-title">
-        <div class="money-card-head"><h2 id="mn-summary-title">ملخص الشهر</h2><small>{{ month }}</small></div>
-        <div class="money-summary">
-          <div class="money-stat"><span>دخل الصناديق</span><b class="ok">{{ money(d.income) }}</b><small v-if="incomeChange">{{ incomeChange }}</small></div>
-          <div class="money-stat"><span>خرج من الصناديق</span><b class="bad">{{ money(d.expenses) }}</b><small>مصاريف الحسابات {{ money(catTotal) }}<template v-if="catTotal > 0"> · تشمل المواد المصروفة</template></small></div>
-          <div class="money-stat"><span>الصافي في الصناديق</span><b :class="{bad: d.profit < 0}">{{ money(d.profit) }}</b><small v-if="d.owner_out || d.owner_in"><template v-if="d.owner_out">سحب المالك {{ money(d.owner_out) }}</template><template v-if="d.owner_out && d.owner_in"> · </template><template v-if="d.owner_in">إيداع المالك {{ money(d.owner_in) }}</template></small></div>
-        </div>
-      </section>
       <section v-if="pending.length" class="money-card" aria-labelledby="mn-handover-title">
         <div class="money-card-head"><h2 id="mn-handover-title">تسليمات بانتظار التأكيد</h2><small>{{ pending.length }}</small></div>
         <div v-for="h in pending" :key="h.id" class="money-line">
@@ -6140,8 +7127,8 @@ const SimpleMoney = {
         </div>
       </section>
 
-      <div class="money-content">
-        <section class="money-card money-ledger" aria-labelledby="mn-ledger-title">
+      <div v-show="page<2" class="money-content tp-full">
+        <section v-show="page===0" class="money-card money-ledger" aria-labelledby="mn-ledger-title">
           <div class="money-card-head">
             <h2 id="mn-ledger-title">الحركات</h2>
             <div class="btn-row money-ledger-actions">
@@ -6159,24 +7146,34 @@ const SimpleMoney = {
             <select class="input money-other" aria-label="أنواع الحركات الأخرى" :value="otherKind" @change="kind = $event.target.value || 'all'">
               <option value="">أنواع أخرى</option><option v-for="[key, label] in moreKinds" :key="key" :value="key">{{ label }}</option>
             </select>
-            <label class="cl-search money-search"><Icon name="search" :size="14"/><span class="sr-only">بحث في الحركات</span><input type="search" v-model="q" placeholder="البيان أو المرجع"></label>
-            <button type="button" class="cl-btn sm money-export" :disabled="!moves.length" @click="exportMoves">Excel</button>
+            <label class="cl-search money-search"><Icon name="search" :size="14"/><span class="sr-only">بحث في الحركات</span><input type="search" v-model="q" placeholder="بحث بالاسم أو البيان أو المرجع"></label>
+            <button type="button" class="cl-btn sm money-export" :disabled="!moves.length" @click="exportMoves">تصدير Excel</button>
+          </div>
+        <div v-if="fundSel || kind!=='all' || q.trim() || d.moves.length>=200" class="ledger-summary" aria-live="polite">
+            <strong>نتيجة التصفية</strong>
+            <span v-if="kind==='cancelled'">الدفعات الملغاة لا تؤثر على الرصيد</span>
+            <span v-else-if="kind==='transfer' || kind==='handover'">الحركات الداخلية لا تؤثر على الصافي</span>
+            <template v-else>
+              <span>المقبوضات <b class="ok">{{ money(movementTotals.income) }}</b></span>
+              <span>المدفوعات <b class="bad">{{ money(movementTotals.expenses) }}</b></span>
+              <span>الصافي <b :class="{bad:movementTotals.net<0}">{{ signed(movementTotals.net) }}</b></span>
+            </template>
           </div>
           <p v-if="!moves.length" class="money-empty">لا حركات<template v-if="fundSel || kind !== 'all' || q.trim()"> تطابق الاختيار</template>.</p>
           <table v-else class="money-table" role="table" aria-labelledby="mn-ledger-title">
-            <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">البيان</th><th scope="col" role="columnheader">النوع</th><th scope="col" role="columnheader" class="money-fund-col">الصندوق</th><th scope="col" role="columnheader" class="money-value">المبلغ</th><th scope="col" class="ledger-actions">الإجراءات</th></tr></thead>
-            <tbody v-for="day in days" :key="day.key" role="rowgroup">
-              <tr class="money-day" role="row"><th scope="rowgroup" role="rowheader" colspan="5"><div><span>{{ dayLabel(day.key) }}</span><b :class="{ok: day.total > 0, bad: day.total < 0}">{{ signed(day.total) }}</b></div></th></tr>
-              <tr v-for="m in day.items" :key="m.voucher_type + ':' + m.voucher_no" class="money-entry" :class="{'money-entry-cancelled': m.cancelled}" role="row">
+            <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">البيان</th><th scope="col" class="ledger-ref">المرجع</th><th scope="col" class="entry-date">التاريخ</th><th scope="col" class="ledger-kind">النوع</th><th scope="col" role="columnheader" class="money-fund-col">الصندوق</th><th scope="col" role="columnheader" class="money-value">المبلغ</th><th scope="col" class="ledger-actions">الإجراءات</th></tr></thead>
+            <tbody role="rowgroup">
+              <tr v-for="m in moves" :key="m.voucher_type + ':' + m.voucher_no" class="money-entry" :class="{'money-entry-cancelled': m.cancelled}" role="row">
                 <th scope="row" role="rowheader">
                   <button type="button" class="money-link" @click="showMove(m)">{{ m.title }}<Icon v-if="m.files" name="file" :size="13"/></button>
-                  <small>{{ m.category }} · <bdi>{{ m.ref || m.voucher_no }}</bdi><span v-if="m.fund" class="money-mobile-fund"> · {{ m.fund }}</span><template v-if="m.order"> · <a :href="'/atelier/?card=' + encodeURIComponent(m.order)" @click.prevent="go('/?card=' + encodeURIComponent(m.order))">{{ m.order_title || m.order }}</a></template></small>
+                  <small><span class="entry-mobile-date">{{date(m.posting_date)}} · </span><bdi class="inline-ref">{{ m.ref || m.voucher_no }}</bdi><span v-if="m.fund" class="money-mobile-fund"> · {{ m.fund }}</span><template v-if="m.order"><span class="inline-ref"> · </span><a :href="'/atelier/?card=' + encodeURIComponent(m.order)" @click.prevent="go('/?card=' + encodeURIComponent(m.order))">{{ m.order_title || m.order }}</a></template></small>
                 </th>
-                <td role="cell"><span class="money-tag" :class="m.cancelled ? 'cancelled' : m.kind">{{ kindLabels[m.cancelled ? 'cancelled' : m.kind] || m.category }}</span></td>
+                <td class="ledger-ref"><bdi>{{ m.ref || m.voucher_no }}</bdi></td>
+                <td role="cell" class="entry-date" :title="dayLabel(m.posting_date)">{{date(m.posting_date)}}</td><td role="cell" class="ledger-kind"><span class="money-tag" :class="m.cancelled ? 'cancelled' : m.kind">{{ kindLabels[m.cancelled ? 'cancelled' : m.kind] || m.category }}</span></td>
                 <td role="cell" class="money-fund-col">{{ m.fund || '—' }}</td>
                 <td role="cell" class="money-value" :class="{ok: m.kind === 'in', bad: m.kind === 'out'}"><b>{{ moveAmount(m) }}</b></td><td class="ledger-actions">
                   <div v-if="canCancel(m)" class="btn-row"><a v-if="canEditPayment(m)" class="cl-btn sm" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(m.voucher_no)">وصل PDF</a>
-                    <button type="button" class="cl-btn icon" :aria-label="'إجراءات ' + m.voucher_no" :popovertarget="'move-'+m.voucher_no" @click="positionActions($event)"><Icon name="more" :size="16"/></button>
+                    <button type="button" class="cl-btn icon" :aria-label="'إجراءات ' + m.voucher_no" :popovertarget="'move-'+m.voucher_no" @click="positionActions($event)">•••</button>
                     <div popover="auto" :id="'move-'+m.voucher_no" class="move-options">
                       <button v-if="canEditPayment(m)" type="button" @click="$event.currentTarget.parentElement.hidePopover(); editPayment(m)">تعديل الدفعة</button>
                       <button type="button" class="bad" @click="$event.currentTarget.parentElement.hidePopover(); openCancelPayment(m)">إلغاء الدفعة</button>
@@ -6186,35 +7183,38 @@ const SimpleMoney = {
           </table>
         </section>
 
-        <aside class="money-aside" aria-label="المستحقات ومتابعة الصناديق">
-          <section class="money-card" aria-labelledby="mn-debts-title">
-            <div class="money-card-head"><h2 id="mn-debts-title">المستحقات</h2><b class="money-value">{{ money(debtTab === 'customers' ? owed : owe) }}</b></div>
-            <div class="money-tabs money-debt-tabs" role="group" aria-label="نوع المستحقات">
-              <button type="button" :aria-pressed="debtTab === 'customers'" @click="debtTab = 'customers'">لنا عند العملاء</button>
-              <button type="button" :aria-pressed="debtTab === 'suppliers'" @click="debtTab = 'suppliers'">علينا للموردين</button>
+        <aside v-show="page===1" class="money-aside" aria-label="المستحقات ومتابعة الصناديق">
+          <section class="money-card due-card" aria-labelledby="mn-debts-title">
+            <div class="money-card-head"><h2 id="mn-debts-title">المستحقات</h2><b class="money-value">{{ money(dues.total) }}</b></div>
+            <div class="due-tools"><div class="money-tabs money-debt-tabs" role="group" aria-label="نوع المستحقات">
+              <button type="button" :aria-pressed="debtTab === 'customers'" @click="debtTab = 'customers'">لنا عند العملاء · {{ d.debtors.length }}</button>
+              <button type="button" :aria-pressed="debtTab === 'suppliers'" @click="debtTab = 'suppliers'">علينا للموردين · {{ d.payables.length }}</button>
             </div>
+              <input type="search" class="input" v-model="dueQuery" :placeholder="debtTab==='customers'?'بحث باسم العميل':'بحث باسم المورد'" aria-label="بحث في المستحقات">
+            </div>
+            <div v-if="!dues.rows.length" class="money-empty">{{ dueQuery.trim() ? 'لا توجد نتائج مطابقة' : debtTab==='customers' ? 'لا توجد مستحقات على العملاء' : 'لا توجد مستحقات للموردين' }}</div>
+            <div v-else class="due-row due-head"><span>{{ debtTab==='customers'?'العميل':'المورد' }}</span><span>الحالة</span><span>المستحق</span><span>الإجراءات</span></div>
             <template v-if="debtTab === 'customers'">
-              <div v-if="!d.debtors.length" class="money-empty">لا أحد عليه دين.</div>
-              <div v-if="d.debtors.length" class="due-row due-head"><span>العميل</span><span>الحالة</span><span>المستحق</span><span>الإجراءات</span></div>
-              <div v-for="c in d.debtors" :key="c.customer" class="due-row">
-                <div><b>{{ c.customer_name }}</b><small v-if="c.invoices > 0.005 && c.unbilled > 0.005">طلبات بقيمة {{ money(c.unbilled) }}</small></div>
-                <small :class="{bad: c.late}">{{ c.late ? 'متأخر ' + c.late + ' يومًا' : c.invoices > 0.005 ? 'فواتير مفتوحة' : 'غير مفوتر' }}</small>
+              <div v-for="c in dues.rows" :key="c.customer" class="due-row">
+                <div><b>{{ c.customer_name }}</b><small v-if="c.invoices > 0.005 && c.unbilled > 0.005">منها {{ money(c.unbilled) }} غير مفوترة</small></div>
+                <small class="due-status" :class="{bad: c.late}">{{ c.late ? 'متأخر ' + c.late + ' يومًا' : c.invoices > 0.005 ? 'فواتير مفتوحة' : 'غير مفوتر' }}</small>
                 <b class="money-value">{{ money(c.amount) }}</b>
                 <div v-if="state.boot.can.payment || waLink(c.mobile_no)" class="btn-row">
                   <button v-if="state.boot.can.payment" type="button" class="cl-btn sm primary" :aria-label="'قبض من ' + c.customer_name" @click="pay(c)">قبض</button>
-                  <button v-if="waLink(c.mobile_no)" type="button" class="cl-btn sm" :aria-label="'تذكير ' + c.customer_name + ' بواتساب'" title="تذكير بواتساب" @click="remind(c)">واتساب</button>
+                  <button v-if="waLink(c.mobile_no)" type="button" class="cl-btn sm" :aria-label="'تذكير ' + c.customer_name + ' بواتساب'" title="تذكير بواتساب" @click="remind(c)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#008061" stroke-width="1.8"><path d="M4 17a10 10 0 1 1 3 3l-5 2z"/><path d="M8 7c-2 3 5 11 9 9l1-2-4-2-1 2-3-3 1-2z" fill="#008061"/></svg></button>
                 </div>
               </div>
-              <details v-if="owed > 0.005 && d.ages" class="money-age"><summary>أعمار الفواتير</summary>
+              <div class="ledger-summary"><span>فواتير <b>{{ money(dues.billed) }}</b></span><span>غير مفوتر <b>{{ money(dues.pending) }}</b></span><span>الإجمالي <b>{{ money(dues.total) }}</b></span></div>
+              <details v-if="!dueQuery.trim() && owed > 0.005 && d.ages" class="money-age"><summary>أعمار الفواتير</summary>
                 <dl><div><dt>حتى 30 يومًا</dt><dd>{{ money(d.ages.a || 0) }}</dd></div><div><dt>31–60 يومًا</dt><dd>{{ money(d.ages.b || 0) }}</dd></div><div><dt>أكثر من 60</dt><dd>{{ money(d.ages.c || 0) }}</dd></div></dl>
               </details>
             </template>
             <template v-else>
-              <div v-if="!d.payables.length" class="money-empty">لا ديون للموردين.</div>
-              <div v-for="p in d.payables" :key="p.name" class="money-line">
-                <div><b>{{ p.supplier_name }}</b><small>{{ p.what }}<template v-if="p.due_date"> · <span :class="{bad: daysFromToday(p.due_date) < 0}">{{ daysFromToday(p.due_date) < 0 ? 'متأخر ' + -daysFromToday(p.due_date) + ' يومًا' : 'يستحق ' + dueWord(p.due_date) }}</span></template></small></div>
-                <b class="money-value warn">{{ money(p.amount) }}</b>
-                <button v-if="state.boot.can.payment" type="button" class="cl-btn sm" :aria-label="'دفع ' + p.name" @click="paySupplier(p)">دفع</button>
+              <div v-for="p in dues.rows" :key="p.name" class="due-row">
+                <div><b>{{ p.supplier_name }}</b><small>{{ p.what }}</small></div>
+                <small class="due-status" :class="{bad:p.due_date && daysFromToday(p.due_date)<0}">{{ !p.due_date ? 'دون موعد' : daysFromToday(p.due_date)<0 ? 'متأخر '+ -daysFromToday(p.due_date)+' يومًا' : 'يستحق '+dueWord(p.due_date) }}</small>
+                <b class="money-value">{{ money(p.amount) }}</b>
+                <div class="btn-row"><button v-if="state.boot.can.payment" type="button" class="cl-btn sm primary" :aria-label="'دفع ' + p.name" @click="paySupplier(p)">دفع</button></div>
               </div>
             </template>
           </section>
@@ -6322,6 +7322,7 @@ const SimpleMoney = {
                 <span class="pay-currency" aria-hidden="true">{{ t('currency') }}</span>
               </div>
             </div>
+            <div v-if="panel.kind!=='transfer' && state.boot.role==='manager'" class="field"><label>الشريك</label><select class="input" v-model="panel.partner" required><option value="finance">الشريك المالي</option><option value="work">الشريك بالعمل</option></select></div>
             <div class="field"><label for="mn-move-note">ملاحظة</label><textarea id="mn-move-note" class="input" rows="2" v-model="panel.note"></textarea></div>
             <div class="field pay-account">
               <span class="label" id="mn-move-summary">ملخّص الحساب</span>
@@ -6455,7 +7456,7 @@ const SimpleMoney = {
 };
 // ------------------------------------------------------------------ suppliers
 const SuppliersPage = {
-  props: ["openId"], components: { Icon, Avatar, BuyField, MatLine },
+  props: ["openId"], components: { Icon, Avatar, BuyField, MatLine, PurchaseExpenses },
   setup(props) {
     const { s, load } = useLoad(() => call("suppliers2"));
     onMounted(load);
@@ -6612,8 +7613,9 @@ const SuppliersPage = {
       return items;
     };
     const newLine = matNewLine;
+    const charges = computed(()=>purchaseCosts(form.value?.mode==="mat"?form.value:null,mats.value));
     const matTotals = computed(() => { const lines = form.value?.lines || [], net = lines.filter((l) => l.item_code).reduce((a, l) => a + matLineTotal(l), 0);
-      const tax = Math.round(net * (+form.value?.tva || 0)) / 100; return { net, tax, total: net + tax }; });
+      const tax = Math.round(net * (+form.value?.tva || 0)) / 100; return { net, tax, total: cents(net + tax + (charges.value.fee-charges.value.external)) }; });
     const matNet = computed(() => matTotals.value.net), matTax = computed(() => matTotals.value.tax), matTotal = computed(() => matTotals.value.total);
     const stockIn = computed(() => matStockIn(mats.value, form.value?.lines || []));
     const payload = (f) => matPayload(mats.value, f.lines);
@@ -6647,7 +7649,7 @@ const SuppliersPage = {
     }, form.value.original ? "حُفظ تعديل أمر الشراء" : "أُرسل أمر الشراء");
     const usedBuy = (x) => { if (form.value && x.amount) form.value.amount = x.amount; };
     const newInvoice = (po) => {
-      const base = { kind: "inv", description: "", amount: "", account: d.value.last_account || "", order: "", bill_no: "", due_date: "", date: todayISO(), tva: 0, paid: "", pay_mode: "", purchase_order: null, receive: null, pick_account: false, print_lines: [] };
+      const base = { kind: "inv", included:true, description: "", amount: "", account: d.value.last_account || "", order: "", bill_no: "", due_date: "", date: todayISO(), tva: 0, paid: "", pay_mode: "", purchase_order: null, receive: null, pick_account: false, print_lines: [] };
       if (po && po.stock) { loadMats();  // receiving goods ordered: the order's lines, what is still to arrive
         form.value = { ...base, mode: "mat", receive: po.name, lines: po.lines.filter((l) => l.left > 0).map((l) => ({ item_code: l.item_code, q: l.item_name, n: l.left, price: l.rate, po_detail: l.po_detail, ordered: l.ordered, left: l.left, uom_fixed: l.uom, create: null })) }; return; }
       if (po) { form.value = { ...base, mode: "svc", description: po.what, amount: po.grand_total, purchase_order: po.name, order: po.order_name || "" }; return; }
@@ -6689,7 +7691,8 @@ const SuppliersPage = {
         due_date: invTotal.value - paid > 0.005 ? f.due_date || null : null };
       if (f.mode === "mat") {
         checkLines(f);
-        await savePurchase(f, "purchase_bill", { ...args, lines: payload(f), posting_date: f.date || null, tva_rate: +f.tva || 0, purchase_order: f.receive });
+        if(charges.value.invalid) throw new Error("راجع المصاريف وسعة القارورة");
+        await savePurchase(f, "purchase_bill", { ...args, ...expenseArgs(f), mode:args.mode||f.feeMode, lines: payload(f), posting_date: f.date || null, tva_rate: +f.tva || 0, purchase_order: f.receive });
       } else await savePurchase(f, "create_supplier_invoice", { ...args, description: f.description, amount: cents(moneyValue(f.amount)), account: f.account || null, order: f.order || null, purchase_order: f.purchase_order, print_lines: f.print_lines?.length ? JSON.stringify(f.print_lines) : null, cost_scope: f.cost_scope || null });
       await refreshPurchases(name, f, "invoices");
     }, form.value.original ? "حُفظ تعديل الفاتورة" : "سُجّلت فاتورة المورد");
@@ -6774,7 +7777,7 @@ const SuppliersPage = {
     return { attachSupplier, supplierStatement:name=>"/api/method/atelier.api.supplier_statement_pdf?name="+encodeURIComponent(name),moneyValue, s, load, sel, d, err, busy, q, filter, sup, menu, form, hf, FILTERS, historyFilters, title, directory, directorySearch, editor, closeEditor,
       purchaseMenu, purchaseActions, togglePurchaseMenu, dismissPurchaseMenu,
       closeMenus, toggleMenu, selectFilter, selectSupply, filterOverview, supplierUrl, moveFocus, open, closeSupplier, lastWord, all, kpi, change,
-      supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO, usedBuy, editPurchase, cancelPurchase, customerOrders, usedBuyAccount, mats, newLine, loadMats, matNewCreate, matTotal, matNet, matTax, stockIn, setMode, fixedAccount, pickPayMode, payAmount, invTotal, moneyValue,
+      supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO, usedBuy, editPurchase, cancelPurchase, customerOrders, usedBuyAccount, mats, newLine, loadMats, matNewCreate, charges, matTotal, matNet, matTax, stockIn, setMode, fixedAccount, pickPayMode, payAmount, invTotal, moneyValue,
       newInvoice, saveInvoice, invoicePrintLines, payInvoice, toggleDisabled, history, openPOs, openInvoices, oldest, overdue, nextDue, initials, matCanRemove, matRemoveLine,
       waLink, money, fig, date, dueWord, state, go };
   },
@@ -7013,11 +8016,12 @@ const SuppliersPage = {
             <label class="cl-fgroup"><span>رقم فاتورته</span><input class="input" v-model="form.bill_no" dir="ltr"></label>
             <label class="cl-fgroup"><span>{{ form.receive ? 'تاريخ الاستلام' : 'التاريخ' }}</span><input class="input" type="date" v-model="form.date"></label>
             <div v-for="(l, k) in form.lines" :key="k" class="cl-fgroup sp-mat"><span>المادة {{ form.lines.length > 1 ? k + 1 : '' }}</span>
-            <MatLine :line="l" :mats="mats" :supplier="d.name" :price-locked="form.price_locked" :removable="form.receive ? form.lines.length > 1 : matCanRemove(form.lines, l)" :reload="() => loadMats(true)" @remove="matRemoveLine(form.lines, k)" /></div>
-          <div v-if="!form.receive" class="cl-fgroup"><span></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="form.lines.push(newLine())">+ مادة أخرى</button><button type="button" class="cl-link" @click="form.lines.push(newLine({ create: matNewCreate('') }))">+ مادة جديدة (ليست في المخزون بعد)</button></div></div>
-            <div class="cl-fgroup"><span>TVA كما تظهر في فاتورة المورد</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="+form.tva === t" @click="form.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
-            <div class="cl-fgroup"><span>ملخّص الفاتورة</span><dl class="pay-summary"><template v-if="+form.tva"><div><dt>خارج الرسم</dt><dd>{{ money(matNet) }}</dd></div><div><dt>TVA {{ form.tva }}%</dt><dd>{{ money(matTax) }}</dd></div></template><div class="pay-result"><dt>{{ +form.tva ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd>{{ money(matTotal) }}</dd></div></dl></div>
-            <div v-if="stockIn.length" class="cl-fgroup"><span>يدخل المخزون عند التسجيل</span><div class="sp-in"><ul><li v-for="x in stockIn" :key="x.key"><b dir="auto">{{ x.name }}</b><span><bdi dir="ltr">{{ x.add }}</bdi> {{ x.unit }}<template v-if="x.equivalent"> ({{ x.equivalent }})</template>{{ x.left }}</span></li></ul></div></div>
+            <MatLine :cost="charges.rows[k]" :line="l" :mats="mats" :supplier="d.name" :price-locked="form.price_locked" :removable="form.receive ? form.lines.length > 1 : matCanRemove(form.lines, l)" :reload="() => loadMats(true)" @remove="matRemoveLine(form.lines, k)" /></div>
+<PurchaseExpenses :form="form" :cost="charges" :total="matTotal" :tax="matTax"><button v-if="!form.receive" type="button" class="cl-link" @click="form.lines.push(newLine())">＋ إضافة مادة</button></PurchaseExpenses>
+
+
+
+            <div v-if="stockIn.length && !charges.fee" class="cl-fgroup"><span>يدخل المخزون عند التسجيل</span><div class="sp-in"><ul><li v-for="x in stockIn" :key="x.key"><b dir="auto">{{ x.name }}</b><span><bdi dir="ltr">{{ x.add }}</bdi> {{ x.unit }}<template v-if="x.equivalent"> ({{ x.equivalent }})</template>{{ x.left }}</span></li></ul></div></div>
           </template>
           <template v-else>
             <template v-if="!form.purchase_order">
@@ -7043,9 +8047,9 @@ const SuppliersPage = {
               <p v-else class="stk-payres sp-acc"><b>{{ fixedAccount()?.account_name || 'المصاريف العامة' }}</b><span v-if="form.account && form.account === d.last_account" class="muted"> · آخر نوع استُعمل مع هذا المورد</span> <button type="button" class="cl-link" @click="form.pick_account = true">تغيير</button></p></div>
           </template>
           <p v-if="form.price_locked" class="muted sp-mat-notice">السعر معتمد في أمر الشراء. لتصحيحه، ألغِ الفاتورة ثم عدّل أمر الشراء.</p>
-          <div class="cl-fgroup sp-pay-first"><span>دفعت الآن</span><div class="pay-amount"><input data-amount inputmode="text" class="input num" v-model="form.paid" placeholder="0"><AmountMax :limit="invTotal" @fill="form.paid=$event" :disabled="!!busy"/><span class="pay-currency" aria-hidden="true">دج</span></div></div>
-          <div class="cl-fgroup"><span>الطريقة</span><div class="pay-methods" role="group" aria-label="طريقة الدفع"><button type="button" :aria-pressed="!(payAmount > 0)" @click="form.paid = ''; form.pay_mode = ''">آجل</button><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="payAmount > 0 && form.pay_mode === m.value" @click="pickPayMode(m.value)">{{ m.label }}</button></div></div>
-          <div class="cl-fgroup"><span>أثر الدفع</span><p class="stk-payres"><template v-if="payAmount > 0">يخرج <b>{{ money(payAmount) }}</b></template><template v-else>لا يخرج شيء الآن</template><template v-if="invTotal - payAmount > 0.005"> · يبقى دين للمورد <b class="warn">{{ money(invTotal - payAmount) }}</b></template><template v-else-if="payAmount > 0"> · لا يبقى دين</template></p></div>
+<div class="buy-payment"><label>دفعت الآن للمورد (دج)<span class="pay-amount"><input  data-amount inputmode="text" class="input num" v-model="form.paid" @input="!moneyValue($event.target.value) && (form.pay_mode='')" placeholder="0"><AmountMax :limit="invTotal" @fill="form.paid=$event" :disabled="!!busy"/></span></label><label>طريقة الدفع<select class="input" v-model="form.pay_mode" :disabled="!(payAmount>0)"><option value="">{{ payAmount>0 ? "اختر الطريقة" : "آجل" }}</option><option v-for="m in state.boot.modes.filter(x=>x.value!=='Cheque')" :value="m.value">{{m.label}}</option></select></label><div role="status"><template v-if="Number.isFinite(payAmount) && payAmount>=0 && payAmount<=invTotal"><small>{{ !payAmount ? "آجل" : payAmount < invTotal ? "دفع جزئي" : "دفع كامل" }}</small><b>الباقي للمورد　{{money(invTotal-payAmount)}}</b></template><b v-else>راجع المبلغ المدفوع</b></div></div><small v-if="charges.external">إجمالي الدفع مع المصاريف المنفصلة {{money((payAmount||0)+charges.external)}}</small>
+
+
           <label v-if="invTotal - payAmount > 0.005" class="cl-fgroup"><span>يُدفع قبل (اختياري)</span><input class="input" type="date" v-model="form.due_date"></label>
           <div v-if="form.original" class="cl-fgroup"><span>أثر التصحيح</span><p class="stk-payres">يُلغى القيد الأصلي ويُحفظ قيد مصحّح مرتبط به.</p></div>
           <label v-if="form.original" class="cl-fgroup"><span>سبب التصحيح *</span><input class="input" maxlength="140" required v-model="form.reason"></label>
@@ -7671,7 +8675,7 @@ const TourLayer = {
   template: `
   <div v-if="state.tour && state.tour.welcome" class="overlay tour-wel" role="dialog" aria-modal="true" aria-labelledby="tour-h">
     <div class="tour-wbox form2 dialog-surface"><header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="help" :size="19"/></span><h2 id="tour-h">أهلًا {{ first }}</h2></header>
-      <p>جولة قصيرة ({{ state.tour.steps.length }} خطوات، دقيقة واحدة) تريك أين تجد ما تحتاجه في «رقمي».</p>
+      <p>جولة قصيرة ({{ state.tour.steps.length }} خطوات، دقيقة واحدة) تريك أين تجد ما تحتاجه في «توش برينت».</p>
       <div class="btn-row" style="justify-content:center"><button type="button" class="cl-btn primary" @click="begin">ابدأ الجولة</button><button type="button" class="cl-btn" @click="later">لاحقًا</button></div>
       <button type="button" class="cl-link tour-never" @click="finish">لا أحتاجها</button></div>
   </div>
@@ -8431,12 +9435,12 @@ const GuidePage = {
               </ol>
             </section>
             <figure v-if="shot" class="hc-shot">
-              <div class="guide-figure"><img :src="guideAsset(shot.name + '.png')" :alt="s.read?.imageAlt || s.task + ' في رقمي'" :width="shot.w" :height="shot.h" @error="noImage = true">
+              <div class="guide-figure"><img :src="guideAsset(shot.name + '.png')" :alt="s.read?.imageAlt || s.task + ' في توش برينت'" :width="shot.w" :height="shot.h" @error="noImage = true">
                 <template v-for="(point, n) in shot.points.slice(0, reading(s).length)" :key="n">
                   <button v-if="point" type="button" class="hc-hs" :class="{on: lit === n}" :style="{left: point[0] + '%', top: point[1] + '%'}" :aria-label="'الخطوة ' + (n + 1) + '، ' + reading(s)[n].t" :aria-pressed="lit === n" @click="lit = n">{{ n + 1 }}</button>
                 </template>
               </div>
-              <figcaption>مثال من رقمي ببيانات تجريبية</figcaption>
+              <figcaption>مثال من توش برينت ببيانات تجريبية</figcaption>
             </figure>
           </div>
           <GuideBody v-else :blocks="s.body"/>
@@ -8525,7 +9529,7 @@ const AISettings = {
     }
   },
   template:`<section class="st2-card ai-connect">
-    <div class="st2-grp"><div class="st2-lbl"><b>مفتاح OpenAI</b><span>يُحفظ مشفّرًا على خادم نسق لهذه الشركة. التحليل المحلي يعمل دون مفتاح.</span></div>
+    <div class="st2-grp"><div class="st2-lbl"><b>مفتاح OpenAI</b><span>يُحفظ مشفّرًا على خادم توش برينت لهذه الشركة. التحليل المحلي يعمل دون مفتاح.</span></div>
     <div class="st2-fields">
       <div class="ai-key-state" :class="{saved:configured}" role="status">
         <div><b>{{configured?'✓ مفتاح محفوظ':busy?'جارٍ التحقق…':'لم يُحفظ مفتاح بعد'}}</b>
@@ -8613,7 +9617,7 @@ const SettingsPage = {
     watch(() => s.data, (v) => { if (v) { Object.assign(p, v.profile); Object.assign(docs, v.docs); Object.assign(alerts, v.alerts); } });
     const busy = ref(null), err = ref(null);
     const run = async (key, fn, msg) => { busy.value = key; err.value = null; try { const r = await fn(); if (msg) toast(msg); return r; } catch (e) { err.value = e.message; } finally { busy.value = null; } };
-    const saveProfile = () => run("profile", async () => { Object.assign(p, await call("save_profile", { profile: JSON.stringify(p) }, true)); state.boot.company_label = p.name_ar || state.boot.company_label; }, "حُفظت بيانات المطبعة");
+    const saveProfile = () => run("profile", async () => { Object.assign(p, await call("save_profile", { profile: JSON.stringify(p) }, true)); state.boot.workshop_logo=p.logo||"";state.boot.workshop_name=p.name_ar;state.boot.company_label = p.name_ar || state.boot.company_label; }, "حُفظت بيانات المطبعة");
     const logoInput = ref(null), logoCamera = ref(null), logoZoom = ref(null);
     const logoDraft = ref(null);
     const logoSrc = computed(() => {
@@ -8652,7 +9656,7 @@ const SettingsPage = {
     const openPw = (email, name, fresh = false) => { pw.value = { email, name: name || email, mode: "set", password: "", show: false, url: null, done: false, fresh }; };
     const setPw = () => run("pw", async () => { await call("set_user_password", { email: pw.value.email, password: pw.value.password }, true); pw.value.done = true; }, "حُفظت كلمة السر");
     const makeLink = () => run("pw", async () => { pw.value.url = await call("reset_link", { email: pw.value.email }, true); });
-    const pwWa = computed(() => pw.value?.url ? "https://wa.me/?text=" + encodeURIComponent(`حسابك في رقمي (${pw.value.email}): اختر كلمة سرك من هذا الرابط\n${pw.value.url}`) : null);
+    const pwWa = computed(() => pw.value?.url ? "https://wa.me/?text=" + encodeURIComponent(`حسابك في توش برينت (${pw.value.email}): اختر كلمة سرك من هذا الرابط\n${pw.value.url}`) : null);
     const saveUser = (u) => run("user", async () => {
       const r = await call("save_user", u ? { email: u.name, full_name: u.full_name, role: u.role, enabled: u.enabled, purchase_reviewer: u.purchase_reviewer ? 1 : 0 } : { ...nu }, true);
       if (!u) { openPw(r.name || nu.email, nu.full_name, true); nu.email = ""; nu.full_name = ""; }
@@ -8747,7 +9751,7 @@ const SettingsPage = {
     const valOf = (el) => (el.type === "checkbox" || el.type === "radio" ? String(el.checked) : el.value);
     const FIELDS = ".st2-body input:not([type=search]):not([type=file]):not([type=password]), .st2-body select, .st2-body textarea";
     const markOrig = () => nextTick(() => document.querySelectorAll(FIELDS).forEach((el) => { el.dataset.orig = valOf(el); el.classList.remove("st2-changed"); }));
-    const onEdit = (e) => { const el = e.target; if (!el.matches?.(FIELDS)) return;
+    const onEdit = (e) => { const el = e.target; if (!el.matches?.(FIELDS) || el.closest(".cost-trial")) return;
       el.classList.toggle("st2-changed", el.dataset.orig === undefined ? !!valOf(el) && valOf(el) !== "false" : valOf(el) !== el.dataset.orig); };
     watch(() => dirtyForms.value.length, (n) => { if (!n) markOrig(); });
     watch([tab, () => s.data], () => setTimeout(markOrig, 350));
@@ -8789,12 +9793,16 @@ const SettingsPage = {
       <section class="reference-content settings-content" aria-label="محتوى الإعدادات">
         <div v-if="!tab" class="reference-card settings-index" :class="{'finance-index': group === 'المال' && entries.length === 3}">
           <h2 ref="heading" tabindex="-1" class="sr-only">{{ group }}</h2>
-          <button v-for="[id, icon, title] in entries" :key="id" type="button" class="reference-row" @click="openTab(id)">
+          <button v-for="[id, icon, title] in entries" :key="id" type="button" class="reference-row" :class="{'cost-entry':id==='wages'}" @click="openTab(id)">
             <span class="reference-icon"><Icon :name="icon" :size="18"/></span>
             <span><b>{{ title }}</b><small>{{ settingsMeta[id][1] }}</small></span>
             <small v-if="navFlag(id)" class="reference-flag">{{ navFlag(id) }}</small>
             <Icon name="next" :size="16"/>
           </button>
+          <div v-if="group==='المال' && !canManageCosts && state.boot.role==='manager'" class="reference-row cost-locked">
+            <span class="reference-icon"><Icon name="wallet"/></span>
+            <span><b>تكاليف التشغيل</b><small>لمدير الحسابات أو مسؤول النظام مع صلاحية قراءة القيود</small></span>
+          </div>
         </div>
         <template v-else>
           <header class="reference-card settings-detail-head">
@@ -8960,7 +9968,7 @@ const SettingsPage = {
               </div>
             </div>
           </article>
-          <details class="panel38"><summary>الأرصدة الافتتاحية <span>رصيد كل صندوق عند بدء استخدام نسق</span></summary>
+          <details class="panel38"><summary>الأرصدة الافتتاحية <span>رصيد كل صندوق عند بدء استخدام توش برينت</span></summary>
             <OpeningGroup :key="s.data.funds.length"/></details>
         </div>
         <div v-else-if="tab === 'alerts'" class="st2-card">
@@ -9102,7 +10110,7 @@ const MaterialsReport = {
       <details v-if="d.issue_breakdown?.length" class="mn-card mr-tests">
         <summary class="mn-card-h"><b>الصرف حسب السبب واللفّة</b><small>الحركات المعتمدة خلال الفترة</small></summary>
         <div class="mr-tests-table"><table class="cl-table"><thead><tr><th>المادة</th><th>اللفّة</th><th>السبب</th><th>الحركات</th><th>الكمية</th><th>القيمة</th></tr></thead>
-        <tbody><tr v-for="(r,index) in d.issue_breakdown" :key="index"><td><bdi>{{ r.item_name }}</bdi></td><td><bdi>{{ r.roll_id || '—' }}</bdi></td>
+        <tbody><tr v-for="(r,index) in d.issue_breakdown" :key="index"><td><MaterialMark :item="r"/><bdi>{{ r.item_name }}</bdi></td><td><bdi>{{ r.roll_id || '—' }}</bdi></td>
           <td>{{ issueLabels[r.reason] || issueLabels.unknown }}</td><td>{{ num(r.moves) }}</td><td>{{ num(r.qty) }} {{ u(r.uom) }}</td><td>{{ money(r.amount) }}</td></tr></tbody></table></div>
       </details>
       <details v-if="d.printer_tests" class="mn-card mr-tests" :open="d.printer_tests.count > 0">
@@ -9661,12 +10669,12 @@ const NAV = [
 const SECTION_NAV = [
   { key: "stock", path: "/stock", icon: "box", label: "nav_stock", match: ["stock"], need: "stock" },
   { key: "purchase-requests", path: "/purchase-requests", icon: "file", label: "nav_purchase_requests", match: ["purchase-requests"], need: "purchase_requests" },
-  { key: "machines", path: "/machines", icon: "gear", label: "nav_machines", match: ["machines"] },
+  { key: "machines", path: "/machines", icon: "gear", label: "nav_machines", match: ["machines"], manager:true, need:"finance" },
   { key: "prices", path: "/prices", icon: "tag", label: "nav_prices", match: ["prices"], need: "prices" },
   { key: "montage", path: "/montage", icon: "montage", label: "nav_montage", match: ["montage"], need: "montage" },
   { key: "calc", path: "/calc", icon: "calc", label: "nav_calc", match: ["calc"], need: "finance" },
   { key: "reports", path: "/reports", icon: "chart", label: "nav_reports", match: ["reports"], need: "finance" },
-  { key: "team", path: "/team", icon: "users", label: "nav_team", match: ["team"], need: "prices" },
+  { key: "team", path: "/team", icon: "users", label: "nav_team", match: ["team"], manager:true, need:"prices" },
 ];
 
 // Delivery never waits for this: the sheet opens after it, and can be left for later from the card.
@@ -10058,7 +11066,17 @@ const MaterialsSheet = {
       if (busy.value || resolution.value || props.opts.status === "review" || !ready.value) return;
       busy.value = true; err.value = null;
       try { await call("issue_order_materials", { order: props.opts.order, rows: JSON.stringify(rows.value) }, true); toast("خُصمت المواد من المخزون"); state.rev++; close(); }
-      catch (e) { err.value = e.message; } finally { busy.value = false; }
+      catch (e) {
+        err.value = e.message;
+        // A second session may have confirmed the order, or our response was lost.
+        try {
+          const current = await call("order_materials", { order: props.opts.order });
+          if (current.status === "issued") {
+            state.rev++; close();
+            toast("الصرف مسجّل بالفعل. تم تحديث بيانات الطلب.");
+          }
+        } catch { /* Keep the original failure visible until verification is possible. */ }
+      } finally { busy.value = false; }
     };
     return { rows, busy, err, close, problem, submit, uom, showCost, totalCost, money, left, num, ready, resolution, reason, canResolve, resolve, dialog, keepDialogFocus, opts: props.opts };
   },
@@ -10070,7 +11088,7 @@ const MaterialsSheet = {
       <table class="issue-items">
         <thead><tr><th>المادة والبند</th><th>المتاح</th><th>المطلوب</th><th>بعد صرف الطلب</th><th v-if="showCost">التكلفة التقديرية</th></tr></thead>
         <tbody><tr v-for="r in rows" :key="r.plan_ref || r.issue_ref">
-          <td><bdi>{{ r.item_name }}</bdi><small>{{ r.line || 'وصفة الخدمة' }}<template v-if="r.roll_id"> · لفّة <bdi>{{ r.roll_id }}</bdi></template><template v-if="r.draw_length"> · سحب {{ num(r.draw_length) }} م</template></small></td>
+          <td><MaterialMark :item="r"/><bdi>{{ r.item_name }}</bdi><small>{{ r.line || 'وصفة الخدمة' }}<template v-if="r.roll_id"> · لفّة <bdi>{{ r.roll_id }}</bdi></template><template v-if="r.draw_length"> · سحب {{ num(r.draw_length) }} م</template></small></td>
           <td>{{ num(r.on_hand) }} {{ uom(r.uom) }}</td>
           <td><strong>{{ num(r.need) }} {{ uom(r.uom) }}</strong></td>
           <td><span v-if="problem(r)" class="bd-late">{{ problem(r) }}</span><template v-else>{{ num(left(r)) }} {{ uom(r.uom) }}</template></td>
@@ -10116,7 +11134,7 @@ const RecipesCard = {
       <p v-if="!d.services.length" class="muted" style="margin:0">أضف خدمة أولًا من الخدمات والأسعار.</p>
       <template v-else><select class="input" v-model="code" aria-label="الخدمة"><option value="" disabled>اختر خدمة</option><option v-for="s in d.services" :key="s.item_code" :value="s.item_code">{{ s.item_name }}{{ s.recipe.length ? ' ✓' : '' }}</option></select>
         <template v-if="service"><span class="muted">لكل 1 {{ uom(service.stock_uom) }} من «{{ service.item_name }}»:</span>
-          <div v-for="(r, i) in rows" :key="i" class="row" style="gap:6px"><select class="input" v-model="r.item_code" aria-label="المادة"><option value="" disabled>اختر مادة</option><option v-for="m in d.materials" :key="m.item_code" :value="m.item_code">{{ m.item_name }} ({{ uom(m.stock_uom) }})</option></select>
+          <div v-for="(r, i) in rows" :key="i" class="row" style="gap:6px"><select class="input" v-model="r.item_code" aria-label="المادة"><option value="" disabled>اختر مادة</option><option v-for="m in d.materials" :key="m.item_code" :value="m.item_code">{{ $materialLabel(m) }} ({{ uom(m.stock_uom) }})</option></select>
             <input class="input num" style="max-width:110px" inputmode="decimal" v-model="r.qty" aria-label="الكمية" placeholder="الكمية"><button type="button" class="cl-btn sm" :aria-label="'حذف ' + (i + 1)" @click="rows.splice(i, 1)">×</button></div>
           <div class="row" style="gap:8px"><button type="button" class="cl-btn sm" :disabled="!d.materials.length" @click="add">+ مادة</button><button type="button" class="cl-btn primary sm" :disabled="busy" @click="save">حفظ الوصفة</button></div></template></template></div></section>`,
 };
@@ -10411,7 +11429,7 @@ const CalcPage = {
           <div class="calc-lines">
             <div v-if="c.lines.length" class="calc-line calc-line-head" aria-hidden="true"><span>البند</span><span>النوع</span><span>الكمية</span><span>سعر الوحدة</span><span>المجموع</span></div>
             <div v-for="(l, i) in c.lines" :key="i" class="calc-line">
-              <div class="calc-l-name"><select v-if="l.source === 'stock'" class="input" v-model="l.item" @change="pickMaterial(l)" aria-label="المادة"><option value="" disabled>اختر المادة</option><option v-for="m in s.data.materials" :key="m.item_code" :value="m.item_code">{{ m.item_name }}</option></select>
+              <div class="calc-l-name"><select v-if="l.source === 'stock'" class="input" v-model="l.item" @change="pickMaterial(l)" aria-label="المادة"><option value="" disabled>اختر المادة</option><option v-for="m in s.data.materials" :key="m.item_code" :value="m.item_code">{{ $materialLabel(m) }}</option></select>
                 <input v-else class="input" v-model="l.description" :readonly="l.source === 'montage'" aria-label="البند" placeholder="مثال: تشغيل آلة الطباعة">
                 <span class="muted"><template v-if="l.source === 'recipe' && l.per != null">وصفة · {{ l.per }} لكل {{ unitName }} · </template><template v-if="l.source === 'montage'">مونتاج · </template>{{ rateLabel(l) }}</span></div>
               <ListPicker class="calc-l-type" v-model="l.cost_type" :list="types" list-key="cost_types" value-key="value" label-key="label" noun="نوع" title="أنواع التكلفة" :disabled="l.source !== 'manual'"/>
@@ -10571,9 +11589,38 @@ const ListPicker = {
 const STOCK_WAYS = { roll: { label: "لفّة", hint: "باش، فينيل، One Way" }, bottle: { label: "قارورة / علبة", hint: "حبر، غراء" }, count: { label: "بالعدد", hint: "ورق، هياكل، عيون" } };
 const COUNT_UNITS = ["ورقة", "قطعة", "علبة", "متر طولي", "لتر"];
 // suggestions only: any other value can be typed, and values already used come back as suggestions
+// Presentation only. Never use a size extracted from a name to value inventory.
+function materialMark(m) {
+  if(!m) return null;
+  const c=m.cfg||m, name=String(m.item_name||m.label||m.name||"");
+  const blue=text=>({text,bg:"#e1f2ff",fg:"#005c94"});
+  const size=name.match(/(\d+(?:[.,]\d+)?)\s*[*x×]\s*\d+/i);
+  const roll=c.width>0||m.family==="roll"||m.kind==="roll"||c.pack==="لفّة"||/b[aâ]che|adh[eé]sif|vinyl/i.test(name);
+  if(roll){
+    const cm=c.width>0?c.width*100:m.width_mm>0?m.width_mm/10:0;
+    const text=cm?Number(cm.toFixed(3))+" سم":"لفّة";
+    return /b[aâ]che|باش/i.test(name)?{text,bg:"#ddf5ed",fg:"#006655"}:blue(text);
+  }
+  const inks=[["Light Cyan","LC","#91e2fa"],["Light Magenta","LM","#ffadcd"],["Black","K","#192732"],["Cyan","C","#007ca8"],["Magenta","M","#cf0077"],["Yellow","Y","#ffda13"],["White","W","#fafafa"]];
+  const ink=inks.find(([word])=>c.color && [word,INK_COLORS.find(x=>x[0]===word)?.[1]].includes(c.color)) ||
+    inks.find(([word])=>new RegExp("\\b"+word+"\\b","i").test(name));
+  if(ink && (m.family==="bottle"||c.color||/encre|ink|حبر/i.test(name)))
+    return {text:ink[1],bg:ink[2],fg:["M","C","K"].includes(ink[1])?"white":"#172e42"};
+  const spec=[c.size,c.gsm>0?c.gsm+" غ":""].filter(Boolean).join(" ") ||
+    name.match(/\d+(?:[.,]\d+)?\s*(?:mm|ml|gsm|kg|cm|L|مم|مل|سم|لتر)\b/i)?.[0] || size?.[0] || name.match(/\b[AB]\d\b/i)?.[0];
+  const text=spec?.replace(/mm$/i,"مم")||c.pack?.name||(typeof c.pack==="string"?c.pack:"")||m.uom||m.stock_uom||m.unit;
+  return text?{text,bg:"#f0eafb",fg:"#634193"}:null;
+}
+
 const INK_COLORS = [["Cyan", "#00AEEF"], ["Magenta", "#EC008C"], ["Yellow", "#FFE600"], ["Black", "#231F20"], ["Light Cyan", "#7FD6F7"], ["Light Magenta", "#F49AC1"], ["White", "#FFFFFF"]];
 const PAPER_KINDS = ["كوشيه", "أوتوكولون", "أوفست", "بريستول", "كرتون", "كالك"];
 const PAPER_SIZES = ["A4", "A3", "A3+", "SRA3", "32×45", "50×70", "70×100"];
+function positionActions(event) {
+        const button = event.currentTarget, menu = button.popoverTargetElement;
+        const box = button.getBoundingClientRect();
+        menu.style.left = Math.max(6, Math.min(box.left, innerWidth - 186)) + "px";
+        menu.style.top = Math.max(6, box.bottom + 120 > innerHeight ? box.top - 112 : box.bottom + 4) + "px";
+      }
 const wayOf = (i) => (STOCK_WAYS[i?.family] ? i.family : /م²|m²|m2/.test(i?.uom || "") ? "roll" : "count");
 const rollLen = (i) => (i.cfg?.width > 0 ? i.qty / i.cfg.width : null);
 function useOperationsDialogFocus() {
@@ -10592,7 +11639,7 @@ function useOperationsDialogFocus() {
 
 const StockPage = {
   emits: ["back"],
-  components: { Icon, SizeControl, ListPicker, MatLine },
+  components: { Icon, SizeControl, ListPicker, MatLine, PurchaseExpenses },
   setup() {
     const { s, load } = useLoad(() => call("stock", { workshop: 1 }));
     onMounted(load); watch(() => state.rev, load);
@@ -10658,8 +11705,9 @@ const StockPage = {
     const lasts = (i) => { const d = ledger.value?.daily || 0; if (!(d > 0) || !(i.qty > 0)) return "—";
       const days = Math.floor(i.qty / d); return days > 365 ? "أكثر من سنة" : days < 1 ? "أقل من يوم" : "≈ " + days + " يومًا"; };
     const subOf = (i) => { const c = i.cfg || {}, w = wayOf(i);
-      if (w === "roll") return c.width > 0 && c.length > 0 ? `لفّة ${num(c.width)} × ${num(c.length)} م = ${num(+(c.width * c.length).toFixed(2))} م²` : "تُحسب بالمتر المربع";
-      if (w === "bottle") return (INK_COLORS.find((x) => x[1].toLowerCase() === (c.color || "").toLowerCase()) || [""])[0] || "قارورة";
+      if (w === "roll") return c.width > 0 && c.length > 0 ? `${num(c.length)} م طولًا · ${num(+(c.width * c.length).toFixed(2))} م² للّفة` : "تُحسب بالمتر المربع";
+      if (w === "bottle") return "";
+      if (w === "count" && c.pack_qty && c.pack && !c.gsm && !c.size) return num(c.pack_qty)+" "+stockUnitLabel(i.uom)+" لل"+c.pack;
       return [c.kind, c.gsm ? num(c.gsm) + " غ" : "", c.size, c.pack && c.pack_qty ? `${c.pack} = ${num(c.pack_qty)} ${stockUnitLabel(i.uom)}` : stockUnitLabel(i.uom)].filter(Boolean).join(" · "); };
     const qtySub = (i) => {
       if (i.qty <= 0) return "";
@@ -10668,6 +11716,11 @@ const StockPage = {
       const word = packWord(i), left = openLeft(i), closed = closedOf(i), parts = [];
       if (w === "roll" && staleClosed(i)) return "حالة اللفّة لا تطابق الرصيد";
       if (staleClosed(i)) return `≈ ${num(+(i.qty / c.pack_qty).toFixed(1))} ${word} · صحّح عدد المغلقة من «جرد»`;
+      if (!parkedArea(i) && closed <= 1) {
+        if (!hasOpenStock(i) && closed) return word+" مغلقة";
+        if (hasOpenStock(i) && w==="roll" && c.width>0) return (closed?"مغلقة + ":"")+"مفتوحة ("+qn(i, +(left/c.width).toFixed(3))+" م)";
+        if (!closed && hasOpenStock(i)) return word+" مفتوحة";
+      }
       if (parkedArea(i)) parts.push("محفوظة "+Object.keys(c.parked).length);
       if (closed) parts.push(`${num(closed)} ${word} مغلقة`);
       if (hasOpenStock(i)) {
@@ -10705,16 +11758,17 @@ const StockPage = {
       if (bill.value) loadBillMats();
     });
     const newBill = (item) => { rowMenu.value = null; loadSuppliers();
-      bill.value = { supplier: "", bill_no: "", date: "", mode: "", paid: "", due: "", busy: false, err: null, tva: null,
+      bill.value = { supplier: "", bill_no: "", date: "", mode: "", paid: "", due: "", busy: false, err: null, tva: 0, included:true,
         lines: [matNewLine(item ? { item_code: item.item_code, q: item.item_name } : {})] }; };
+    const charges = computed(()=>purchaseCosts(bill.value,billMats.value));
     const billStockIn = computed(() => matStockIn(billMats.value, bill.value?.lines || []));
     const billItem = (l) => (s.data?.items || []).find((i) => i.item_code === l.item_code);
     const billUnit = (l) => { const i = billItem(l); return i ? (packOf(i)?.name || stockUnitLabel(i.uom)) : ""; };
     // the supplier's invoice: prices before tax, then its TVA (recoverable, booked apart from the material's cost)
     const billNet = computed(() => (bill.value?.lines || []).filter((l) => l.item_code).reduce((a, l) => a + matLineTotal(l), 0));
     const billTax = computed(() => Math.round(billNet.value * (+bill.value?.tva || 0)) / 100);
-    const billTotal = computed(() => billNet.value + billTax.value);
-    const billPaid = computed(() => readAmount(bill.value?.paid));
+    const billTotal = computed(() => cents(billNet.value + billTax.value + (charges.value.fee-charges.value.external)));
+    const billPaid = computed(() => readAmount(bill.value?.paid) ?? 0);
     const billDue = computed(() => cents(cents(billTotal.value) - cents(billPaid.value)));
     const validBillPayment = computed(() => Number.isFinite(billPaid.value) && billPaid.value >= 0 &&
       (billPaid.value === 0 || cents(billPaid.value) > 0) && billDue.value >= 0);
@@ -10734,6 +11788,8 @@ const StockPage = {
         if (!(readAmount(line.price) > 0)) return `أدخل سعر الوحدة للبند ${n}.`;
       }
       if (!Number.isFinite(billTotal.value) || cents(billTotal.value) <= 0) return "أدخل بنودًا بمجموع أكبر من صفر.";
+      if (charges.value.invalid) return "راجع المصاريف وسعة القارورة.";
+      if (charges.value.external && !billPaid.value && !validMode(b.feeMode)) return "اختر طريقة دفع المصاريف.";
       if (b.tva === null) return "اختر نسبة TVA أو اختر «بلا».";
       return "";
     });
@@ -10741,18 +11797,17 @@ const StockPage = {
       const b = bill.value;
       if (!b || billDetailsProblem.value) return billDetailsProblem.value;
       const amount = billPaid.value;
-      if (amount === null) return "أدخل المبلغ المدفوع أو اختر «آجل».";
-      if (!validBillPayment.value) return billDue.value < 0 ? "المدفوع يتجاوز إجمالي الفاتورة." : "أدخل مبلغًا صالحًا أو اختر آجل.";
+      if (!validBillPayment.value) return billDue.value < 0 ? "المدفوع يتجاوز إجمالي الفاتورة." : "أدخل مبلغًا صالحًا.";
       if (amount > 0 && (!validMode(b.mode) || b.mode === "Cheque")) return "اختر طريقة الدفع.";
       return "";
     });
-    const setBillDebt = () => { bill.value.paid = "0"; bill.value.mode = ""; };
+
     const modeLabel = (v) => (state.boot.modes || []).find((m) => m.value === v)?.label || v;
     const saveBill = async () => { const b = bill.value; if (!b || b.busy || billProblem.value) return; b.busy = true; b.err = null;
       try {
         const lines = matPayload(billMats.value, b.lines);
         const amount = billPaid.value;
-        const r = await call("purchase_bill", { supplier: b.supplier, lines, bill_no: b.bill_no.trim() || null, posting_date: b.date, paid: cents(amount), mode: amount > 0 ? b.mode : null, due_date: r0(b), tva_rate: b.tva }, true);
+        const r = await call("purchase_bill", { supplier: b.supplier, lines, bill_no: b.bill_no.trim() || null, posting_date: b.date, paid: cents(amount), ...expenseArgs(b), mode: amount > 0 ? b.mode : b.feeMode, due_date: r0(b), tva_rate: b.tva }, true);
         toast(r.owed > 0.005 ? `سُجّل الشراء — يبقى دين ${money(r.owed)}` : "سُجّل الشراء ودُفع"); bill.value = null; await load(); if (selItem.value) pick(selItem.value); }
       catch (e) { b.err = e.message; } finally { if (bill.value) bill.value.busy = false; } };
     const r0 = (b) => (billTotal.value - billPaid.value > 0.005 && b.due ? b.due : null);
@@ -10764,7 +11819,8 @@ const StockPage = {
       rowMenu.value = null;
       closing.value = { item: i, d: null, busy: false, err: null };
       const panel = closing.value;
-      try { const d = await call("pack_cycle", { item_code: i.item_code }); d.candidates.forEach((x) => (x.on = !!x.checked)); panel.d = d; }
+      panel.keep = wayOf(i)==="roll";
+      try { const d = await call("pack_cycle", { item_code: i.item_code }); d.candidates.forEach((x) => (x.on = false)); panel.d = d; }
       catch (e) { panel.err = e.message; }
     };
     const cycleCalc = computed(() => { const c = closing.value; if (!c?.d) return null; const d = c.d;
@@ -10774,10 +11830,20 @@ const StockPage = {
       const complete = Math.abs(waste + rec - size) < 1e-6;
       return { rec, waste, pct: size ? waste / size * 100 : 0, cov: size && complete ? Math.min(100, rec / size * 100) : 0 }; });
     const confirmClose = async () => { const c = closing.value; if (!c?.d || c.busy || cycleCalc.value.waste < 0) return;
+      if (c.keep) {
+        c.busy = true;
+        try {
+          await call("switch_roll", { item_code:c.item.item_code, target:"new", expected_roll:c.d.roll_id || "", expected_balance:c.d.balance }, true);
+          closing.value = null;
+          toast("فُتحت لفّة جديدة دون خصم");
+          await load(); pick(c.item);
+        } catch(e) { c.err=e.message; } finally { c.busy=false; }
+        return;
+      }
       if (cycleCalc.value.waste > 0 && !(await ask("تأكيد تسوية الرصيد؟\nسيُخصم الفرق " + qn(c.item,cycleCalc.value.waste) + " " + stockUnitLabel(c.item.uom) + " من المخزون. إذا بقيت مادة صالحة، ألغِ الإغلاق."))) return;
       c.busy = true; c.err = null;
       try { const r = await call("close_pack", { item_code: c.item.item_code, expected_balance:c.d.balance, expected_closed:c.d.closed, expected_size:c.d.size, expected_roll:c.d.roll_id, orders: JSON.stringify(c.d.candidates.filter((x) => x.on).map((x) => ({ order: x.order, qty: x.qty }))) }, true);
-        toast(`انتهت ${c.d.pack} — فرق الجرد ${qn(c.item, r.waste)} ${stockUnitLabel(c.item.uom)} · التغطية ${Math.round(r.coverage)}%`); closing.value = null; await load(); pick(c.item); }
+        toast(`فُتحت ${c.d.pack} — فرق الجرد ${qn(c.item, r.waste)} ${stockUnitLabel(c.item.uom)} · التغطية ${Math.round(r.coverage)}%`); closing.value = null; await load(); pick(c.item); }
       catch (e) { c.err = e.message; } finally { if (closing.value) closing.value.busy = false; } };
     const _oldOpenPack = async (i) => { rowMenu.value = null;
       if (!(await ask(`فتحت ${packWord(i)} جديدة من «${i.item_name}»؟\nيعني أن السابقة انتهت. يبقى بعدها ${Math.max(0, (i.cfg.closed || 0) - 1)} ${packWord(i)} مغلقة.`))) return;
@@ -10816,7 +11882,26 @@ const StockPage = {
     const sealedStock = (i) => closedOf(i) > 0 && !hasOpenStock(i);
     const staleClosed = (i) => i.cfg?.pack_qty > 0 && (openLeft(i) > i.cfg.pack_qty + 1e-6 || (i.cfg.closed || 0) * i.cfg.pack_qty + parkedArea(i) > i.qty + 1e-6);
     const openPct = (i) => Math.max(0, Math.min(100, i.cfg?.pack_qty ? (openLeft(i) / i.cfg.pack_qty) * 100 : 0));
+    const rollLevels = i => {
+      if (wayOf(i)!=="roll" || !canOpen(i) || staleClosed(i) || !(i.qty>0)) return [];
+      const rows=[], pack=i.cfg.pack_qty;
+      const add=(qty,label)=>{if(qty>1e-6) rows.push({label:label+" · "+qn(i,qty)+" م²",pct:Math.min(100,100*qty/pack)});};
+      for(let n=0;n<closedOf(i);n++) add(pack,"مغلقة");
+      add(openLeft(i),"مفتوحة");
+      for(const qty of Object.values(i.cfg.parked||{})) add(qty,"محفوظة");
+      return rows;
+    };
+    const gauge = i => {
+      const pct = !i.qty || i.qty < 0 ? 0 : canOpen(i) && !staleClosed(i)
+        ? (sealedStock(i) ? 100 : openPct(i)) : level(i);
+      return {height:pct+"%",backgroundColor:pct<=20?"#c73545":pct<=50?"#db7900":"#00835c"};
+    };
     const bottlePress = reactive({}), fitting = ref(false);
+    const inkAction = i => {
+      const presses = s.data.ink_presses || [];
+      const id = presses.length === 1 ? presses[0].id : bottlePress[i.item_code];
+      return i.installed_on?.[id] ? "استبدال" : "تركيب قارورة";
+    };
     const fitBottle = async (i) => {
       if (fitting.value || i.qty < 1) return;
       const presses = s.data.ink_presses || [];
@@ -10824,7 +11909,7 @@ const StockPage = {
       if (!press) return toast("اختر ماكينة الحبر أولًا", "error");
       fitting.value = true;
       try {
-        if (!await ask(`تركيب قارورة من «${i.item_name}» على ${press.name}؟`)) return;
+        if (!await ask(`${inkAction(i)} «${i.item_name}» على ${press.name}؟ سيُخصم من المخزن قارورة واحدة. أكّد فقط بعد التركيب الفعلي.`)) return;
         await call("stock_issue", { item_code: i.item_code, qty: 1, ink_press: press.id }, true);
         toast("سُجّل تركيب القارورة"); await load(); if (sel.value === i.item_code) pick(i);
       } catch (e) { toast(e.message, "error"); } finally { fitting.value = false; }
@@ -10850,7 +11935,7 @@ const StockPage = {
       const c = item?.cfg || {};
       const sec = item ? secOf(item) : way.value !== "all" ? way.value : "";
       sheet.value = { kind, item, section: sec, name: item?.item_name || "", way: item ? wayOf(item) : (sections.value.find((x) => x.name === sec)?.way || "roll"), uom: item?.uom || "ورقة", min_qty: item?.safety_stock || 0,
-        width: c.width || "", length: c.length || "", print_grade: c.print_grade || "", pack: c.pack || "", color: c.color || "", ptype: c.kind || "", gsm: c.gsm || "", size: c.size || "", autoName: !item, min_n: item ? +((item.safety_stock || 0) / (c.pack_qty > 0 ? c.pack_qty : 1)).toFixed(2) || "" : "", pack_qty: c.pack_qty || "", waste: c.waste || "",
+        widthUnit:"m", width: c.width || "", length: c.length || "", print_grade: c.print_grade || "", pack: c.pack || "", color: c.color || "", ptype: c.kind || "", gsm: c.gsm || "", size: c.size || "", autoName: !item, min_n: item ? +((item.safety_stock || 0) / (c.pack_qty > 0 ? c.pack_qty : 1)).toFixed(2) || "" : "", pack_qty: c.pack_qty || "", waste: c.waste || "",
         qty: "", n: "", price: "", rate: "", supplier: "", order: "", note: "", issueReason: "", bill: "", by: "pack", open_n: "", open_price: "", closed: "", part: null, measured: "",
         len: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", len0: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", packs: item && c.pack_qty > 0 ? Math.floor(item.qty / c.pack_qty) : "", loose: item && c.pack_qty > 0 ? +(item.qty % c.pack_qty).toFixed(3) : "" };
       if (kind === "buy") loadSuppliers();
@@ -10976,20 +12061,20 @@ const StockPage = {
         return f.part !== null ? +(parkedArea(f.item) + (closed + f.part) * pack.value.qty).toFixed(9) : null;
       }
       const qty = readAmount(f.qty);
-      return Number.isFinite(qty) && qty >= 0 ? qty : null;
+      return Number.isFinite(qty) && qty >= 0 && (f.way !== "bottle" || Number.isSafeInteger(qty)) ? qty : null;
     });
     // a new material may arrive with stock already in the workshop: quantity + what it cost, never one without the other
     const opening = computed(() => { const f = sheet.value; if (!f) return { n: 0 };
       const per = f.way === "roll" ? rollArea.value || 0 : f.way === "count" && n2(f.pack_qty) > 0 ? n2(f.pack_qty) : 1;
       const n = n2(f.open_n), price = moneyValue(f.open_price);
       return { n, price, per, qty: +(n * per).toFixed(9), word: f.way === "roll" ? "لفّة" : f.way === "bottle" ? "قارورة" : f.pack && n2(f.pack_qty) > 0 ? f.pack : f.uom }; });
-    const rollArea = computed(() => { const f = sheet.value; return f && n2(f.width) > 0 && n2(f.length) > 0 ? +(n2(f.width) * n2(f.length)).toFixed(9) : 0; });
+    const rollArea = computed(() => { const f = sheet.value; return f && widthMeters(f) > 0 && n2(f.length) > 0 ? +(widthMeters(f) * n2(f.length)).toFixed(9) : 0; });
     const submit = async () => {
       const f = sheet.value, code = f.item?.item_code, c = conv.value;
       if (busy.value || (f.kind === "issue" && !canIssue.value)) return;
       busy.value = true; err.value = null;
       try {
-        const cfg = JSON.stringify({ width: n2(f.width), length: n2(f.length), print_grade: f.way === "roll" ? f.print_grade.trim() : "", pack: f.way === "roll" ? "لفّة" : f.pack, pack_qty: f.way === "roll" ? rollArea.value : n2(f.pack_qty), waste: n2(f.waste),
+        const cfg = JSON.stringify({ width: widthMeters(f), length: n2(f.length), print_grade: f.way === "roll" ? f.print_grade.trim() : "", pack: f.way === "roll" ? "لفّة" : f.pack, pack_qty: f.way === "roll" ? rollArea.value : n2(f.pack_qty), waste: n2(f.waste),
           color: f.way === "bottle" ? f.color : "", kind: f.way === "count" ? f.ptype.trim() : "", gsm: f.way === "count" ? n2(f.gsm) : 0, size: f.way === "count" ? f.size.trim() : "", section: f.section || "" });
         if (f.kind === "add" || f.kind === "edit") {
           if (!f.name.trim()) throw new Error("اكتب اسم المادة");
@@ -11042,7 +12127,7 @@ const StockPage = {
     const useInMontage = (item, anchor) => openMontage({
       label: item.item_name, back: "العودة إلى المخزون", input: { item_code: item.item_code },
     }, anchor);
-    return { ...details, dialog, keepDialogFocus, reminders, reminderDays, testPresses, quickTest, testRolls, testRoll, testCode, testBlock, reviewRoll, openLeft, parkedArea, confirmSingleRoll, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, setBillDebt,  billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
+    return { positionActions, ...details, dialog, keepDialogFocus, reminders, reminderDays, testPresses, quickTest, testRolls, testRoll, testCode, testBlock, reviewRoll, openLeft, parkedArea, confirmSingleRoll, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, rollLevels,  billDue, validBillPayment, countUnits, packNames, sColor, sections, secOf, sectionValue, lowMatching, groups, folded, tabWay, state, tone, bill, packOf, newBill, billMats, billCatalog, loadBillMats, charges, billStockIn, matNewLine, matCanRemove, matRemoveLine, billItem, billUnit, billTotal, billNet, billTax, billPaid, billDetailsProblem, billProblem, modeLabel, saveBill, quickSupplierBill, closedOf, hasOpenStock, sealedStock, gauge, openPct, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, lasts, quickSupplier, unitName, INK_COLORS, kinds, sizes, toast, opening, conv, per, buyWord, switchWidth, rollArea, pack, plural, unitWord, counted, issueLabels, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, COUNT_UNITS, wayOf, way, wayCount, sel, ledger, pick, selItem, subOf, qtySub, inkAction, fitBottle, bottlePress, fitting, s, load, busy, err, q, sheet, orders, items, low, units, suppliers, open, TITLES, submit, remove, MOVE, money, date, stockUnitLabel, stockCorrectionKind, correctStock, onlyLow, rowMenu, totalValue, level, shortBy, MOVE_TAG, num, go };
   },
   template: `
   <div class="page tb cb workspace-page stock-workspace operations-workspace operations-stock">
@@ -11068,22 +12153,21 @@ const StockPage = {
             <button v-if="q || way !== 'all' || onlyLow" type="button" class="cl-link" @click="q='';way='all';onlyLow=false">مسح الفلاتر</button>
             <span v-if="s.data.can_value && sectionValue !== null">قيمة القسم <b>{{ money(sectionValue) }}</b></span>
           </div></div>
-          <section v-if="s.data.can_issue" class="stock-test" aria-label="اختبار الطابعة">
+          <section v-if="s.data.can_issue && !(selItem && wayOf(selItem)==='roll' && canOpen(selItem) && selItem.cfg.width && !staleClosed(selItem) && hasOpenStock(selItem))" class="stock-test" aria-label="اختبار الطابعة">
             <div class="stock-test-line">
-              <button type="button" class="cl-btn primary" :disabled="switching || !!testBlock(testRoll)" @click="quickTest(testRoll)">اختبار الطابعة · TEST</button>
+              <button type="button" class="cl-btn primary" :disabled="switching || !!testBlock(testRoll)" @click="quickTest(testRoll)">اختبار الطابعة</button>
               <select v-if="testRolls.length > 1" class="input" v-model="testCode" aria-label="خامة الاختبار">
                 <option value="">اختر خامة الاختبار</option>
-                <option v-for="r in testRolls" :key="r.item_code" :value="r.item_code">{{ r.item_name }} · {{ r.item_code }}</option>
+                <option v-for="r in testRolls" :key="r.item_code" :value="r.item_code">{{ $materialLabel(r) }} · {{ r.item_code }}</option>
               </select>
               <bdi v-else-if="testRoll">{{ testRoll.item_name }}</bdi>
               <span v-if="testBlock(testRoll)" role="status" class="stock-test-warning">{{ testBlock(testRoll) }}</span>
               <button v-if="testRoll && testBlock(testRoll)" type="button" class="cl-link" @click="reviewRoll(testRoll)">مراجعة اللفّة</button>
               <span v-if="!testBlock(testRoll)">لفّة مفتوحة · متبقي {{ num(openLeft(testRoll) / testRoll.cfg.width) }} م</span>
             </div>
-            <small>أدخل طول الاختبار بالسنتيمتر. يُحدّث الرصيد تلقائيًا عند التأكيد، دون جرد يدوي.</small>
           </section>
           <div class="catalog-tools stock-tools">
-            <div v-if="s.data.can_issue && s.data.ink_presses?.some(p=>p.kind==='roll')" class="test-reminders"><details><summary>تذكير الاختبار</summary>
+            <div v-if="s.data.can_issue && s.data.ink_presses?.some(p=>p.kind==='roll')" class="test-reminders"><details><summary>تذكير الاختبار · {{reminderDays ? reminderDays+" أيام" : "متوقف"}}</summary>
               <label>تذكير بعد توقف الطباعة لمدة <select v-model.number="reminderDays"><option :value="3">3 أيام</option><option :value="2">يومين</option><option :value="0">إيقاف</option></select></label>
               <span v-for="p in reminders" :key="p.id">{{ p.name }} · {{ p.idle }} أيام دون طباعة مسجلة
                 <button v-if="p.last_test && s.data.items.some(i=>i.item_code===p.last_test.item_code)" class="cl-link" type="button" @click="selectMaterial(s.data.items.find(i=>i.item_code===p.last_test.item_code))">آخر خامة</button>
@@ -11102,85 +12186,90 @@ const StockPage = {
               </button>
             </div>
           </div>
-          <table class="cl-table stk-table"><thead><tr><th>{{ tabWay === 'bottle' ? 'اللون' : tabWay === 'roll' ? 'اللفّة' : tabWay === 'count' && way === sections[0].name ? 'الورق' : 'المادة' }}</th><th>المتوفر</th><th class="n">الحد الأدنى</th><th v-if="s.data.can_value" class="n">قيمة الرصيد</th><th class="n">الإجراءات</th></tr></thead>
+          <table class="cl-table stk-table"><thead><tr><th>{{ tabWay === 'bottle' ? 'اللون' : tabWay === 'roll' ? 'اللفّة' : tabWay === 'count' && way === sections[0].name ? 'الورق' : 'المادة والمقاس' }}</th><th>المتوفر</th><th class="n">الحد الأدنى</th><th v-if="s.data.can_value" class="n">قيمة الرصيد</th><th class="n">الإجراءات</th></tr></thead>
         <tbody><template v-for="(g, gi) in groups" :key="g.name"><tr v-if="g.head && gi > 0" class="stk-gap" aria-hidden="true"><td :colspan="s.data.can_value ? 5 : 4"></td></tr><tr v-if="g.head" class="stk-sec">
           <td :colspan="s.data.can_value ? 5 : 4"><button type="button" class="stock-fold" :aria-expanded="!folded[g.name]" @click="folded[g.name] = !folded[g.name]"><span class="stk-tw" aria-hidden="true">{{ folded[g.name] ? '◂' : '▾' }}</span><i class="stk-dot" :style="{background: sColor(g.name)}" aria-hidden="true"></i><b>{{ g.name }}</b><span class="m">{{ g.items.length }} {{ g.items.length === 1 ? 'مادة' : 'مواد' }}<template v-if="s.data.can_value"> · {{ money(g.items.reduce((a, i) => a + (+i.value || 0), 0)) }}</template></span><span v-if="g.items.some((i) => i.low)" class="stk-sec-low">· {{ g.items.filter((i) => i.low).length }} تحت الحد الأدنى</span></button></td></tr>
           <tr v-if="g.head && !folded[g.name] && !g.items.length" class="stk-none"><td :colspan="s.data.can_value ? 5 : 4">لا مواد في هذا القسم</td></tr>
-          <template v-if="!folded[g.name]"><tr v-for="i in g.items" :key="i.item_code" :class="{low: i.low, sel: sel === i.item_code}" class="stk-row stk-item" @click="selectMaterial(i)">
-          <td><button type="button" class="catalog-item" :data-item="i.item_code" @click.stop="selectMaterial(i)"><i v-if="i.cfg && i.cfg.color" class="stk-ink" :style="{background: i.cfg.color}"></i>{{ i.item_name }}<span class="stk-how" aria-hidden="true">{{ STOCK_WAYS[wayOf(i)].label }}</span></button><span class="m stk-sub">{{ subOf(i) }}</span></td>
-          <td data-caption="المتوفر"><div class="stk-lvl"><span v-if="staleClosed(i)" class="stock-test-warning" aria-hidden="true"><Icon name="alert" :size="16"/></span><span v-else-if="canOpen(i)" class="stk-packs" aria-hidden="true"><i v-for="k in Math.min(6, closedOf(i))" :key="k" class="pk"></i><b v-if="closedOf(i) > 6" class="m">+{{ closedOf(i) - 6 }}</b><i v-if="hasOpenStock(i) || !closedOf(i)" class="pk open"><u :style="{height: openPct(i) + '%'}"></u></i></span>
-            <span v-else-if="wayOf(i) === 'bottle'" class="stk-packs" aria-hidden="true"><i v-for="k in Math.min(6, Math.floor(i.qty))" :key="k" class="pk"></i><b v-if="i.qty > 6" class="m">+{{ Math.floor(i.qty) - 6 }}</b><i v-if="!(i.qty >= 1)" class="pk open"></i></span>
-            <span v-else class="stk-meter" :class="tone(i)" aria-hidden="true"><i :style="{width: level(i) + '%'}"></i></span><span class="stk-qv"><b class="stk-qty">{{ qn(i, i.qty) }} <small>{{ stockUnitLabel(i.uom) }}</small></b><span v-if="qtySub(i)" class="m stk-pk">{{ qtySub(i) }}</span></span></div></td>
+          <template v-if="!folded[g.name]"><tr v-for="i in g.items" :key="i.item_code" :class="{low: i.low, sel: sel === i.item_code}" class="stk-row stk-item" :data-kind="wayOf(i)" @click="selectMaterial(i)">
+          <td><button type="button" class="catalog-item" :data-item="i.item_code" @click.stop="selectMaterial(i)"><MaterialMark :item="i"/><bdi :title="i.item_name">{{ $shortMaterial(i) }}</bdi></button><span v-if="subOf(i)" class="m stk-sub">{{ subOf(i) }}</span></td>
+          <td data-caption="المتوفر"><InkLevels v-if="wayOf(i)==='bottle'" :item="i"/><div v-else class="stk-lvl"><span v-if="rollLevels(i).length" class="roll-levels"><span v-for="(r,j) in rollLevels(i)" :key="j" :title="r.label" :aria-label="r.label" role="img" class="stk-gauge mini"><u :style="{height:r.pct+'%',backgroundColor:r.pct<=20?'#c73545':r.pct<=50?'#db7900':'#00835c'}"></u></span></span><span v-else class="stk-gauge mini" :title="canOpen(i)&&!staleClosed(i)?'رصيد العبوة':'مستوى المخزون حسب الحد الأدنى'"><u :style="gauge(i)"></u></span><Icon v-if="staleClosed(i)" name="alert" :size="16"/><span class="stk-qv"><b class="stk-qty">{{ qn(i, i.qty) }} <small>{{ stockUnitLabel(i.uom) }}</small></b><span v-if="qtySub(i)" class="m stk-pk">{{ qtySub(i) }}</span></span></div></td>
           <td data-caption="الحد الأدنى" class="n"><div class="stock-limit-cell"><span class="m">{{ i.safety_stock ? qn(i, i.safety_stock) + ' ' + stockUnitLabel(i.uom) : '—' }}</span><span v-if="i.low" class="stock-limit-note">تحت الحد الأدنى</span></div></td>
-          <td data-caption="القيمة" v-if="s.data.can_value" class="n money">{{ money(i.value) }}</td>
+          <td data-caption="القيمة" v-if="s.data.can_value" class="n money"><bdi>{{ Number(i.value || 0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) }}</bdi> دج</td>
           <td data-actions class="n" @click.stop><div class="btn-row stk-acts">
             <template v-if="wayOf(i) === 'bottle' && s.data.can_issue">
               <select v-if="s.data.ink_presses?.length > 1" class="input ink-press" v-model="bottlePress[i.item_code]" aria-label="ماكينة الحبر">
                 <option :value="undefined" disabled>اختر ماكينة</option>
                 <option v-for="p in s.data.ink_presses" :key="p.id" :value="p.id">{{ p.name }}</option>
               </select>
-              <button type="button" class="cl-btn sm stk-act" :disabled="fitting || i.qty < 1" @click="fitBottle(i)">ركّبت قارورة</button>
+              <button type="button" class="cl-btn sm stk-act" :disabled="fitting || i.qty < 1" @click="fitBottle(i)">{{ inkAction(i) }}</button>
             </template>
             <button v-else-if="wayOf(i) === 'roll' && staleClosed(i)" type="button" class="cl-btn sm" @click="reviewRoll(i)">مراجعة اللفّة</button>
             <button v-else-if="wayOf(i)==='roll' && s.data.can_issue && !testBlock(i)" type="button" class="cl-btn sm" @click="open('issue',i)">صرف</button>
-            <button v-else-if="canOpen(i) && s.data.can_issue && s.data.can_close" type="button" class="cl-btn sm stk-act" :disabled="!(i.cfg.closed > 0)" :title="i.cfg.closed > 0 ? 'السابقة انتهت وفتحت جديدة' : 'لا ' + packWord(i) + ' مغلقة مسجّلة'" @click="openPack(i)">انتهت ال{{ packWord(i) }}</button>
+            <button v-else-if="canOpen(i) && s.data.can_issue && s.data.can_close" type="button" class="cl-btn sm stk-act" :disabled="!(i.cfg.closed > 0)" :title="i.cfg.closed > 0 ? 'مراجعة الرصيد قبل الفتح' : 'لا ' + packWord(i) + ' مغلقة مسجّلة'" @click="openPack(i)">{{ i.cfg.closed > 0 ? 'فتح '+packWord(i) : 'لا '+packWord(i)+' مغلقة' }}</button>
             <button v-else-if="s.data.can_issue" type="button" class="cl-btn sm stk-act" @click="i.qty > 0 ? open('issue', i) : toast('لا كمية في المخزون للصرف — سجّل شراءً أولًا', 'error')">صرف</button>
             <button type="button" class="cl-btn icon stk-more-btn ns-dropdown-icon" :aria-label="'إجراءات أخرى لـ ' + i.item_name" :aria-expanded="rowMenu === i.item_code" @click.stop="rowMenu = rowMenu === i.item_code ? null : i.item_code"></button>
             <div v-if="rowMenu === i.item_code" class="tm-pop stk-more ns-dropdown-menu" data-guide-window="stock-actions" @click.stop>
-              <button v-if="wayOf(i)==='roll' && s.data.can_issue && s.data.can_close && !testBlock(i) && i.cfg.closed" type="button" class="tm-pop-row" @click="rowMenu=null;openPack(i)">انتهت اللفّة</button>
+              <button v-if="wayOf(i)==='roll' && s.data.can_issue && s.data.can_close && !testBlock(i) && i.cfg.closed" type="button" class="tm-pop-row" @click="rowMenu=null;openPack(i)">مراجعة وفتح لفّة</button>
               <button v-if="state.boot.can.purchase_requests" type="button" class="tm-pop-row" @click="go('/purchase-requests?item=' + encodeURIComponent(i.item_code))">طلب شراء</button>
               <button v-if="s.data.can_buy" type="button" class="tm-pop-row stk-buy" @click="newBill(i)">شراء هذه المادة</button>
               <button v-if="s.data.can_issue && wayOf(i) !== 'bottle' && canOpen(i)" type="button" class="tm-pop-row" @click="rowMenu = null; i.qty > 0 ? open('issue', i) : toast('لا كمية في المخزون للصرف — سجّل شراءً أولًا', 'error')">صرف يدوي</button>
-              <button type="button" class="tm-pop-row" @click="rowMenu = null; open('count', i)">جرد</button><template v-if="s.data.can_buy"><button type="button" class="tm-pop-row" @click="rowMenu = null; open('edit', i)">تعديل</button><button type="button" class="tm-pop-row tm3-danger" @click="rowMenu = null; remove(i)">إيقاف المادة</button></template></div></div></td></tr></template></template>
+              <button type="button" class="tm-pop-row" @click="rowMenu = null; open('count', i)">{{ wayOf(i)==='bottle'?'تعديل عدد القارورات':'جرد' }}</button><template v-if="s.data.can_buy"><button type="button" class="tm-pop-row" @click="rowMenu = null; open('edit', i)">تعديل بيانات المادة</button><button type="button" class="tm-pop-row tm3-danger" @click="rowMenu = null; remove(i)">إيقاف المادة</button></template></div></div></td></tr></template></template>
           <tr v-if="!items.length"><td :colspan="s.data.can_value ? 5 : 4" class="muted" style="text-align:center;padding:24px">{{ onlyLow ? 'لا مواد تحت الحد الأدنى.' : s.data.items.length ? 'لا مواد تطابق.' : 'لا مواد بعد. أضف مادة ثم سجّل شراءً أو رصيدها بالجرد.' }}</td></tr></tbody></table></section>
       <aside v-if="selItem" id="stock-roll-review" tabindex="-1" class="mn-card stk-side catalog-detail" aria-labelledby="stock-detail-title">
         <button ref="catalogBack" type="button" class="cl-btn ghost catalog-back" @click="closeDetails">العودة إلى المواد</button>
-        <div class="stk-sh"><h2 id="stock-detail-title">{{ selItem.item_name }}</h2><span class="stk-how">{{ STOCK_WAYS[wayOf(selItem)].label }}</span></div>
-        <div class="stock-montage-actions">
-          <button v-if="state.boot.can.order" type="button" class="cl-btn sm primary" @click="state.sheet={type:'order',fill:{stock:selItem}}">بيع مباشر</button>
-          <button v-if="s.data.can_buy" type="button" class="cl-link" @click="open('edit', selItem)">تعديل المادة</button>
+        <div class="material-top">
+          <MaterialMark :item="selItem"/><div><h2 id="stock-detail-title" :title="selItem.item_name">{{ $shortMaterial(selItem) }}</h2><small>{{ subOf(selItem) || STOCK_WAYS[wayOf(selItem)].label }}</small></div>
           <button v-if="state.boot.can.montage && (selItem.cfg?.width > 0 || selItem.cfg?.size)" type="button" class="cl-btn sm" @click="useInMontage(selItem, $event.currentTarget)"><Icon name="montage" :size="15"/>استخدم في المونتاج</button>
+          <button v-if="state.boot.can.order" type="button" class="cl-btn sm" @click="state.sheet={type:'order',fill:{stock:selItem}}">بيع مباشر</button>
+          <button v-if="s.data.can_buy" type="button" class="cl-btn icon" popovertarget="material-tools" aria-label="خيارات المادة" @click="positionActions($event)">•••</button>
+          <div v-if="s.data.can_buy" popover="auto" id="material-tools" class="move-options"><button type="button" @click="$event.currentTarget.parentElement.hidePopover();open('edit',selItem)">تعديل المادة</button></div>
         </div>
-        <span v-if="ledger && ledger.last_buy" class="m stk-small">آخر شراء {{ date(ledger.last_buy.posting_date) }}<template v-if="ledger.last_buy.rate != null"> · {{ money(ledger.last_buy.rate) }} لكل {{ ledger.last_buy.conversion_factor > 1 ? stockUnitLabel(ledger.last_buy.uom) : stockUnitLabel(selItem.uom) }}<template v-if="ledger.last_buy.conversion_factor > 1 && ledger.last_buy.stock_rate"> ({{ money(ledger.last_buy.stock_rate) }} لكل {{ stockUnitLabel(selItem.uom) }})</template></template> · {{ ledger.last_buy.supplier_name }}</span>
-        <div v-if="canOpen(selItem)" class="stk-big"><span v-if="!staleClosed(selItem)" class="stk-gauge" :class="{sealed: sealedStock(selItem)}" aria-hidden="true"><u :style="{height: (sealedStock(selItem) ? 100 : openPct(selItem)) + '%'}"></u></span>
-          <div><b>{{ qn(selItem, selItem.qty) }} {{ stockUnitLabel(selItem.uom) }}</b><span v-if="qtySub(selItem)">{{ qtySub(selItem) }}</span></div></div>
+        <div class="material-balance"><InkLevels v-if="wayOf(selItem)==='bottle'" :item="selItem"/><template v-else><div><small>إجمالي الرصيد</small><strong>{{ qn(selItem,selItem.qty) }} {{ stockUnitLabel(selItem.uom) }}</strong></div>
+          <div v-if="rollLevels(selItem).length" class="material-levels"><div v-for="(r,j) in rollLevels(selItem)" :key="j"><span class="stk-gauge mini"><u :style="{height:r.pct+'%',backgroundColor:r.pct<=20?'#c73545':r.pct<=50?'#db7900':'#00835c'}"></u></span><span>{{ r.label }}</span></div></div>
+          <template v-else><span class="stk-gauge mini"><u :style="gauge(selItem)"></u></span><span>{{ qtySub(selItem) }}</span></template>
+                  </template><div v-if="selItem.low" class="stock-detail-limit"><span class="stock-limit-note">تحت الحد الأدنى</span><span>{{ qn(selItem, selItem.safety_stock) }} {{ stockUnitLabel(selItem.uom) }}</span></div>
+</div>
         <div class="roll-rack" v-if="s.data.can_close && wayOf(selItem)==='roll' && selItem.cfg?.closed===1 && !parkedArea(selItem) && selItem.qty>0 && selItem.qty<selItem.cfg.pack_qty">
           <strong>الرصيد أقل من مساحة لفّة كاملة ({{ num(selItem.cfg.pack_qty) }} م²)</strong>
           <p>تحقّق ميدانيًا من وجود لفّة واحدة مفتوحة فقط وراجع حركة الصرف قبل التأكيد. لن يتغيّر الرصيد.</p>
           <button class="cl-btn sm" type="button" :disabled="switching" @click="confirmSingleRoll(selItem)">تأكيد لفّة واحدة مفتوحة دون خصم</button>
         </div>
         <section v-if="wayOf(selItem)==='roll' && canOpen(selItem) && selItem.cfg.width && !staleClosed(selItem)" class="roll-rack" aria-label="اللفّات المفتوحة">
-          <div class="rack-current"><strong>{{ hasOpenStock(selItem) ? 'قيد الاستخدام' : 'لا توجد لفّة نشطة' }}</strong><bdi v-if="hasOpenStock(selItem)">{{ selItem.cfg.roll_id || '—' }}</bdi><b>{{ num(openLeft(selItem)/selItem.cfg.width) }} م</b></div>
+          <div class="rack-current"><strong>{{ hasOpenStock(selItem) ? 'اللفّة المستخدمة' : 'لا توجد لفّة نشطة' }}</strong><bdi v-if="hasOpenStock(selItem)">{{ selItem.cfg.roll_id || '—' }}</bdi><b>{{ num(openLeft(selItem)/selItem.cfg.width) }} م</b></div>
           <div v-for="(area,id) in selItem.cfg.parked" :key="id">
             <bdi>{{ id }}</bdi><span>{{ num(area/selItem.cfg.width) }} م</span>
             <button v-if="s.data.can_close && s.data.can_issue" type="button" class="cl-btn sm" :disabled="switching" @click="changeRoll(selItem,id)">استخدام</button>
           </div>
-          <button v-if="s.data.can_issue && hasOpenStock(selItem)" type="button" class="cl-btn sm" :disabled="switching" @click="quickTest(selItem)">اختبار الطابعة · TEST</button>
-          <button v-if="s.data.can_issue && hasOpenStock(selItem)" type="button" class="cl-btn sm primary" :disabled="switching" @click="open('issue',selItem)">صرف من اللفّة المستخدمة</button>
-          <button v-if="s.data.can_close && s.data.can_issue && selItem.cfg.closed" type="button" class="cl-btn sm" :disabled="switching" @click="changeRoll(selItem,'new')">{{ hasOpenStock(selItem) ? 'حفظ المتبقي وفتح لفّة جديدة' : 'فتح لفّة جديدة' }}</button>
+          <button v-if="s.data.can_issue && hasOpenStock(selItem)" type="button" class="cl-btn sm" :disabled="switching" @click="quickTest(selItem)">اختبار الطابعة</button>
+          <button v-if="s.data.can_issue && hasOpenStock(selItem)" type="button" class="cl-btn sm primary" :disabled="switching" @click="open('issue',selItem)">صرف من اللفّة</button>
+          <button v-if="s.data.can_close && s.data.can_issue && selItem.cfg.closed" type="button" class="cl-btn sm" :disabled="switching" @click="openPack(selItem)">{{ hasOpenStock(selItem) ? 'مراجعة وفتح لفّة' : 'فتح لفّة جديدة' }}</button>
         </section>
-        <div v-if="selItem.low" class="stock-detail-limit"><span class="stock-limit-note">تحت الحد الأدنى</span><span>{{ qn(selItem, selItem.safety_stock) }} {{ stockUnitLabel(selItem.uom) }}</span></div>
-        <div class="stk-facts"><div v-if="!canOpen(selItem)"><span>المتوفر</span><b>{{ qn(selItem, selItem.qty) }} {{ stockUnitLabel(selItem.uom) }}</b></div>
+        <div v-if="wayOf(selItem)!=='roll' && s.data.can_issue" class="material-use">
+          <button v-if="wayOf(selItem)!=='bottle'" type="button" class="cl-btn sm primary" :disabled="!(selItem.qty>0)" @click="open('issue',selItem)">صرف {{ stockUnitLabel(selItem.uom) }}</button>
+          <button v-if="wayOf(selItem)==='bottle'" type="button" class="cl-btn sm" @click="open('count',selItem)">تعديل عدد القارورات</button>
+        </div>
+        <div class="stk-facts">
           <div><span>يكفي لـ</span><b>{{ ledger && !ledger.error ? lasts(selItem) : '…' }}</b></div>
           <div><span>المصروف هذا الشهر</span><b>{{ ledger && !ledger.error ? qn(selItem, ledger.month_used) + ' ' + stockUnitLabel(selItem.uom) : '…' }}</b></div>
           <div v-if="s.data.can_value"><span>تقييم المخزون لكل {{ stockUnitLabel(selItem.uom) }}</span><b>{{ selItem.qty > 0 ? money(selItem.value / selItem.qty) : '—' }}</b></div>
-          <div v-if="s.data.can_value && canOpen(selItem)"><span>تكلفة {{ stockUnitLabel(selItem.uom) }} حسب الاستهلاك</span><b>{{ ledger && ledger.real_cost ? money(ledger.real_cost) : '—' }}</b><span v-if="ledger && !ledger.real_cost">بعد 3 {{ packWord(selItem) }} منتهية موثوقة ({{ ledger.good_cycles || 0 }}/3)</span></div></div>
+          </div>
         <div v-if="ledger && ledger.cycles && ledger.cycles.length" class="stk-opens"><b>ال{{ packWord(selItem) === 'لفّة' ? 'لفّات' : 'رزم' }} المنتهية</b>
           <div v-for="(c, k) in ledger.cycles.slice(0, 6)" :key="k"><span class="m">{{ date(c.closed_on) }}</span><span>خُصم {{ qn(selItem, c.recorded) }} من {{ qn(selItem, c.size) }}</span>
             <span :class="c.coverage < 70 ? 'm' : c.gap / c.size > 0.1 ? 'bad' : 'ok'">{{ c.coverage < 70 ? 'غير موثوقة · فرق ' + qn(selItem, c.gap) : 'تالف ' + Math.round(c.gap / c.size * 100) + '%' }}</span></div></div>
         <div v-if="selItem.cfg && selItem.cfg.opens && selItem.cfg.opens.length && !(ledger && ledger.cycles && ledger.cycles.length)" class="stk-opens"><b>آخر ما فُتح</b>
           <div v-for="(o, k) in selItem.cfg.opens.slice().reverse().slice(0, 5)" :key="k"><span class="m">{{ date(o.date) }}</span><span>{{ packWord(selItem) }} · استُهلكت {{ qn(selItem, o.size) }} {{ stockUnitLabel(selItem.uom) }}</span>
             <span :class="o.gap > 0.01 ? 'bad' : 'm'">{{ o.gap > 0.01 ? 'منها تالف ' + qn(selItem, o.gap) : o.gap < -0.01 ? 'أقل من المسجّل بـ ' + qn(selItem, -o.gap) : 'مطابق' }}</span></div></div>
+        <details class="material-cost" v-if="ledger?.last_buy || (s.data.can_value && canOpen(selItem))"><summary>آخر شراء<span v-if="s.data.can_value && canOpen(selItem)"> وتكلفة الاستهلاك</span></summary>        <span v-if="ledger && ledger.last_buy" class="m stk-small">آخر شراء {{ date(ledger.last_buy.posting_date) }}<template v-if="ledger.last_buy.rate != null"> · {{ money(ledger.last_buy.rate) }} لكل {{ ledger.last_buy.conversion_factor > 1 ? stockUnitLabel(ledger.last_buy.uom) : stockUnitLabel(selItem.uom) }}<template v-if="ledger.last_buy.conversion_factor > 1 && ledger.last_buy.stock_rate"> ({{ money(ledger.last_buy.stock_rate) }} لكل {{ stockUnitLabel(selItem.uom) }})</template></template> · {{ ledger.last_buy.supplier_name }}</span>
+<div v-if="s.data.can_value && canOpen(selItem)"><span>تكلفة {{ stockUnitLabel(selItem.uom) }} حسب الاستهلاك</span><b>{{ ledger && ledger.real_cost ? money(ledger.real_cost) : '—' }}</b><span v-if="ledger && !ledger.real_cost">بعد 3 {{ packWord(selItem) }} منتهية موثوقة ({{ ledger.good_cycles || 0 }}/3)</span></div></details>
         <div v-if="!ledger" class="m stk-small">جارٍ التحميل…</div><div v-else-if="ledger.error" class="alert error operations-error" role="alert">{{ ledger.error }} <button type="button" class="cl-btn sm" @click="pick(selItem)">إعادة المحاولة</button></div>
-        <table v-else class="cl-table stk-led"><caption>سجل الحركات</caption><thead><tr><th>التاريخ</th><th>الحركة</th><th class="n">الكمية</th><th class="n">الرصيد</th><th v-if="state.boot.role === 'manager'"><span class="sr-only">إجراء</span></th></tr></thead>
+        <table v-else class="cl-table stk-led"><caption>سجل الحركات · {{ ledger.rows.length }} <small>بالوحدة ({{ stockUnitLabel(selItem.uom) }})</small></caption><thead><tr><th>التاريخ</th><th>الحركة</th><th>البيان</th><th class="n">الكمية</th><th class="n">الرصيد</th><th v-if="state.boot.role === 'manager'"><span class="sr-only">إجراء</span></th></tr></thead>
           <tbody><tr v-for="(m, k) in ledger.rows" :key="k"><td class="m">{{ date(m.posting_date) }}</td>
-            <td><span class="stk-tag" :class="MOVE_TAG[m.voucher_type]">{{ m.printer_test ? 'اختبار طابعة' : issueLabels[m.issue_reason] || MOVE[m.voucher_type] || m.voucher_type }}</span>
-              <small v-if="m.roll_id" class="m"><bdi>{{ m.roll_id }}</bdi></small>
+            <td><span class="stk-tag" :class="MOVE_TAG[m.voucher_type]">{{ m.printer_test ? 'اختبار طابعة' : issueLabels[m.issue_reason] || MOVE[m.voucher_type] || m.voucher_type }}</span></td><td :title="m.roll_id || null">
               <small v-if="m.draw_length" class="m"> {{ num(m.draw_length) }} م طولي</small>
-              <a v-if="m.order" class="cl-link" href="#" @click.prevent="go('/?card=' + encodeURIComponent(m.order))">{{ m.order_title }}</a><span v-else-if="m.note" class="m">{{ m.note }}</span></td>
+              <a v-if="m.order" class="cl-link" href="#" @click.prevent="go('/?card=' + encodeURIComponent(m.order))">{{ m.order_title }}</a><span v-else-if="m.note" class="m">{{ m.note }}</span><span v-else-if="!m.draw_length" class="m">{{ m.voucher_no }}</span></td>
             <td class="n" dir="ltr" :class="m.voucher_type === 'Stock Reconciliation' ? '' : m.actual_qty < 0 ? 'stk-minus' : 'stk-plus'">{{ (m.actual_qty < 0 ? '−' : '+') + qn(selItem, Math.abs(m.actual_qty)) }}</td><td class="n">{{ qn(selItem, m.qty_after_transaction) }}</td>
-            <td v-if="state.boot.role === 'manager'"><button v-if="stockCorrectionKind(m.voucher_type)" type="button" class="cl-link" :aria-label="'تصحيح ' + m.voucher_no" @click="correctStock(m)">تصحيح</button></td></tr>
-            <tr v-if="!ledger.rows.length"><td :colspan="state.boot.role === 'manager' ? 5 : 4" class="m" style="text-align:center">لا حركات بعد.</td></tr></tbody></table>
+            <td v-if="state.boot.role === 'manager'"><button v-if="stockCorrectionKind(m.voucher_type)" type="button" class="cl-btn icon" :aria-label="'خيارات '+m.voucher_no" :popovertarget="'stock-action-'+k" @click="positionActions($event)">•••</button><div v-if="stockCorrectionKind(m.voucher_type)" popover="auto" :id="'stock-action-'+k" class="move-options"><small>{{ m.voucher_no }}</small><small v-if="m.roll_id">{{ m.roll_id }}</small><button type="button" @click="$event.currentTarget.parentElement.hidePopover();correctStock(m)">تصحيح الحركة</button></div></td></tr>
+            <tr v-if="!ledger.rows.length"><td :colspan="state.boot.role === 'manager' ? 6 : 5" class="m" style="text-align:center">لا حركات بعد.</td></tr></tbody></table>
       </aside></div>
 
     </div>
@@ -11193,48 +12282,40 @@ const StockPage = {
         <div class="field"><label for="bl-d">التاريخ *</label><input id="bl-d" class="input" type="date" v-model="bill.date" required></div></div>
       <div v-if="billCatalog==='error'" class="alert error" role="alert">تعذّر تحميل قائمة المواد.<button type="button" class="cl-link" @click="loadBillMats">إعادة المحاولة</button></div>
       <h3 class="bill-section">مواد الشراء <small>أدخل سعر الوحدة دون الرسم</small></h3>
+      <div class="fee-head"><span>المادة</span><span>الكمية</span><span>سعر الوحدة</span><span>حصة المصاريف</span><span>التكلفة النهائية</span></div>
       <div v-for="(l, k) in bill.lines" :key="k" class="field sp-mat"><span class="label">المادة {{ bill.lines.length > 1 ? k + 1 : '' }} *</span>
-        <MatLine :line="l" :mats="billMats" :supplier="bill.supplier" :require-price-entry="true" :removable="matCanRemove(bill.lines, l)" :reload="loadBillMats" @remove="matRemoveLine(bill.lines, k)" /></div>
-      <div class="field"><span class="label"></span><div class="sp-mat-links"><button type="button" class="cl-link" @click="bill.lines.push(matNewLine())">+ إضافة بند</button><button type="button" class="cl-link" @click="bill.lines.push(matNewLine({ create: { name: '', way: 'count', unit: 'قطعة', width: '', length: '', busy: false } }))">+ تعريف مادة جديدة</button></div></div>
-      <div class="field"><span class="label">TVA كما تظهر في فاتورة المورد *</span><div class="pay-methods three-options" role="group" aria-label="TVA على فاتورة المورد"><button v-for="t in [0, 9, 19]" :key="t" type="button" :aria-pressed="bill.tva === t" @click="bill.tva = t">{{ t ? t + '%' : 'بلا' }}</button></div></div>
-      <div class="field pay-account"><span class="label" id="bill-summary">ملخّص الفاتورة</span>
-        <dl class="pay-summary" aria-labelledby="bill-summary">
-          <template v-if="+bill.tva"><div><dt>خارج الرسم</dt><dd>{{ money(billNet) }}</dd></div><div><dt>TVA {{ bill.tva }}%</dt><dd>{{ money(billTax) }}</dd></div></template>
-          <div class="pay-result"><dt>{{ +bill.tva ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd>{{ money(billTotal) }}</dd></div>
-        </dl>
-      </div>
-      <div v-if="billStockIn.length" class="field"><span class="label">يدخل المخزون عند التسجيل</span><div class="sp-in"><ul><li v-for="x in billStockIn" :key="x.key"><b dir="auto">{{ x.name }}</b><span><bdi dir="ltr">{{ x.add }}</bdi> {{ x.unit }}<template v-if="x.equivalent"> ({{ x.equivalent }})</template></span></li></ul></div></div>
-      <h3 class="bill-section">الدفع للمورد</h3>
-      <div class="stk-pay">
-        <div class="bill-shortcuts">
+        <MatLine :cost="charges.rows[k]" :line="l" :mats="billMats" :supplier="bill.supplier" :require-price-entry="true" :removable="matCanRemove(bill.lines, l)" :reload="loadBillMats" @remove="matRemoveLine(bill.lines, k)" /></div>
+<PurchaseExpenses :form="bill" :cost="charges" :total="billTotal" :tax="billTax"><button type="button" class="cl-link" @click="bill.lines.push(matNewLine())">＋ إضافة مادة</button></PurchaseExpenses>
 
-          <button type="button" class="cl-btn" :aria-pressed="billPaid===0" :disabled="bill.busy" @click="setBillDebt">آجل</button>
-        </div><div class="stk-g3"><div class="field"><label for="bl-p">دفعت الآن *</label><div class="stk-suf"><input data-amount inputmode="text" id="bl-p" class="input" v-model="bill.paid"><AmountMax :limit="billTotal" @fill="bill.paid=$event" :disabled="bill.busy || !!billDetailsProblem"/><em>دج</em></div></div>
-          <div v-if="billPaid>0" class="field"><span class="label">طريقة الدفع *</span><div class="pay-methods" role="group" aria-label="طريقة الدفع"><button v-for="m in state.boot.modes.filter((x) => x.value !== 'Cheque')" :key="m.value" type="button" :aria-pressed="billPaid > 0 && bill.mode === m.value" :disabled="!(billPaid > 0)" @click="bill.mode = m.value">{{ m.label }}</button></div></div></div>
-        <div v-if="!billDetailsProblem && validBillPayment" class="field"><span class="label">أثر الدفع</span><p class="stk-payres"><template v-if="billPaid > 0">يخرج <b>{{ money(billPaid) }}</b><template v-if="bill.mode"> ({{ modeLabel(bill.mode) }})</template></template><template v-else>لا يخرج شيء الآن</template>
-          <template v-if="billDue > 0"> · يبقى دين للمورد <b class="warn">{{ money(billDue) }}</b></template><template v-else-if="billPaid > 0 && billDue === 0"> · لا يبقى دين</template></p></div>
-        <div v-if="!billDetailsProblem && validBillPayment && billDue > 0" class="field"><label for="bl-due">يُدفع قبل (اختياري)</label><input id="bl-due" class="input" type="date" v-model="bill.due"></div></div>
+
+<div class="buy-payment"><label>دفعت الآن للمورد (دج)<span class="pay-amount"><input id="bl-p" data-amount inputmode="text" class="input num" v-model="bill.paid" @input="!moneyValue($event.target.value) && (bill.mode='')" placeholder="0"><AmountMax :limit="billTotal" @fill="bill.paid=$event" :disabled="bill.busy || !!billDetailsProblem"/></span></label><label>طريقة الدفع<select class="input" v-model="bill.mode" :disabled="!(billPaid>0)"><option value="">{{ billPaid>0 ? "اختر الطريقة" : "آجل" }}</option><option v-for="m in state.boot.modes.filter(x=>x.value!=='Cheque')" :value="m.value">{{m.label}}</option></select></label><div role="status"><template v-if="Number.isFinite(billPaid) && billPaid>=0 && billPaid<=billTotal"><small>{{ !billPaid ? "آجل" : billPaid < billTotal ? "دفع جزئي" : "دفع كامل" }}</small><b>الباقي للمورد　{{money(billTotal-billPaid)}}</b></template><b v-else>راجع المبلغ المدفوع</b></div></div><small v-if="charges.external">إجمالي الدفع مع المصاريف المنفصلة {{money((billPaid||0)+charges.external)}}</small>
+<details v-if="billDue>0"><summary>موعد الدفع (اختياري)</summary><input id="bl-due" aria-label="موعد الدفع" class="input" type="date" v-model="bill.due"></details>
+
       <div class="sh-foot bill-actions">
-        <span id="bl-problem" role="status">{{ billProblem || ('الإجمالي ' + money(billTotal)) }}</span><button type="submit" class="cl-btn primary" :disabled="bill.busy || !!billProblem" :aria-describedby="billProblem ? 'bl-problem' : null">{{ bill.busy ? 'جارٍ التسجيل…' : 'تسجيل الشراء' }}</button><button type="button" class="cl-btn" :disabled="bill.busy" @click="bill = null">إلغاء</button></div>
+        <span id="bl-problem" role="status">{{ billProblem || (!billPaid ? 'للشراء الآجل اترك المبلغ فارغًا أو أدخل صفرًا.' : '') }}</span><button type="submit" class="cl-btn primary" :disabled="bill.busy || !!billProblem" :aria-describedby="billProblem ? 'bl-problem' : null">{{ bill.busy ? 'جارٍ التسجيل…' : 'تسجيل الشراء' }}</button><button type="button" class="cl-btn" :disabled="bill.busy" @click="bill = null">إلغاء</button></div>
     </form></div>
 
-    <div v-if="closing" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!closing.busy && (closing = null)" @keydown.esc.stop="!closing.busy && (closing = null)" role="dialog" aria-modal="true" aria-labelledby="stock-cycle-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="confirmClose"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span><div><h2 id="stock-cycle-title">انتهت {{ closing.d ? closing.d.pack : '' }} — {{ closing.item.item_name }}</h2>
-        <span v-if="closing.d" class="muted">من {{ date(closing.d.since) }} إلى اليوم. فتحت الجديدة؟ هذه نتيجة المنتهية:</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="closing = null" :disabled="closing.busy"><Icon name="x" :size="18"/></button></div>
+    <div v-if="closing" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!closing.busy && (closing = null)" @keydown.esc.stop="!closing.busy && (closing = null)" role="dialog" aria-modal="true" aria-labelledby="stock-cycle-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="confirmClose"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span><div><h2 id="stock-cycle-title">مراجعة قبل الفتح · {{ $shortMaterial(closing.item) }} <MaterialMark :item="closing.item"/></h2>
+        <span v-if="closing.d" class="muted">{{ closing.d.used || hasOpenStock(closing.item) ? 'الاستهلاك منذ ' + date(closing.d.since) : 'لا توجد عبوة مفتوحة حاليًا' }} · المغلقة {{ closing.d.closed }}</span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="closing = null" :disabled="closing.busy"><Icon name="x" :size="18"/></button></div>
       <div v-if="closing.err" class="alert error">{{ closing.err }}</div>
       <div v-if="!closing.d && !closing.err" class="muted">جارٍ الحساب…</div>
       <template v-if="closing.d && cycleCalc">
-        <div class="stk-res"><div><span>سعة العبوة</span><b>{{ qn(closing.item, closing.d.size) }} {{ stockUnitLabel(closing.item.uom) }}</b></div><div><span>صرف مسجّل ومحدّد</span><b>{{ qn(closing.item, cycleCalc.rec) }}</b></div>
-          <div v-if="cycleCalc.waste >= 0"><span>فرق سيُخصم عند الفتح</span><b :class="cycleCalc.pct > 10 ? 'bad' : 'ok'">{{ qn(closing.item, cycleCalc.waste) }} · {{ Math.round(cycleCalc.pct) }}%</b></div>
+        <label v-if="wayOf(closing.item)==='roll' && hasOpenStock(closing.item)" class="stk-ord"><input type="checkbox" :checked="!closing.keep" @change="closing.keep=!$event.target.checked; closing.d.candidates.forEach(x=>x.on=false)">انتهت اللفّة الحالية وأريد تسوية المتبقي</label>
+        <div v-if="closing.d.done.length" class="stock-cycle-lines"><strong>الصرف المسجّل</strong><div v-for="x in closing.d.done" :key="x.order"><span>{{ x.title }}</span><b>{{ qn(closing.item,x.qty) }} {{ stockUnitLabel(closing.item.uom) }}</b></div></div>
+        <div class="stk-res"><div><span>سعة العبوة</span><b>{{ qn(closing.item, closing.d.size) }} {{ stockUnitLabel(closing.item.uom) }}</b></div><div><span>صرف مسجّل ومحدّد</span><b>{{ qn(closing.item, cycleCalc.rec) }} {{ stockUnitLabel(closing.item.uom) }}</b></div>
+          <div v-if="cycleCalc.waste >= 0"><span>{{ closing.keep ? 'المتبقي المحفوظ' : 'فرق سيُخصم عند الفتح' }}</span><b :class="!closing.keep && cycleCalc.pct > 10 ? 'bad' : 'ok'">{{ qn(closing.item, cycleCalc.waste) }} {{ stockUnitLabel(closing.item.uom) }} · {{ Math.round(cycleCalc.pct) }}%</b></div>
           <div v-else><span>خُصم أكثر من العبوة</span><b class="warn">{{ qn(closing.item, -cycleCalc.waste) }}</b><small class="m">راجع الكميات المخصومة: ربما خُصم طلب مرتين أو بكمية أكبر</small></div></div>
-        <template v-if="closing.d.candidates.length"><b class="stk-q">طلبات طُبعت ولم تُخصم بعد؟ علّمها لتُحسب على هذه ال{{ closing.d.pack }}:</b>
+        <template v-if="!closing.keep && closing.d.candidates.length"><b class="stk-q">طلبات طُبعت ولم تُخصم بعد؟ علّمها لتُحسب على هذه ال{{ closing.d.pack }}:</b>
           <label v-for="x in closing.d.candidates" :key="x.order" class="stk-ord"><input type="checkbox" v-model="x.on"><span>{{ x.title }}</span><span class="spacer"></span><input class="input" inputmode="decimal" :value="x.qty" readonly :aria-label="'كمية ' + x.title"><em>{{ stockUnitLabel(closing.item.uom) }}</em></label></template>
-        <p class="stk-cov">التغطية <b :class="cycleCalc.cov >= 70 ? 'ok' : 'bad'">{{ Math.round(cycleCalc.cov) }}% · {{ cycleCalc.cov >= 70 ? 'موثوقة' : 'غير موثوقة — لن تدخل في التكلفة الحقيقية' }}</b></p>
+        <p v-if="!closing.keep && cycleCalc.waste > 0" class="alert warn">إذا بقيت مادة صالحة، ألغِ الفتح لتجنّب خصمها.</p>
+        <p v-else class="muted">الفتح وحده لا يخصم من الرصيد.</p>
+        <p v-if="!closing.keep && (cycleCalc.rec || cycleCalc.waste)" class="stk-cov">التغطية <b :class="cycleCalc.cov >= 70 ? 'ok' : 'bad'">{{ Math.round(cycleCalc.cov) }}% · {{ cycleCalc.cov >= 70 ? 'موثوقة' : 'غير موثوقة — لن تدخل في التكلفة الحقيقية' }}</b></p>
         <p v-if="!(closing.d.closed > 0)" class="alert warn">لا {{ closing.d.pack }} مغلقة مسجّلة. صحّح العدد من «جرد» أو سجّل شراءً أولًا.</p></template>
-      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="!closing.d || closing.busy || cycleCalc.waste < 0 || !(closing.d.closed > 0)">تأكيد — فتحت الجديدة</button><button type="button" class="cl-btn" @click="closing = null" :disabled="closing.busy">إلغاء</button></div>
+      <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="!closing.d || closing.busy || cycleCalc.waste < 0 || !(closing.d.closed > 0)">تأكيد فتح {{ packWord(closing.item) }} جديدة</button><button type="button" class="cl-btn" @click="closing = null" :disabled="closing.busy">إلغاء</button></div>
     </form></div>
     <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="stock-editor-title">
       <form v-if="sheet.quick" ref="dialog" class="dialog-surface test-editor" @submit.prevent="submit">
-        <header><div><h2 id="stock-editor-title">اختبار الطابعة · TEST</h2><bdi>{{ sheet.item.item_name }}</bdi></div>
+        <header><div><h2 id="stock-editor-title">اختبار الطابعة</h2><MaterialMark :item="sheet.item"/><bdi>{{ sheet.item.item_name }}</bdi></div>
           <button class="cl-btn icon ghost" type="button" aria-label="إغلاق" :disabled="busy" @click="sheet=null"><Icon name="x"/></button>
         </header>
         <fieldset :disabled="busy">
@@ -11258,7 +12339,7 @@ const StockPage = {
       </form>
       <form v-else ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog" @submit.prevent="submit">
       <div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="box" :size="19"/></span>
-        <div class="stock-editor-heading"><h2 id="stock-editor-title">{{ TITLES[sheet.kind] }}</h2><small v-if="sheet.item" class="muted"><bdi>{{ sheet.item.item_name }}</bdi></small></div>
+        <div class="stock-editor-heading"><h2 id="stock-editor-title">{{ sheet.kind==='count' && sheet.way==='bottle'?'تعديل عدد القارورات':TITLES[sheet.kind] }}</h2><small v-if="sheet.item" class="muted"><MaterialMark :item="sheet.item"/><bdi>{{ sheet.item.item_name }}</bdi></small></div>
         <button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="busy"><Icon name="x" :size="18"/></button>
       </div>
       <div v-if="err" class="alert error">{{ err }}</div>
@@ -11271,7 +12352,7 @@ const StockPage = {
           <div class="field"><label>المقاس</label><ListPicker v-model="sheet.size" :list="sizes" list-key="paper_sizes" noun="مقاس" title="مقاسات الورق" placeholder="اختر المقاس"/></div></div></template>
         <div class="field"><label for="st-name">الاسم</label><input id="st-name" class="input" autocomplete="off" v-model="sheet.name" :placeholder="sheet.way === 'roll' ? 'Bâche 440g 1.05' : sheet.way === 'bottle' ? 'حبر Magenta' : 'كوشيه 135 غ A3'" @input="sheet.autoName = false"></div>
         <div v-if="sheet.way === 'roll'" class="stk-g3">
-          <div class="field"><label for="st-w">العرض</label><div class="stk-suf"><input id="st-w" class="input" inputmode="decimal" v-model="sheet.width"><em>م</em></div></div>
+          <div class="field"><label for="st-w">العرض</label><div class="roll-width"><input id="st-w" class="input" dir="ltr" inputmode="decimal" v-model="sheet.width"><select class="input" aria-label="وحدة عرض اللفّة" :value="sheet.widthUnit" @change="switchWidth(sheet,$event.target)"><option value="m">م</option><option value="cm">سم</option></select></div></div>
           <div class="field"><label for="st-l">الطول</label><div class="stk-suf"><input id="st-l" class="input" inputmode="decimal" v-model="sheet.length"><em>م</em></div></div>
           <div class="field"><label>المساحة</label><div class="stk-ro">{{ rollArea ? num(rollArea) + ' م²' : '—' }}</div></div></div>
         <div v-if="sheet.way === 'roll'" class="field"><label for="st-grade">خامة المونتاج</label><div><input id="st-grade" class="input" v-model="sheet.print_grade" maxlength="80" placeholder="مثال: باش مطفي 440 غ" aria-describedby="st-grade-help"><span id="st-grade-help" class="muted">استعمل الاسم نفسه للفّات المتكافئة في الخامة والجودة.</span></div></div>
@@ -11307,7 +12388,7 @@ const StockPage = {
         <template v-if="sheet.issueReason">
           <div v-if="sheet.issueReason === 'order'" class="field"><label for="st-order">الطلب</label><select id="st-order" class="input" v-model="sheet.order" :disabled="busy"><option value="" disabled>اختر الطلب</option><option v-for="o in orders" :key="o.name" :value="o.name">{{ o.title || o.name }}</option></select></div>
           <div v-if="sheet.issueReason==='printer_test' && issueLength" class="field">
-            <strong>تسجيل استهلاك اختبار الطابعة · TEST</strong>
+            <strong>تسجيل استهلاك اختبار الطابعة</strong>
             <small>أدخل الطول المسحوب فعليًا بعرض اللفّة. هذه العملية تخصم الخامة ولا ترسل أمر طباعة.</small>
             <label v-if="testPresses.length">الماكينة<select class="input" v-model="sheet.testPress" required>
               <option disabled value="">اختر الماكينة</option><option v-for="p in testPresses" :key="p.id" :value="p.id">{{ p.name }}</option>
@@ -11333,7 +12414,7 @@ const StockPage = {
         </template>
       </template>
       <template v-else>
-        <p v-if="sheet.kind === 'count'" class="alert info stk-unit-note">أدخل ما وجدته فعليًا في المخزن. لإلغاء شراء مسجّل بالخطأ، افتح «تصحيح» بجانب حركة الشراء.</p>
+        <p v-if="sheet.kind === 'count'" class="alert info stk-unit-note">{{ sheet.way==='bottle' ? 'أدخل العدد الإجمالي الصحيح للقارورات بعد الجرد، دون إضافة العدد السابق.' : 'أدخل ما وجدته فعليًا في المخزن.' }} لإلغاء شراء مسجّل بالخطأ، افتح «تصحيح» بجانب حركة الشراء.</p>
         <template v-if="sheet.kind === 'count' && pack">
           <div class="stk-g3"><div class="field"><label for="st-cl">{{ plural(pack.name) }} المغلقة</label><div class="stk-suf"><input id="st-cl" class="input" inputmode="numeric" v-model="sheet.closed"><em>{{ pack.name }}</em></div></div>
             <div class="field stk-span2"><span class="label">المفتوحة تقريبًا</span><div class="pay-methods" role="group" aria-label="المفتوحة"><button v-for="x in [[0, 'لا شيء'], [0.25, 'ربع'], [0.5, 'نصف'], [0.75, 'ثلاثة أرباع'], [1, 'كاملة']]" :key="x[0]" type="button" :aria-pressed="sheet.part === x[0]" @click="sheet.part = x[0]; sheet.measured = ''">{{ x[1] }}</button></div></div></div>
@@ -11344,7 +12425,7 @@ const StockPage = {
           </div>
           <div v-if="counted !== null" class="stk-calc">الرصيد يصبح <b> {{ qn(sheet.item, counted) }} {{ unitWord }}</b> · كان {{ qn(sheet.item, sheet.item.qty) }}</div></template>
         <div v-else class="field"><label for="st-qty">{{ sheet.kind === 'count' ? 'الكمية الموجودة الآن' : 'الكمية' }} ({{ unitWord }})</label><input id="st-qty" class="input" inputmode="decimal" v-model="sheet.qty">
-          <span class="m">{{ sheet.kind === 'count' ? 'كان ' + num(sheet.item.qty) : 'المتوفر ' + num(sheet.item.qty) }}</span></div>
+          <span v-if="sheet.kind==='count' && sheet.way==='bottle'" class="m">العدد الحالي {{ num(sheet.item.qty) }} <b v-if="counted!==null">← بعد الجرد {{ num(counted) }}</b><b v-else-if="sheet.qty" class="bad"> أدخل عددًا صحيحًا</b></span><span v-else class="m">{{ sheet.kind === 'count' ? 'كان ' + num(sheet.item.qty) : 'المتوفر ' + num(sheet.item.qty) }}</span></div>
         <div v-if="sheet.kind === 'count' && !sheet.item.has_moves" class="field"><label for="st-rate">سعر {{ unitWord === 'م²' ? 'المتر المربع' : 'ال' + unitWord }} (دج)<span class="hint"> — مطلوب للرصيد الأول فقط</span></label><input data-amount inputmode="text" id="st-rate" class="input" v-model="sheet.rate"></div>
       </template>
       <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy || (sheet.kind === 'count' && counted === null) || (sheet.kind === 'issue' && !canIssue)">{{ sheet.kind === 'issue' ? (sheet.issueReason === 'printer_test' ? 'تأكيد الاختبار وخصم الخامة' : 'تسجيل الصرف') : 'حفظ' }}</button><button type="button" class="cl-btn" @click="sheet = null" :disabled="busy">إلغاء</button></div>
@@ -11777,7 +12858,7 @@ const PurchaseRequestsPage = {
           <form class="procurement-body" @submit.prevent="submit">
             <label class="cl-fgroup"><span>المادة *</span><select class="input" v-model="form.item" required :disabled="!materials || busy" @change="form.uom = ''">
               <option value="" disabled>{{ materials ? 'اختر المادة' : 'جارٍ تحميل المواد…' }}</option>
-              <option v-for="m in materials" :key="m.name" :value="m.name">{{ m.label }}</option>
+              <option v-for="m in materials" :key="m.name" :value="m.name">{{ $materialLabel(m) }}</option>
             </select></label>
             <div v-if="materialError" class="alert error" role="alert">{{ materialError }} <button type="button" class="cl-link" @click="loadMaterials">إعادة المحاولة</button></div>
             <div class="procurement-fields">
@@ -11852,19 +12933,19 @@ const App = {
     const bootErr = ref(null);
     const allowed = n => (!n.need || state.boot.can[n.need]) && (!n.manager || state.boot.role === "manager");
     const primary = computed(() => NAV.filter(allowed));
-    const sections = computed(() => SECTION_NAV.filter(n => !["machines", "team"].includes(n.key) && allowed(n)));
+    const sections = computed(() => SECTION_NAV.filter(allowed));
     const loadBoot = async () => {
       bootErr.value = null;
       try { state.boot = await call("boot"); applyScale(state.boot.ui_scale); sizeState.zoom = zoomOf();
         // the page titles read as a breadcrumb: «the shop › page»
-        document.documentElement.style.setProperty("--crumb", JSON.stringify((state.boot.company_label || "رقمي") + "  ›  "));
+        document.documentElement.style.setProperty("--crumb", JSON.stringify((state.boot.company_label || "توش برينت") + "  ›  "));
         // a new shop: the manager lands on the setup wizard until the essential steps are done (once per session)
         let toSetup = false;
         try { if (state.boot.setup_pending && route.value.name === "home" && !sessionStorage.getItem("raqmi_setup_seen")) { sessionStorage.setItem("raqmi_setup_seen", "1"); toSetup = true; go("/settings?tab=setup"); } } catch (_e) { /* storage off */ }
         // first login: offer the tour (the manager of a new shop gets the setup wizard first)
         if (state.boot.tour_pending && !toSetup && route.value.name === "home") setTimeout(() => { if (!state.tour) state.tour = { welcome: true, i: 0, steps: TOURS[tourRole()] }; }, 900);
       } catch (e) { bootErr.value = e.message; }
-      if (state.boot && !["designer", "printer"].includes(state.boot.role)) call("orders").then((l) => (state.openOrders = l.length)).catch(() => {});
+      if (state.boot && !["designer", "printer"].includes(state.boot.role)) call("orders").then((l) => {if(route.value.name!=="orders")state.openOrders=l.filter(c=>Number(c.per_delivered||0)<100).length}).catch(() => {});
     };
     onMounted(async () => {
       await loadBoot();
@@ -11877,6 +12958,7 @@ const App = {
     const swap = (path) => { history.replaceState({}, "", BASE + path); state.path = location.pathname; state.query = new URLSearchParams(location.search); };
     const routeEntry = () => {
       if (!state.boot) return;
+      if (route.value.name === "machines" && (!state.boot.admin || !state.boot.can.finance)) swap("/orders");
       if (route.value.name === "today" && state.boot.role !== "manager") swap("/orders");
       if (route.value.name !== "home" || state.query.get("card")) return;
       if (state.boot.role === "manager") swap("/today");
@@ -11903,10 +12985,10 @@ const App = {
     <a href="#main" class="skip">{{ t('skip') }}</a>
     <nav class="sidebar sb2" :aria-label="t('app_name')">
       <div class="cmyk" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <div class="sb2-ws"><span class="brand-mark" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 1.5v21M1.5 12h21" stroke="currentColor" stroke-width="1.8"/><path d="M12 12V5.8A6.2 6.2 0 0 1 18.2 12Z M12 12v6.2A6.2 6.2 0 0 1 5.8 12Z" fill="currentColor"/></svg></span><span class="name"><b>{{ state.boot.company_label || t('app_name') }}</b><small>{{ t('app_name') }}</small></span></div>
+      <div class="sb2-ws"><img :src="state.boot.workshop_logo && !state.boot.workshop_logo.endsWith('logo-d91554ffad6714822c2aeb.svg') ? state.boot.workshop_logo : '/assets/atelier/atelier/touche.svg'" alt="Touche Print"></div>
       <button type="button" class="sb2-search" aria-label="بحث" @click="state.palette = true"><Icon name="search" :size="15"/><span class="lbl">بحث</span><kbd class="lbl">Ctrl K</kbd></button>
-      <button v-if="state.boot.can.order && !['home','orders','order-new','order'].includes(route.name)" type="button" class="sb3-new" aria-label="طلب جديد" data-tour="new-order" title="طلب جديد (N)" :disabled="!!state.montageContext" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/><span class="lbl">طلب جديد</span><kbd class="lbl">N</kbd></button>
-      <a v-if="state.boot.can.finance && state.boot.role==='manager'" class="nav" :class="{active:route.name==='calc' && state.query.get('chat')}" href="/atelier/calc?chat=assistant" @click.prevent="go('/calc?chat=assistant')" title="مساعد نسق"><Icon name="home"/><span class="lbl">مساعد نسق</span></a>
+      <button v-if="state.boot.can.order && !['home','order-new','order'].includes(route.name)" type="button" class="sb3-new" aria-label="طلب جديد" :data-tour="route.name === 'orders' ? null : 'new-order'" title="طلب جديد (N)" :disabled="!!state.montageContext" @click="state.sheet = {type: 'order'}"><Icon name="plus" :size="16"/><span class="lbl">طلب جديد</span><kbd class="lbl">N</kbd></button>
+      <a v-if="state.boot.can.finance && state.boot.role==='manager'" class="nav" :class="{active:route.name==='calc' && state.query.get('chat')}" href="/atelier/calc?chat=assistant" @click.prevent="go('/calc?chat=assistant')" title="مساعد توش برينت"><Icon name="home"/><span class="lbl">مساعد توش برينت</span></a>
       <a v-for="n in primary" :key="n.key" :data-tour="'nav-' + n.key" class="nav" :class="{active: isActive(n)}" :href="'/atelier'+(n.path==='/'?'':n.path)" @click.prevent="go(n.path)"
         :aria-current="isActive(n) ? 'page' : null"><Icon :name="n.icon"/><span class="lbl">{{ n.text || t(n.label) }}</span><span v-if="n.key==='orders' && state.openOrders" class="nav-n">{{ state.openOrders }}</span></a>
       <div v-if="state.boot.can.finance" class="group">{{ t('nav_group_admin') }}</div>
@@ -11916,7 +12998,7 @@ const App = {
       <a class="nav" data-tour="nav-help" :class="{active: route.name==='help'}" :aria-current="route.name === 'help' ? 'page' : null" href="/atelier/help" @click.prevent="go('/help')"><Icon name="help"/><span class="lbl">الدليل</span></a>
       <a v-if="state.boot.can.prices" class="nav" data-tour="nav-settings" :aria-current="route.name==='settings' ? 'page' : null" :class="{active: route.name==='settings'}" href="/atelier/settings" @click.prevent="go('/settings')"><Icon name="gear"/><span class="lbl">{{ t('nav_settings') }}</span></a>
       <div class="side-size"><span>حجم العرض</span><SizeControl cls="who-out"/></div>
-      <div class="who-row"><span class="who-av">{{ initials(state.boot.full_name) }}</span><span class="who-txt"><span class="who-name">{{ state.boot.full_name }}</span><span class="who-role">{{ state.boot.can.prices ? t('role_manager') : 'موظف' }}</span></span>
+      <div class="who-row"><span class="who-av">{{ initials(state.boot.full_name) }}</span><span class="who-txt"><span class="who-name">{{ state.boot.full_name }}</span><span class="who-role">{{ state.boot.admin ? t('role_manager') : 'موظف' }}</span></span>
         <button type="button" class="who-out" aria-label="تسجيل الخروج" title="تسجيل الخروج" @click="logout"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg></button></div>
     </nav>
 
@@ -11951,6 +13033,7 @@ const App = {
         <CalcPage v-else-if="route.name==='calc'" @back="back"/>
         <ReportsPage2 v-else-if="route.name==='reports'" @back="back"/>
         <ServicesPage v-else-if="route.name==='prices'" @back="back"/>
+        <SettingsPage v-else-if="route.name==='machines' && state.boot.admin && state.boot.can.finance" key="machines" start="wages"/>
         <SettingsPage v-else-if="route.name==='team'" key="team" start="team"/>
         <BoardSettings v-else-if="route.name==='board-settings'"/>
         <SettingsPage v-else-if="route.name==='settings'" :key="state.query.get('tab') || ''"/>
@@ -11990,7 +13073,34 @@ if (forgetMe && !document.cookie.split("; ").includes("atelier_live=1")) {
   await fetch("/api/method/logout", { method: "POST", headers: { "X-Frappe-CSRF-Token": window.csrf_token } }).catch(() => {});
   location.href = "/atelier-login";
 } else {
-  createApp(App).component("AmountMax", {
+  const app = createApp(App);
+  app.config.globalProperties.$shortMaterial = i => {
+    const name = i.item_name;
+    if (i.cfg?.width>0) return name.replace(/\s+\d+(?:[.,]\d+)?\s*[*x×]\s*\d+(?:[.,]\d+)?\s*m?$/i,"").replace(/^AUTO-ADHÉSIF BRILLANT/i,"Adhésif brillant") || name;
+    return name.replace(/^l'encre\s+/i,"");
+  };
+  app.config.globalProperties.$materialLabel = m => {
+    const badge = materialMark(m);
+    const name = m?.item_name || m?.label || m?.name || "";
+    return badge ? badge.text+" · "+name : name;
+  };
+  app.component("InkLevels", {
+    props: ["item"],
+    computed: {
+      count() { return Math.max(0, Math.floor(this.item.qty || 0)); },
+      installed() { return Object.values(this.item.installed_on || {}); }
+    },
+    template: `<div class="ink-levels">
+      <span v-for="(press,j) in installed" :key="j" :title="press+' · مستوى الحبر غير مقاس'"><i class="ink-active"></i>مركّبة<small v-if="installed.length>1">{{ press }}</small></span>
+      <span v-if="!installed.length" class="muted">لا تركيب مسجّل</span>
+      <span :title="'الاحتياطي في المخزن: '+item.qty"><i v-for="n in Math.min(count,8)" :key="n"></i><i v-if="!count" class="ink-empty"></i><b>{{ item.qty }}</b> بالمخزن</span>
+    </div>`
+  });
+  app.component("MaterialMark", {
+    props:["item"], computed:{mark(){return materialMark(this.item)}},
+    template:'<span v-if="mark" class="material-mark" :style="{background:mark.bg,color:mark.fg}" dir="rtl">{{ mark.text }}</span>'
+  });
+  app.component("AmountMax", {
     props: { limit: [Number,String], disabled: Boolean, quantity: Boolean, note: String },
     emits: ["fill"],
     computed: {

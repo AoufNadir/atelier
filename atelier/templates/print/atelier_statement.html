@@ -63,13 +63,13 @@
 body,body * {font-family:"Cairo","DejaVu Sans",sans-serif!important;letter-spacing:normal!important;word-break:normal;}
  tr {page-break-inside:avoid} th,td {line-height:1.6}
 </style>
-</head>
+{% include "templates/print/atelier_account_style.html" %}<style>.mast img{width:146px!important;height:auto!important;max-width:146px!important;max-height:100px!important}.mast td{padding:14px 0!important}.mast .title{font-size:28px;white-space:nowrap;font-weight:600}.due td{border:none;border-bottom:1px solid #dbe4e9}.due td:last-child{text-align:{{'right' if fr else 'left'}}}.finish{margin-top:24px}.sub{font-size:18px}.work{margin-top:8px}</style></head>{% from "templates/print/atelier_order_lines.html" import money, detail with context %}
 <body>
 {%- set L = {
   "title": "Relevé de compte" if fr else "كشف حساب", "from": "Du" if fr else "من", "to": "au" if fr else "إلى",
   "customer": "Client" if fr else "العميل", "phone": "Tél" if fr else "الهاتف",
   "open": "Solde initial" if fr else "الرصيد الافتتاحي", "billed": "Total facturé" if fr else "مجموع الفواتير",
-  "paid": "Total réglé" if fr else "مجموع المدفوع", "close": "Solde comptable" if fr else "الرصيد المحاسبي",
+  "paid": "Total crédit" if fr else "إجمالي الدائن", "close": "Solde comptable" if fr else "الرصيد المحاسبي",
   "date": "Date" if fr else "التاريخ", "piece": "Pièce" if fr else "المستند", "desc": "Désignation" if fr else "البيان",
   "qty": "Qté" if fr else "الكمية", "pu": "P.U." if fr else "سعر الوحدة", "amount": "Montant" if fr else "المبلغ",
   "debit": "Débit" if fr else "عليه", "credit": "Crédit" if fr else "له", "bal": "Solde" if fr else "الرصيد",
@@ -84,7 +84,7 @@ body,body * {font-family:"Cairo","DejaVu Sans",sans-serif!important;letter-spaci
 <div class="cmyk"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#014B6C"></i></div>
 {% if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
 <table class="mast"><tr>
-  <td style="width:60%;vertical-align:top">
+  <td style="width:37%;vertical-align:middle">
     {% if c.company.logo %}<img src="{{ c.company.logo }}" alt="{{ c.company.name|e }}" style="{{ c.company.logo_style }}">
     {% else %}<div class="brand">{{ c.company.name|e }}</div>{% endif %}
     {% if c.company.address %}<div class="muted">{{ c.company.address }}</div>{% endif %}
@@ -92,7 +92,7 @@ body,body * {font-family:"Cairo","DejaVu Sans",sans-serif!important;letter-spaci
     {%- set ids = [("RC", c.company.rc), ("NIF", c.company.tax_id), ("NIS", c.company.nis), ("AI", c.company.ai)] | selectattr(1) | list %}
       {%- if ids %}<div class="muted">{% for k, v in ids %}<span class="num">{{ k }} : {{ v }}</span>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
   </td>
-  <td style="vertical-align:top">
+  <td style="vertical-align:middle">
     <div class="title">{{ L.title }}</div>
     <div class="muted period">{{ L.from }} <span class="num">{{ from_date }}</span> {{ L.to }} <span class="num">{{ to_date }}</span></div>
     <div class="period muted">{{"Émis le" if fr else "تاريخ الإصدار"}} <span class="num">{{issued}}</span> · <span class="num">{{ref}}</span></div>
@@ -110,7 +110,7 @@ body,body * {font-family:"Cairo","DejaVu Sans",sans-serif!important;letter-spaci
 </tr></table>
 {% if last_paid %}<p class="muted">{{"Dernier règlement de la période" if fr else "آخر دفعة خلال الفترة"}} · {{frappe.utils.formatdate(last_paid.posting_date,"dd/MM/yyyy")}} · {{last_paid.piece}} · {{m(last_paid.credit)}}</p>{% endif %}
 {% if not summary_only %}
-<table class="lines main">
+{% if rows %}<table class="lines main">
 <thead><tr>{% for label in [L.date,L.piece,L.desc,L.debit,L.credit,L.bal] %}<th class="{{'n' if loop.index>3 else ''}}">{{label}}</th>{% endfor %}</tr></thead>
 <tbody>
 {% for r in rows %}
@@ -121,22 +121,19 @@ body,body * {font-family:"Cairo","DejaVu Sans",sans-serif!important;letter-spaci
 <td class="n">{{m(r.debit) if r.debit else ""}}</td><td class="n">{{m(r.credit) if r.credit else ""}}</td><td class="n">{{m(r.balance)}}</td></tr>
 {% endfor %}
 </tbody></table>
-{% if unbilled %}
+{% endif %}{% if unbilled %}
 <div class="sub">{{L.unb}}</div><div class="sub-note">{{L.unb_note}}</div>
-<table class="lines"><thead><tr><th>{{L.date}}</th><th>{{L.piece}}</th><th>{{L.desc}}</th><th>{{"Livraison actuelle" if fr else "حالة التسليم الحالية"}}</th><th class="n">{{L.amount}}</th></tr></thead>
-<tbody>{% for u in unbilled %}<tr class="doc"><td><span class="num">{{u.date}}</span></td><td>{{u.piece}}</td><td>{{u.label|e}}</td>
-<td>{{("Livrée" if fr else "تم التسليم") if u.delivered else ("Livraison non terminée" if fr else "لم يكتمل التسليم")}}</td><td class="n">{{m(u.amount)}}</td></tr>{% endfor %}</tbody></table>
+{% for u in unbilled %}<h3>{{u.piece|e}} · {{u.label|e}} · {{u.date}}</h3><small>{{("Livrée" if fr else "تم التسليم") if u.delivered else ("Livraison non terminée" if fr else "لم يكتمل التسليم")}}</small>
+{% if u.detail_lines %}{{detail(u.detail_lines)}}{% endif %}{% if not u.detail_lines or unbilled|length>1 %}<p>{{L.unb_total}} · {{money(u.amount)}}</p>{% endif %}{% endfor %}
 {% endif %}{% endif %}
-<div class="finish"><table><tr><td style="width:42%;vertical-align:top">
-<b>{{"Cachet et signature" if fr else "الختم والتوقيع"}}</b><div class="signature"></div>
-<div class="muted">{{c.company.name|e}} {% if c.company.phone %} · <span class="num">{{c.company.phone}}</span>{% endif %}</div>
-{% if c.footer %}<div class="muted">{{("Merci pour votre confiance." if fr and c.footer.startswith("شكر") else c.footer)|e}}</div>{% endif %}</td><td style="width:6%"></td>
-<td style="vertical-align:top">
-{% if unbilled %}
+<div class="finish">{% if unbilled %}
 <table class="due">
 <tr><td>{{L.due_ledger}}</td><td>{{m(closing)}}</td></tr>
 <tr><td>{{L.unb_total}}</td><td>{{m(unbilled_total)}}</td></tr>
 <tr class="grand"><td>{{L.due_title}}</td><td>{{m(closing+unbilled_total)}}</td></tr></table>
 <p class="muted">{{"Le total prévisionnel inclut les commandes non facturées." if fr else "يشمل الإجمالي المتوقع الطلبات التي لم تُفوتر بعد."}}</p>
-{% endif %}</td></tr></table></div>
+{% endif %}
+<table class="sign"><tr><td><b>{{"Cachet et signature" if fr else "الختم والتوقيع"}}</b></td><td class="e">{{"Visa du client" if fr else "توقيع العميل"}}</td></tr></table>
+<div class="muted">{{c.company.name|e}} {% if c.company.phone %} · <span class="num">{{c.company.phone|e}}</span>{% endif %}</div>
+{% if c.footer %}<div class="muted">{{("Merci pour votre confiance." if fr and c.footer.startswith("شكر") else c.footer)|e}}</div>{% endif %}</div>
 </body></html>

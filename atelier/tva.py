@@ -29,12 +29,15 @@ def g50(month=None):
 
 	company = api._company()
 	a, b = _month(month)
-	sales = frappe.db.sql("""select t.rate, si.is_return, sum(t.base_tax_amount) tax, count(distinct si.name) n
+	rate_expr = """coalesce((select max(src.rate) from `tabSales Taxes and Charges` src
+		where src.parent=si.atelier_waiver_invoice and src.account_head=t.account_head
+		and src.description=t.description), t.rate)""" if frappe.db.has_column("Sales Invoice", "atelier_waiver_invoice") else "t.rate"
+	sales = frappe.db.sql(f"""select {rate_expr} rate, si.is_return, sum(t.base_tax_amount) tax, count(distinct si.name) n
 		from `tabSales Taxes and Charges` t join `tabSales Invoice` si on si.name=t.parent
-		where si.docstatus=1 and si.company=%s and si.posting_date between %s and %s group by t.rate, si.is_return""", (company, a, b), as_dict=True)
+		where si.docstatus=1 and si.company=%s and si.posting_date between %s and %s group by {rate_expr}, si.is_return""", (company, a, b), as_dict=True)
 	# net per rate, exactly: each taxed invoice counted once at its rate
 	net_by = {}
-	for r in frappe.db.sql("""select si.name, si.base_net_total net, si.is_return, max(t.rate) rate from `tabSales Invoice` si
+	for r in frappe.db.sql(f"""select si.name, si.base_net_total net, si.is_return, max({rate_expr}) rate from `tabSales Invoice` si
 			join `tabSales Taxes and Charges` t on t.parent=si.name where si.docstatus=1 and si.company=%s and si.posting_date between %s and %s
 			group by si.name""", (company, a, b), as_dict=True):
 		k = (flt(r.rate), r.is_return)

@@ -319,10 +319,15 @@ def _customer_receipt(pe):
 def customer_payment(name):
 	"""Read the original values for the shared customer payment form."""
 	_manager()
+	api._require_waiver_admin()
 	pe = _customer_receipt(_active_payment(name))
 	orders, _invoices = _payment_source(pe)
 	order = next(iter(orders)) if len(orders) == 1 else None
-	return {"name": pe.name, "customer": {"name": pe.party, "customer_name": pe.party_name},
+	from atelier import settlements
+	pre = flt((pe.remarks or "").rsplit(api._WAIVER_MARK,1)[-1]) if api._WAIVER_MARK in (pe.remarks or "") else 0
+	so = frappe.get_doc("Sales Order", order) if order else None
+	waiver = settlements.existing_amount(pe.name) + (pre if so and not so.per_delivered and not so.per_billed else 0)
+	return {"waive_amount": waiver, "name": pe.name, "customer": {"name": pe.party, "customer_name": pe.party_name},
 		"amount": flt(pe.paid_amount), "mode": pe.mode_of_payment, "order": order,
 		"order_title": frappe.db.get_value("Sales Order", order, "atelier_subject") if order else None,
 		"reference_no": pe.reference_no if pe.reference_no != "—" else "", "reference_date": pe.reference_date}
@@ -334,8 +339,11 @@ def _cancel_payment_doc(pe, reason, *, outgoing=None):
 	orders, _invoices = _payment_source(pe)
 	if pe.payment_type == "Receive":
 		api.ensure_funds(pe.paid_to, pe.paid_amount if outgoing is None else outgoing)
+	from atelier import settlements
+	settlements.reverse(pe.name)
 	pe.flags.ignore_permissions = True
 	pe.cancel()
+	api.reverse_receipt_discount(pe)
 	text = _("ألغى {0} دفعة {1} ({2}): {3}").format(frappe.utils.get_fullname(), frappe.format_value(pe.paid_amount, {"fieldtype": "Currency"}), pe.name, reason)
 	if pe.party_type and pe.party:
 		frappe.get_doc(pe.party_type, pe.party).add_comment("Comment", text)
@@ -379,9 +387,12 @@ def _supplier_purchase_form(kind, doc):
 	allocated = kind == "inv" and bool(doc.items) and all(row.get("atelier_sales_line") for row in doc.items)
 	service = bool(doc.items) and all(row.item_code == external for row in doc.items) and (len(doc.items) == 1 or allocated)
 	stock = doc.update_stock if kind == "inv" else bool(doc.items and all(row.item_code != external for row in doc.items))
-	tax = doc.taxes[0] if len(doc.taxes) == 1 else None
+	from atelier.purchase_charges import read_charges
+	freight, extras = read_charges(doc) if stock and kind=="inv" else (None,{})
+	taxes = [t for t in doc.taxes if t not in (freight or [])]
+	tax = taxes[0] if len(taxes) == 1 else None
 	vat = kind == "inv" and stock and tax and tax.charge_type == "On Net Total" and tax.rate in (9, 19) and (tax.description or "").startswith("TVA ")
-	if (not stock and not service) or (doc.taxes and not vat) or flt(doc.discount_amount) or flt(doc.additional_discount_percentage):
+	if (not stock and not service) or (taxes and not vat) or flt(doc.discount_amount) or flt(doc.additional_discount_percentage):
 		frappe.throw(_("هذه العملية فيها بنود أو رسوم خاصة. عدّلها من ERPNext للمحافظة على تفاصيلها."))
 	if kind == "inv" and (doc.is_return or doc.is_paid or any(row.purchase_receipt for row in doc.items)):
 		frappe.throw(_("هذه الفاتورة مرتبطة بقيد خاص. عدّلها من ERPNext للمحافظة على تفاصيلها."))
@@ -398,10 +409,15 @@ def _supplier_purchase_form(kind, doc):
 		for row in doc.items:
 			detail = row.po_detail if po else None
 			ordered, received = frappe.db.get_value("Purchase Order Item", detail, ["qty", "received_qty"]) if detail else (0, 0)
-			lines.append({"item_code": row.item_code, "q": row.item_name, "n": flt(row.qty), "price": flt(row.rate), "uom_fixed": row.uom,
+			ml = 1000
+			if freight and materials._cfg_family(row.item_code)=="bottle" and (row.description or "").startswith("أساس التوزيع · "):
+				parts = row.description.split(" · ")
+				if len(parts)>3:
+					ml = flt(parts[3])
+			lines.append({"ml":ml, "item_code": row.item_code, "q": row.item_name, "n": flt(row.qty), "price": flt(row.rate), "uom_fixed": row.uom,
 				"po_detail": detail, "ordered": flt(ordered), "left": max(flt(row.qty), flt(ordered) - flt(received) + flt(row.qty)),
 				"create": None})
-	return {"kind": kind, "mode": "svc" if service else "mat", "original": doc.name, "modified": str(doc.modified),
+	return {**extras, "kind": kind, "mode": "svc" if service else "mat", "original": doc.name, "modified": str(doc.modified),
 		"description": line.description or line.item_name, "amount": flt(doc.grand_total), "order": sale.name if sale else "",
 		"original_order": sale, "allocated_print": allocated, "lines": lines, "account": (line.expense_account or "") if kind == "inv" else "",
 		"schedule_date": str(doc.schedule_date) if kind == "po" and doc.schedule_date else "",
@@ -472,7 +488,7 @@ def correct_supplier_purchase(kind, name, modified, changes, reason):
 		if stock:
 			create = materials._purchase_bill
 			args.update({"lines": changes.get("lines"), "posting_date": changes.get("posting_date") or doc.posting_date,
-				"tva_rate": changes.get("tva_rate"), "purchase_order": current["receive"]})
+				"expenses":changes.get("expenses",current.get("expenses")), "included":changes.get("included",current.get("included")), "tva_rate": changes.get("tva_rate"), "purchase_order": current["receive"]})
 		else:
 			create = simple._create_supplier_invoice
 			args.update(service, account=changes.get("account"), purchase_order=current["purchase_order"])
@@ -540,9 +556,11 @@ def payment_cancel_effect(name):
 
 
 @frappe.whitelist(methods=["POST"])
-def correct_customer_payment(name, customer, amount, mode_of_payment, sales_order=None, reference_no=None, reference_date=None):
+def correct_customer_payment(name, customer, amount, mode_of_payment, sales_order=None, reference_no=None, reference_date=None, waive_amount=None):
 	"""Reverse and replace a customer receipt in one transaction using its original posting date."""
 	_manager()
+	api._require_waiver_admin()
+	from atelier import settlements
 	api._require_payment_mode(mode_of_payment)
 	amount = api._amount(amount)
 	if amount <= 0:
@@ -554,8 +572,22 @@ def correct_customer_payment(name, customer, amount, mode_of_payment, sales_orde
 	pe = _customer_receipt(_active_payment(name, lock=True, order=sales_order))
 	orders, invoices = _payment_source(pe)
 	original_order = next(iter(orders)) if len(orders) == 1 else None
-	if (pe.party == customer and flt(pe.paid_amount) == amount and pe.mode_of_payment == mode_of_payment
-		and original_order == sales_order and (mode_of_payment != "Cheque" or (pe.reference_no == reference_no and getdate(pe.reference_date) == getdate(reference_date)))):
+	pre = flt((pe.remarks or "").rsplit(api._WAIVER_MARK,1)[-1]) if api._WAIVER_MARK in (pe.remarks or "") else 0
+	prior = pre + settlements.existing_amount(pe.name)
+	waiver = prior if waive_amount is None else api._amount(waive_amount)
+	if waiver < 0 or (waiver and not sales_order):
+		frappe.throw(_("راجع التنازل والطلب المرتبط."))
+	same = (pe.party == customer and flt(pe.paid_amount) == amount and pe.mode_of_payment == mode_of_payment
+		and original_order == sales_order and (mode_of_payment != "Cheque" or (pe.reference_no == reference_no and getdate(pe.reference_date) == getdate(reference_date))))
+	if same:
+		if abs(prior - waiver) <= 0.005:
+			return pe.name
+		if pre:
+			api.reverse_receipt_discount(pe)
+			pe.db_set("remarks",pe.remarks.rsplit(api._WAIVER_MARK,1)[0].rstrip(),update_modified=False)
+		settlements.reverse(pe.name)
+		if waiver:
+			settlements.apply(api._so_for(sales_order), pe.name, waiver)
 		return pe.name
 	account = pe.paid_to if pe.mode_of_payment == mode_of_payment else api._in_account(mode_of_payment, pe.company)
 	outgoing = max(0, flt(pe.paid_amount) - amount) if account == pe.paid_to else flt(pe.paid_amount)
@@ -571,6 +603,8 @@ def correct_customer_payment(name, customer, amount, mode_of_payment, sales_orde
 		else:
 			new = api._record_payment(customer, amount, mode_of_payment, sales_order, order_locked=True, **options)
 		api._with_ref(new, reference_no, reference_date)
+		if waiver:
+			settlements.apply(api._so_for(sales_order), new, waiver)
 		frappe.get_doc("Payment Entry", new).add_comment("Comment", _("تصحيح للدفعة {0}").format(pe.name))
 		pe.add_comment("Comment", _("الدفعة المصحّحة: {0}").format(new))
 	except Exception:

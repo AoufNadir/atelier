@@ -160,7 +160,7 @@ def print_context(doc):
 		"title": ("Facture pro forma" if fr else "فاتورة شكلية Pro forma") if doc.get("atelier_kind") == "proforma"
 			else ("Avoir" if fr else "فاتورة دائنة (Avoir)") if doc.doctype == "Sales Invoice" and doc.get("is_return")
 			else (TITLES_FR if fr else TITLES).get(doc.doctype, doc.doctype),
-		"against": doc.get("return_against") if doc.get("is_return") else None,
+		"against": (doc.get("atelier_waiver_invoice") or doc.get("return_against")) if doc.get("is_return") else None,
 		"show_description": _show_description(),
 		"date": formatdate(doc.get("posting_date") or doc.get("transaction_date"), "dd/MM/yyyy"),
 		# the demo banner only while the workshop has not given its own name in Settings → بيانات المطبعة

@@ -1,0 +1,12 @@
+<!doctype html>
+<html dir="{{ 'ltr' if fr else 'rtl' }}" lang="{{ 'fr' if fr else 'ar' }}"><head><meta charset="utf-8">
+<link href="{{ c.font_url }}" rel="stylesheet">
+{% include "templates/print/atelier_account_style.html" %}</head><body>{% from "templates/print/atelier_order_lines.html" import money, detail with context %}
+<table class="band" dir="ltr"><tr>{% for color in ['00adee','e50069','ffca00','004a69'] %}<td style="background:#{{color}}"></td>{% endfor %}</tr></table>
+<table class="head"><tr><td>{% if c.company.logo %}<img src="{{c.company.logo}}">{% else %}{{c.company.name|e}}{% endif %}</td><td class="e"><div class="title">{{'Situation détaillée' if fr else 'كشف الأعمال المفصل'}}</div>{{issued}}</td></tr></table>
+<table class="info"><tr><td><small>{{'Client' if fr else 'العميل'}}</small><b>{{customer|e}}</b>{% if c.customer.phone %}<small dir="ltr">{{c.customer.phone|e}}</small>{% endif %}</td><td><small>{{'Sélection' if fr else 'الطلبات'}}</small>{{rows|length}} {{('commande' if rows|length==1 else 'commandes') if fr else 'طلب'}}</td></tr></table>
+{% for r in rows %}<h3>{{r.atelier_subject|e}} · N° {{r.number}} · {{r.day}}</h3>{{detail(r.detail_lines)}}
+{% if rows|length>1 %}<p>{{'Montant' if fr else 'المبلغ'}} {{money(r.amount/100)}} · {{'Réglé' if fr else 'المسدد'}} {{money(r.covered/100)}} · {{'Reste' if fr else 'الباقي'}} {{money((r.amount-r.covered)/100)}}</p>{% endif %}{% endfor %}
+<div class="end"><table class="total">{% for k,v in [(('Montant des travaux' if fr else 'قيمة الأعمال'),total),(('Règlements et ajustements' if fr else 'الدفعات والتسويات'),covered),(('Reste sur la sélection' if fr else 'الباقي'),total-covered)] %}<tr class="{{'grand' if loop.last else ''}}"><td>{{k}}</td><td class="e">{{money(v/100)}}</td></tr>{% endfor %}</table>
+<p>{{'Cette situation couvre uniquement les travaux sélectionnés et ne constitue pas une nouvelle facture.' if fr else 'يشمل الكشف الأعمال المختارة فقط ولا يمثل فاتورة جديدة.'}}</p>
+<table class="sign"><tr><td>{{'Cachet et signature' if fr else 'الختم والتوقيع'}}</td><td class="e">{{'Visa du client' if fr else 'توقيع العميل'}}</td></tr></table></div></body></html>

@@ -128,11 +128,13 @@ def calc_data():
 		s.recipe = json.loads(s.pop("atelier_recipe") or "[]")
 		s.area = 1 if AREA.search(s.stock_uom or "") else 0
 	api._with_prices(services)
-	materials = frappe.get_all("Item", filters={"disabled": 0, "is_stock_item": 1}, fields=["item_code", "item_name", "stock_uom"],
+	from atelier.materials import material_badge
+	materials = frappe.get_all("Item", filters={"disabled": 0, "is_stock_item": 1}, fields=["item_code", "item_name", "stock_uom", "atelier_packs"],
 		order_by="item_name asc", limit=500)
 	rates = stock_rates(api._company(), [m.item_code for m in materials])
 	read_date = nowdate()
 	for m in materials:
+		m.cfg = material_badge(m.pop("atelier_packs", None))
 		m.rate = rates.get(m.item_code)
 		m.stock_date = read_date if m.rate else None
 	types = custom_list("cost_types")

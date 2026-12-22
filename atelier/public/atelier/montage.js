@@ -514,7 +514,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
               </template>
               <template v-if="!vendorMedia">
                 <div v-if="medium && suggested?.code!==selected" class="pf-media-current">
-                  <div class="pf-media-line"><strong dir="auto">{{ medium.item_name }}</strong><small>الخامة المختارة</small></div>
+                  <div class="pf-media-line"><MaterialMark :item="medium"/><strong dir="auto">{{ medium.item_name }}</strong><small>الخامة المختارة</small></div>
                   <div class="pf-media-line"><bdi>{{ dimensions(medium) }}</bdi><span>المتاح {{ num(medium.available) }} {{ medium.uom }}</span></div>
                   <small v-if="medium.open_length_mm != null">المتبقي في المفتوحة حسب الرصيد: {{ num(medium.open_length_mm / 1000) }} م</small>
                   <small v-if="picked && comparison?.basis!=='blocks'">الاستهلاك المقدّر {{ num(picked.need) }} {{ picked.uom }}<template v-if="picked.cost!=null"> · {{ money(picked.cost) }}</template></small>
@@ -547,7 +547,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   <small v-for="w in comparison.missing" :key="w">لا يوجد مقاس متوافق بعرض {{num(w/1000)}} م.</small>
                 </section>
                 <div v-else-if="suggested" class="pf-media-suggestion">
-                  <div class="pf-media-line"><strong dir="auto">{{ suggested.media.item_name }}</strong><small>{{ running && selected===suggested.code ? 'المقترح والمختار' : 'المقاس المقترح' }}</small></div>
+                  <div class="pf-media-line"><MaterialMark :item="suggested.media"/><strong dir="auto">{{ suggested.media.item_name }}</strong><small>{{ running && selected===suggested.code ? 'المقترح والمختار' : 'المقاس المقترح' }}</small></div>
                   <div class="pf-media-line"><bdi>{{ dimensions(suggested.media) }}</bdi><span>المتاح {{ num(suggested.media.available) }} {{ suggested.media.uom }}</span></div>
                   <small v-if="suggested.media.open_length_mm != null">المتبقي في المفتوحة حسب الرصيد: {{ num(suggested.media.open_length_mm / 1000) }} م</small>
                   <small>{{ comparison.basis==='cost' ? 'أقل تكلفة مقدّرة' : 'أقل هدر مقدّر' }} · {{ num(suggested.need) }} {{ suggested.uom }}<template v-if="suggested.cost!=null"> · {{ money(suggested.cost) }}</template></small>
@@ -557,20 +557,20 @@ export function makeMontagePage({ Icon, call, num, money, date, draft }) {
                   <summary>{{ running || suggested ? 'بدائل ومقاسات المخزون' : 'الخامات المتاحة' }}</summary>
                   <div v-if="comparison?.basis!=='blocks' && stockRows.length>1" class="pf-media-alternatives">
                     <button v-for="row in stockRows.slice(1,4)" :key="row.code" class="pf-media-alternative" type="button" :disabled="busy || (running && selected===row.code)" @click="chooseMedium(row.code)">
-                      <strong dir="auto">{{ row.media.item_name }}</strong><bdi>{{ dimensions(row.media) }}</bdi>
+                      <MaterialMark :item="row.media"/><strong dir="auto">{{ row.media.item_name }}</strong><bdi>{{ dimensions(row.media) }}</bdi>
                     </button>
                   </div>
                   <label><span>الخامة من المخزون</span>
                     <input v-if="listed.length>5" type="search" v-model="materialSearch" aria-label="بحث عن خامة" placeholder="بحث عن خامة" @input="plannedMedia=''">
                     <select v-model="plannedMedia">
                       <option value="">اختر خامة</option>
-                      <option v-for="item in listed.filter(i=>i.item_name.toLowerCase().includes(materialSearch.toLowerCase()))" :key="item.item_code" :value="item.item_code">{{ item.item_name }} · ⁦{{ dimensions(item) }}⁩</option>
+                      <option v-for="item in listed.filter(i=>i.item_name.toLowerCase().includes(materialSearch.toLowerCase()))" :key="item.item_code" :value="item.item_code">{{ $materialLabel(item) }} · ⁦{{ dimensions(item) }}⁩</option>
                     </select>
                   </label>
                   <button class="pf-media-button" type="button" :disabled="busy || !plannedMedia || (running && plannedMedia===selected)" @click="chooseMedium(plannedMedia)">{{ running ? 'استخدم الخامة المختارة' : 'معاينة المونتاج' }}</button>
                 </details>
                 <label v-if="booklet && covers.length"><span>خامة الغلاف</span><select v-model="cover" @change="result=null">
-                  <option value="">نفس ورق الداخل</option><option v-for="item in covers" :key="item.item_code" :value="item.item_code">{{ item.item_name }}</option>
+                  <option value="">نفس ورق الداخل</option><option v-for="item in covers" :key="item.item_code" :value="item.item_code">{{ $materialLabel(item) }}</option>
                 </select></label>
                 <details v-if="comparison?.basis!=='blocks' && (comparison?.short?.length || comparison?.length_limited?.length)" class="pf-media-picker">
                   <summary>المقاسات التي لا تكفي</summary>

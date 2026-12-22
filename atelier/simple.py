@@ -583,6 +583,79 @@ def _follow_reason(card, cfg):
 		return "waiting"
 
 
+def _reminder_history(names, lock=False):
+	from frappe.utils import now_datetime
+	from datetime import timedelta
+
+	if not names:
+		return {}
+	if lock:
+		for name in sorted(set(names)):
+			frappe.db.sql("select name from `tabSales Order` where name=%s for update", (name,))
+	rows = frappe.db.sql("""select reference_name, creation, content from `tabComment`
+		where reference_doctype='Sales Order' and comment_type='Info'
+		and reference_name in %s and content like %s order by creation desc""" + (" for update" if lock else ""),
+		(list(names), "متابعة · %"), as_dict=True)
+	history = {}
+	for row in rows:
+		action = row.content.split(" · ")[1]
+		h = history.setdefault(row.reference_name, {})
+		if action in ("إيقاف", "استئناف"):
+			h.setdefault("paused", action == "إيقاف")
+		if action == "تم الإرسال" and "last" not in h:
+			h.update(last=str(row.creation)[:16], recent=row.creation > now_datetime()-timedelta(hours=24))
+	if lock and any(h.get("recent") or h.get("paused") for h in history.values()):
+		frappe.throw(_("أحد الطلبات موقوف المتابعة أو سُجّل له تذكير خلال 24 ساعة."))
+	return history
+
+
+@frappe.whitelist(methods=["POST"])
+def project_reminder(name, names=None, customer=None, reason=None):
+	if app_role() != "manager":
+		raise frappe.PermissionError
+	board_data = board2()
+	cfg = board_data["config"]
+	states = {x["id"]: x["name"] for x in cfg["statuses"]}
+	def kind(c):
+		if c["per_delivered"] > 0:
+			return "partial"
+		if c["column"] == "c-ready":
+			return "ready"
+		if c["column"] == "c-approve" or "l-approve" in c["labels"]:
+			return "approval"
+		first = next(iter(c["status"]), "")
+		if first == "l-valid":
+			return "waiting"
+		if "متوقف" in states.get(first, ""):
+			return "stop"
+		return "work"
+
+	cards = {c["name"]: c for c in board_data["cards"] if c["customer"] and
+		c["column"] != _deliver_col(cfg) and c["per_delivered"] < 100}
+	if name not in cards:
+		frappe.throw(_("هذا الطلب لم يعد متاحًا للتذكير."))
+	main = cards[name]
+	client = frappe.get_doc("Customer", main["customer"])
+	client.check_permission("read")
+	group = {k:c for k,c in cards.items() if c["customer"] == client.name and
+		c["column"] == main["column"] and kind(c) == kind(main)}
+	if names is not None:
+		selected = frappe.parse_json(names)
+		if (not isinstance(selected, list) or not 1 <= len(selected) <= 50 or name not in selected
+			or not all(isinstance(n, str) and n in group for n in selected)
+			or customer != client.name or reason != kind(main)):
+			frappe.throw(_("تغيّرت بيانات التذكير. أعد فتح البطاقة."))
+		for n in sorted(set(selected)):
+			frappe.get_doc("Sales Order", n).check_permission("write")
+		_reminder_history(selected, lock=True)
+		for n in sorted(set(selected)):
+			_log(n, "متابعة · تم الإرسال · " + (_follow_reason(group[n], cfg) or reason))
+	history = _reminder_history(group)
+	return dict(customer=client.name, client=client.customer_name, phone=client.mobile_no,
+		reason=kind(main), rows=[dict(name=n, title=c["title"], cover=c["cover"],
+			**history.get(n, {})) for n,c in group.items()])
+
+
 @frappe.whitelist(methods=["POST"])
 def client_followups(names=None, action=None, customer=None):
 	"""Board-scoped, manual handoff only. Never contact a customer on the server."""
@@ -596,6 +669,8 @@ def client_followups(names=None, action=None, customer=None):
 		selected = frappe.parse_json(names)
 		if action not in labels or not isinstance(selected, list) or not 1 <= len(selected) <= 50:
 			frappe.throw(_("راجع اختيار المتابعة"))
+		if action == "sent" and all(isinstance(n, str) and n in cards and cards[n]["customer"] == customer for n in selected):
+			_reminder_history(selected, lock=True)
 		for name in sorted(set(selected)):
 			if name not in cards or cards[name]["customer"] != customer:
 				frappe.throw(_("تغيّر الطلب، حدّث المتابعة"))
@@ -646,7 +721,7 @@ def board2():
 	extra = {r.name: r for r in frappe.get_all("Sales Order", filters={"name": ["in", names]},
 		fields=["name", "atelier_column", "atelier_labels", "atelier_members", "atelier_checklist", "atelier_cover", "atelier_assignee", "atelier_due_time", "atelier_archived", "atelier_pos",
 			"atelier_status", "atelier_cover_color"])}
-	comments = dict(frappe.db.sql("""select reference_name, count(*) from `tabComment` where reference_doctype='Sales Order'
+	comments = dict(frappe.db.sql("""select reference_name, count(*) from `tabComment` cm join `tabSales Order` so on so.name=cm.reference_name and cm.creation>=so.creation where cm.reference_doctype='Sales Order'
 		and comment_type='Comment' and reference_name in %s group by reference_name""", [names]))
 	files = dict(frappe.db.sql("""select attached_to_name, count(*) from `tabFile` where attached_to_doctype='Sales Order'
 		and attached_to_name in %s group by attached_to_name""", [names]))
@@ -673,7 +748,7 @@ def board2():
 		cards.append({
 			"name": r.name, "title": r.atelier_subject or r.name, "customer": r.customer, "customer_name": r.customer_name,
 			"column": r.column, "labels": labels, "members": members, "due": r.delivery_date, "due_time": str(e.atelier_due_time)[:5] if e.get("atelier_due_time") else None, "cover": r.atelier_cover, "pos": e.get("atelier_pos"),
-			"grand_total": r.grand_total, "paid": r.paid, "price_pending": r.price_pending, "docstatus": r.docstatus,
+			"grand_total": r.grand_total, "paid": r.paid, "post_waiver":r.post_waiver, "waived":r.waived, "price_pending": r.price_pending, "docstatus": r.docstatus,
 			"per_delivered": r.per_delivered, "comments": comments.get(r.name, 0), "files": files.get(r.name, 0),
 			"check": [sum(1 for c in checklist if c.get("done")), len(checklist)],
 			"next_task": next((c.get("text") for c in checklist if not c.get("done")), None),
@@ -795,6 +870,58 @@ def _materials_pending(so):
 	if so.docstatus != 1 or not api._can("Stock Entry", "create") or not _uses_materials(so):
 		return False
 	return materials._order_materials(so)["status"] in ("pending", "review")
+
+
+def _card_materials(so):
+	from atelier import materials
+
+	if so.docstatus != 1 or not api._can("Stock Entry", "read"):
+		return {"materials_pending": _materials_pending(so)}
+	plan = materials._order_materials(so) if _uses_materials(so) else {"rows": [], "status": "none"}
+	history = []
+	if so.project:
+		history = frappe.db.sql("""select e.name, e.atelier_sales_line, e.posting_date, d.item_code, d.item_name, d.stock_uom,
+			max(d.description) as detail_text, d.transfer_qty as qty, e.docstatus, -sum(l.stock_value_difference) as amount
+			from `tabStock Entry` e join `tabStock Entry Detail` d on d.parent=e.name
+			left join `tabStock Ledger Entry` l on l.voucher_type='Stock Entry'
+			and l.voucher_no=e.name and l.voucher_detail_no=d.name and l.is_cancelled=0
+			where e.project=%s and e.company=%s and e.docstatus=1
+			and e.purpose='Material Issue' and (e.remarks in (%s,%s) or e.atelier_sales_line in
+			(select name from `tabSales Order Item` where parent=%s) or
+			(select count(*) from `tabSales Order` where project=e.project and docstatus<2)=1)
+			group by e.name,e.atelier_sales_line,d.name,e.posting_date,d.item_code,d.item_name,d.stock_uom,d.transfer_qty,e.docstatus
+			order by e.posting_date desc,e.name desc""",
+			(so.project, so.company, so.name, _("مواد طلب {0}").format(so.name), so.name), as_dict=True)
+	if not history and not plan["rows"]:
+		return {}
+	result = {"materials_pending": api._can("Stock Entry", "create") and plan["status"] in ("pending","review"),
+		"material_log": history}
+	can_cost = cost_admin() and api._can("GL Entry", "read")
+	if can_cost:
+		active = [r.amount for r in history if r.docstatus == 1]
+		result["issue_cost"] = sum(active) if None not in active else None
+	used = {}
+	for r in plan["rows"]:
+		key = (r["item_code"], r["uom"])
+		used.setdefault(key, dict(item_name=r["item_name"], uom=r["uom"], qty=0, need=0))["need"] += r["need"]
+	lines = {i.name: frappe.utils.strip_html(i.description or "").strip() or i.item_name for i in so.items}
+	for row in history:
+		line_id = row.pop("atelier_sales_line", None)
+		detail = row.pop("detail_text", None) or ""
+		row["line_title"] = lines.get(line_id) or ("بند سابق · الاسم غير متاح" if line_id else None)
+		if line_id and detail.startswith("بند الطلب · "):
+			from html import unescape
+			row["line_title"] = unescape(detail.removeprefix("بند الطلب · "))
+		if not can_cost or row.docstatus != 1:
+			row.pop("amount", None)
+		key = (row.item_code, row.stock_uom)
+		entry = used.setdefault(key, dict(item_name=row.item_name, uom=row.stock_uom, qty=0))
+		if row.docstatus == 1:
+			entry["qty"] += row.qty
+			entry.setdefault("moves", []).append(row)
+	result["issue_status"] = plan["status"]
+	result["material_used"] = list(used.values())
+	return result
 
 
 def _uses_materials(so):
@@ -927,7 +1054,7 @@ def card(name):
 		labels = [by[t] for t in row.tags if t in by]
 	files = frappe.get_all("File", filters={"attached_to_doctype": "Sales Order", "attached_to_name": name},
 		fields=["name", "file_name", "file_url", "file_size", "creation", "owner"], order_by="creation desc")
-	activity = frappe.get_all("Comment", filters={"reference_doctype": "Sales Order", "reference_name": name, "comment_type": ["in", ["Comment", "Info"]]},
+	activity = frappe.get_all("Comment", filters={"reference_doctype": "Sales Order", "reference_name": name, "creation": [">=", so.creation], "comment_type": ["in", ["Comment", "Info"]]},
 		fields=["name", "comment_type", "content", "owner", "creation"], order_by="creation desc", limit=100)
 	for a in activity + files:
 		a.by = frappe.utils.get_fullname(a.owner)
@@ -949,14 +1076,14 @@ def card(name):
 		"client": client,
 		"cover": so.get("atelier_cover"), "cover_color": so.get("atelier_cover_color"), "final": so.get("atelier_final"),
 		"status": _status_of(so, labels, cfg), "files": files, "activity": activity, "folder": _folders().card_folder(name),
-		"grand_total": row.grand_total, "paid": row.paid, "price_pending": row.price_pending, "docstatus": so.docstatus,
+		"grand_total": row.grand_total, "paid": row.paid, "post_waiver":row.post_waiver, "waived":row.waived, "price_pending": row.price_pending, "docstatus": so.docstatus,
 		"per_delivered": so.per_delivered, "can_edit": bool(frappe.has_permission("Sales Order", "write", so)),
 		"can_delete": bool(frappe.has_permission("Sales Order", "write", so)) and not worker and not _delete_blockers(name),
 		# designers and production see what to make, never the prices
 		"lines": [{**l, "rate": None, "amount": None} for l in _card_lines(so)] if worker else _card_lines(so), "lines_locked": _lines_locked(name),
 		"money": not worker,
 		"correction_docs": api._order_docs(so) if _is_manager() and not worker and so.docstatus < 2 else [],
-		"materials_pending": _materials_pending(so),
+		**_card_materials(so),
 	}
 
 
@@ -1280,8 +1407,21 @@ def archive_paid(column):
 def archived_cards(cancelled=0):
 	"""Archived cards, or with cancelled=1 the cancelled orders (kept for the record, never restored)."""
 	filters = {"docstatus": 2} if int(cancelled or 0) else {"atelier_archived": 1, "docstatus": ["<", 2]}
-	fields = ["name", "atelier_subject as title", "customer_name", "modified"] + ([] if is_worker() else ["grand_total"])
-	return frappe.get_list("Sales Order", filters=filters, fields=fields, order_by="modified desc", limit=200)
+	fields = ["name", "atelier_subject as title", "customer_name", "modified"]
+	worker = is_worker()
+	me = _member_of(frappe.session.user) if worker else None
+	if worker and not me:
+		return []
+	rows = frappe.get_list("Sales Order", filters=filters,
+		fields=fields + (["atelier_members", "atelier_assignee"] if worker else ["grand_total"]),
+		order_by="modified desc", limit=200)
+	if worker:
+		def assigned(row):
+			members = _jl(row.pop("atelier_members", None))
+			assignee = row.pop("atelier_assignee", None)
+			return me in members if members else me == assignee
+		rows = [row for row in rows if assigned(row)]
+	return rows
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1525,6 +1665,14 @@ def _customer_shortcuts(res, customer):
 				links[(dt,r.name)].add(tag)
 			r.orders = sorted(links[(dt,r.name)]) if r.printable else []
 			documents.append(r)
+	if api._can("Sales Invoice") and frappe.db.has_column("Sales Invoice", "atelier_waiver_invoice"):
+		for r in frappe.get_list("Sales Invoice", filters={"customer":customer,"company":api._company(),
+			"docstatus":1,"atelier_waiver_invoice":["is","set"]}, fields=["name","posting_date as date","creation",
+			"grand_total as amount","atelier_waiver_invoice","atelier_waiver_order"], limit=0):
+			r.doctype="Sales Invoice"
+			r.printable=bool(api._can("Sales Invoice","print"))
+			r.orders=[r.atelier_waiver_order] if r.atelier_waiver_order in orders else []
+			documents.append(r)
 	res["documents"] = sorted(documents, key=lambda r:(str(r.date),str(r.creation)), reverse=True)
 
 
@@ -1739,6 +1887,8 @@ def money3(offset=0):
 			m.moved = flt(frappe.db.sql("""select sum(gle.debit) from `tabGL Entry` gle where gle.voucher_no=%s and gle.is_cancelled=0
 				and gle.account in %s""", (m.voucher_no, cash))[0][0])
 		if m.voucher_type == "Journal Entry":
+			if frappe.db.get_value("Journal Entry",m.voucher_no,"is_opening")=="Yes":
+				m.kind,m.title="opening",_("رصيد مرحّل")
 			if app_role() == "manager" and m.kind == "out" and not m.cancelled:
 				from atelier.corrections import is_simple_expense
 
@@ -1891,7 +2041,7 @@ def owner_account(create=True):
 
 
 @frappe.whitelist(methods=["POST"])
-def owner_move(kind, account, amount, note=None):
+def owner_move(kind, account, amount, note=None, partner=None):
 	"""«سحب شخصي» (money out of a fund to the owner) or «إيداع من المالك» (money into a fund from the owner)."""
 	_manager_only()
 	amount = flt(amount)
@@ -1902,6 +2052,12 @@ def owner_move(kind, account, amount, note=None):
 	company = api._company()
 	if tuple(frappe.db.get_value("Account", account, ["company", "account_type"]) or ()) not in ((company, "Cash"), (company, "Bank")):
 		frappe.throw(_("اختر صندوقًا"))
+	if not partner and (note or "").strip().startswith("[TP-"):
+		frappe.throw("اختر الشريك من القائمة")
+	if partner:
+		if app_role() != "manager" or partner not in ("finance","work"):
+			frappe.throw("راجع الشريك", frappe.PermissionError)
+		note = "[TP-" + partner + "] " + (note or "")
 	owner = owner_account()
 	out = kind == "withdraw"
 	if out:
@@ -2217,7 +2373,7 @@ def settings():
 		if frappe.db.exists("Mode of Payment", v):
 			modes.append({"value": v, "label": label, "account": frappe.db.get_value("Mode of Payment Account", {"parent": v, "company": company}, "default_account")})
 	return {
-		"can_manage_costs": cost_admin() and bool(frappe.has_permission("GL Entry", "read")),
+		"can_manage_costs": can_manage_operating_costs(),
 		"profile": profile, "logo_preview": preview_url(profile.get("logo")), "docs": doc_settings(), "alerts": alert_settings(),
 		"users": users, "funds": [a for a in accs if a.name in used or a.name in defaults], "all_funds": accs, "modes": modes,
 		"backups": _backups(), "email": email_settings(), "folders": _folders().settings(),
@@ -2753,15 +2909,19 @@ def _sync_mail_name(name=None):
 @frappe.whitelist(methods=["POST"])
 def test_email(to):
 	_manager_only()
-	frappe.sendmail(recipients=[to], subject="رقمي — رسالة تجريبية", message="<p dir='rtl'>البريد الصادر يعمل.</p>", now=True)
+	frappe.sendmail(recipients=[to], subject="توش برينت — رسالة تجريبية", message="<p dir='rtl'>البريد الصادر يعمل.</p>", now=True)
 	return True
 
 
 # ---------------------------------------------------------------- suppliers: list, profile, purchase orders, supplier invoices, payments
 
 
+def can_manage_operating_costs():
+	return cost_admin() and bool(frappe.has_permission("GL Entry", "read"))
+
+
 def cost_admin():
-	return frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles()
+	return app_role() == "manager"
 
 
 def require_cost_admin():
@@ -2783,7 +2943,8 @@ def _cost_view(name):
 	has_print_plan = bool(print_plans(so.items))
 	from atelier.calculator import margins
 	kind = frappe.db.get_value("Customer", so.customer, "customer_type")
-	base = {"target": margins().get(kind or "Individual", 40), "production_costs": order_costs(so), "selling_price": None if any(i.atelier_price_pending for i in so.items) else flt(so.net_total),
+	from atelier.settlements import net_reduction
+	base = {"target": margins().get(kind or "Individual", 40), "production_costs": order_costs(so), "selling_price": None if any(i.atelier_price_pending for i in so.items) else flt(so.net_total)-net_reduction(so.name),
 		"default_qty": sum(flt(i.qty) for i in so.items) or 1}
 	from atelier.labour import view
 	base["work"] = view(so,base["production_costs"])
@@ -2805,6 +2966,8 @@ def card_cost(name):
 
 @frappe.whitelist(methods=["POST"])
 def save_card_cost(name, data):
+	from atelier.settlements import net_reduction
+
 	require_cost_admin()
 	d = frappe.parse_json(data) or {}
 	so = frappe.get_doc("Sales Order", name)
@@ -2833,7 +2996,7 @@ def save_card_cost(name, data):
 	doc.update({"customer": so.customer, "company": so.company, "project": so.project, "sales_order": so.name,
 		"title": so.get("atelier_subject") or so.name, "qty": flt(d.get("qty")) or 1,
 		"waste_percent": max(0, min(100, flt(d.get("waste_percent")))),
-		"selling_price": None if pending else so.net_total})
+		"selling_price": None if pending else flt(so.net_total)-net_reduction(so.name)})
 	doc.set("lines", lines)
 	doc.flags.ignore_permissions = True
 	doc.save()

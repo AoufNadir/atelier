@@ -168,10 +168,14 @@ def boot():
 	)
 	for item in items:
 		item["has_recipe"] = (item.pop("atelier_recipe", None) or "").strip() not in ("", "[]")
+	from atelier.simple import workshop_profile
+	profile = workshop_profile()
 	return {
 		"user": frappe.session.user,
 		"full_name": frappe.utils.get_fullname(frappe.session.user),
 		"company": company,
+		"workshop_logo": profile.get("logo") or "",
+		"workshop_name": profile.get("name_ar") or "",
 		"company_label": (frappe.db.get_value("Company", company, "company_name") or company or "").replace("Atelier Démo تجريبي", "مطبعة الرؤية"),
 		"currency": frappe.db.get_value("Company", company, "default_currency"),
 		"is_demo": "DÉMO" in (company or "") or "تجريبي" in (company or ""),
@@ -200,7 +204,8 @@ def boot():
 			"review_purchase_requests": can_review(),
 		},
 		"role": role, "worker": worker, "ui_scale": ui_scale(),
-		"admin": frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles(),
+		"can_settle_receipt": _can_settle_receipt(),
+		"admin": role == "manager",
 		"tva_rate": _tva_rate_on(),
 	}
 
@@ -323,7 +328,7 @@ def _order_rows(filters, limit=8):
 		"Sales Order",
 		filters=filters,
 		fields=["name", "customer", "customer_name", "atelier_subject", "atelier_stage", "transaction_date",
-			"delivery_date", "grand_total", "per_billed", "per_delivered", "advance_paid", "docstatus", "status", "owner", "project", "_user_tags"],
+			"delivery_date", "grand_total", "discount_amount", "per_billed", "per_delivered", "advance_paid", "docstatus", "status", "owner", "project", "_user_tags"],
 		order_by="creation desc", limit=limit,
 	)
 	if not rows:
@@ -340,6 +345,18 @@ def _order_rows(filters, limit=8):
 	# it is paid on that order too, until an invoice uses it
 	tagged = dict(frappe.db.sql("""select atelier_order, sum(paid_amount) from `tabPayment Entry` where docstatus=1
 		and payment_type='Receive' and atelier_order in %s group by atelier_order""", [names])) if frappe.db.has_column("Payment Entry", "atelier_order") else {}
+	from atelier import settlements
+	reserved = settlements.pending(names)
+	invoice_due = dict(frappe.db.sql("""select i.sales_order, sum(greatest(si.outstanding_amount,0))
+		from `tabSales Invoice` si join (select distinct parent,sales_order from `tabSales Invoice Item`) i on i.parent=si.name
+		where si.docstatus=1 and si.is_return=0 and i.sales_order in %s group by i.sales_order""",[names])) if _can_settle_receipt() else {}
+	waivers = {}
+	if frappe.db.has_column("Sales Invoice", "atelier_waiver_order"):
+		waivers = dict(frappe.db.sql("""select atelier_waiver_order, -sum(grand_total) from `tabSales Invoice`
+			where docstatus=1 and is_return=1 and ifnull(atelier_waiver_invoice,'')!='' and atelier_waiver_order in %s group by atelier_waiver_order""", [names]))
+	marked = set(frappe.get_all("Payment Entry", filters={
+		"atelier_order": ["in", names], "docstatus":1, "remarks":["like","%"+_WAIVER_MARK+"%"],
+	}, pluck="atelier_order")) if frappe.db.has_column("Payment Entry", "atelier_order") else set()
 	names_cache = {}
 	steps = production.current_steps([r.project for r in rows if r.project])
 	for r in rows:
@@ -348,11 +365,17 @@ def _order_rows(filters, limit=8):
 		r.owner_name = names_cache.setdefault(r.owner, frappe.utils.get_fullname(r.owner))
 		r.price_pending = r.name in pending
 		r.paid = max(flt(r.advance_paid), flt(paid_on_invoices.get(r.name)), flt(tagged.get(r.name)))
+		r.post_waiver = flt(waivers.get(r.name))
+		r.invoice_due = flt(invoice_due.get(r.name))
+		r.pending_waiver = flt(reserved.get(r.name))
+		r.paid = max(r.paid,flt(tagged.get(r.name))+r.post_waiver) + r.pending_waiver
+		r.post_waiver += r.pending_waiver
+		r.waived = r.post_waiver + (flt(r.discount_amount) if r.name in marked else 0)
 	from atelier.simple import is_worker
 
 	if is_worker():  # designers and printers never receive money, whatever endpoint asked
 		for r in rows:
-			r.grand_total = r.paid = r.advance_paid = None
+			r.invoice_due = r.pending_waiver = r.grand_total = r.paid = r.advance_paid = r.waived = r.post_waiver = r.discount_amount = None
 	return rows
 
 
@@ -987,11 +1010,58 @@ def _receive(customer, amount, mode, sales_order=None, order_name=None, *, posti
 	return pe.name
 
 
+_WAIVER_MARK = "تنازل عن باقي الطلب (دج) · "
+
+
+def _can_settle_receipt():
+	return frappe.session.user == "Administrator" or bool({"System Manager", "Accounts Manager"}.intersection(frappe.get_roles()))
+
+
+def _require_waiver_admin():
+	if not _can_settle_receipt():
+		frappe.throw(_("التنازل للمسؤول فقط"), frappe.PermissionError)
+
+
+def _set_receipt_discount(so, value):
+	"""Only change the standard discount on a locked, unfulfilled order."""
+	if so.status in ("Closed", "On Hold", "Completed") or so.per_delivered or so.per_billed or any(
+		d["doctype"] in ("Delivery Note", "Sales Invoice") for d in _order_docs(so)
+	):
+		frappe.throw(_("تتطلب الطلبات المسلّمة أو المفوترة تسوية مستقلة."))
+	target = round(so.grand_total + so.discount_amount - value, 2)
+	so.apply_discount_on = "Grand Total"
+	so.discount_amount = value
+	so.flags.ignore_validate_update_after_submit = True
+	so.calculate_taxes_and_totals()
+	so.save()
+	so.reload()
+	if abs(so.grand_total - target) > 0.005:
+		frappe.throw(_("لم يتطابق إجمالي الطلب مع التنازل. لم تسجل العملية."))
+	_sync_estimate(so)
+
+
+def reverse_receipt_discount(pe):
+	if not pe.atelier_order or _WAIVER_MARK not in (pe.remarks or ""):
+		return
+	_require_waiver_admin()
+	so = _so_for(pe.atelier_order)
+	value = flt(pe.remarks.rsplit(_WAIVER_MARK, 1)[-1])
+	if value <= 0 or abs(so.discount_amount - value) > 0.005:
+		frappe.throw(_("تغيّر خصم الطلب، راجع التسوية قبل الإلغاء."))
+	_set_receipt_discount(so, 0)
+	so.add_comment("Comment", _("عكس التنازل المرتبط بالدفعة {0}").format(pe.name))
+
+
 @frappe.whitelist(methods=["POST"])
-def record_payment(customer, amount, mode_of_payment, sales_order=None, reference_no=None, reference_date=None, request_id=None, expected_balance=None, receipt_revision=None):
+def record_payment(customer, amount, mode_of_payment, sales_order=None, reference_no=None, reference_date=None, request_id=None, expected_balance=None, receipt_revision=None, waive_amount=0):
 	"""Record a receipt; retries of the same attempt return its existing voucher."""
 	from atelier.simple import app_role
 
+	waiver = _amount(waive_amount) if waive_amount else 0
+	if waiver:
+		_require_waiver_admin()
+		if waiver <= 0 or not sales_order or expected_balance is None or not request_id:
+			frappe.throw(_("راجع مبلغ التنازل والطلب المرتبط."))
 	_require_payment_mode(mode_of_payment)
 	amount = _amount(amount)
 	if mode_of_payment == "Cheque" and (not (reference_no or "").strip() or not reference_date):
@@ -1010,6 +1080,8 @@ def record_payment(customer, amount, mode_of_payment, sales_order=None, referenc
 		key = hashlib.sha256(f"{company}:{request_id}".encode()).hexdigest()
 		fingerprint = hashlib.sha256(json.dumps([customer, amount, mode_of_payment, sales_order or "",
 			(reference_no or "").strip(), str(reference_date or "")], ensure_ascii=False).encode()).hexdigest()
+		if waiver:
+			fingerprint = hashlib.sha256(f"{fingerprint}:waive:{waiver:.2f}:{expected_balance}".encode()).hexdigest()
 		# The connection holds this lock until the request commits or rolls back and closes.
 		if not frappe.flags.in_test:
 			if not frappe.db.sql("select get_lock(%s, 20)", f"atelier-receipt-{key[:40]}")[0][0]:
@@ -1034,7 +1106,23 @@ def record_payment(customer, amount, mode_of_payment, sales_order=None, referenc
 			frappe.throw(_("تغيّرت دفعات العميل. لم تُسجّل الدفعة. راجع آخر وصل ثم أعد فتح النافذة."))
 
 	def receive():
-		name = _with_ref(_record_payment(customer, amount, mode_of_payment, sales_order, expected_balance=expected_balance), reference_no, reference_date)
+		if waiver:
+			lock_order(sales_order)
+			so = _so_for(sales_order)
+			if so.customer != customer or so.company != _company() or so.docstatus != 1:
+				frappe.throw(_("اختر طلبًا معتمدًا للعميل."))
+			summary = _order_rows({"name": so.name}, limit=1)[0]
+			left = round(so.grand_total - summary.paid, 2)
+			target = round(left-amount,2)
+			if so.per_billed < 99.999 and summary.invoice_due > amount:
+				target = min(target,round(summary.invoice_due-amount,2))
+			if abs(left - _amount(expected_balance)) > 0.005 or target != waiver:
+				frappe.throw(_("تغيّر رصيد الطلب. راجع المبلغ قبل التنازل."))
+		name = _with_ref(_record_payment(customer, amount, mode_of_payment, sales_order,
+			order_locked=bool(waiver), expected_balance=expected_balance), reference_no, reference_date)
+		if waiver:
+			from atelier import settlements
+			settlements.apply(so.reload(), name, waiver)
 		if key:
 			frappe.db.set_value("Payment Entry", name, {"atelier_receipt_key": key, "atelier_receipt_input": fingerprint},
 				update_modified=False)
@@ -1134,14 +1222,16 @@ def _record_payment(customer, amount, mode_of_payment, sales_order=None, *, orde
 		unpaid = [d for d in _order_docs(so) if d["doctype"] == "Sales Invoice" and flt(d["outstanding_amount"]) > 0]
 		if unpaid:
 			# an order delivered in parts has one invoice per delivery: the payment settles them oldest first
-			return _receive_invoices([d["name"] for d in unpaid], amount, mode_of_payment, posting_date=posting_date, account=account)
+			receipt = _receive_invoices([d["name"] for d in unpaid], amount, mode_of_payment, posting_date=posting_date, account=account, order=so)
+			frappe.db.set_value("Payment Entry",receipt,"atelier_order",so.name,update_modified=False)
+			return receipt
 	return _receive(customer, amount, mode_of_payment, so if so and so.docstatus == 1 else None, sales_order,
 		posting_date=posting_date, account=account)
 
 
-def _receive_invoices(invoices, amount, mode, *, posting_date=None, account=None):
+def _receive_invoices(invoices, amount, mode, *, posting_date=None, account=None, order=None):
 	"""One payment over several invoices of the same customer, oldest first; what is beyond them stays unallocated."""
-	if len(invoices) == 1:
+	if len(invoices) == 1 and not order:
 		return _receive_invoice(invoices[0], amount, mode, posting_date=posting_date, account=account)
 	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
@@ -1156,7 +1246,10 @@ def _receive_invoices(invoices, amount, mode, *, posting_date=None, account=None
 			break
 		pe.append("references", {"reference_doctype": "Sales Invoice", "reference_name": inv, "total_amount": flt(frappe.db.get_value("Sales Invoice", inv, "grand_total")),
 			"outstanding_amount": out, "allocated_amount": take})
-		left -= take
+		left = round(left-take,2)
+	if order and left > 0.005:
+		pe.append("references", {"reference_doctype":"Sales Order", "reference_name":order.name,
+			"total_amount":order.grand_total, "outstanding_amount":order.grand_total-order.advance_paid, "allocated_amount":left})
 	pe.paid_amount = pe.received_amount = flt(amount)
 	if hasattr(pe, "set_amounts"):
 		pe.set_amounts()
@@ -1277,6 +1370,23 @@ def stock(workshop=0):
 			m.pop("stock_value_difference", None)
 	from atelier.studio_production import presses
 	ink_presses = [{"id": p["id"], "name": p["name"], "kind": p["kind"], "width_mm": p["width_mm"]} for p in presses(_company()) if not p.get("archived")]
+	# Latest submitted installation per press and ink colour. No stock or cost mutation.
+	if ink_presses and frappe.db.has_column("Stock Entry", "atelier_issue_reason"):
+		active = {p["id"]: p["name"] for p in ink_presses}
+		seen = set()
+		for press, code, installed in frappe.db.sql("""
+			select e.atelier_ink_press, d.item_code, max(e.creation) as installed
+			from `tabStock Entry` e join `tabStock Entry Detail` d on d.parent=e.name
+			where e.company=%s and e.docstatus=1 and e.stock_entry_type='Material Issue'
+			and e.atelier_issue_reason='ink' group by e.atelier_ink_press,d.item_code
+			order by installed desc""", _company()):
+			item = items.get(code)
+			if not item or item["family"] != "bottle" or press not in active:
+				continue
+			key = (press, item["cfg"]["color"].lower() or code)
+			if key not in seen:
+				item.setdefault("installed_on", {})[press] = active[press]
+				seen.add(key)
 	if frappe.db.has_column("Stock Entry", "atelier_test_length_m"):
 		last = {r.press: r for r in frappe.db.sql("""select * from (
 			select e.atelier_ink_press as press, d.item_code, e.atelier_test_length_m as length_m,
@@ -1405,6 +1515,8 @@ def record_expense(account, amount, mode_of_payment, description, sales_order=No
 	})
 	je.insert()
 	je.submit()
+	from atelier.expenses import track_cash
+	track_cash(je, account, amount, description)
 	return {"name": je.name, "project": project}
 
 
@@ -1471,7 +1583,8 @@ def _sync_estimate(so):
 	for ce in frappe.get_all("Cost Estimate", {"sales_order": so.name}, pluck="name"):
 		doc = frappe.get_doc("Cost Estimate", ce)
 		pending = any(i.atelier_price_pending for i in so.items)
-		doc.selling_price = None if pending else so.net_total
+		from atelier.settlements import net_reduction
+		doc.selling_price = None if pending else flt(so.net_total)-net_reduction(so.name)
 		doc.save()
 
 
@@ -1588,6 +1701,8 @@ def _make_invoice(so, delivery_note, make_sales_invoice):
 		si = from_dn(delivery_note)
 	else:
 		si = make_sales_invoice(so.name)
+	# The ERP mapper may automatically populate the custom Sales Order link.
+	si.atelier_waiver_order = None
 	if not si.items:
 		frappe.throw(_("لا شيء للفوترة: كل ما سُلّم مفوتر"))
 	si.allocate_advances_automatically = 1
@@ -1621,6 +1736,8 @@ def _make_invoice(so, delivery_note, make_sales_invoice):
 	si.flags.ignore_permissions = True
 	si.insert()
 	si.submit()
+	from atelier import settlements
+	settlements.consume(so, si.reload())
 	if frappe.flags.get("atelier_real_user"):
 		si.db_set("owner", frappe.flags.atelier_real_user, update_modified=False)
 	return si.name
@@ -1749,11 +1866,13 @@ def _commercial_balance(customer, company, cutoff, ledger):
 			where v.docstatus=1 and v.company=%s and v.customer=%s and v.posting_date<=%s
 			and i.sales_order in %s and (v.is_return=0 or v.update_billed_amount_in_sales_order=1)
 			group by i.sales_order""", (company, customer, cutoff, names)))
+		from atelier import settlements
+		reserved = settlements.pending(names) if str(cutoff) == str(frappe.utils.nowdate()) else {}
 		for o in orders:
 			if o.name in pending or o.total <= 0:
 				continue
 			fraction = min(1, max(0, flt(billed.get(o.name)) / flt(o.total)))
-			amount = flt(flt(o.grand_total) * (1 - fraction), 2)
+			amount = flt(flt(o.grand_total) * (1 - fraction) - flt(reserved.get(o.name)), 2)
 			if amount > 0:
 				rows.append({"name": o.name, "date": o.transaction_date, "label": o.atelier_subject or o.name,
 					"amount": amount, "delivered": flt(o.per_delivered) >= 100})
@@ -1809,6 +1928,55 @@ def _statement_scope(name, from_date, to_date, mode):
 	return doc, company, from_date, to_date
 
 
+def _statement_order_lines(order):
+	return [dict(label=frappe.utils.strip_html(i.description or i.item_name), qty=flt(i.qty), unit=i.get("atelier_unit") or i.uom, rate=flt(i.rate), amount=flt(i.amount)) for i in order.items]
+
+
+@frappe.whitelist(methods=["POST"])
+def situation_pdf(name, orders, lang="ar"):
+	"""One row per submitted order. References never contribute a second amount."""
+	from frappe.utils.pdf import get_pdf
+	from atelier.printing import print_context
+	from atelier.simple import no_worker
+
+	no_worker()
+	customer, company, _, today = _statement_scope(name, None, None, "commercial")
+	selected = frappe.parse_json(orders)
+	if not isinstance(selected, list) or not 1 <= len(selected) <= 100 or not all(isinstance(n, str) for n in selected):
+		frappe.throw(_("اختر من عمل واحد إلى 100 عمل."))
+	names = list(dict.fromkeys(selected))
+	rows = _order_rows({"customer": name, "company": company, "docstatus": 1, "name": ["in", names]}, limit=0)
+	if len(rows) != len(names) or not _can("Sales Order", "print") or lang not in ("ar", "fr"):
+		raise frappe.PermissionError
+	# Never allocate a consolidated invoice's entire payment to each linked order.
+	if frappe.db.sql("""select 1 from `tabSales Invoice Item` a
+		join `tabSales Invoice` i on i.name=a.parent and i.docstatus=1 and i.is_return=0
+		join `tabSales Invoice Item` b on b.parent=a.parent and coalesce(b.sales_order,'')<>a.sales_order
+		where a.sales_order in %s limit 1""", [names]):
+		frappe.throw(_("توجد فاتورة مشتركة بين عدة أعمال. استخدم الكشف المحاسبي لتفادي تكرار التسديد."))
+	total = covered = 0
+	for row in rows:
+		source = frappe.get_doc("Sales Order", row.name)
+		source.check_permission("print")
+		row.detail_lines = _statement_order_lines(source)
+		if row.price_pending or row.grand_total is None or row.grand_total < 0 or row.paid is None or row.paid > row.grand_total + 0.005:
+			frappe.throw(_("راجع سعر العمل أو رصيده قبل إصدار الكشف."))
+		row.amount = round(row.grand_total * 100)
+		row.covered = round(row.paid * 100)
+		row.number = row.name.rsplit("-", 1)[-1].lstrip("0") or row.name
+		row.day = row.transaction_date.strftime("%d/%m/%Y")
+		total += row.amount
+		covered += row.covered
+	frappe.form_dict["lang"] = lang
+	ctx = print_context(frappe._dict(doctype="Statement", name="", company=company, customer=name, posting_date=today))
+	page = frappe.render_template("templates/print/atelier_situation.html", {
+		"c": ctx, "fr": lang == "fr", "customer": customer.customer_name, "issued": today.strftime("%d/%m/%Y"),
+		"rows": list(reversed(rows)), "total": total, "covered": covered,
+	})
+	from base64 import b64encode
+	return {"html": page, "pdf": b64encode(get_pdf(page)).decode("ascii")}
+
+
 @frappe.whitelist()
 def statement_preview(name, from_date=None, to_date=None, mode="commercial"):
 	_, company, start, end = _statement_scope(name, from_date, to_date, mode)
@@ -1833,9 +2001,13 @@ def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
 	opening = flt(frappe.db.sql("""select sum(debit - credit) from `tabGL Entry` where party_type='Customer' and party=%s
 		and company=%s and is_cancelled=0 and posting_date < %s""", (name, company, from_date))[0][0])
 	rows, running = [], opening
+	internal = set(frappe.get_all("Sales Invoice", filters={"customer":name,"company":company,"docstatus":1,
+		"atelier_waiver_journal_ref":["is","set"]}, pluck="atelier_waiver_journal_ref")) if frappe.db.has_column("Sales Invoice","atelier_waiver_journal_ref") else set()
 	for e in frappe.get_all("GL Entry", filters={"party_type": "Customer", "party": name, "company": company, "is_cancelled": 0,
 			"posting_date": ["between", [from_date, to_date]]}, fields=["posting_date", "voucher_type", "voucher_no", "debit", "credit"],
 			order_by="posting_date asc, creation asc"):
+		if e.voucher_type=="Journal Entry" and e.voucher_no in internal:
+			continue
 		running += flt(e.debit) - flt(e.credit)
 		rows.append({**e, "balance": running, **_statement_detail(e.voucher_type, e.voucher_no, lang)})
 	account, unbilled = _commercial_balance(name, company, to_date, running) if mode != "ledger" else ({}, [])
@@ -1843,6 +2015,8 @@ def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
 	ref = "RC-" + sha256(f"{company}|{name}|{from_date}|{to_date}|{mode}".encode()).hexdigest()[:10].upper()
 	last_paid = next((r for r in reversed(rows) if r["voucher_type"]=="Payment Entry" and r["credit"]>0), None)
 	for row in unbilled:
+		source = frappe.get_doc("Sales Order", row["name"])
+		row["detail_lines"] = _statement_order_lines(source) if source.has_permission("print") and not source.per_billed and abs(source.grand_total-row["amount"])<0.005 else []
 		number = row["name"].rsplit("-", 1)[-1]
 		row["piece"] = ("Commande " if lang == "fr" else "طلب ") + (str(int(number)) if number.isdigit() else row["name"])
 		row["date"] = formatdate(row["date"], "dd/MM/yyyy")
@@ -1859,7 +2033,7 @@ def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
 	})
 	frappe.local.response.filename = (f"Releve de compte {doc.customer_name}.pdf" if lang == "fr" else f"كشف حساب {doc.customer_name}.pdf")
 	frappe.local.response.filecontent = get_pdf(html, {
-		"orientation": "Landscape", "margin-bottom": "17mm", "footer-spacing": "4",
+		"orientation": "Portrait", "margin-bottom": "17mm", "footer-spacing": "4",
 		"footer-font-size": "9", "footer-left": ref + "   |   " + doc.customer_name,
 		"footer-right": ("Page " if lang == "fr" else "صفحة ") + "[page] / [topage]",
 	})
@@ -1876,7 +2050,7 @@ from atelier.quotes import card_quote
 from atelier.simple import save_list, add_fund, add_mode, remove_fund, remove_mode, card_cost, save_card_cost, cancel_opening, opening_balances, save_opening, save_units, add_customer_log, customer_credit, merge_customers, save_customer2, save_customer_tags, set_customer_disabled  # noqa: E402, F401
 from atelier.simple import customer2, customers2, reorder_card, set_customer_extra  # noqa: E402, F401
 from atelier.simple import update_lines, delete_card, archive_card, archive_paid, archived_cards, checklist_templates, copy_card, delete_checklist_template, mark_read, notifications, reorder, save_checklist_template  # noqa: E402, F401
-from atelier.simple import client_followups, add_card, add_comment, board, board2, card, delete_file, file_added, move, move_card, quick_order, save_board, update_card, update_order  # noqa: E402, F401
+from atelier.simple import project_reminder, client_followups, add_card, add_comment, board, board2, card, delete_file, file_added, move, move_card, quick_order, save_board, update_card, update_order  # noqa: E402, F401
 from atelier.simple import money as money_simple  # noqa: E402, F401
 from atelier.folders import pull_files, save_settings as save_folders, sync_all as sync_folders  # noqa: E402, F401
 from atelier.montage import calculate_montage, montage_data, save_montage_machine  # noqa: E402, F401
@@ -1933,7 +2107,7 @@ from atelier.purchase_requests import (  # noqa: E402, F401
 
 
 @frappe.whitelist(methods=["POST"])
-def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=None, purchase_order=None):
+def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=None, purchase_order=None, expenses=None, included=0):
 	from atelier.materials import purchase_bill as record_purchase
 
 	if not posting_date:
@@ -1941,7 +2115,7 @@ def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, m
 	if tva_rate in (None, ""):
 		frappe.throw(_("اختر نسبة TVA أو اختر «بلا»"))
 	return record_purchase(supplier, lines, bill_no, getdate(posting_date), paid, mode, due_date,
-		_amount(tva_rate), purchase_order)
+		_amount(tva_rate), purchase_order, expenses, included)
 
 from atelier.studio_production import manage_studio_option, save_studio_press, recommend_studio_media, unbilled_print_lines  # noqa: E402, F401
 
@@ -2022,8 +2196,8 @@ def save_once(action, payload, token):
 	handlers = {
 		"quick_order": quick_order, "update_card": update_card, "update_lines": update_lines,
 		"partial_deliver": partial_deliver, "create_return": create_return,
-		"issue_order_materials": issue_order_materials, "record_expense": record_expense,
-		"pay_supplier": pay_supplier, "add_opening": add_opening, "reverse_opening": reverse_opening,
+		"purchase_bill": purchase_bill, "issue_order_materials": issue_order_materials, "record_expense": record_expense,
+		"owner_move": owner_move, "pay_supplier": pay_supplier, "add_opening": add_opening, "reverse_opening": reverse_opening,
 	}
 	if action not in handlers or not isinstance(token, str) or not re.fullmatch("[a-f0-9]{32}", token):
 		frappe.throw(_("طلب حفظ غير صالح"))
@@ -2064,3 +2238,9 @@ def logo_preview(url):
 	from atelier.logo import preview_url
 	_manager_only()
 	return preview_url(url)
+
+from atelier.partnership import finance_overview, partner_access  # noqa: E402,F401
+
+from atelier.profitability import profitability, classify_service, confirm_rent_start  # noqa: E402,F401
+
+from atelier.expenses import overview as expense_overview, book as book_expense_transfer

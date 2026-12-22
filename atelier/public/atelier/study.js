@@ -100,7 +100,7 @@ export function makeStudy(call) {
             </template>
           </details>
           <details><summary>قراءة مقاس ملف التصميم</summary>
-            <p>يُفحص الملف محليًا في خادم نسق. في PDF نقرأ مقاس القص للصفحة الأولى وفي SVG نعتبر البكسل بدقة 96.</p>
+            <p>يُفحص الملف محليًا في خادم توش برينت. في PDF نقرأ مقاس القص للصفحة الأولى وفي SVG نعتبر البكسل بدقة 96.</p>
             <input type="file" ref="design" aria-label="ملف التصميم" :disabled="busy" @change="file=null" accept=".pdf,.svg,.jpg,.jpeg,.tif,.tiff,.png">
             <label>دقة بديلة للصورة DPI<input class="input" :disabled="busy" v-model="dpi" @input="file=null" inputmode="decimal"></label>
             <button type="button" class="cl-btn" :disabled="busy" @click="inspect">قراءة المقاس</button>

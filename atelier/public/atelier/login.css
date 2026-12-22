@@ -99,3 +99,10 @@ h1 { margin: 0; font-size: 28px; font-weight: 800; line-height: 1.3; }
   .form-wrap {justify-content:flex-start;align-items:center}
   .mark-row,.foot {width:min(100%,380px);margin-inline:auto}
 }
+
+.form-wrap .mark-row{justify-content:center;margin:0 auto clamp(16px,3vh,32px)}
+.form-wrap .mark-row img{width:clamp(126px,18vh,172px);height:auto}
+.form-wrap form>div:first-child,.side .foot{text-align:center;justify-content:center}
+.side .foot{margin-top:20px}
+@media(max-width:900px){.side .form-wrap{padding-top:0;justify-content:center}.lg .sheet-side{display:none}}
+@media(max-height:760px){.lg .side{padding-block:18px}.form-wrap form{gap:14px}}

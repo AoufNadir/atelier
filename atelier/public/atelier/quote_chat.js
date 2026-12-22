@@ -123,7 +123,7 @@ export function makeQuoteChat(api, draft, back, canOrder, openMontage) {
     },
     template:`
     <section class="qc" dir="rtl" :role="embedded?'dialog':undefined" :aria-modal="embedded||undefined" aria-label="الدردشة">
-      <header><button v-if="!desk" class="cl-btn" @click="embedded?$emit('close'):back()">{{embedded?'العودة للنموذج':'رجوع'}}</button><h1>{{desk==='calc'?'تكلفة المنتجات':desk==='prices'?'التسعير والتفاوض':workshop?'مساعد نسق':'دردشة الدوفي'}}</h1>
+      <header><button v-if="!desk" class="cl-btn" @click="embedded?$emit('close'):back()">{{embedded?'العودة للنموذج':'رجوع'}}</button><h1>{{desk==='calc'?'تكلفة المنتجات':desk==='prices'?'التسعير والتفاوض':workshop?'مساعد توش برينت':'دردشة الدوفي'}}</h1>
         <button class="cl-btn" :disabled="busy" @click="reset">طلب جديد</button></header>
       <div class="qc-log" role="log" ref="log">
         <div v-if="!turns.length" class="qc-start">
@@ -933,7 +933,7 @@ export const QuoteMontage={
               <span class="qm-symbol"><i v-for="i in v.n"></i></span>{{v.name}}</button>
           </div>
           </details>
-          <details v-if="choices.length" class="ns-advice"><summary>اقتراحات نسق · {{choices[0].mode}} الأقل تكلفة</summary>
+          <details v-if="choices.length" class="ns-advice"><summary>اقتراحات توش برينت · {{choices[0].mode}} الأقل تكلفة</summary>
             <p>مقارنة البدائل التي يكفيها المخزون</p>
             <button v-for="v in choices" type="button" @click="useChoice(v)">{{v.mode}} · {{money(v.cost)}} · {{duration(v.hours)}} · {{num(v.area)}} م²</button>
             <button v-if="choices.length>1" type="button" @click="consult" :disabled="thinking">استشارة النموذج · قد تطبّق رسوم</button><p>{{advice}}</p>

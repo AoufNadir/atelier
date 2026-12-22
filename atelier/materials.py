@@ -170,6 +170,12 @@ def _set_units(item_code, family=None, packs=None):
 			_pack_uom(item_code, c["pack"], flt(c["pack_qty"]))
 
 
+def material_badge(raw):
+	"""Public descriptive attributes only, excluding inventory and cost data."""
+	cfg = raw if isinstance(raw, dict) else material_cfg(raw)
+	return {k: cfg[k] for k in ("width", "size", "color", "gsm", "pack") if cfg.get(k)}
+
+
 def _pack_uom(item_code, pack, factor):
 	"""The roll / ream as a real purchase unit of the item, so a roll bought at 500 دج is worth exactly 500 دج in stock."""
 	if not frappe.db.exists("UOM", pack):
@@ -633,6 +639,12 @@ def _stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=
 		"items": [{"item_code": item.name, "qty": qty, "s_warehouse": store, "project": project,
 			"expense_account": frappe.db.get_value("Company", company, "stock_adjustment_account")}], **test_fields})
 	row = entry.items[0]
+	if sales_line and sales_order:
+		line = frappe.db.get_value("Sales Order Item", {"name": sales_line, "parent": sales_order}, ["description", "item_name"], as_dict=True)
+		if line:
+			title = frappe.utils.strip_html(line.description or "").strip() or line.item_name
+			from html import escape
+			row.description = "بند الطلب · " + escape(title)
 	_check_quantity_precision(row, "qty", qty)
 	_check_quantity_precision(row, "transfer_qty", qty)
 	_check_quantity_precision(row, "transfer_qty", on_hand - qty)
@@ -985,14 +997,16 @@ def _order_materials(so):
 	if rows:
 		from atelier import simple
 
-		show_cost = api._can("GL Entry") and simple.app_role() == "manager"
+		show_cost = api._can("GL Entry") and simple.cost_admin()
 		bins = {b.item_code: b for b in frappe.get_all("Bin",
 			filters={"warehouse": store, "item_code": ["in", list({r["item_code"] for r in rows})]},
 			fields=["item_code", "actual_qty", "reserved_qty", "valuation_rate"])}
 		for row in rows:
 			b = bins.get(row["item_code"])
 			if _cfg_family(row["item_code"]) == "roll":
-				row["roll_id"] = _cfg_of(row["item_code"])["roll_id"] or ""
+				cfg = _cfg_of(row["item_code"])
+				row["roll_id"] = cfg["roll_id"] or ""
+				row["cfg"] = material_badge(cfg)
 			row["on_hand"] = min(row["on_hand"], max(0, flt(b.actual_qty) - max(0, flt(b.reserved_qty))) if b else 0)
 			if show_cost:
 				row["unit_cost"] = b.valuation_rate if b and flt(b.valuation_rate) > 0 else None
@@ -1154,7 +1168,7 @@ def issue_order_materials(order, rows):
 		issued = []
 		for r in submitted:
 			if r.get("item_code") and flt(r.get("qty")) > 0:
-				ref = r.get("plan_ref") or ""
+				ref = r.get("plan_ref") or r.get("issue_ref") or ""
 				line_id = ref.removeprefix("stock:").split(":", 1)[0]
 				press, area = prints.get(ref, (None, 0))
 				issued.append(_stock_issue(r["item_code"], r["qty"], order, _("مواد طلب {0}").format(order),
@@ -1567,7 +1581,7 @@ def supplier_materials(supplier):
 		w = _way(i.get("atelier_family"), i.uom)
 		pack = {"name": "لفّة" if w == "roll" else c["pack"] or "رزمة", "qty": c["pack_qty"]} if w in ("roll", "count") and c["pack_qty"] > 0 else None
 		b = last.get(i.item_code)
-		out.append({"item_code": i.item_code, "item_name": i.item_name, "uom": i.uom, "qty": flt(i.qty), "pack": pack,
+		out.append({"item_code": i.item_code, "item_name": i.item_name, "uom": i.uom, "qty": flt(i.qty), "pack": pack, "family": w, "width": c["width"], "cfg": material_badge(c),
 			"last": {"rate": flt(b.rate), "uom": b.uom, "date": str(b.day)} if b else None})
 	bought = sorted([x for x in out if x["last"]], key=lambda x: x["last"]["date"], reverse=True)
 	return bought + [x for x in out if not x["last"]]
@@ -1600,11 +1614,11 @@ def _create_material_po(supplier, lines, schedule_date=None, *, original=None, a
 	return po.name
 
 
-def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=0, purchase_order=None):
-	return _purchase_bill(supplier, lines, bill_no, posting_date, paid, mode, due_date, tva_rate, purchase_order)
+def purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=0, purchase_order=None, expenses=None, included=0):
+	return _purchase_bill(supplier, lines, bill_no, posting_date, paid, mode, due_date, tva_rate, purchase_order, expenses, included)
 
 
-def _purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=0, purchase_order=None, *, original=None):
+def _purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, mode=None, due_date=None, tva_rate=0, purchase_order=None, expenses=None, included=0, *, original=None):
 	"""One supplier invoice with several materials, each in its roll / ream / unit; «دفعت الآن» pays it in full,
 	in part or not at all (the rest stays owed to the supplier)."""
 	_need("Purchase Invoice")
@@ -1642,6 +1656,15 @@ def _purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, 
 			r = mine.get(l.get("po_detail"))
 			if r and r.item_code == row["item_code"]:
 				row.update({"purchase_order": po.name, "po_detail": r.name, "project": r.project})
+	# Serialize numbered receipts for this supplier, including concurrent retries.
+	if (bill_no or "").strip():
+		frappe.db.get_value("Supplier", supplier, "name", for_update=True)
+		existing = frappe.db.get_value("Purchase Invoice", {
+			"company": company, "supplier": supplier, "bill_no": bill_no.strip(),
+			"posting_date": posting_date or nowdate(), "docstatus": 1,
+		}, "name", for_update=True)
+		if existing and (not original or existing != original.name):
+			frappe.throw(_("هذه الفاتورة مسجلة لهذا المورد في نفس التاريخ. راجع الفاتورة قبل إعادة الشراء."))
 	inv_data = {"doctype": "Purchase Invoice", "disable_rounded_total": 1, "supplier": supplier, "company": company,
 		"posting_date": posting_date or nowdate(), "set_posting_time": 1 if posting_date else 0,
 		"due_date": due_date or None, "update_stock": 1, "set_warehouse": store, "bill_no": (bill_no or "").strip() or None, "items": rows}
@@ -1658,11 +1681,19 @@ def _purchase_bill(supplier, lines, bill_no=None, posting_date=None, paid=None, 
 			frappe.throw(_("لا يوجد حساب «TVA قابلة للاسترجاع» (44566) في دليل الحسابات"))
 		inv.append("taxes", {"category": "Total", "add_deduct_tax": "Add", "charge_type": "On Net Total", "account_head": acc,
 			"rate": rate, "description": f"TVA {rate:g}%", "cost_center": frappe.db.get_value("Company", company, "cost_center")})
+	from atelier import purchase_charges
+	charge = purchase_charges.prepare(inv, lines, expenses, cint(included))
 	_check_receipt(inv)
 	inv.insert()
 	if pay > flt(inv.grand_total) + 0.005:
 		frappe.throw(_("المبلغ المدفوع أكبر من قيمة الفاتورة"))
 	inv.submit()
+	if charge:
+		account, fee, expected = charge
+		if any(abs(flt(row.item_tax_amount)-part)>0.005 for row,part in zip(inv.items,expected)):
+			frappe.throw(_("لم تُوزع المصاريف بالكامل"))
+		if fee > 0:
+			api.record_expense(account, fee, mode, purchase_charges.CASH+inv.name, posting_date=inv.posting_date)
 	for code, n in packs:
 		_bump_closed(code, n)
 	payment = None

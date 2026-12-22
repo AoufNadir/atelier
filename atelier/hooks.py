@@ -116,7 +116,7 @@ jinja = {"methods": ["atelier.printing.print_context", "atelier.printing.tafqit"
 
 # before_install = "atelier.install.before_install"
 after_install = "atelier.install.after_install"
-after_migrate = "atelier.install.after_migrate"
+after_migrate = ["atelier.install.after_migrate", "atelier.expenses.install"]
 setup_wizard_complete = "atelier.install.after_setup"
 
 # Uninstallation
@@ -199,7 +199,7 @@ for _dt in ("Sales Order", "Delivery Note", "Sales Invoice", "Payment Entry"):
 
 # Scheduled Tasks
 # every night: the books checked against what the app shows; the manager is alerted on any difference
-scheduler_events = {"daily": ["atelier.books_check.nightly"]}
+scheduler_events = {"cron":{"*/2 * * * *":["atelier.expense_export.flush"]},"daily": ["atelier.books_check.nightly"]}
 
 # ---------------
 
@@ -234,6 +234,7 @@ scheduler_events = {"daily": ["atelier.books_check.nightly"]}
 # 	"Task": "atelier.custom.task.CustomTaskMixin"
 # }
 extend_doctype_class = {
+	"Purchase Invoice": ["atelier.purchase_charges.PurchaseCharges"],
 	"Sales Order": [
 		"atelier.delivery_dates.OptionalDeliveryDateMixin",
 		"atelier.order_pricing.PendingPriceMixin",

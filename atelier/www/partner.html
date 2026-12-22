@@ -1,0 +1,14 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/assets/atelier/atelier/icon.svg?v=137"><link rel="stylesheet" href="/assets/atelier/atelier/fonts/cairo.css"><title>Touche Print · ملخص الشريك</title>
+<link rel="stylesheet" href="/assets/atelier/atelier/controls.css">
+<style>body{margin:auto;max-width:1180px;background:#f2f6fa;color:#103953;font:16px/1.8 Cairo,Tahoma,Arial;padding:20px}section{background:white;border:1px solid #dce6ef;border-radius:14px;padding:18px;margin:14px 0}p,header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}b{color:#017066}h1{font-size:22px}small{color:#516e83}</style>
+<header style="align-items:center;margin-bottom:16px"><img width="90" alt="توش برينت" src="/assets/atelier/atelier/touche.svg"><strong>ملخص الشريك</strong> <small>{{ today }} · للاطلاع فقط</small></header>
+<script src="/assets/atelier/atelier/funds.js?v=137"></script>
+<company-funds summary="{{ summary | e }}"></company-funds>
+<section><h1>حركة الشهر</h1>
+{% for title,k in [('المقبوض هذا الشهر','income'),('المدفوع هذا الشهر','expenses'),('قيمة المخزون','stock'),('بانتظار التصنيف','pending')] %}
+<p>{{title}}<b>{{ "{:,.2f}".format(data[k]) }} دج</b></p>{% endfor %}</section>
+<section><h1>التمويل وحركات الشركاء</h1>
+{% if data.reference %}<p>التمويل الأولي وفق الشيت<b>2,860,800 دج</b></p><details><summary>تفصيل التمويل والمعدات</summary>نقد 1,500,000 · الطابعة والأحبار 1,308,800 · حاسوب التشغيل 52,000 دج. تشمل المشتريات من النقد 319,000 دج للقص والمكبسين.</details>{% endif %}
+{% for title,k in [('صافي حركات الشريك المالي','finance'),('صافي حركات شريك العمل','work'),('غير منسوب','other')] %}
+<p>{{title}}<b>{{ "{:,.2f}".format(data.net[k]) }} دج</b></p>{% endfor %}
+<small>الحركات تشمل الإيداعات والسحوبات المسجّلة بحساب المالك. لا يُوزّع رصيد الصندوق تلقائيًا. الربح ينتظر اعتماد الإقفال.</small></section></html>

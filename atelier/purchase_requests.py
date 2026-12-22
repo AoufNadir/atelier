@@ -58,7 +58,7 @@ def purchase_request_form():
 	_company()
 	items = frappe.get_all("Item", filters=_material_filters(), fields=["name", "item_name", "stock_uom", "atelier_packs"],
 		order_by="item_name asc, name asc")
-	return [{"name": item.name, "label": item.item_name, "units": list(_units(item))} for item in items]
+	return [{"name": item.name, "label": item.item_name, "cfg": materials.material_badge(item.atelier_packs), "stock_uom": item.stock_uom, "units": list(_units(item))} for item in items]
 
 
 @frappe.whitelist()

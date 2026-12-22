@@ -62,12 +62,21 @@
   .atl p {padding:0 10px}
 .print-format .atl, .atl, .atl * {font-family:"Cairo","DejaVu Sans",sans-serif!important;letter-spacing:normal!important;word-break:normal;}
  .atl tr,.atl .box,.atl .totals {page-break-inside:avoid} .atl th,.atl td {line-height:1.65!important}
-</style>
+{% if dt=="Sales Order" %}
+.atl .head img{width:143px!important;max-width:143px!important;height:auto!important;max-height:100px!important}
+.atl .head td{vertical-align:middle!important;padding:18px 0!important}
+.atl .title{font-size:28px!important;white-space:nowrap}
+.atl .doc-party td{padding:15px 10px!important}
+.atl .lines{margin-top:28px}
+.atl .lines th{background:#004c6b!important;color:#fff!important;padding:10px 6px!important}
+.atl .lines td{padding:13px 6px!important;border-bottom:1px solid #dbe4e9}
+.atl .totals .grand td{background:#e5f5f2!important;color:#00665f!important;border-top:2px solid #004b68;border-bottom:1px solid #00665f}
+{% endif %}</style>
 <div class="atl{{ ' fr' if c.lang == 'fr' else '' }}" {{ 'dir="ltr"' if c.lang == 'fr' else '' }}>
   <div class="cmyk" dir="ltr"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#014B6C"></i></div>
   {%- if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
   <table class="head"><tr>
-    <td style="width:60%">
+    <td style="width:{{40 if dt=="Sales Order" else 60}}%">
       {%- if c.company.logo %}<img src="{{ c.company.logo }}" style="{{ c.company.logo_style }};margin-bottom:6px">{% endif %}
       {% if not c.company.logo %}<div class="brand">{{ c.company.name }}</div>{% endif %}
       {%- if c.company.address %}<div class="muted">{{ c.company.address }}</div>{% endif %}
@@ -171,6 +180,7 @@
     <table class="sign" style="margin-top:24px"><tr>
       <td>{{ c.t.sign_receiver if dt == "Delivery Note" else (c.t.sign_quote if dt == "Quotation" else c.t.sign_customer) }}</td><td>{{ c.t.stamp }}</td></tr></table>
   {%- endif %}
+  {% if dt=="Sales Order" %}<table class="sign" style="margin:58px 0 38px;border-top:1px solid #b9cdd6"><tr><td>{{"Cachet et signature" if c.lang=="fr" else "الختم والتوقيع"}}</td><td class="e">{{"Accord du client" if c.lang=="fr" else "موافقة العميل"}}</td></tr></table>{% endif %}
   {%- set foot = [("Merci de votre confiance" if c.lang == "fr" and c.footer and "لثقتكم" in c.footer else c.footer), (c.t.phone ~ " : " ~ c.company.phone) if c.company.phone else None, c.company.address] | select | list %}
   {%- if foot or c.company.rib %}<div class="muted" style="margin-top:14px;border-top:1px solid #D9DDE2;padding-top:6px;text-align:center">{{ foot | join(" · ") }}{% if c.company.rib %} · <bdi dir="ltr" class="num">RIB: {{ c.company.rib }}</bdi>{% endif %}</div>{% endif %}
 </div>
