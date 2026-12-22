@@ -129,14 +129,12 @@ bash tools/dev/archive_import.sh <site> full    <مجلد الحزمة> <مجل�
 ```
 - يحتاج `bench migrate` مرة واحدة على كل موقع (حقول الأرشيف في Past Work). الموقع الحقيقي لا يُشغَّل عليه إلا بموافقة صريحة بعد مراجعة تقرير نسخة الاختبار.
 
-## تحميل كود الخادم الجديد على nasaq.localhost:8000
+## تحميل كود الخادم الجديد على الموقع (المنفذ 8001)
 
-الموقع على المنفذ 8000 يخدمه `bench start` داخل الحاوية، ولا يعيد تحميل ملفات Python دائمًا. بعد `git pull` فيه تغيير Python (رسالة مثل «has no attribute» في الواجهة):
+المشروع يعمل من `D:\Projects\atelier` داخل الحاوية `nsdrive-frappe-1`، والتفاصيل في [tools/dev/DRIVE.md](../tools/dev/DRIVE.md). بعد `git pull` فيه تغيير Python أو واجهة:
 
 ```powershell
-wsl -d Ubuntu-24.04 -- docker restart erpdev-frappe-1
-.\tools\dev\Start-Nasaq.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File D:\Projects\atelier\tools\dev\Publish-Nasaq.ps1
 ```
 
-`Start-Nasaq.ps1` وحده لا يعيد تشغيل ما يعمل، و`restart_nasaq_web.sh` يخص المنفذ 8001 فقط.
-
+يأخذ نسخة احتياطية ثم يعيد تشغيل الويب ويفحص الملفات، ولا ينفّذ `migrate`. لا تشغّل الحاوية القديمة `erpdev-frappe-1` معها.
