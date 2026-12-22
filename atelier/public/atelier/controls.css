@@ -1941,3 +1941,37 @@ html body .unit-wrap:has(>.amount-max)>.u{position:absolute;top:50%;transform:tr
 #main#main#main#main#main .ow-top .cl-search{flex:1 1 0;min-width:0;width:auto!important;margin:8px 0!important}
 #main#main#main#main#main .ow-top .strip-actions{display:none!important}
 }
+
+:root:root:root:root:root .od-ov .od.od-edit .od-ft{flex-wrap:nowrap;min-height:64px}
+:root:root:root:root:root .od-ov .od.od-edit .od-ft .od-step{min-width:150px;justify-content:center}
+:root:root:root:root:root .od-ov .od .ow-sv{font-size:13px;color:#4B6272;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px;background:none;padding:0}
+:root:root:root:root:root .od-ov .od .ow-sv:is(.error,.pending){color:#A3262A;font-weight:700}
+:root:root:root:root:root .od-ov .od .ow-due{display:flex;align-items:baseline;gap:12px;white-space:nowrap;color:#A33A12}
+:root:root:root:root:root .od-ov .od .ow-due small{font-size:13px;color:#3D5566}:root:root:root:root:root .od-ov .od .ow-due b{font-size:22px;font-weight:800;line-height:36px}
+:root:root:root:root:root .od-ov .od .ow-due.ok{color:#17694A}
+:root:root:root:root:root .od-ov .od.od-edit .tk-stamps{padding:0 18px!important;gap:0;height:46px;align-items:stretch;background:#fff}
+:root:root:root:root:root .od-ov .od.od-edit .tk-stamps .tk-ln{display:none}
+:root:root:root:root:root .od-ov .od.od-edit .tk-stamps .tk-stamp{flex:1 1 0;min-width:0;height:46px!important;min-height:46px!important;border:0!important;border-bottom:3px solid #D5DFE7!important;border-radius:0!important;background:none!important;color:#4B6272!important;justify-content:center;gap:7px;font-size:13px;font-weight:600;transform:none}
+:root:root:root:root:root .od-ov .od.od-edit .tk-stamps .tk-stamp+.tk-stamp{margin-inline-start:4px}
+:root:root:root:root:root .od-ov .od.od-edit .tk-stamps .tk-stamp .s{background:none!important;color:inherit!important;border:0!important;width:auto;height:auto;min-width:0;padding:0;font-size:12px}
+:root:root:root:root:root .od-ov .od.od-edit .tk-stamps .tk-stamp.done{border-bottom-color:#5E8AA3!important}
+:root:root:root:root:root .od-ov .od.od-edit .tk-stamps .tk-stamp.now{color:#0E2F44!important;font-weight:800;font-size:14px;border-bottom-color:#014B6C!important;background:#E8F0F5!important}
+:root:root:root:root:root .od-ov .od.od-edit .tk-stamps .tk-stamp:not(:disabled):hover{background:#F1F5F8!important;color:#0E2F44!important}
+:root:root:root:root:root .od-ov .od .balance-actions{display:block}:root:root:root:root:root .od-ov .od .balance-actions :is(.od-docs,.od-docbtn){width:100%}
+:root:root:root:root:root .od-ov .od :is(.cl-link,.lp-ed){min-height:32px;display:inline-flex;align-items:center}
+:root:root:root:root:root .od-ov .od.od-new .od-side .order-status{order:-1}
+:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses{grid-template-columns:1fr 1fr!important;gap:6px!important;padding:0!important;background:none!important;border:0!important}
+:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2{background:#fff;border:1px solid #C2CFDA;border-radius:2px;height:36px;flex-wrap:nowrap!important;overflow:hidden}
+:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2:has([aria-pressed=true]){border-color:#0E2F44;box-shadow:inset 0 0 0 1px #0E2F44;font-weight:700}
+:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2b{white-space:nowrap!important}
+:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .lp-ed{display:none}
+:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2:is(:hover,:focus-within) .lp-ed{display:inline-flex}
+:root:root:root:root:root .od-ov .od.od-new .ow-lab{font-size:13px;margin-top:4px}
+:root:root:root:root:root .od-ov .od .ow-fold{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;height:36px;cursor:pointer;font-size:13px;font-weight:700;color:#1C3A4E;border-top:1px solid #D5DFE7}
+:root:root:root:root:root .od-ov .od .ow-fold span{margin-inline-start:auto;font-weight:400;color:#4B6272}
+:root:root:root:root:root .od-ov .od .ow-fold:focus-visible{outline:2px solid #16466A}:root:root:root:root:root .od-ov .od .ow-fold[aria-expanded=true] svg{transform:rotate(180deg)}
+@media(max-width:900px){:root:root:root:root:root .od-ov .od.od-edit .od-ft{flex-wrap:wrap}:root:root:root:root:root .od-ov .od .ow-due{order:-1;width:100%;justify-content:space-between}:root:root:root:root:root .od-ov .od .ow-sv,:root:root:root:root:root .od-ov .od.od-edit .od-ft .spacer{display:none}:root:root:root:root:root .od-ov .od .ow-sv:is(.error,.pending){display:block}:root:root:root:root:root .od-ov .od.od-edit .od-ft .od-step{min-width:0}
+:root:root:root:root:root .od-ov .od.od-edit .tk-stamps .tk-stamp:not(.now){display:none}:root:root:root:root:root .od-ov .od.od-edit .tk-stamps .tk-cnt{align-self:center;padding-inline-start:12px}}
+/* the order window has its actions at the bottom: messages appear on top while it is open */
+body:has(.od-ov) .toast.toast{top:12px;bottom:auto;justify-content:center}
+:root:root:root:root:root .od-ov .od .quote-more>summary{width:auto;min-width:104px;padding:0!important;padding-inline-start:12px!important;justify-content:flex-start;text-align:start}

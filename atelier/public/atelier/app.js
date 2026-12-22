@@ -2984,6 +2984,9 @@ const BoardPanel = {
     const stages = computed(() => boardCols.value.filter((c) => !c.archive));
     const stageAt = computed(() => Math.max(0, stages.value.findIndex((c) => c.id === f.column)));
     const nextStage = computed(() => { const n = stages.value[stageAt.value + 1]; return n && !n.deliver ? n : null; });
+    // the one obvious next action of the window: the following stage, or the delivery once everything is ready
+    const stepTo = computed(() => { const n = stages.value[stageAt.value + 1]; return n && ed.value?.can_edit && !(ed.value.per_delivered >= 100) && !colOff(n) && (!n.deliver || (state.boot.can.deliver && !ed.value.price_pending)) ? n : null; });
+    const owes = computed(() => !!ed.value && !worker.value && state.boot.can.payment && !ed.value.price_pending && ed.value.grand_total - ed.value.paid > 0.005);
     const correctCard = async (kind, name) => {
       hdPop.value = null;
       const result = await correctionReview(kind, name, { subject: ed.value?.title });
@@ -3122,7 +3125,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3149,7 +3152,6 @@ const BoardPanel = {
         <template v-if="editing && ed">
           <span class="spacer" data-guide-order-ready></span>
           <button v-if="productionGuide" type="button" class="cl-btn icon od-more" title="جولة هذه النافذة" aria-label="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
-          <span class="od-sv" :class="sv" role="status">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'saved' ? '✓ حُفظ' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : '' }}</span>
           <span v-if="!worker || ed.can_delete" class="od-pop-host"><button type="button" class="cl-btn icon od-more" aria-label="خيارات البطاقة" :aria-expanded="hdPop === 'more'" @click.stop="hdPop = hdPop === 'more' ? null : 'more'"><Icon name="more" :size="16"/></button>
             <div v-if="hdPop === 'more'" class="tm-pop od-pop mx-pop card-operations" data-guide-window="order-options" @click.stop>
               <div v-if="!worker" class="mx-grp"><div class="card-operations-title">إجراءات البطاقة<button type="button" aria-label="إغلاق الإجراءات" @click="hdPop=null">×</button></div>
@@ -3520,9 +3522,7 @@ const BoardPanel = {
             <div class="bd-chips od-due-chips"><button v-for="c in dueChips" :key="c[1]" type="button" class="bd-chip" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1])">{{ c[0] }}</button></div>
             <button type="button" class="cl-link od-nodue" :class="{on: !f.due}" @click="f.due = ''; f.due_time = ''">{{ f.due ? 'بلا موعد' : 'بلا موعد ✓' }}</button>
             <div class="od-due"><input type="date" class="input" v-model="f.due" :min="editing ? null : isoIn(0)" aria-label="تاريخ التسليم"><input v-if="editing" type="time" class="input od-time" v-model="f.due_time" aria-label="الساعة"></div>
-            <span v-if="editing && f.due && daysFromToday(f.due) < 0 && !(ed && ed.per_delivered >= 100)" class="od-late">متأخر {{ -daysFromToday(f.due) }} {{ -daysFromToday(f.due) <= 10 ? 'أيام' : 'يومًا' }}</span>
-            <div v-if="startColumns.length && !editing" class="cl-fgroup" :class="{'od-miss': miss.column && !f.column}"><span>يبدأ في عمود <b class="od-req">*</b></span><ListPicker id="qo-column" v-model="f.column" :list="startColumns" value-key="id" noun="عمود" placeholder="اختر العمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
-              <em v-if="miss.column && !f.column" class="od-misstxt">اختر العمود الذي يبدأ فيه الطلب</em></div></div></section>
+            <span v-if="editing && f.due && daysFromToday(f.due) < 0 && !(ed && ed.per_delivered >= 100)" class="od-late">متأخر {{ -daysFromToday(f.due) }} {{ -daysFromToday(f.due) <= 10 ? 'أيام' : 'يومًا' }}</span></div></section>
           <section v-if="editing && (ed?.material_used?.length || ed?.materials_pending)" class="od-card issue-overview">
             <div class="od-ch"><b>صرف المواد</b>
               <span v-if="ed.issue_status==='issued'" class="order-flag done">✓ اكتمل الصرف</span>
@@ -3551,13 +3551,11 @@ const BoardPanel = {
             <div class="od-ch"><b>دفع الطلب</b><span class="order-flag" :class="{done:ed.grand_total>0 && !ed.price_pending && ed.grand_total-ed.paid<=0.005}">{{ed.price_pending?'بلا سعر':!+ed.grand_total?'قيمة صفرية':ed.grand_total-ed.paid<=0.005?'مدفوع بالكامل':ed.paid>0?'مدفوع جزئيًا':'غير مدفوع'}}</span></div>
             <div class="od-pad">
               <template v-if="!ed.price_pending">
-                <div class="order-due">المتبقي على العميل<strong :class="{bad:ed.grand_total-ed.paid>0.005}">{{money(Math.max(0,ed.grand_total-ed.paid))}}</strong></div>
                 <div>قيمة الطلب<b>{{money(ed.grand_total)}}</b></div>
               </template>
               <span v-else>يُحدد المستحق بعد تسعير كل البنود</span>
               <div>المدفوع<b>{{money(ed.paid-(ed.post_waiver||0))}}</b></div><div v-if="ed.waived">التنازل<b>{{money(ed.waived)}}</b></div>
               <div class="balance-actions">
-                <button v-if="state.boot.can.payment && !ed.price_pending && ed.grand_total - ed.paid > 0.005" type="button" class="cl-btn primary" data-g="card-pay" @click="payNow">تسجيل دفعة</button>
                 <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn ns-dropdown-trigger" :aria-expanded="hdPop === 'docs'" @click.stop="toggleDocsMenu">المستندات</button>
             <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop ns-dropdown-menu" :class="{'od-docs-up': docsMenuUp}" :style="docsMenuHeight ? {maxHeight: docsMenuHeight + 'px'} : null" data-guide-window="order-docs" @click.stop>
               <div class="doc-top">مستندات الطلب
@@ -3593,11 +3591,16 @@ const BoardPanel = {
             <template v-if="editing"><button v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="members.includes(p)" @click="flipMember(p)"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="members.includes(p)" class="tm-tick">✓</span></button></template>
             <button v-else v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="f.assignee === p" @click="f.assignee = f.assignee === p ? '' : p"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="f.assignee === p" class="tm-tick">✓</span></button>
             <a v-if="!state.boot.team.length" href="/atelier/team" class="m" @click.prevent="go('/team')">أضف أسماء الفريق أولًا</a></div></section>
-          <section v-if="boardStatuses.length || boardLabels.length || canTag" class="od-card order-status" :class="{'od-miss': miss.status && !f.status.length && !editing}"><div class="od-ch"><Icon name="tag" :size="18"/><b>حالة العمل والوسوم</b><b v-if="!editing && boardStatuses.length" class="od-req">*</b>
+          <section v-if="boardStatuses.length || boardLabels.length || canTag" class="od-card order-status" :class="{'od-miss': miss.status && !f.status.length && !editing}"><div class="od-ch"><Icon name="tag" :size="18"/><b>{{ editing ? 'حالة العمل والوسوم' : 'مكانه في اللوحة' }}</b>
             <p class="alert warn" v-if="editing && boardCols.some(c=>c.id===f.column && c.deliver) && f.status.some(id=>id!=='l-done')">تم التسليم. راجع حالة العمل السابقة المحددة أدناه.</p>
               <em v-if="miss.status && !f.status.length && !editing" class="od-misstxt od-r">اختر حالة واحدة على الأقل</em></div><div class="od-pad">
+            <div v-if="startColumns.length && !editing" class="cl-fgroup" :class="{'od-miss': miss.column && !f.column}"><span>يبدأ في مرحلة <b class="od-req">*</b></span><ListPicker id="qo-column" v-model="f.column" :list="startColumns" value-key="id" noun="عمود" placeholder="اختر العمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
+              <em v-if="miss.column && !f.column" class="od-misstxt">اختر العمود الذي يبدأ فيه الطلب</em></div>
+            <div v-if="!editing && boardStatuses.length" class="ow-lab">حالة العمل <b class="od-req">*</b></div>
             <template v-for="grp in [['statuses', boardStatuses, f.status, 'حالة'], ['labels', boardLabels, f.labels, 'وسم']]" :key="grp[0]">
-              <div v-if="grp[0] === 'labels' && (boardLabels.length || canTag)" class="od-sub od-tagh">الوسوم</div>
+              <button v-if="grp[0] === 'labels' && !editing && (boardLabels.length || canTag)" type="button" class="ow-fold" :aria-expanded="tagsOpen" @click="tagsOpen = !tagsOpen">الوسوم<span>{{ f.labels.length ? f.labels.length + ' مختارة' : 'اختياري' }}</span><Icon name="down" :size="14"/></button>
+              <div v-else-if="grp[0] === 'labels' && (boardLabels.length || canTag)" class="od-sub od-tagh">الوسوم</div>
+              <template v-if="editing || grp[0] === 'statuses' || tagsOpen">
               <div class="od-opts2" :class="'od-k-' + grp[0]"><span v-for="x in grp[1]" :key="x.id" class="od-o2"><button type="button" class="od-o2b" :aria-pressed="grp[2].includes(x.id)" @click="flip(grp[2], x.id)"><i :style="{background: x.color}"></i>{{ x.name }}</button>
                 <template v-if="canTag"><button type="button" class="lp-ed" :aria-label="'تعديل ' + x.name" title="تعديل" @click="editTag(grp[0], x)"><Icon name="edit" :size="13"/></button><button type="button" class="lp-ed lp-rm" :aria-label="'حذف ' + x.name" title="حذف" @click="editTag(grp[0], x); delTag()"><Icon name="trash" :size="13"/></button></template></span></div>
               <form v-if="tagEdit && tagEdit.kind === grp[0]" class="od-tagedit" @submit.prevent="saveTag">
@@ -3606,7 +3609,7 @@ const BoardPanel = {
                 <div class="lp-sw" role="group" aria-label="اللون"><button v-for="c in BOARD_COLORS" :key="c" type="button" :aria-pressed="tagEdit.color === c" :aria-label="c" :style="{background: c}" @click="tagEdit.color = c"></button></div>
                 <div class="btn-row lp-btns"><button v-if="tagEdit.id" type="button" class="cl-btn sm lp-del" :disabled="tagBusy" @click="delTag">حذف</button><span class="spacer"></span><button type="button" class="cl-btn sm" @click="tagEdit = null">إلغاء</button><button type="submit" class="cl-btn sm primary" :disabled="tagBusy || !tagEdit.name.trim()">حفظ</button></div></form>
               <div v-if="canTag" class="od-tagbar"><button type="button" class="cl-link" @click="editTag(grp[0], null)">+ {{ grp[3] }} {{ grp[0] === 'statuses' ? 'جديدة' : 'جديد' }}</button></div>
-            </template></div></section>
+              </template></template></div></section>
           <section v-if="editing && ed" class="od-card"><div class="od-ch"><Icon name="msg" :size="18"/><b>التعليقات والنشاط</b></div><div class="od-pad">
             <form class="od-comment" @submit.prevent="addComment"><textarea class="input od-desc" v-model="comment" rows="2" placeholder="اكتب تعليقًا… (Ctrl + Enter للحفظ)" aria-label="تعليق" @keydown.ctrl.enter.prevent.stop="addComment"></textarea>
               <button v-if="comment.trim()" type="submit" class="cl-btn primary sm">حفظ التعليق</button></form>
@@ -3671,8 +3674,9 @@ const BoardPanel = {
       </div>
       <footer class="od-ft">
         <div v-if="editing" class="od-actions btn-row">
-          <button v-if="worker && nextStage && ed && ed.can_edit" type="button" class="cl-btn primary od-btn" @click="f.column = nextStage.id">انقل إلى: {{ nextStage.name }}</button>
-          <button type="button" class="cl-btn od-btn" :class="{primary: !(worker && nextStage && ed && ed.can_edit)}" @click="closeEdit">إغلاق</button>
+          <button v-if="stepTo" type="button" class="cl-btn primary od-btn od-step" :disabled="sv === 'saving'" :title="stepTo.deliver ? 'يُصدر بون التسليم والفاتورة بعد التأكيد' : 'المرحلة التالية في اللوحة'" @click="f.column = stepTo.id">{{ stepTo.deliver ? 'تسليم للعميل' : 'نقل إلى: ' + stepTo.name }}</button>
+          <button v-if="owes" type="button" class="cl-btn od-btn" :class="{primary: !stepTo}" data-g="card-pay" @click="payNow">تسجيل دفعة</button>
+          <button type="button" class="cl-btn od-btn" :class="{primary: !stepTo && !owes}" @click="closeEdit">إغلاق</button>
         </div>
         <div v-else-if="isOffer" class="od-actions btn-row quote-actions">
           <template v-if="offerPreview"><button type="button" class="cl-btn od-btn" @click="offerPreview = false">رجوع إلى العرض</button><a class="cl-btn primary od-btn" :href="quoteLink + '&download=1'" download>تنزيل PDF</a></template>
@@ -3690,7 +3694,12 @@ const BoardPanel = {
           <button type="button" class="cl-btn od-btn" :disabled="saving" @click="save(true)">حفظ وفتح البطاقة</button>
           <button type="button" class="cl-btn od-btn" title="Esc" @click="cancelNew">إلغاء</button></div>
         <div v-if="error" class="alert error od-err" role="alert">{{ error }}</div>
-        <span v-if="editing" class="spacer"></span>
+        <template v-if="editing && ed">
+          <span class="od-sv ow-sv" :class="sv || 'idle'" role="status">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : ed.can_edit ? 'التعديلات محفوظة' : '' }}</span>
+          <span class="spacer"></span>
+          <div v-if="!worker" class="ow-due" :class="{ok: !ed.price_pending && +ed.grand_total > 0 && ed.grand_total - ed.paid <= 0.005}"><template v-if="ed.price_pending"><b>بلا سعر</b><small>سعّر البنود لمعرفة الباقي</small></template>
+            <template v-else><small>{{ ed.grand_total - ed.paid > 0.005 ? 'الباقي على العميل' : 'مدفوع بالكامل' }}</small><b class="num">{{ money(ed.grand_total - ed.paid > 0.005 ? ed.grand_total - ed.paid : ed.grand_total) }}</b></template></div>
+        </template>
         <div v-if="!editing && !worker && !offerPreview && !offer && filled.length && !error" class="order-readout" role="status">
           <button v-if="unpriced" class="cl-link" type="button" @click="reviewLine">مراجعة البنود غير المكتملة ({{ unpriced }})</button>
           <template v-else><span>{{ isOffer ? 'إجمالي العرض' : 'إجمالي الطلب' }}</span><b class="num">{{ money(gross) }}</b>
@@ -4905,6 +4914,8 @@ const Board = {
     const open = ref(props.openCard || state.query.get("card") || null);
     // a card opens in the order window (same as a new order); the full card (files, comments, money) on request
     watch(open, (v) => { if (v) { state.sheet = { type: "order", edit: v }; open.value = null; } }, { immediate: true });
+    // «?card=» while the board is already on screen (save and open, a link from a message): the page is not mounted again
+    watch(() => state.query, (query) => { if (query.get("card")) open.value = query.get("card"); });
     const busy = ref(null), dragging = ref(null), over = ref(null), before = ref(null);
     async function moveTo(c, col, beforeName) {
       // delivery invoices the order: only for who may deliver (said before, not refused after)
