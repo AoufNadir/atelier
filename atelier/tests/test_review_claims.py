@@ -56,6 +56,28 @@ class TestReviewClaims(unittest.TestCase):
 		self.assertAlmostEqual(self._app_balance() - before_app, 500, places=2)
 		self.assertAlmostEqual(self._ledger() - before_gl, 400 - 500, places=2)  # the books: 400 invoiced, 500 received
 
+	# 2b. the money page and the customer list must not count the invoiced part twice
+	def _screens(self):
+		debt = next((flt(d.amount) for d in simple.money3()["debtors"] if d.customer == _customer()), 0)
+		row = next((r for r in simple.customers2()["rows"] if r.name == _customer()), frappe._dict())
+		return debt, flt(row.balance), flt(row.unbilled), flt(row.invoices)
+
+	def _check_partial(self, advance, debt, unbilled, invoices):
+		before = self._screens()
+		so = self._two_lines(advance=advance)
+		simple.partial_deliver(so, json.dumps({frappe.get_doc("Sales Order", so).items[0].name: 1}))
+		for got, old, want in zip(self._screens(), before, (debt, debt, unbilled, invoices)):
+			self.assertAlmostEqual(got - old, want, places=2)
+
+	def test_2b_partial_billing_on_the_screens(self):
+		self._check_partial(0, 1000, 600, 400)
+
+	def test_2c_partial_billing_with_part_of_it_paid(self):
+		self._check_partial(300, 700, 600, 100)
+
+	def test_2d_partial_billing_with_advance_beyond_the_invoice(self):
+		self._check_partial(500, 500, 500, 0)
+
 	# 3. one payment for an order with two open invoices must be spread over both
 	def test_3_payment_spread_over_the_orders_invoices(self):
 		so = self._two_lines()

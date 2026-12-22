@@ -1588,9 +1588,11 @@ def customers2():
 	# the party balance already counts advances paid on those orders (as credit), so the orders add their full
 	# unbilled amount; «unbilled» shown = what is still owed on them, «invoices» = the rest of the balance
 	unbilled, gross = {}, {}
-	for o in api._order_rows({"customer": ["in", names], "docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0):
+	open_orders = api._order_rows({"customer": ["in", names], "docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0)
+	left = api._left_to_invoice(open_orders)
+	for o in open_orders:
 		if not o.price_pending:
-			unbilled[o.customer] = unbilled.get(o.customer, 0) + max(0, flt(o.grand_total) - flt(o.paid))
+			unbilled[o.customer] = unbilled.get(o.customer, 0) + left[o.name]
 			gross[o.customer] = gross.get(o.customer, 0) + flt(o.grand_total) * (1 - flt(o.per_billed) / 100)
 	for r in rows:
 		r.unbilled = unbilled.get(r.name, 0)
@@ -1858,8 +1860,10 @@ def money3(offset=0):
 	for d in debtors:
 		d.invoices, d.unbilled = flt(d.amount), 0
 	byc = {d.customer: d for d in debtors}
-	for o in api._order_rows({"docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0):
-		left = max(0, flt(o.grand_total) - flt(o.paid))
+	open_orders = api._order_rows({"docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0)
+	to_invoice = api._left_to_invoice(open_orders)
+	for o in open_orders:
+		left = to_invoice[o.name]
 		if o.price_pending or left <= 0.005:
 			continue
 		d = byc.get(o.customer)

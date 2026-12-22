@@ -323,6 +323,22 @@ def _money():
 	}
 
 
+def _invoice_due(names):
+	"""What is still owed on the invoices already issued for each order."""
+	if not names:
+		return {}
+	return dict(frappe.db.sql("""select i.sales_order, sum(greatest(si.outstanding_amount,0))
+		from `tabSales Invoice` si join (select distinct parent,sales_order from `tabSales Invoice Item`) i on i.parent=si.name
+		where si.docstatus=1 and si.is_return=0 and i.sales_order in %s group by i.sales_order""", [names]))
+
+
+def _left_to_invoice(rows):
+	"""Per order: what the customer still owes on the part not invoiced yet. The invoiced part is left out, because
+	its debt is already in the invoice (an order delivered in parts was counted twice)."""
+	due = _invoice_due([r.name for r in rows])
+	return {r.name: 0 if r.price_pending else max(0, round(flt(r.grand_total) - flt(r.paid) - flt(due.get(r.name)), 2)) for r in rows}
+
+
 def _order_rows(filters, limit=8):
 	rows = frappe.get_list(
 		"Sales Order",
@@ -347,9 +363,7 @@ def _order_rows(filters, limit=8):
 		and payment_type='Receive' and atelier_order in %s group by atelier_order""", [names])) if frappe.db.has_column("Payment Entry", "atelier_order") else {}
 	from atelier import settlements
 	reserved = settlements.pending(names)
-	invoice_due = dict(frappe.db.sql("""select i.sales_order, sum(greatest(si.outstanding_amount,0))
-		from `tabSales Invoice` si join (select distinct parent,sales_order from `tabSales Invoice Item`) i on i.parent=si.name
-		where si.docstatus=1 and si.is_return=0 and i.sales_order in %s group by i.sales_order""",[names])) if _can_settle_receipt() else {}
+	invoice_due = _invoice_due(names) if _can_settle_receipt() else {}
 	waivers = {}
 	if frappe.db.has_column("Sales Invoice", "atelier_waiver_order"):
 		waivers = dict(frappe.db.sql("""select atelier_waiver_order, -sum(grand_total) from `tabSales Invoice`
