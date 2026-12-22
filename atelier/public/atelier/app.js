@@ -3506,9 +3506,14 @@ const BoardPanel = {
           <section v-if="isOffer || (!worker && !editing && filled.length)" class="od-card r3-sum"><div class="od-ch"><Icon name="file" :size="18"/><b>{{isOffer?'ملخص عرض السعر':'ملخص الطلب'}}</b></div>
             <div class="od-pad"><div class="live-lines"><b>{{f.customer?.customer_name || newName || "اختر العميل"}} · {{f.subject || 'دون اسم مشروع'}}</b><div v-for="l in filled"><bdi>{{l.text}}</bdi> × {{hourly(l)?(+l.hours||0)+' س '+(+l.workMinutes||0)+' د':calcOf(l)==='count'?num(+l.qty)+' '+uom(l.unit):lineCalc(l)}}</div></div><div v-if="offer" class="r3-sl"><span>صالح إلى</span><b>{{ date(offer.valid_till) }}</b></div>
               <div class="r3-sl"><span>المجموع خارج الرسم</span><b>{{ money(priced) }}</b></div>
-              <div v-if="taxRate" class="r3-sl"><span>TVA {{ taxRate }}%</span><b>{{ money(tax) }}</b></div>
-              <div class="r3-tot" aria-live="polite"><span>{{ unpriced ? 'مجموع البنود المسعّرة' : 'الإجمالي للعميل' }}</span><b>{{ filled.length > unpriced ? money(gross) : '—' }}</b></div>
-              <div v-if="unpriced" class="r3-sl warn">{{ unpriced }} من البنود تحتاج سعرًا أو مقاسًا</div></div></section>
+              <div v-if="taxRate && filled.length > unpriced" class="r3-sl"><span>TVA {{ taxRate }}%</span><b>{{ money(tax) }}</b></div>
+              <div v-if="unpriced - noSize > 0" class="r3-sl"><span>بنود بلا سعر</span><b>{{ unpriced - noSize }}</b></div>
+              <div v-if="noSize" class="r3-sl warn"><span>ينقصها المقاس أو الكمية</span><b>{{ noSize }}</b></div>
+              <div v-if="!isOffer" class="r3-sl"><span>التسليم</span><b>{{ f.due ? dueWord(f.due) : 'بلا موعد' }}</b></div>
+              <div v-if="!isOffer && advanceValue > 0" class="r3-sl"><span>التسبيق</span><b class="num">− {{ money(advanceValue) }}</b></div>
+              <div class="r3-tot" aria-live="polite"><span>{{ unpriced ? 'مجموع البنود المسعّرة' : (isOffer ? 'الإجمالي للعميل' : 'الإجمالي') }}</span><b>{{ filled.length > unpriced ? money(gross) : '—' }}</b></div>
+              <div v-if="unpriced" class="r3-sl warn">{{ unpriced }} من البنود تحتاج سعرًا أو مقاسًا</div>
+              <div v-if="!isOffer && !unpriced && filled.length && advanceValue > 0" class="r3-sl" :class="{bad: remain < -0.005}"><span>{{ remain < -0.005 ? 'التسبيق يتجاوز الإجمالي بمقدار' : 'الباقي بعد التسبيق' }}</span><b class="num">{{ money(Math.abs(remain)) }}</b></div></div></section>
           <template v-if="!isOffer">
           <section class="od-card order-due"><div class="od-ch"><Icon name="calendar" :size="18"/><b>موعد التسليم</b></div><div class="od-pad">
             <div class="bd-chips od-due-chips"><button v-for="c in dueChips" :key="c[1]" type="button" class="bd-chip" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1])">{{ c[0] }}</button></div>
@@ -3610,16 +3615,6 @@ const BoardPanel = {
                 <div v-if="a.comment_type === 'Comment'" class="tm3-bubble" v-html="a.content"></div><div class="m">{{ ago(a.creation) }}</div></div></div>
               <span v-if="!ed.activity.length" class="m">لا نشاط بعد.</span>
               <button v-if="ed.activity.length > 3" type="button" class="cl-link" @click="allActs = !allActs">{{ allActs ? 'عرض الأحدث فقط' : 'عرض الكل (' + ed.activity.length + ')' }}</button></div></div></section>
-          <section v-if="!editing && !worker && (taxRate || unpriced || noSize || advanceValue > 0)" class="od-card r3-sum order-breakout"><div class="od-ch"><b>ملخص الطلب</b></div><div class="od-pad">
-            <div class="r3-sl"><span>{{ !filled.length ? 'لا بنود بعد' : filled.length === 1 ? 'بند واحد' : filled.length + ' بنود' }}{{ filled.length > unpriced && taxRate ? ' خارج الرسم' : '' }}</span><b v-if="filled.length > unpriced" class="num">{{ money(priced) }}</b></div>
-            <div v-if="taxRate && filled.length > unpriced" class="r3-sl"><span>الرسم <bdi dir="ltr">{{ taxRate }}%</bdi></span><b class="num">{{ money(tax) }}</b></div>
-            <div v-if="unpriced - noSize > 0" class="r3-sl"><span>بنود بلا سعر</span><b>{{ unpriced - noSize }}</b></div>
-            <div v-if="noSize" class="r3-sl warn"><span>ينقصها المقاس أو الكمية</span><b>{{ noSize }}</b></div>
-            <div class="r3-sl"><span>التسليم</span><b>{{ f.due ? dueWord(f.due) : 'بلا موعد' }}</b></div>
-            <div v-if="advanceValue > 0" class="r3-sl"><span>التسبيق</span><b class="num">− {{ money(advanceValue) }}</b></div>
-            <template v-if="filled.length > unpriced || advanceValue > 0">
-              <div class="r3-tot"><span>{{ unpriced ? 'مجموع البنود المسعّرة' : 'الإجمالي' }}</span><b class="num">{{ filled.length > unpriced ? money(gross) : '—' }}</b></div>
-              <div v-if="!unpriced && filled.length" class="r3-sl" :class="{bad: remain < -0.005}"><span>{{ remain < -0.005 ? 'التسبيق يتجاوز الإجمالي بمقدار' : 'الباقي بعد التسبيق' }}</span><b class="num">{{ money(Math.abs(remain)) }}</b></div></template></div></section>
           </template>
           <section v-if="!editing && canQuoteCost && canChangeOffer" class="od-card quote-cost"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة والتسعير</b></div>
             <div class="od-pad">
@@ -3675,8 +3670,10 @@ const BoardPanel = {
         </aside>
       </div>
       <footer class="od-ft">
-        <button v-if="editing && worker && nextStage && ed && ed.can_edit" type="button" class="cl-btn primary od-btn" @click="f.column = nextStage.id">انقل إلى: {{ nextStage.name }}</button>
-        <button v-if="editing" type="button" class="cl-btn od-btn" :class="{primary: !(worker && nextStage && ed && ed.can_edit)}" @click="closeEdit">إغلاق</button>
+        <div v-if="editing" class="od-actions btn-row">
+          <button v-if="worker && nextStage && ed && ed.can_edit" type="button" class="cl-btn primary od-btn" @click="f.column = nextStage.id">انقل إلى: {{ nextStage.name }}</button>
+          <button type="button" class="cl-btn od-btn" :class="{primary: !(worker && nextStage && ed && ed.can_edit)}" @click="closeEdit">إغلاق</button>
+        </div>
         <div v-else-if="isOffer" class="od-actions btn-row quote-actions">
           <template v-if="offerPreview"><button type="button" class="cl-btn od-btn" @click="offerPreview = false">رجوع إلى العرض</button><a class="cl-btn primary od-btn" :href="quoteLink + '&download=1'" download>تنزيل PDF</a></template>
           <template v-else>
