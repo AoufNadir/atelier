@@ -1544,6 +1544,17 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
 .lb-t { align-items: flex-end; } .lb-t b, .lb-t em { height: 32px; display: flex; align-items: center; font-style: normal; white-space: nowrap; } .lb-t b { font-size: 14px; font-weight: 800; }
 .lb-calc { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; padding-inline-start: 28px; font-size: 12px; color: var(--ink-3); }
 .od .lb-list + .od-add { border-top: 0; }
+/* one consistent pill for a line's kind, whether it's the editable select (new order)
+   or a plain read-only label (existing order, where the kind can no longer change) */
+.kind-chip {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+  border-radius: var(--r-pill); font-size: 12px; font-weight: 700;
+  background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line);
+  white-space: nowrap; flex: none;
+}
+.kind-chip[data-kind="stock"] { margin-inline-end: 10px; }
+.kind-chip[data-kind="outside"] { background: var(--warning-weak); color: var(--warning); border-color: var(--warning-line); }
+select.kind-chip { cursor: pointer; }
 .od-addb { height: 32px; font-size: 13px; }
 @media (max-width: 700px) { .lb-f { grid-template-columns: 1fr 1fr; padding-inline-start: 0; } .lb-calc { padding-inline-start: 0; } }
 

@@ -3243,15 +3243,17 @@ const BoardPanel = {
                 </div>
                 <template v-else>
                 <div class="lb-top"><span class="lb-no">{{ i + 1 }}</span>
-                  <strong v-if="l.stock_role" class="stock-title"><small>{{ l.stock_role==='finish' ? 'تشطيب' : 'من المخزون' }}</small> <bdi>{{ l.text }}</bdi></strong>
+                  <strong v-if="l.stock_role" class="stock-title"><small class="kind-chip" data-kind="stock">{{ l.stock_role==='finish' ? 'تشطيب' : 'من المخزون' }}</small> <bdi>{{ l.text }}</bdi></strong>
                   <div v-else class="ol2-desc"><label :for="'service-'+i">الخدمة</label><textarea :id="'service-'+i" class="input lb-desc" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true;rememberKind(l)" @blur="blurLine(l)" @keydown.enter.prevent :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟ مثل تصميم شعار أو طباعة ملصقات" autocomplete="off"></textarea>
                     <div v-if="!worker && l.focus && sugg(l).length" class="ol2-sug"><span class="m">من قائمة الأسعار</span>
                       <button v-for="it in sugg(l)" :key="it.item_code" type="button" class="tm-pop-row" @mousedown.prevent="pick(l, it)"><span style="flex:1;min-width:0"><b>{{ it.item_name }}</b>
                         <span class="m" style="display:block">{{ [it.atelier_category, uom(it.stock_uom), priceOf(it) !== '' ? fig(priceOf(it)) + ' دج' : 'بلا سعر'].filter(Boolean).join(' · ') }}</span></span></button></div></div>
-                  <select v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()" class="input ns-kind" aria-label="نوع العمل" :value="kindOf(l)" @change="setKind(l,$event.target.value,$event.target)">
+                  <select v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()" class="input ns-kind kind-chip" :data-kind="kindOf(l)" aria-label="نوع العمل" :value="kindOf(l)" @change="setKind(l,$event.target.value,$event.target)">
                     <option value="" disabled>اختر نوع العمل</option><option value="design">تصميم</option><option value="print">طباعة</option><option value="other">خدمة أخرى</option>
                   </select>
-                  <button type="button" class="cl-link" v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()&&kindOf(l)&&!hasPlan(l)&&!worker" @click="setKind(l,kindOf(l),null,!outside(l))">{{outside(l)?'عند مورد · العودة للتنفيذ الداخلي':'تنفيذ عند مورد'}}</button>
+                  <span v-if="editing&&!isOffer&&!l.stock_role&&l.text.trim()&&kindOf(l)" class="kind-chip" :data-kind="kindOf(l)">{{ kindOf(l)==='design'?'تصميم':kindOf(l)==='other'?'خدمة أخرى':'طباعة' }}</span>
+                  <span v-if="!l.stock_role&&l.text.trim()&&outside(l)" class="kind-chip" data-kind="outside">عند مورد</span>
+                  <button type="button" class="cl-link" v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()&&kindOf(l)&&!hasPlan(l)&&!worker" @click="setKind(l,kindOf(l),null,!outside(l))">{{outside(l)?'العودة للتنفيذ الداخلي':'تنفيذ عند مورد'}}</button>
                   <button v-if="f.lines.length > 1 || l.stock_role" type="button" class="lb-del" :aria-label="'حذف البند ' + (i + 1)" @click="dropLine(i)"><Icon name="x" :size="14"/></button></div>
                 <small v-if="!editing&&!isOffer&&!l.stock_role&&hasPlan(l)&&inferJob(l.text).kind&&inferJob(l.text).kind!=='print'&&!inferJob(l.text).mixed" role="status">الوصف تغيّر. بقيت الطباعة لحماية الخامة والمونتاج. لتغيير الخدمة اختر نوع العمل بجانب الوصف.</small>
                 <div v-if="kindOf(l)||isOffer||editing" class="lb-f" :class="{'by-hour':hourly(l)}">
