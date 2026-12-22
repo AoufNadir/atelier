@@ -3144,15 +3144,9 @@ table.t thead th, .cl-table th { background: var(--bg); color: var(--ink-3); fon
 .od-addb:hover, .od-sec:hover { background: none !important; text-decoration: underline; text-underline-offset: 4px; }
 .od-sec.on { background: none !important; color: var(--ink-2); }
 
-/* ==== order window in the shared identity: sections instead of boxed cards, quiet customer line, no key hints ==== */
-.od .od-card { background: none !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
-.od .od-ch { padding: 0 0 6px !important; border-bottom: 1px solid var(--line) !important; background: none !important; }
-.od .od-ch > b { font-size: var(--fs-meta); font-weight: 700; color: var(--primary); }
-.od .od-ch > svg { display: none; }
-.od .od-pad { padding: 10px 0 0 !important; }
-.od .od-main, .od .od-side { gap: 18px; }
-.od .od-bd { background: var(--surface); }
-.od .od-side { background: var(--bg); border-inline-start: 1px solid var(--line); padding: 18px !important; }
+/* order window: layout and card chrome are decided later, in the
+   .od:is(.od-new, .od-edit) rules near the sidebar grid — these rules were dead here (lower
+   specificity, always overridden) and are gone. */
 .od-cmeta { display: block; font-size: var(--fs-meta); color: var(--ink-3); margin-top: 2px; }
 .od-cmeta .bad { color: var(--danger); font-weight: 700; }
 .od-lock2 { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-meta); color: var(--warning); font-weight: 600; }
@@ -5209,12 +5203,22 @@ main#main>*{animation:r2fade 140ms ease both}
   background: none;
   border: 0;
 }
-.od:is(.od-new, .od-edit) .od-card {
+/* order sidebar: one prominent summary card (r3-sum), then a quiet list of sections
+   separated by a thin rule instead of stacked boxes — less chrome, less clutter. */
+.od:is(.od-new, .od-edit) .od-side .od-card.r3-sum {
   padding: var(--s3) !important;
   border: 1px solid var(--workspace-line) !important;
   border-radius: var(--r) !important;
   background: var(--surface) !important;
 }
+.od:is(.od-new, .od-edit) .od-side .od-card:not(.r3-sum) {
+  padding: var(--s3) 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+.od:is(.od-new, .od-edit) .od-side .od-card:not(.r3-sum) + .od-card { border-top: 1px solid var(--line) !important; }
 .od:is(.od-new, .od-edit) .od-card > .od-pad { padding: var(--s2) 0 0 !important; gap: var(--s2); }
 .od:is(.od-new, .od-edit) .od-ch {
   gap: var(--s2);
@@ -5224,6 +5228,12 @@ main#main>*{animation:r2fade 140ms ease both}
 .od:is(.od-new, .od-edit) .od-ch > svg { display: inline-block; flex: none; color: var(--primary-hover); width: 16px; height: 16px; }
 .od:is(.od-new, .od-edit) .od-ch > b { color: var(--ink); font-size: var(--fs-section); line-height: 1.4; }
 .od:is(.od-new, .od-edit) .od-ch .od-r { font-size: var(--fs-cap); }
+.od:is(.od-new, .od-edit) .od-side .od-card:not(.r3-sum) .od-ch {
+  border-block-end: 0 !important;
+  padding: 0 0 4px !important;
+}
+.od:is(.od-new, .od-edit) .od-side .od-card:not(.r3-sum) .od-ch > b { font-size: var(--fs-meta); color: var(--ink-3); }
+.od:is(.od-new, .od-edit) .od-side .od-card:not(.r3-sum) .od-ch > svg { color: var(--ink-3); width: 15px; height: 15px; }
 
 .od:is(.od-new, .od-edit) .od-client { gap: var(--s2); }
 .od-new .od-section-title { margin: 0; }

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>قبل / بعد — ملخص الطلب وتذييل النافذة</title>
+<link rel="stylesheet" href="../../atelier/public/atelier/app.css">
+<link rel="stylesheet" href="../../atelier/public/atelier/controls.css">
+<style>
+  body{margin:0;padding:24px;background:#F3F4F7;font-family:'Cairo',sans-serif}
+  h1{font-size:18px;margin:0 0 20px}
+  .diff-row{display:flex;gap:24px;margin-bottom:32px;align-items:flex-start}
+  .diff-col{flex:1;min-width:0}
+  .diff-label{font-size:13px;font-weight:700;margin-bottom:10px;padding:4px 10px;border-radius:6px;display:inline-block}
+  .lab-before{background:#FBE3E8;color:#C2185B}
+  .lab-after{background:#DCF2E8;color:#0F7B53}
+  .note{font-size:12.5px;color:#5b6472;margin-top:10px;line-height:1.7}
+  .frame{border:1px solid #E2E5EB;border-radius:12px;background:#fff;padding:0;overflow:hidden}
+  .od-side{width:auto;max-width:360px}
+</style>
+</head>
+<body>
+<h1>الفرق الفعلي في الكود — نافذة «طلب جديد» (باستخدام تنسيقات الموقع الحقيقية)</h1>
+
+<div class="diff-row">
+  <div class="diff-col">
+    <span class="diff-label lab-before">قبل</span>
+    <div class="frame"><aside class="od-side" style="padding:14px">
+      <section class="od-card r3-sum"><div class="od-ch"><b>ملخص الطلب</b></div>
+        <div class="od-pad"><div class="live-lines"><b>Khodja Pharmacie · دون اسم مشروع</b><div>طباعة بروشور × 1 قطعة</div></div>
+          <div class="r3-sl"><span>المجموع خارج الرسم</span><b>0 دج</b></div>
+          <div class="r3-tot" aria-live="polite"><span>مجموع البنود المسعّرة</span><b>—</b></div>
+          <div class="r3-sl warn">1 من البنود تحتاج سعرًا أو مقاسًا</div></div></section>
+      <section class="od-card order-due"><div class="od-ch"><b>موعد التسليم</b></div><div class="od-pad"><div class="bd-chips od-due-chips"><button class="bd-chip" type="button">اليوم</button><button class="bd-chip" type="button">بلا موعد</button></div></div></section>
+      <section class="od-card"><div class="od-ch"><b>المسؤول عن الطلب</b></div><div class="od-pad"><span>Aouf Nadir</span></div></section>
+      <section class="od-card"><div class="od-ch"><b>حالة العمل والوسوم</b></div><div class="od-pad"><span>لم يبدأ</span></div></section>
+      <section class="od-card r3-sum order-breakout"><div class="od-ch"><b>ملخص الطلب</b></div><div class="od-pad">
+        <div class="r3-sl"><span>بند واحد</span></div>
+        <div class="r3-sl"><span>بنود بلا سعر</span><b>1</b></div>
+        <div class="r3-sl"><span>التسليم</span><b>بلا موعد</b></div></div></section>
+    </aside></div>
+    <p class="note">↑ بطاقة «ملخص الطلب» تظهر <b>مرّتين</b>: مرة فوق مباشرة بعد إدخال البند، ومرة أخرى بعد قسمَي «المسؤول» و«حالة العمل» — نفس العنوان، معلومات متداخلة.</p>
+  </div>
+
+  <div class="diff-col">
+    <span class="diff-label lab-after">بعد</span>
+    <div class="frame"><aside class="od-side" style="padding:14px">
+      <section class="od-card r3-sum"><div class="od-ch"><b>ملخص الطلب</b></div>
+        <div class="od-pad"><div class="live-lines"><b>Khodja Pharmacie · دون اسم مشروع</b><div>طباعة بروشور × 1 قطعة</div></div>
+          <div class="r3-sl"><span>المجموع خارج الرسم</span><b>0 دج</b></div>
+          <div class="r3-sl"><span>بنود بلا سعر</span><b>1</b></div>
+          <div class="r3-sl"><span>التسليم</span><b>بلا موعد</b></div>
+          <div class="r3-tot" aria-live="polite"><span>مجموع البنود المسعّرة</span><b>—</b></div>
+          <div class="r3-sl warn">1 من البنود تحتاج سعرًا أو مقاسًا</div></div></section>
+      <section class="od-card order-due"><div class="od-ch"><b>موعد التسليم</b></div><div class="od-pad"><div class="bd-chips od-due-chips"><button class="bd-chip" type="button">اليوم</button><button class="bd-chip" type="button">بلا موعد</button></div></div></section>
+      <section class="od-card"><div class="od-ch"><b>المسؤول عن الطلب</b></div><div class="od-pad"><span>Aouf Nadir</span></div></section>
+      <section class="od-card"><div class="od-ch"><b>حالة العمل والوسوم</b></div><div class="od-pad"><span>لم يبدأ</span></div></section>
+    </aside></div>
+    <p class="note">↑ بطاقة واحدة فقط، في أعلى الشريط مباشرة، وفيها كل المعلومات (بنود بلا سعر + التسليم انضمّا إليها). لا تكرار بعد قسم «حالة العمل».</p>
+  </div>
+</div>
+
+<div class="diff-row">
+  <div class="diff-col">
+    <span class="diff-label lab-before">قبل</span>
+    <div class="frame" style="padding:16px"><footer class="od-ft" style="position:static;display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="cl-btn primary od-btn">انقل إلى: طباعة</button>
+      <button type="button" class="cl-btn od-btn">إغلاق</button>
+    </footer></div>
+    <p class="note">↑ الزرّان أشقاء بلا غلاف <code>.btn-row</code> (يظهر فقط حين تتوفر مرحلة تالية لحساب بصلاحية «عامل»، كحال فريق التصميم/الطباعة).</p>
+  </div>
+  <div class="diff-col">
+    <span class="diff-label lab-after">بعد</span>
+    <div class="frame" style="padding:16px"><footer class="od-ft" style="position:static"><div class="od-actions btn-row" style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="cl-btn primary od-btn">انقل إلى: طباعة</button>
+      <button type="button" class="cl-btn od-btn">إغلاق</button>
+    </div></footer></div>
+    <p class="note">↑ نفس الزرّين الآن داخل <code>.btn-row</code> كبقية نوافذ التطبيق (عرض السعر، الطلب الجديد).</p>
+  </div>
+</div>
+
+</body>
+</html>
