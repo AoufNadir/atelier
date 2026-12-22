@@ -35,7 +35,7 @@
   font: inherit;
 }
 .pf-media input { direction: ltr; text-align: end; }
-.pf-media :is(input,select,button,summary):focus-visible { outline: 2px solid #0b72b5; outline-offset: 2px; }
+.pf-media :is(input,select,button,summary):focus-visible { outline: 2px solid #0E2F44; outline-offset: 2px; }
 .pf-media-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 .pf-media-grid label:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .pf-media-status:empty { display: none; }
@@ -52,7 +52,7 @@
   padding: 8px;
 }
 .pf-media-suggestion { background: #e5f2fa; border-color: #bfdff1; }
-.pf-media-suggestion .pf-media-line small, .pf-media-current .pf-media-line small { color: #095e95; font-weight: 700; }
+.pf-media-suggestion .pf-media-line small, .pf-media-current .pf-media-line small { color: #16466A; font-weight: 700; }
 .pf-media small { font-size: 11px; color: var(--ink-700, #465069); }
 .pf-media-button, .pf-media-link {
   min-height: 36px;
@@ -60,11 +60,11 @@
   font: inherit;
   cursor: pointer;
 }
-.pf-media-button { padding: 5px 8px; border: 1px solid #0b72b5; border-radius: 6px; background: #0b72b5; color: #fff; }
+.pf-media-button { padding: 5px 8px; border: 1px solid #0E2F44; border-radius: 6px; background: #0E2F44; color: #fff; }
 .pf-media-button:disabled, .pf-media-alternative:disabled { opacity: .55; cursor: default; }
-.pf-media-link { background: transparent; border: 0; color: #095e95; text-align: start; padding: 0 4px; }
+.pf-media-link { background: transparent; border: 0; color: #16466A; text-align: start; padding: 0 4px; }
 .pf-media-picker { border-block-start: 1px solid var(--line, #dae1ec); padding-block-start: 5px; }
-.pf-media-picker summary { cursor: pointer; padding: 4px 0; color: #095e95; }
+.pf-media-picker summary { cursor: pointer; padding: 4px 0; color: #16466A; }
 .pf-media-picker > :not(summary) { margin-block-start: 5px; }
 .pf-media-picker > small { display: block; }
 .pf-media-alternatives { display: grid; gap: 4px; }
@@ -76,6 +76,6 @@
 .pf-media-suggestion .ns-option>bdi{font-weight:700;overflow-wrap:anywhere}
 .pf-media-suggestion .ns-option .pf-media-line{display:flex;justify-content:space-between;font-size:15px}
 .pf-media-suggestion .ns-option .pf-media-line b{color:#07675d;font-weight:800}
-.pf-media-suggestion .ns-option summary{cursor:pointer;color:#095d8f;font-size:14px;font-weight:700}
+.pf-media-suggestion .ns-option summary{cursor:pointer;color:#16466A;font-size:14px;font-weight:700}
 .pf-media-suggestion .ns-option p{margin:6px 0}
 .pf-media-suggestion:has(.ns-option)>small{font-size:14px;color:#405a72;font-weight:600}

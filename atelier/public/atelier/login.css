@@ -1,6 +1,6 @@
 /* Sign-in and choose-password pages: the press-sheet identity shared with the app (Cairo, ink, CMYK). */
-:root { --ink: #0E1730; --ink-2: #38425A; --muted: #5B6680; --line: #E6E4DE; --paper: #F5F4F0; --primary: #0B72B5; --primary-d: #095E96;
-  --c: #00A0DC; --m: #D6006F; --y: #F5C400; --k: #1A1A1A; --bad: #B42318; --bad-bg: #FEF3F2; --ok: #067647; --ok-bg: #ECFDF3; }
+:root { --ink: #0E1730; --ink-2: #38425A; --muted: #5B6680; --line: #E6E4DE; --paper: #F5F4F0; --primary: #0E2F44; --primary-d: #0E2F44;
+  --c: #0E2F44; --m: #D6006F; --y: #F5C400; --k: #1A1A1A; --bad: #B42318; --bad-bg: #FEF3F2; --ok: #067647; --ok-bg: #ECFDF3; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; font-family: Cairo, "Segoe UI", Tahoma, sans-serif; color: var(--ink); background: var(--paper); }
 .lg { display: grid; grid-template-columns: minmax(440px, 560px) 1fr; min-height: 100%; }
