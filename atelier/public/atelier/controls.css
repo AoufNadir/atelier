@@ -3069,3 +3069,5 @@ html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary{min-width:112px}
 #main#main#main#main#main#main#main .rp3 .operations-body>:not(.fm-card,.fm-pair,.fm-two) small{font-size:12.5px}
 #main#main#main#main#main#main#main .rp3 .reports-dates :is(input,button){height:36px!important;min-height:36px!important;box-sizing:border-box}
 #main#main#main#main#main#main#main .rp3 .reports-dates{display:flex;align-items:flex-end;gap:8px}
+#main#main#main#main#main#main#main .mb-bring{display:flex;align-items:center;gap:10px}
+#main#main#main#main#main#main#main .mb-bring p{margin:0;flex:1;font-size:12.5px;line-height:1.6;color:#36505F}

@@ -7146,6 +7146,7 @@ const MoneyBook = {
             <div class="mb-in" :class="{whole}">
               <button v-if="file" type="button" class="mb-paper" :title="isPdf(file) ? 'فتح الملف' : 'تكبير البون'" @click="openZoom"><img v-if="!isPdf(file)" :src="file.url" alt="صورة البون" :style="turn ? {transform: 'rotate(' + turn + 'deg)' + (turn % 180 ? ' scale(.72)' : '')} : null"><span v-else><Icon name="file" :size="34"/><bdi>{{ file.name }}</bdi></span></button>
               <a v-else-if="row.link" class="mb-paper" :href="row.link" target="_blank" rel="noopener"><span><Icon name="bon" :size="34"/>البون محفوظ في Google Drive<b>فتحه في نافذة جديدة</b></span></a>
+              <div v-if="!file && row.link && manager" class="mb-bring"><p>لتظهر صور البونات هنا، أرفق ملفها المضغوط مرة واحدة.</p><button type="button" class="cl-btn sm" :disabled="busy" @click="choosePhotos">{{ busy ? 'جارٍ الإرفاق…' : 'إرفاق كل الصور (zip)' }}</button></div>
               <ReceiptDrop v-else-if="row.missing || (!row.reason && !row.incoming)" :busy="busy" @pick="attach" @problem="problem = $event"/>
               <div v-if="files.length > 1" class="mb-pages" role="group" aria-label="صور البون"><button v-for="(f, i) in files" :key="f.id" type="button" :aria-pressed="file === f" @click="shown = i">{{ i + 1 }}</button></div>
               <p v-if="twin" class="mb-warn" role="alert">الصورة نفسها مرفقة أيضًا بـ «{{ twin.title }}» ({{ date(twin.date) }}). تأكد أن المصروف لم يُسجَّل مرتين.</p>
