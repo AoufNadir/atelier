@@ -196,3 +196,45 @@ class TestFounding(unittest.TestCase):
 		self.assertEqual(back["gone"], ["نقل"])
 		self.assertEqual(frappe.db.count("GL Entry"), ledger)
 		self.assertRaises(frappe.ValidationError, founding.read, b"not a workbook")
+
+	def test_a_machine_is_listed_once_and_partners_add_up(self):
+		from atelier import partnership
+
+		for name in frappe.get_all(founding.TABLE, pluck="name"):
+			frappe.delete_doc(founding.TABLE, name, force=True)
+		before = sum(r["amount"] for r in expenses.asset_list()["rows"])
+		founding.store(founding.read(workbook()), self.company, True)
+		page, listed = founding.overview(), expenses.asset_list()
+		self.assertAlmostEqual(sum(r.amount for r in listed["founding"]), page["kinds"]["as"], 2)
+		self.assertAlmostEqual(sum(r["amount"] for r in listed["rows"]), before, 2)
+		# the same purchase, from the box, also entered in the books
+		mine = next(r for r in page["rows"] if r.kind not in ("fund", "adv") and not r.own and not r.via and r.amount > 0)
+		founding.update(mine.name, kind="as")
+		frappe.db.set_value(founding.TABLE, mine.name, "posting_date", nowdate())
+		total = lambda d: sum(r["amount"] for r in d["rows"]) + sum(r.amount for r in d["founding"])
+		one = total(expenses.asset_list())
+		journal = TestExpenseKinds.book(self, float(mine.amount), account=self.asset, kind="asset")
+		again = expenses.asset_list()
+		self.assertAlmostEqual(total(again), one, 2)
+		self.assertTrue(next(r for r in again["rows"] if r["id"] == journal)["both"])
+		# what the partners put in is what the register says it became
+		board = partnership.partner_accounts(self.company)
+		put = sum(p["cash"] + p["assets"] for p in board["people"])
+		self.assertAlmostEqual(put, page["funds"] + page["own"], 2)
+		self.assertAlmostEqual(put, sum(board["kinds"].values()) + board["where"]["cash"] + board["where"]["advance"], 2)
+		own = next(r for r in page["rows"] if r.own)
+		founding.update(own.name, payer="الشريك بالعمل")
+		work = next(p for p in partnership.partner_accounts(self.company)["people"] if p["key"] == "work")
+		self.assertAlmostEqual(work["assets"], own.amount, 2)
+
+	def test_partner_money_is_split_between_in_out_and_owed(self):
+		from atelier import partnership
+
+		get = lambda: next(p for p in partnership.partner_accounts(self.company)["people"] if p["key"] == "work")
+		old = get()
+		TestExpenseKinds.book(self, 70, "capital")
+		TestExpenseKinds.book(self, 40, "due")
+		new = get()
+		self.assertAlmostEqual(new["later"] - old["later"], 70, 2)
+		self.assertAlmostEqual(new["due"] - old["due"], 40, 2)
+		self.assertAlmostEqual(new["drawn"], old["drawn"], 2)

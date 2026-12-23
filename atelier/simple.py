@@ -453,7 +453,8 @@ def _title(m):
 		return _("دفع إلى {0}").format(pe.get("party_name") or "")
 	if m.voucher_type == "Journal Entry":
 		remark = frappe.db.get_value("Journal Entry", m.voucher_no, "user_remark")
-		return (remark or m.remarks or _("مصروف")).split("\n")[0][:80]
+		text = (remark or m.remarks or _("مصروف")).split("\n")[0]
+		return text.replace("[TP-finance]", "الشريك المالي").replace("[TP-work]", "الشريك بالعمل")[:80]
 	return m.remarks or m.voucher_type
 
 
@@ -1859,7 +1860,8 @@ def money3(offset=0):
 		c.name = _plain_account(c.name)
 	debtors = frappe.db.sql(
 		"""select si.customer, si.customer_name, sum(si.outstanding_amount) amount,
-		max(case when si.due_date < curdate() then datediff(curdate(), si.due_date) else 0 end) late, c.mobile_no
+		max(case when si.due_date < curdate() then datediff(curdate(), si.due_date) else 0 end) late, c.mobile_no,
+		sum(case when si.due_date < curdate() then si.outstanding_amount else 0 end) late_amount
 		from `tabSales Invoice` si left join `tabCustomer` c on c.name=si.customer
 		where si.docstatus=1 and si.company=%s and si.outstanding_amount > 0.005 group by si.customer order by late desc, amount desc""", company, as_dict=True)
 	# same rule as the customer pages: open invoices + priced orders not invoiced yet (minus what was paid on them)
@@ -1874,7 +1876,7 @@ def money3(offset=0):
 			continue
 		d = byc.get(o.customer)
 		if not d:
-			d = byc[o.customer] = frappe._dict(customer=o.customer, customer_name=o.customer_name, amount=0, invoices=0, unbilled=0, late=0,
+			d = byc[o.customer] = frappe._dict(customer=o.customer, customer_name=o.customer_name, amount=0, invoices=0, unbilled=0, late=0, late_amount=0,
 				mobile_no=frappe.db.get_value("Customer", o.customer, "mobile_no"))
 			debtors.append(d)
 		d.unbilled += left
@@ -1893,6 +1895,8 @@ def money3(offset=0):
 		d.amount = round(d.amount - d.credit, 2)
 		d.invoices = max(0, round(d.invoices - d.credit, 2))
 		d.unbilled = round(d.amount - d.invoices, 2)
+		d.late_amount = max(0, round(flt(d.late_amount) - d.credit, 2))
+		d.late = d.late if d.late_amount > 0.005 else 0
 	debtors = [d for d in debtors if d.amount > 0.005]
 	debtors.sort(key=lambda d: (-cint(d.late), -flt(d.amount)))
 	ages = frappe.db.sql(
@@ -2762,7 +2766,7 @@ def reports2(period="month", start=None, end=None):
 			and exists (select 1 from `tabJournal Entry Account` c join `tabAccount` acc on acc.name=c.account
 				where c.parent=je.name and acc.account_type in ('Cash','Bank') and c.credit > 0)""", company, x, y)
 		pl = dict(frappe.db.sql("""select acc.root_type, sum(gle.credit - gle.debit) from `tabGL Entry` gle join `tabAccount` acc on acc.name=gle.account
-			where gle.company=%s and gle.is_cancelled=0 and gle.posting_date between %s and %s and acc.root_type in ('Income','Expense') group by acc.root_type""", (company, x, y)))
+			where gle.company=%s and gle.is_cancelled=0 and gle.voucher_type<>'Period Closing Voucher' and gle.posting_date between %s and %s and acc.root_type in ('Income','Expense') group by acc.root_type""", (company, x, y)))
 		orders = frappe.db.sql("""select count(*), coalesce(sum(grand_total), 0) from `tabSales Order` where docstatus<2 and company=%s
 			and ifnull(atelier_archived, 0) in (0, 1) and transaction_date between %s and %s""", (company, x, y))[0]
 		return {"invoiced": inv, "collected": got, "income": flt(pl.get("Income")), "expenses": -flt(pl.get("Expense")),
@@ -2784,7 +2788,7 @@ def reports2(period="month", start=None, end=None):
 		months.append({"month": str(m0),
 			"sales": one("select sum(base_net_total) from `tabSales Invoice` where docstatus=1 and company=%s and posting_date between %s and %s", company, m0, m1),
 			"expenses": one("""select sum(gle.debit - gle.credit) from `tabGL Entry` gle join `tabAccount` acc on acc.name=gle.account
-				where gle.company=%s and gle.is_cancelled=0 and acc.root_type='Expense' and gle.posting_date between %s and %s""", company, m0, m1)})
+				where gle.company=%s and gle.is_cancelled=0 and gle.voucher_type<>'Period Closing Voucher' and acc.root_type='Expense' and gle.posting_date between %s and %s""", company, m0, m1)})
 	# profitability of the period's orders (ledger result, as on the old reports page)
 	from atelier.atelier.report.rentabilite_commande import rentabilite_commande as rc
 	profit = []
@@ -2812,7 +2816,7 @@ def reports2(period="month", start=None, end=None):
 	for r in by_mode:
 		r.label = labels.get(r.mode, r.mode or "غير محدد")
 	expense_types = frappe.db.sql("""select acc.account_name name, sum(gle.debit - gle.credit) total from `tabGL Entry` gle join `tabAccount` acc on acc.name=gle.account
-		where gle.is_cancelled=0 and gle.company=%s and acc.root_type='Expense' and gle.posting_date between %s and %s
+		where gle.is_cancelled=0 and gle.company=%s and gle.voucher_type<>'Period Closing Voucher' and acc.root_type='Expense' and gle.posting_date between %s and %s
 		group by acc.account_name having total > 0 order by total desc limit 8""", (company, a, b), as_dict=True)
 	for c in expense_types:
 		c.name = _plain_account(c.name)

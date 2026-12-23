@@ -2283,10 +2283,10 @@ def logo_preview(url):
 	_manager_only()
 	return preview_url(url)
 
-from atelier.partnership import finance_overview, partner_access  # noqa: E402,F401
+from atelier.partnership import finance_overview, partner_access, partners  # noqa: E402,F401
 
 from atelier.profitability import profitability, classify_service, confirm_rent_start  # noqa: E402,F401
 
 from atelier.expenses import overview as expense_overview, book as book_expense_transfer  # noqa: E402,F401
-from atelier.expenses import options as expense_window, month as expense_month, no_receipt as expense_no_receipt, cancel as cancel_expense, twins as expense_twins, attach as attach_receipt, detach as detach_receipt  # noqa: E402,F401
+from atelier.expenses import options as expense_window, month as expense_month, asset_list, no_receipt as expense_no_receipt, cancel as cancel_expense, twins as expense_twins, attach as attach_receipt, detach as detach_receipt  # noqa: E402,F401
 from atelier.founding import overview as founding, import_book as import_founding, update as update_founding  # noqa: E402,F401

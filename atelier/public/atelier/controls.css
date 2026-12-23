@@ -2966,3 +2966,63 @@ html body .pz .pz-row input[type=checkbox]:not(#ns-x){width:18px!important;heigh
 #main .pz-strip span{flex:1}
 html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary:not(:disabled){background:#0B4F6C!important;border-color:#0B4F6C!important}
 html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary{min-width:112px}
+
+/* Money, simplified: one place for each figure; machines, partners and reports in the same language (2026-12-23) */
+#main#main#main#main#main#main#main .fm-move{grid-template-columns:74px 34px minmax(0,1fr) 130px 130px 32px}
+#main#main#main#main#main#main#main .fm-date{font-size:12.5px;color:#4B6272;white-space:nowrap}
+#main#main#main#main#main#main#main .fm-pair.even,#main#main#main#main#main#main#main .fm-two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#main#main#main#main#main#main#main .fm-two{display:grid;gap:12px;margin-bottom:12px}
+#main#main#main#main#main#main#main .fm-card>header small.bad{color:#B4123B;font-size:12.5px}
+#main#main#main#main#main#main#main .fm-card>header small.bad+b{margin-inline-start:auto}
+#main#main#main#main#main#main#main .fm-tag{font-size:12.5px;font-weight:600;color:#0B4F6C;background:#E3F1F9;border-radius:6px;padding:2px 8px}
+#main#main#main#main#main#main#main .fm-kv{margin:0;padding:4px 16px}
+#main#main#main#main#main#main#main .fm-kv>div{display:flex;align-items:center;min-height:42px;border-bottom:1px solid #EBF0F5;font-size:13.5px}
+#main#main#main#main#main#main#main .fm-kv>div:last-child{border-bottom:0}
+#main#main#main#main#main#main#main .fm-kv dt{color:#36505F;font-weight:500}
+#main#main#main#main#main#main#main .fm-kv dd{margin:0;margin-inline-start:auto;font-weight:700;display:flex;align-items:center;gap:10px}
+#main#main#main#main#main#main#main .fm-note{display:flex;align-items:center;gap:12px;padding:11px 16px;min-height:56px}
+#main#main#main#main#main#main#main .fm-note p{margin:0;flex:1;font-size:13.5px;line-height:1.7}
+#main#main#main#main#main#main#main .fm-note p b{font-size:14.5px;white-space:nowrap}
+#main#main#main#main#main#main#main .fm-note small{display:block;font-size:12.5px;color:#4B6272}
+#main#main#main#main#main#main#main .fm-note.warn{border-color:#E7B75F;background:#FFF9EC}
+#main#main#main#main#main#main#main .fm-two~.fm-card{margin-bottom:12px}
+#main#main#main#main#main#main#main .fm-lines{--ns-field-size:36px;height:36px!important;border-radius:8px!important}
+#main#main#main#main#main#main#main .mb-bars.one{grid-template-columns:minmax(0,1fr)}
+#main#main#main#main#main#main#main .fm-mail{display:grid;gap:6px;font-size:13.5px;font-weight:600}
+#main#main#main#main#main#main#main .fm-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px}
+#main#main#main#main#main#main#main .fm-three>div{padding:12px 18px}
+#main#main#main#main#main#main#main .fm-three>div+div{border-inline-start:1px solid #E1E9F0}
+#main#main#main#main#main#main#main .fm-three :is(small,em){display:block;font-size:12.5px;font-style:normal;color:#4B6272}
+#main#main#main#main#main#main#main .fm-three b{font-size:21px;line-height:1.5}
+#main#main#main#main#main#main#main .fm-three b.ok{color:#137A43}
+#main#main#main#main#main#main#main .fm-three b.bad{color:#B4123B}
+#main#main#main#main#main#main#main button.fm-cat{width:100%;border:0!important;background:none!important;box-shadow:none!important;border-radius:0!important;height:auto!important;min-height:0!important;text-align:start;font:13px Cairo,sans-serif!important;color:inherit;cursor:pointer}
+#main#main#main#main#main#main#main button.fm-cat:hover{background:#F3FAFE!important}
+#main#main#main#main#main#main#main .rp3 .fm-cat{padding:9px 16px 7px}
+#main#main#main#main#main#main#main .rp3 .operations-body{padding:0!important;margin:0!important}
+#main#main#main#main#main#main#main .rp3-when{flex:1;padding-inline-start:12px;font-size:13px;color:#C9DCE6}
+#main#main#main#main#main#main#main .rp3-more{width:190px!important}
+#main#main#main#main#main#main#main .rp3 .reports-dates{padding:12px 16px;margin-bottom:12px}
+#main#main#main#main#main#main#main .rp3-chart{margin-bottom:12px}
+#main#main#main#main#main#main#main .rp3-key{display:flex;gap:14px;font-size:12.5px;color:#36505F}
+#main#main#main#main#main#main#main .rp3-key i{display:inline-block;width:10px;height:10px;border-radius:3px;background:#0B4F6C;margin-inline-end:5px}
+#main#main#main#main#main#main#main .rp3-key span+span i{background:#E0A14A}
+#main#main#main#main#main#main#main .rp3-bars{display:flex;gap:10px;height:200px;padding:14px 18px 8px}
+#main#main#main#main#main#main#main .rp3-bars>div{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
+#main#main#main#main#main#main#main .rp3-bars p{flex:1;display:flex;align-items:flex-end;gap:4px;margin:0;width:100%;justify-content:center}
+#main#main#main#main#main#main#main .rp3-bars i{width:22px;max-width:40%;border-radius:4px 4px 0 0;background:#0B4F6C}
+#main#main#main#main#main#main#main .rp3-bars i+i{background:#E0A14A}
+#main#main#main#main#main#main#main .rp3-bars small{font-size:12.5px;color:#36505F}
+#main#main#main#main#main#main#main .rp3-bars .cur small{font-weight:700}
+@media(max-width:1000px){#main#main#main#main#main#main#main :is(.fm-pair.even,.fm-two){grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){#main#main#main#main#main#main#main .fm-move{grid-template-columns:34px minmax(0,1fr) auto 30px}#main#main#main#main#main#main#main .fm-date{grid-column:1/-1;padding-top:6px}#main#main#main#main#main#main#main .fm-date:empty{display:none}#main#main#main#main#main#main#main .fm-three{grid-template-columns:minmax(0,1fr)}}
+@media print{#main#main#main#main#main#main#main .rp3 .fm-acts{display:none}}
+#main#main#main#main#main#main#main .rp3 .reports-controls{background:none;border:0;padding:0;flex-wrap:nowrap}
+#main#main#main#main#main#main#main .rp3 .operations-body{display:block}
+#main#main#main#main#main#main#main .rp3 .operations-body>.mr-kpis{margin-bottom:12px}
+#main#main#main#main#main#main#main .rp3 .mr-grid:not(:has(>:nth-child(2))){grid-template-columns:minmax(0,1fr)}
+#main#main#main#main#main#main#main .rp3 .fm-three+.fm-pair{margin-top:0}
+#main#main#main#main#main#main#main .fm-note.warn p{color:#6E4300}
+#main#main#main#main#main#main#main .rp3 .operations-body>:not(.fm-card,.fm-pair,.fm-two) small{font-size:12.5px}
+#main#main#main#main#main#main#main .rp3 .reports-dates :is(input,button){height:36px!important;min-height:36px!important;box-sizing:border-box}
+#main#main#main#main#main#main#main .rp3 .reports-dates{display:flex;align-items:flex-end;gap:8px}

@@ -29,6 +29,45 @@ def partner_access(email):
 	return user
 
 
+def owner_lines(company, owner):
+	"""The partners' own account line by line: whose it is, the amount (minus when withdrawn), and whether a cash box moved."""
+	out=[]
+	for note,value,funded in frappe.db.sql("""select j.user_remark,x.credit-x.debit,
+			exists(select 1 from `tabJournal Entry Account` c join tabAccount a on a.name=c.account where c.parent=j.name and a.account_type in ('Cash','Bank'))
+		from `tabJournal Entry` j join `tabJournal Entry Account` x on x.parent=j.name
+		where j.company=%s and j.docstatus=1 and j.posting_date<=curdate() and x.account=%s""",(company,owner)):
+		# «إيداع — [TP-x] …», and the older out-of-pocket entries that begin with the tag itself
+		note=note or ""
+		key=next((k for k in ("finance","work") if "[TP-"+k+"]" in (note[:len(k)+5],note.partition(" — ")[2][:len(k)+5])),"other")
+		out.append((key,float(value),funded))
+	return out
+
+
+def partner_accounts(company):
+	"""What each partner put in, took out and is still owed. Founding money comes from the register, the rest from the books."""
+	from atelier.expenses import PARTNERS, open_entries
+	from atelier.founding import overview
+
+	names={**PARTNERS,"other":"غير منسوب لشريك"}
+	out={k:dict(key=k,name=n,cash=0,assets=0,later=0,drawn=0,due=0) for k,n in names.items()}
+	book=overview()
+	for r in book["rows"]:
+		if r.kind=="fund" or r.own:
+			key=next((k for k,n in PARTNERS.items() if n==r.payer),"other")
+			out[key]["cash" if r.kind=="fund" else "assets"]+=float(r.amount or 0)
+	for key,value,funded in owner_lines(company,simple.owner_account(create=False) or ""):
+		out[key]["later" if value>0 else "drawn"]+=abs(value)
+	for e in open_entries(company):
+		if e["source"]=="due":
+			out[e["partner"]]["due"]+=e["left"]
+	# the closing of a year moves the result away: the profit since the start does not count that entry
+	profit=frappe.db.sql("""select sum(g.credit-g.debit) from `tabGL Entry` g join tabAccount a on a.name=g.account where g.company=%s and g.is_cancelled=0
+		and a.root_type in ('Income','Expense') and g.voucher_type<>'Period Closing Voucher' and g.posting_date<=curdate()""",company)[0][0]
+	where={k:book.get(k) or 0 for k in ("funds","own","cash","advance")}
+	return dict(people=[{k:round(v,2) if isinstance(v,float) else v for k,v in p.items()} for p in out.values()],
+		profit=round(float(profit or 0),2),where=where,kinds=book.get("kinds") or {},holder=next((r.payer for r in book["rows"] if r.via),None))
+
+
 def aggregate(company):
 	sql = frappe.db.sql
 	def scalar(q, *args):
@@ -47,16 +86,10 @@ def aggregate(company):
 		(company,frappe.utils.get_first_day(frappe.utils.nowdate()),frappe.utils.nowdate(),owner))[0]
 	net = {"finance":0,"work":0,"other":0}
 	deposits=0
-	for note,value,funded in sql("""select j.user_remark,x.credit-x.debit,
-			exists(select 1 from `tabJournal Entry Account` c join tabAccount a on a.name=c.account where c.parent=j.name and a.account_type in ('Cash','Bank'))
-		from `tabJournal Entry` j join `tabJournal Entry Account` x on x.parent=j.name
-		where j.company=%s and j.docstatus=1 and j.posting_date<=curdate() and x.account=%s""",(company,owner)):
-		# «إيداع — [TP-x] …», and the older out-of-pocket entries that begin with the tag itself
-		note=note or ""
-		key=next((k for k in ("finance","work") if "[TP-"+k+"]" in (note[:len(k)+5],note.partition(" — ")[2][:len(k)+5])),"other")
-		net[key]+=float(value)
+	for key,value,funded in owner_lines(company,owner):
+		net[key]+=value
 		if funded:  # an expense a partner paid himself is his contribution, but it never entered a cash box
-			deposits+=max(0,float(value))
+			deposits+=max(0,value)
 	# Reference snapshot for the matched migration only. Never added to GL balances.
 	source=sql("""select user_remark from `tabJournal Entry` where company=%s and docstatus=1
 		and name in ('ACC-JV-2026-00001','ACC-JV-2026-00002')""",(company,))
@@ -92,6 +125,16 @@ def finance_overview():
 	if frappe.db.exists("DocType",TABLE) and frappe.db.exists(TABLE,{"company":company}):
 		data.pop("shop",None)  # the founding register now shows these lines, each with its receipt
 	return data
+
+
+@frappe.whitelist()
+def partners():
+	"""The partners page: one card each, where their money went, and who may read the summary."""
+	manager()
+	company=api._company()
+	pending=frappe.db.sql("""select sum(g.credit-g.debit) from `tabGL Entry` g join tabAccount a on a.name=g.account
+		where g.company=%s and g.is_cancelled=0 and a.account_number='478'""",company)[0][0]
+	return dict(partner_accounts(company),pending=float(pending or 0),email=frappe.db.get_default(access_key(company)) or "")
 
 
 def portal():
