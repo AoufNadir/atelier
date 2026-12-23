@@ -38,7 +38,7 @@ def owner_lines(company, owner):
 		where j.company=%s and j.docstatus=1 and j.posting_date<=curdate() and x.account=%s""",(company,owner)):
 		# «إيداع — [TP-x] …», and the older out-of-pocket entries that begin with the tag itself
 		note=note or ""
-		key=next((k for k in ("finance","work") if "[TP-"+k+"]" in (note[:len(k)+5],note.partition(" — ")[2][:len(k)+5])),"other")
+		key=next((k for k in ("finance","work","outside") if "[TP-"+k+"]" in (note[:len(k)+5],note.partition(" — ")[2][:len(k)+5])),"other")
 		out.append((key,float(value),funded))
 	return out
 
@@ -48,7 +48,7 @@ def partner_accounts(company):
 	from atelier.expenses import PARTNERS, open_entries
 	from atelier.founding import overview
 
-	names={**PARTNERS,"other":"غير منسوب لشريك"}
+	names={**PARTNERS,"outside":"أشخاص آخرون","other":"غير منسوب لشريك"}
 	out={k:dict(key=k,name=n,cash=0,assets=0,later=0,drawn=0,due=0) for k,n in names.items()}
 	book=overview()
 	for r in book["rows"]:
@@ -60,6 +60,12 @@ def partner_accounts(company):
 	for e in open_entries(company):
 		if e["source"]=="due":
 			out[e["partner"]]["due"]+=e["left"]
+	# a partner's loan is money to give back, like what he paid for the workshop
+	from atelier.capital import open_loans
+	for person,left in open_loans(company):
+		key=next((k for k,n in PARTNERS.items() if n==person),None)
+		if key:
+			out[key]["due"]+=left
 	# the closing of a year moves the result away: the profit since the start does not count that entry
 	profit=frappe.db.sql("""select sum(g.credit-g.debit) from `tabGL Entry` g join tabAccount a on a.name=g.account where g.company=%s and g.is_cancelled=0
 		and a.root_type in ('Income','Expense') and g.voucher_type<>'Period Closing Voucher' and g.posting_date<=curdate()""",company)[0][0]
@@ -87,7 +93,7 @@ def aggregate(company):
 	net = {"finance":0,"work":0,"other":0}
 	deposits=0
 	for key,value,funded in owner_lines(company,owner):
-		net[key]+=value
+		net[key if key in net else "other"]+=value
 		if funded:  # an expense a partner paid himself is his contribution, but it never entered a cash box
 			deposits+=max(0,value)
 	# Reference snapshot for the matched migration only. Never added to GL balances.

@@ -328,6 +328,7 @@ const ICONS = {
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2",
   check: "M5 12l5 5L20 7",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9M12 17h.01",
+  rotate: "M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5",
   camera: "M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7",
   bon: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
   dash: "M7 12h10",
@@ -6894,40 +6895,44 @@ const ReceiptDrop = {
 };
 
 // ------------------------------------------------------------------ money lines with their receipts
-// one list, four views: a month's expenses, the founding period, the machines, and what the partners put in
+// one list, three views: every payment since the first day, one month (staff), and what the partners put in
 const BOOK_KINDS = {
-  as: ["أصول ومعدات", "#1F6FB5"], fit: ["تهيئة المحل", "#0B6B78"], pre: ["كراء مسبق", "#7A56C2"], ex: ["مصاريف تأسيس", "#D9822B"], mat: ["مواد ولوازم", "#B5476B"],
-  adv: ["تسبيقات", "#7C8F9C"], cash: ["بقي نقدًا", "#2F9E62"], fund: ["تمويل نقدي", "#04304A"], own: ["أصول من الشريك", "#4B9CD3"],
+  as: ["أصل", "#1F6FB5"], fit: ["تهيئة المحل", "#0B6B78"], pre: ["كراء", "#7A56C2"], ex: ["مصروف", "#D9822B"], mat: ["ورق ومواد", "#B5476B"], adv: ["تسبيق", "#7C8F9C"], fund: ["رأس مال", "#2E9E63"],
 };
-const EXPENSE_KINDS = { expense: ["مصروف", "#D9822B"], asset: ["أصل", "#1F6FB5"], advance: ["تسبيق", "#7C8F9C"], supplier: ["مورد", "#7A56C2"], back: ["ردّ مبلغ", "#0B6B78"] };
+const EXPENSE_KINDS = { expense: ["مصروف", "#D9822B"], asset: ["أصل", "#1F6FB5"], advance: ["تسبيق", "#7C8F9C"], supplier: ["مورد", "#7A56C2"], back: ["ردّ مبلغ", "#0B6B78"], fund: ["رأس مال", "#2E9E63"], loan: ["قرض", "#B4123B"] };
 const MoneyBook = {
-  props: { view: { type: String, default: "month" }, offset: Number, q: String, only: Boolean }, emits: ["missing", "clear", "go"], components: { Icon, ReceiptDrop },
+  props: { view: { type: String, default: "month" }, offset: Number, q: String, only: Boolean, funds: { type: Array, default: () => [] } }, emits: ["missing", "clear", "go"], components: { Icon, ReceiptDrop },
   setup(props, { emit }) {
-    const { s, load } = useLoad(() => props.view === "month" ? call("expense_month", { offset: props.offset }) : props.view === "assets" ? call("asset_list") : call("founding"));
-    const monthly = props.view === "month", founding = props.view === "founding", assets = props.view === "assets", partners = props.view === "partners";
+    const { s, load } = useLoad(() => props.view === "month" ? call("expense_month", { offset: props.offset }) : props.view === "all" ? call("capital_page") : call("founding"));
+    const monthly = props.view === "month", whole = props.view === "all", partners = props.view === "partners";
     onMounted(load);
     watch([() => state.rev, () => props.offset], load);
     const filter = ref(null), chosen = ref(null), busy = ref(false), problem = ref(""), twin = ref(null), shown = ref(0);
     const manager = state.boot.role === "manager";
-    const holders = computed(() => [...new Set((s.data?.rows || []).filter((r) => r.via).map((r) => r.payer))]);
     const fromRegister = (r) => ({
       id: r.name, book: true, doctype: "Atelier Founding Entry", date: r.posting_date, title: r.title, sub: r.detail, kind: r.kind, kindLabel: BOOK_KINDS[r.kind]?.[0], color: BOOK_KINDS[r.kind]?.[1],
-      payer: r.via ? r.payer + " من التسبيق" : r.payer, person: r.payer, amount: r.amount, incoming: r.kind === "fund", files: r.files, link: r.receipt_url, reason: r.no_receipt, missing: r.missing, approx: r.approx, own: r.own, via: r.via, note: r.note });
-    const fromLedger = (r) => ({ ...r, sub: [r.label === r.title ? "" : r.label, r.both ? "مذكور في سجل التأسيس أيضًا" : r.maybe ? "قد يكون مكررًا: المبلغ نفسه في سجل التأسيس" : ""].filter(Boolean).join(" · "), kindLabel: EXPENSE_KINDS[r.kind][0], color: EXPENSE_KINDS[r.kind][1],
+      payer: r.via ? r.payer + " من التسبيق" : r.payer, person: r.payer, amount: r.amount, incoming: r.kind === "fund", files: r.files, link: r.receipt_url, reason: r.no_receipt, missing: r.missing, approx: r.approx, own: r.own || r.kind === "fund", via: r.via, twin: r.twin, note: r.note, count: r.kind === "adv" ? 0 : r.amount });
+    const fromLedger = (r) => ({ ...r, sub: [r.label === r.title ? "" : r.label, r.counted === "file" ? "محسوب في ملف التأسيس" : r.counted ? "الباقي من مال التأسيس" : r.maybe ? "قد يكون مكررًا" : ""].filter(Boolean).join(" · "), kindLabel: EXPENSE_KINDS[r.kind][0], color: EXPENSE_KINDS[r.kind][1], incoming: r.kind === "fund" || r.kind === "loan", count: r.count ?? r.amount,
       payer: r.source === "due" ? r.payer + " · نردّه له" : r.source === "capital" ? r.payer + " · مساهمة" : r.payer });
     // every line has one place: a machine is listed with the assets, whoever paid it and whenever
     const everything = computed(() => {
       const d = s.data;
       if (!d) return [];
       if (monthly) return d.rows.map(fromLedger);
-      if (assets) return [...d.rows.map(fromLedger), ...d.founding.map(fromRegister), ...d.kept.map((r, i) => ({ id: "kept" + i, kept: true, kind: "asset", kindLabel: "أصل", title: r.title, sub: r.sub, amount: r.amount, payer: "", files: [], reason: "من مرجع التأسيس" }))].sort((a, b) => b.amount - a.amount);
+      if (whole) return [...d.rows.map(fromLedger), ...d.founding.map(fromRegister)].sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.created || "").localeCompare(a.created || ""));
       return d.rows.map(fromRegister);
     });
+    const everythingCount = computed(() => everything.value.length);
     const isAsset = (r) => r.kind === "as" || r.kind === "asset";
-    const all = computed(() => assets ? everything.value : everything.value.filter((r) => partners ? r.incoming || r.own : !isAsset(r) && !r.incoming && (r.kind !== "adv" || props.only || filter.value?.key === "adv")));
-    const elsewhere = computed(() => monthly || founding ? sum(everything.value.filter(isAsset)) : 0);
-    const imported = computed(() => assets ? s.data?.imported : (s.data?.rows || []).length > 0);
-    const lacking = computed(() => everything.value.filter((r) => r.missing && (assets || (partners ? r.incoming || r.own : !isAsset(r) && !r.incoming))).length);
+    const isCost = (r) => ["expense", "supplier", "pre", "fit", "ex", "mat"].includes(r.kind);
+    // what each figure of the capital line is made of
+    const SCOPES = { all: (r) => !(r.book && r.kind === "adv"), cap: (r) => !!r.own, as: isAsset, ex: isCost, left: (r) => r.kind === "adv" || r.kind === "advance", owed: (r) => r.kind === "loan" ? r.left > 0 : !!openOf(r, "due") || (r.source === "supplier" && r.kind === "asset") };
+    const scope = ref("all");
+    const setScope = (key) => (scope.value = scope.value === key ? "all" : key);
+    const all = computed(() => everything.value.filter((r) => partners ? r.incoming || r.own : whole ? SCOPES[scope.value](r) : !isAsset(r)));
+    const elsewhere = computed(() => monthly ? sum(everything.value.filter(isAsset)) : 0);
+    const imported = computed(() => whole ? s.data?.imported : (s.data?.rows || []).length > 0);
+    const lacking = computed(() => all.value.filter((r) => r.missing).length);
     watch(lacking, (n) => emit("missing", n), { immediate: true });
     const rows = computed(() => {
       const term = (props.q || "").trim().toLowerCase();
@@ -6939,28 +6944,52 @@ const MoneyBook = {
     const groups = computed(() => {
       const map = new Map();
       for (const r of rows.value) {
-        const key = assets || partners ? "all" : founding ? (r.date || "").slice(0, 7) : r.date;
-        if (!map.has(key)) map.set(key, { key, label: key === "all" ? "" : !key ? "دون تاريخ مسجّل" : founding ? monthFmt.format(parseDate(key + "-01")) : (daysFromToday(key) === 0 ? "اليوم · " : daysFromToday(key) === -1 ? "أمس · " : "") + dayFmt.format(parseDate(key)), out: 0, rows: [] });
+        const key = partners ? "all" : whole ? (r.date || "").slice(0, 7) : r.date;
+        if (!map.has(key)) map.set(key, { key, label: key === "all" ? "" : !key ? "بلا تاريخ" : whole ? monthFmt.format(parseDate(key + "-01")) : (daysFromToday(key) === 0 ? "اليوم · " : daysFromToday(key) === -1 ? "أمس · " : "") + dayFmt.format(parseDate(key)), out: 0, rows: [] });
         const g = map.get(key);
         g.rows.push(r);
         if (r.source !== "advance") g.out += r.amount;
       }
       return [...map.values()];
     });
-    const row = computed(() => rows.value.find((r) => r.id === chosen.value) || rows.value[0] || null);
-    watch(() => row.value?.id, () => { problem.value = ""; twin.value = null; shown.value = 0; reasonOpen.value = false; });
+    // months fold; a search or a figure opens them all. A contractor's many small purchases stand as one line
+    const months = ref(null), folds = ref(new Set());
+    const sifted = computed(() => props.only || !!(props.q || "").trim() || scope.value !== "all");
+    const isOpen = (key) => sifted.value || (months.value ? months.value.has(key) : key === groups.value[0]?.key);
+    const toggleMonth = (key) => { const set = new Set(months.value || [groups.value[0]?.key]); set.has(key) ? set.delete(key) : set.add(key); months.value = set; };
+    const toggleFold = (key) => { const set = new Set(folds.value); set.has(key) ? set.delete(key) : set.add(key); folds.value = set; };
+    const lines = computed(() => {
+      if (!whole) return rows.value;
+      return groups.value.filter((g) => isOpen(g.key)).flatMap((g) => shown4(g).flatMap((r) => r.fold ? (r.open ? r.rows : []) : [r]));
+    });
+    const shown4 = (g) => {
+      const via = sifted.value ? [] : g.rows.filter((r) => r.via);
+      if (via.length < 3) return g.rows;
+      return [...g.rows.filter((r) => !r.via), { fold: true, id: "fold" + g.key, key: g.key, person: via[0].person, open: folds.value.has(g.key), rows: via, count: sum(via) }];
+    };
+    const part = (g, test) => cents(g.rows.filter(test).reduce((n, r) => n + r.count, 0));
+    const dayOf = (list, i) => !list[i].date || (i && list[i - 1].date === list[i].date) ? "" : date(list[i].date, false);
+    const row = computed(() => lines.value.find((r) => r.id === chosen.value) || lines.value.find((r) => whole && r.files.length) || lines.value[0] || null);
+    const step = (by) => { const next = lines.value[lines.value.findIndex((r) => r.id === row.value?.id) + by]; if (next) { chosen.value = next.id; nextTick(() => document.getElementById("mb-" + next.id)?.scrollIntoView({ block: "nearest" })); } };
+    const stepable = (by) => !!lines.value[lines.value.findIndex((r) => r.id === row.value?.id) + by];
+    const turn = ref(0);
+    const equation = computed(() => {
+      const m = whole && s.data?.money;
+      if (!m || !(m.capital || m.assets || m.expenses)) return [];
+      const holder = s.data.holder || "من أخذ التسبيق";
+      const out = [["cap", "", "رأس مال الشركة", m.capital, "كل ما وضعه الشركاء وغيرهم"], ["as", "=", "أصول", m.assets, "آلات ومعدات نملكها", "#1F6FB5"], ["ex", "+", "مصاريف", m.expenses, "كراء وتهيئة ومواد وغيرها", "#D9822B"]];
+      if (m.drawn) out.push([null, "+", "سحبه الشركاء", m.drawn, "أخذوه لأنفسهم", "#7A56C2"]);
+      if (m.owed) out.push(["owed", "−", "نردّه", m.owed, "قروض وما دفعه غيرنا", "#B4123B"]);
+      if (m.left >= 0) out.push(["left", "+", "بقي نقدًا", m.left, m.advance > 0 ? "منه " + money(m.advance) + " عند " + holder : "لم يُصرف بعد", "#2E9E63"]);
+      else out.push([null, "−", "دفعته المبيعات", -m.left, "صُرف فوق رأس المال", "#2E9E63"]);
+      return out.map(([key, sign, label, value, note, color]) => ({ key, sign, label, value, note, color }));
+    });
+    watch(() => row.value?.id, () => { problem.value = ""; twin.value = null; shown.value = 0; turn.value = 0; reasonOpen.value = false; });
     const sum = (list) => cents(list.reduce((n, r) => n + r.amount, 0));
     const bars = computed(() => {
       const d = s.data;
       if (!d) return [];
-      if (assets || partners) return [];
-      if (founding) {
-        const spent = everything.value.filter((r) => !isAsset(r) && !r.incoming && r.kind !== "adv");
-        const split = (parts) => parts.map(([key, label, color, test]) => ({ key, label, color, test, amount: sum(spent.filter(test)) })).filter((x) => x.amount);
-        const buyers = [...new Set(spent.filter((r) => r.via).map((r) => r.person))];
-        return [["من دفع", split([["cash", "الصندوق", "#0B6B78", (r) => !r.via && !r.own], ...buyers.map((name) => ["via" + name, name + " من التسبيق", "#D9822B", (r) => r.via && r.person === name]), ["own", "الشركاء", "#B5476B", (r) => !!r.own]])],
-          ["أين صُرف", split(["pre", "fit", "ex", "mat"].map((x) => [x, ...BOOK_KINDS[x], (r) => r.kind === x]))]];
-      }
+      if (!monthly) return [];
       const palette = ["#0B6B78", "#1F6FB5", "#4B9CD3", "#7C8F9C"], from = [], paid = all.value.filter((r) => r.source === "fund");
       [...new Set(paid.map((r) => r.payer))].forEach((name, i) => from.push({ key: "f" + name, label: name, color: palette[i % 4], amount: sum(paid.filter((r) => r.payer === name)), test: (r) => r.source === "fund" && r.payer === name }));
       for (const [key, label, color] of [["due", "نردّه للشريك", "#D9822B"], ["capital", "مساهمة شريك", "#B5476B"]]) {
@@ -7003,10 +7032,10 @@ const MoneyBook = {
       const args = row.value.book ? ["update_founding", { name: row.value.id, no_receipt: reason.value }] : ["expense_no_receipt", { journal: row.value.id, reason: reason.value }];
       if (await work(() => call(args[0], args[1], true), "حُفظ السبب")) reasonOpen.value = false;
     };
-    const setKind = (kind) => work(() => call("update_founding", { name: row.value.id, kind }, true), (kind === "as") === (row.value.kind === "as") ? "تغيّر التصنيف" : kind === "as" ? "انتقل إلى الأصول" : "انتقل إلى مصاريف التأسيس");
+    const setKind = (kind) => work(() => call("update_founding", { name: row.value.id, kind }, true), "تغيّر النوع");
     const PARTNER_NAMES = ["الشريك المالي", "الشريك بالعمل"];
     const setPayer = (payer) => payer.trim() && payer.trim() !== row.value.person && work(() => call("update_founding", { name: row.value.id, payer }, true), "حُفظ اسم الشريك").then((ok) => ok && partners && emit("go", "refresh"));
-    const how = (r) => r.kept ? "مرجع محفوظ سابقًا · تفاصيله في سجل التأسيس" : r.book ? ({ as: "أصل · يُوزّع ثمنه على سنوات استعماله", pre: "مدفوع مسبقًا · يُوزّع على أشهر العقد", fit: "تهيئة المحل · يعتمدها المحاسب", ex: "مصروف تأسيس · خارج ربح الشهر", mat: "مواد البداية", adv: "تسبيق · يُطرح منه ما اشتراه", fund: "تمويل من الشريك" })[r.kind]
+    const how = (r) => r.book ? ({ as: "أصل · يُوزّع ثمنه على سنوات استعماله", pre: "مدفوع مسبقًا · يُوزّع على أشهر العقد", fit: "تهيئة المحل · يعتمدها المحاسب", ex: "مصروف تأسيس · خارج ربح الشهر", mat: "مواد البداية", adv: "تسبيق · يُطرح منه ما اشتراه", fund: "تمويل من الشريك" })[r.kind]
       : ({ expense: "ضمن تكلفة الشهر", asset: "أصل · لا يُنقص ربح الشهر", advance: "لنا عنده حتى يقدّم البونات", supplier: "دفع لمورد · التكلفة عند استعمال المواد", back: "ردّ مبلغ · ليس مصروفًا" })[r.kind];
     const open = computed(() => s.data?.open || []);
     const openOf = (r, source) => open.value.find((e) => e.id === r?.token && e.source === source);
@@ -7018,7 +7047,18 @@ const MoneyBook = {
     };
     watch(() => row.value?.id, () => Object.assign(cancel, { on: false, reason: "" }));
 
-    const advances = () => (filter.value = filter.value?.key === "adv" ? null : { key: "adv", label: "ما أعطيناه تسبيقًا", test: (r) => r.kind === "adv" });
+    // look-alikes between the founding file and the books: the owner has the last word
+    const decide = (voucher, value) => work(() => call("capital_same", { voucher, value }, true), value ? "تُحسب مرة واحدة" : "تُحسب كل حركة وحدها");
+    const repayLoan = () => (state.sheet = { type: "capital", loan: row.value, funds: props.funds });
+    const photos = ref(null);
+    const choosePhotos = () => photos.value?.click();
+    const readPhotos = async (e) => {
+      const f = e.target.files?.[0]; e.target.value = "";
+      if (!f || busy.value) return;
+      busy.value = true;
+      try { const n = await sendForm("import_receipts", f); toast(n.done ? "أُرفقت الصور بـ " + countWord(n.done, "سطر واحد", "سطرين", "أسطر", "سطرًا") + (n.unknown ? " · " + n.unknown + " لم تُعرف" : "") : n.already ? "الصور مرفقة من قبل" : "لا صورة تطابق أسطر الملف", n.done || n.already ? "success" : "warn"); await load(); }
+      catch (x) { toast(x.message, "error"); } finally { busy.value = false; }
+    };
 
     const zoom = ref(null);
     const openZoom = async () => { if (isPdf(file.value)) return window.open(file.value.url, "_blank", "noopener"); zoom.value?.showModal(); };
@@ -7037,26 +7077,26 @@ const MoneyBook = {
     };
     const chooseBook = () => bookInput.value?.click();
     const key = (e) => {
-      const list = rows.value, at = list.findIndex((r) => r.id === row.value?.id), step = e.key === "ArrowDown" ? 1 : -1;
+      const list = lines.value, at = list.findIndex((r) => r.id === row.value?.id), step = e.key === "ArrowDown" ? 1 : -1;
       const next = list[at + step];
       if (!next) return;
       chosen.value = next.id;
       nextTick(() => document.getElementById("mb-" + next.id)?.focus());
     };
-    return { s, load, filter, pick, chosen, busy, problem, twin, shown, manager, all, rows, groups, row, bars, sum, reset, missingWhy, files, file, isPdf, attach, detach, holders,
+    return { s, load, everything, everythingCount, filter, pick, chosen, busy, problem, twin, shown, manager, all, rows, groups, row, bars, sum, reset, missingWhy, files, file, isPdf, attach, detach, scope, setScope, sifted, isOpen, toggleMonth, toggleFold, shown4, part, isCost, isAsset, dayOf, step, stepable, turn, equation, decide, repayLoan, photos, choosePhotos, readPhotos,
       reasonOpen, reason, reasonInput, askReason, saveReason, setKind, setPayer, how, open, openOf, settle, cancel, doCancel, zoom, openZoom, book, bookInput, review, bookProblem, readBook, saveBook, chooseBook, key,
-      BOOK_KINDS, PARTNER_NAMES, monthly, founding, assets, partners, elsewhere, imported, advances, money, date, state, go, countWord };
+      BOOK_KINDS, PARTNER_NAMES, monthly, whole, partners, elsewhere, imported, money, date, state, go, countWord };
   },
   template: `<div>
-    <input ref="bookInput" type="file" accept=".xlsx" hidden @change="readBook">
+    <input ref="bookInput" type="file" accept=".xlsx" hidden @change="readBook"><input ref="photos" type="file" accept=".zip" hidden @change="readPhotos">
     <p v-if="s.loading && !s.data" class="money-empty" role="status">جارٍ التحميل…</p>
     <div v-else-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
-    <template v-else-if="(founding || partners) && !imported">
-      <section class="fm-card mb-start"><Icon name="factory" :size="34"/><h2>سجل تأسيس المشروع</h2>
+    <template v-else-if="!monthly && !imported && !everythingCount">
+      <section class="fm-card mb-start"><Icon name="factory" :size="34"/><h2>ابدأ من ملف التأسيس</h2>
         <p>نزّل جدول التأسيس من Google Sheets: «ملف»، ثم «تنزيل»، ثم Microsoft Excel. اختر الملف هنا، راجع الأرقام، ثم احفظ.</p>
         <button type="button" class="cl-btn primary" @click="chooseBook">اختيار ملف Excel</button>
         <small>السجل مرجع مع البونات. لا ينشئ قيودًا ولا يغيّر رصيد الصندوق.</small></section>
-      <section v-if="founding && s.data.past?.length" class="fm-card mb-past"><header><h2>مدفوعات الشيت المحفوظة سابقًا</h2><b>{{ money(sum(s.data.past)) }}</b></header>
+      <section v-if="s.data.past?.length" class="fm-card mb-past"><header><h2>مدفوعات الشيت المحفوظة سابقًا</h2><b>{{ money(sum(s.data.past)) }}</b></header>
         <div v-for="(p, i) in s.data.past" :key="i" class="mb-pastrow"><span>{{ p.title }}</span><small>{{ p.date }}</small><b>{{ money(p.amount) }}</b></div></section>
     </template>
     <template v-else>
@@ -7069,61 +7109,84 @@ const MoneyBook = {
           <p v-else class="mb-zero">لا شيء مسجّل في هذا الشهر</p>
         </div>
       </div>
+      <section v-if="equation.length" class="fm-card mb-cap" aria-label="رأس مال الشركة"><template v-for="e in equation" :key="e.label"><i v-if="e.sign" aria-hidden="true">{{ e.sign }}</i>
+        <button type="button" :disabled="!e.key || (e.key === 'left' && !everything.some(r => r.kind === 'adv' || r.kind === 'advance'))" :aria-pressed="e.key ? scope === e.key : null" @click="setScope(e.key)"><small><u v-if="e.color" :style="{background: e.color}"></u>{{ e.label }}</small><b>{{ money(e.value) }}</b><em>{{ e.note }}</em></button></template></section>
       <div class="fm-split mb-split">
-        <section class="fm-card" :aria-label="assets ? 'قائمة الأصول' : partners ? 'ما وضعه الشريكان' : 'سجل المصاريف'" @keydown.down.prevent="key" @keydown.up.prevent="key">
-          <header v-if="assets"><h2>آلات ومعدات المطبعة</h2><span class="fm-tag">{{ all.length }}</span><b>{{ money(sum(all)) }}</b></header>
+        <section class="fm-card" :aria-label="whole ? 'المصاريف والأصول' : partners ? 'ما وضعه الشريكان' : 'سجل المصاريف'" @keydown.down.prevent="key" @keydown.up.prevent="key">
           <div v-if="filter" class="fm-result" aria-live="polite"><span>{{ filter.label }} · {{ countWord(rows.length, 'حركة واحدة', 'حركتان', 'حركات', 'حركة') }}</span><b>{{ money(sum(rows)) }}</b><button type="button" class="cl-btn sm" @click="filter = null">إلغاء التصفية</button></div>
-          <div v-if="!rows.length" class="fm-none"><p>{{ all.length ? (only && !q && !filter ? 'كل البونات مكتملة' : 'لا شيء يطابق اختيارك') : assets ? 'لا آلات مسجّلة بعد. سجّل الشراء من «مصروف» واختر «أصل»' + (imported ? '' : '، أو اقرأ ملف التأسيس') : 'لا مصاريف في هذه الفترة' }}</p><button v-if="assets && !all.length && !imported" type="button" class="cl-btn sm" @click="chooseBook">اختيار ملف Excel</button><button v-if="all.length" type="button" class="cl-btn sm" @click="reset">عرض الكل</button></div>
-          <section v-for="g in groups" :key="g.key" class="fm-day">
+          <div v-if="!rows.length" class="fm-none"><p>{{ all.length ? (only && !q && !filter ? 'كل البونات مكتملة' : 'لا شيء يطابق اختيارك') : whole ? 'لا شيء هنا بعد' : 'لا مصاريف في هذه الفترة' }}</p><button v-if="all.length" type="button" class="cl-btn sm" @click="reset">عرض الكل</button></div>
+          <template v-if="whole"><p v-if="scope === 'left' && s.data.given" class="mb-tell">أعطينا {{ s.data.holder }} {{ money(s.data.given) }} واشترى للمحل بـ {{ money(s.data.bought) }}. مشترياته محسوبة في المصاريف.</p>
+          <section v-for="g in groups" :key="g.key || 'none'">
+            <button type="button" class="mb-month" :aria-expanded="isOpen(g.key)" :disabled="sifted" @click="toggleMonth(g.key)"><strong><Icon name="down" :size="16"/>{{ g.label }}</strong>
+              <span v-if="scope !== 'cap' && part(g, isCost)">مصاريف<b>{{ money(part(g, isCost)) }}</b></span><span v-if="scope !== 'cap' && part(g, isAsset)">أصول<b>{{ money(part(g, isAsset)) }}</b></span><span v-if="['all', 'cap'].includes(scope) && part(g, r => r.own)" class="plus">رأس مال جديد<b>+{{ money(part(g, r => r.own)) }}</b></span></button>
+            <template v-if="isOpen(g.key)"><template v-for="(r, i) in shown4(g)" :key="r.id">
+              <button v-if="r.fold" type="button" class="mb-line" :aria-expanded="r.open" @click="toggleFold(r.key)"><span></span><span class="mb-th"><Icon :name="r.open ? 'up' : 'down'" :size="17"/></span><span class="mb-what"><b>مشتريات {{ r.person }} للمحل</b><small>{{ countWord(r.rows.length, 'سطر واحد', 'سطران', 'أسطر', 'سطرًا') }}</small></span><span class="mb-kind"></span><b class="fm-amt">{{ money(r.count) }}</b></button>
+              <template v-for="(x, k) in r.fold ? (r.open ? r.rows : []) : [r]" :key="x.id"><button :id="'mb-' + x.id" type="button" class="mb-line" :class="{sub: r.fold, off: x.counted}" :aria-pressed="row?.id === x.id" @click="chosen = x.id">
+                <span class="mb-date">{{ r.fold ? dayOf(r.rows, k) : dayOf(shown4(g), i) }}</span>
+                <span class="mb-th" :class="{no: x.missing}" role="img" :aria-label="missingWhy(x)" :title="missingWhy(x)"><img v-if="x.files[0] && !isPdf(x.files[0])" :src="x.files[0].url" alt="" loading="lazy"><Icon v-else :name="x.missing ? 'camera' : x.files.length || x.link ? 'bon' : 'dash'" :size="18"/></span>
+                <span class="mb-what"><b>{{ x.title }}</b><small>{{ [x.via ? 'اشتراه ' + x.person : x.sub, x.own && x.source !== 'capital' ? (PARTNER_NAMES.includes(x.person) ? 'دفعه ' + x.person : 'لم يُحدَّد الشريك') : x.source === 'capital' || x.source === 'due' ? 'دفعه ' + x.payer : '', x.kind === 'loan' ? 'بقي ' + money(x.left) : '', x.approx ? 'تاريخ تقريبي' : ''].filter(Boolean).join(' · ') }}</small></span>
+                <span class="mb-kind"><i :style="{background: x.color}"></i>{{ x.kindLabel }}</span>
+                <b class="fm-amt" :class="{plus: x.kind === 'fund'}">{{ x.kind === 'fund' ? '+' : '' }}{{ money(x.amount) }}</b></button></template>
+            </template></template>
+          </section></template>
+          <section v-for="g in whole ? [] : groups" :key="g.key" class="fm-day">
             <h3 v-if="g.label">{{ g.label }}<span>{{ money(g.out) }}</span></h3>
             <button v-for="r in g.rows" :id="'mb-' + r.id" :key="r.id" type="button" class="mb-row" :aria-pressed="row?.id === r.id" @click="chosen = r.id">
               <span class="mb-mark" :class="r.missing ? 'no' : r.files.length || r.link ? '' : 'ex'" role="img" :aria-label="missingWhy(r)" :title="missingWhy(r)"><Icon :name="r.missing ? 'camera' : r.files.length || r.link ? 'bon' : 'dash'" :size="18"/></span>
               <span class="mb-what"><b>{{ r.title }}</b><small>{{ [r.sub, r.approx ? 'تاريخ تقريبي' : '', !r.missing && !r.files.length && !r.link ? r.reason : ''].filter(Boolean).join(' · ') }}</small></span>
-              <span v-if="assets || partners" class="mb-kind">{{ r.date ? date(r.date, true) : r.kept ? '' : 'دون تاريخ' }}</span><span v-else class="mb-kind"><i :style="{background: r.color}"></i>{{ r.kindLabel }}</span>
+              <span v-if="partners" class="mb-kind">{{ r.date ? date(r.date, true) : 'بلا تاريخ' }}</span><span v-else class="mb-kind"><i :style="{background: r.color}"></i>{{ r.kindLabel }}</span>
               <span class="mb-payer">{{ r.payer }}</span>
               <b class="fm-amt">{{ money(r.amount) }}</b></button>
           </section>
         </section>
         <aside class="mb-side">
           <section v-if="row" class="fm-card mb-detail" aria-label="تفاصيل الحركة">
-            <header><h2>{{ row.title }}</h2></header>
-            <div class="mb-in">
-              <button v-if="file" type="button" class="mb-paper" :title="isPdf(file) ? 'فتح الملف' : 'تكبير البون'" @click="openZoom"><img v-if="!isPdf(file)" :src="file.url" alt="صورة البون"><span v-else><Icon name="file" :size="34"/><bdi>{{ file.name }}</bdi></span></button>
+            <header v-if="whole" class="mb-ap"><h2>Aperçu · البون</h2><button v-if="file && !isPdf(file)" type="button" class="cl-btn sm icon" title="تدوير الصورة" aria-label="تدوير الصورة" @click="turn = (turn + 90) % 360"><Icon name="rotate" :size="16"/></button><button type="button" class="cl-btn sm icon" title="السابق" aria-label="السابق" :disabled="!stepable(-1)" @click="step(-1)"><Icon name="up" :size="16"/></button><button type="button" class="cl-btn sm icon" title="التالي" aria-label="التالي" :disabled="!stepable(1)" @click="step(1)"><Icon name="down" :size="16"/></button></header>
+            <header v-else><h2>{{ row.title }}</h2></header>
+            <div class="mb-in" :class="{whole}">
+              <button v-if="file" type="button" class="mb-paper" :title="isPdf(file) ? 'فتح الملف' : 'تكبير البون'" @click="openZoom"><img v-if="!isPdf(file)" :src="file.url" alt="صورة البون" :style="turn ? {transform: 'rotate(' + turn + 'deg)' + (turn % 180 ? ' scale(.72)' : '')} : null"><span v-else><Icon name="file" :size="34"/><bdi>{{ file.name }}</bdi></span></button>
               <a v-else-if="row.link" class="mb-paper" :href="row.link" target="_blank" rel="noopener"><span><Icon name="bon" :size="34"/>البون محفوظ في Google Drive<b>فتحه في نافذة جديدة</b></span></a>
-              <ReceiptDrop v-else-if="!row.kept && (row.missing || !row.reason)" :busy="busy" @pick="attach" @problem="problem = $event"/>
+              <ReceiptDrop v-else-if="row.missing || (!row.reason && !row.incoming)" :busy="busy" @pick="attach" @problem="problem = $event"/>
               <div v-if="files.length > 1" class="mb-pages" role="group" aria-label="صور البون"><button v-for="(f, i) in files" :key="f.id" type="button" :aria-pressed="file === f" @click="shown = i">{{ i + 1 }}</button></div>
               <p v-if="twin" class="mb-warn" role="alert">الصورة نفسها مرفقة أيضًا بـ «{{ twin.title }}» ({{ date(twin.date) }}). تأكد أن المصروف لم يُسجَّل مرتين.</p>
               <p v-if="problem" class="mb-bad" role="alert">{{ problem }}</p>
-              <dl class="mb-kv"><dt>المبلغ</dt><dd class="big">{{ money(row.amount) }}</dd>
+              <h3 v-if="whole" class="mb-name">{{ row.title }}</h3>
+              <p v-if="row.maybe" class="mb-warn">المبلغ نفسه في ملف التأسيس بتاريخ آخر. هل هي الحركة نفسها؟<span class="btn-row"><button type="button" class="cl-btn sm" :disabled="busy" @click="decide(row.id, 1)">نعم، نفسها</button><button type="button" class="cl-btn sm" :disabled="busy" @click="decide(row.id, 0)">لا، حركة أخرى</button></span></p>
+              <p v-if="row.counted" class="mb-warn">{{ row.counted === 'file' ? 'لا تُجمع هنا لأنها محسوبة في ملف التأسيس.' : 'هذا هو الباقي من مال التأسيس، فلا يُحسب رأس مال مرة ثانية.' }}<span class="btn-row"><button type="button" class="cl-btn sm" :disabled="busy" @click="decide(row.id, 0)">احسبها، حركة أخرى</button></span></p>
+              <p v-if="row.twin" class="mb-warn">مسجّلة في الدفتر أيضًا، وحُسبت مرة واحدة.<span class="btn-row"><button type="button" class="cl-btn sm" :disabled="busy" @click="decide(row.twin, 0)">هما حركتان</button></span></p>
+              <dl class="mb-kv"><dt v-if="!whole">المبلغ</dt><dd class="big">{{ money(row.amount) }}</dd>
                 <dt>التاريخ</dt><dd>{{ row.date ? date(row.date, true) : 'غير مسجّل' }}<em v-if="row.approx"> · تقريبي</em></dd>
-                <template v-if="row.book && (row.incoming || row.own)"><dt>الشريك</dt><dd><select class="mb-field" aria-label="الشريك الذي دفع" :key="row.id + row.person" :value="row.person" :disabled="busy" @change="setPayer($event.target.value)"><option v-if="!PARTNER_NAMES.includes(row.person)" :value="row.person">{{ row.person }} · حدّد الشريك</option><option v-for="n in PARTNER_NAMES" :key="n" :value="n">{{ n }}</option></select></dd></template>
-                <template v-else-if="!row.kept"><dt>من دفع</dt><dd>{{ row.payer }}</dd></template>
-                <template v-if="row.book && !['fund', 'adv'].includes(row.kind)"><dt>التصنيف</dt><dd><select class="mb-field" aria-label="التصنيف" :value="row.kind" :disabled="busy" @change="setKind($event.target.value)"><option v-for="k in ['as', 'fit', 'pre', 'ex', 'mat']" :key="k" :value="k">{{ BOOK_KINDS[k][0] }}</option></select></dd></template>
+                <template v-if="row.book && (row.incoming || row.own)"><dt>من وضعه</dt><dd><select class="mb-field" aria-label="الشريك الذي دفع" :key="row.id + row.person" :value="row.person" :disabled="busy" @change="setPayer($event.target.value)"><option v-if="!PARTNER_NAMES.includes(row.person)" :value="row.person">{{ row.person }} · حدّد الشريك</option><option v-for="n in PARTNER_NAMES" :key="n" :value="n">{{ n }}</option></select></dd></template>
+                <template v-else><dt>{{ row.incoming ? 'من وضعه' : 'من دفع' }}</dt><dd>{{ row.payer }}</dd></template>
+                <template v-if="row.book && !['fund', 'adv'].includes(row.kind)"><dt>النوع</dt><dd><select class="mb-field" aria-label="النوع" :value="row.kind" :disabled="busy" @change="setKind($event.target.value)"><option v-for="k in ['as', 'fit', 'pre', 'ex', 'mat']" :key="k" :value="k">{{ BOOK_KINDS[k][0] }}</option></select></dd></template>
                 <template v-else-if="!row.book && row.label && row.label !== row.title"><dt>النوع</dt><dd>{{ row.label }}</dd></template>
-                <dt>التسجيل</dt><dd>{{ how(row) }}</dd>
+                <template v-if="row.kind === 'loan'"><dt>بقي نردّه</dt><dd>{{ money(row.left) }}</dd></template>
+                <template v-if="!whole"><dt>التسجيل</dt><dd>{{ how(row) }}</dd></template>
                 <template v-if="row.order"><dt>الطلب</dt><dd><a :href="'/atelier/?card=' + encodeURIComponent(row.order)" @click.prevent="go('/?card=' + encodeURIComponent(row.order))"><bdi>{{ row.order }}</bdi></a></dd></template>
-                <template v-if="!row.book && !row.kept"><dt>القيد</dt><dd><bdi>{{ row.id }}</bdi> · {{ row.by }}</dd></template>
+                <template v-if="!row.book"><dt>القيد</dt><dd><bdi>{{ row.id }}</bdi> · {{ row.by }}</dd></template>
                 <template v-if="row.reason && !files.length"><dt>لا يوجد بون</dt><dd>{{ row.reason }}</dd></template></dl>
               <form v-if="reasonOpen" class="mb-inline" @submit.prevent="saveReason" @keydown.esc.stop="reasonOpen = false"><label>لماذا لا يوجد بون؟<input ref="reasonInput" class="mb-field" v-model="reason" maxlength="140" placeholder="مثلًا: سائق نقل بلا وصل"></label><div class="btn-row"><button class="cl-btn sm primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn sm" @click="reasonOpen = false">إلغاء</button></div></form>
               <form v-else-if="cancel.on" class="mb-inline" @submit.prevent="doCancel" @keydown.esc.stop="cancel.on = false"><label>سبب إلغاء الحركة<input class="mb-field" v-model="cancel.reason" maxlength="140" placeholder="مثلًا: سُجّلت مرتين"></label><div class="btn-row"><button class="cl-btn sm danger" :disabled="busy">إلغاء الحركة</button><button type="button" class="cl-btn sm" @click="cancel.on = false">رجوع</button></div></form>
               <div v-else class="btn-row mb-acts">
+                <button v-if="row.kind === 'loan' && row.left > 0" type="button" class="cl-btn sm primary" @click="repayLoan">ردّ القرض</button>
                 <button v-if="openOf(row, 'due')" type="button" class="cl-btn sm primary" @click="settle(openOf(row, 'due'))">ردّ المبلغ للشريك</button>
                 <button v-if="openOf(row, 'advance')" type="button" class="cl-btn sm primary" @click="settle(openOf(row, 'advance'))">تسوية التسبيق</button>
                 <button v-if="row.missing && (row.book || row.doctype === 'Journal Entry') && manager" type="button" class="cl-btn sm" @click="askReason">لا يوجد بون</button>
-                <ReceiptAdd v-if="!row.kept && (file || row.link || (!row.missing && row.reason))" :busy="busy" :label="file ? 'صورة أخرى' : 'إرفاق صورة'" @pick="attach" @problem="problem = $event"/>
+                <button v-if="row.in_file && !row.counted && !row.maybe && !row.own && ['expense', 'supplier', 'asset'].includes(row.kind)" type="button" class="cl-btn sm" title="إن كانت مكتوبة في ملف التأسيس فلا تُحسب مرتين" :disabled="busy" @click="decide(row.id, 1)">موجودة في الملف</button>
+                <ReceiptAdd v-if="file || row.link || (!row.missing && (row.reason || row.incoming))" :busy="busy" :label="file ? 'صورة أخرى' : 'إرفاق صورة'" @pick="attach" @problem="problem = $event"/>
                 <button v-if="file" type="button" class="cl-btn sm" :disabled="busy" @click="detach">إزالة الصورة</button>
                 <button v-if="row.can_cancel" type="button" class="cl-btn sm bad" @click="cancel.on = true">إلغاء الحركة</button></div>
             </div>
           </section>
-          <section v-if="elsewhere" class="fm-card fm-note"><p>{{ founding ? 'اشتُريت آلات ومعدات بـ' : 'اشتُري هذا الشهر أصل بـ' }} <b>{{ money(elsewhere) }}</b><small>تُحسب في الأصول، لا هنا.</small></p><button type="button" class="cl-btn sm" @click="$emit('go', 'assets')">عرضها</button></section>
-          <section v-if="founding && s.data.given" class="fm-card fm-note"><p>{{ s.data.advance < 0 ? 'له عندنا ·' : 'بقي لنا عند' }} {{ holders[0] || 'من أخذ التسبيق' }} <b>{{ money(Math.abs(s.data.advance)) }}</b><small>أعطيناه {{ money(s.data.given) }} واشترى بـ {{ money(s.data.bought) }}</small></p><button type="button" class="cl-btn sm" @click="advances">{{ filter?.key === 'adv' ? 'إخفاء' : 'التسبيقات' }}</button></section>
+          <section v-if="elsewhere" class="fm-card fm-note"><p>اشتُري هذا الشهر أصل بـ <b>{{ money(elsewhere) }}</b><small>يُحسب في الأصول، لا هنا.</small></p></section>
+          <section v-if="whole && !imported" class="fm-card fm-note"><p>مصاريف ما قبل التطبيق<small>اقرأها من ملف التأسيس.</small></p><button type="button" class="cl-btn sm" @click="chooseBook">اختيار الملف</button></section>
           <section v-if="monthly && open.length" class="fm-card"><header><h2>لم يُسوَّ بعد</h2><b>{{ money(sum(open.map(e => ({amount: e.left})))) }}</b></header>
             <div v-for="e in open" :key="e.id + e.source" class="fm-due plain"><div class="fm-what"><b>{{ e.description }}</b><small>{{ e.source === 'due' ? 'نردّه للشريك' : 'تسبيق' }} · {{ date(e.date) }}</small></div><b class="fm-amt">{{ money(e.left) }}</b>
               <button type="button" class="cl-btn sm" @click="settle(e)">{{ e.source === 'due' ? 'ردّ' : 'تسوية' }}</button></div></section>
         </aside>
       </div>
     </template>
-    <Teleport to="body"><dialog ref="zoom" class="rc-zoom" dir="rtl" aria-label="صورة البون" @click="zoom.close()"><img v-if="file && !isPdf(file)" :src="file.url" alt="صورة البون"><button type="button" aria-label="إغلاق"><Icon name="x" :size="20"/></button></dialog>
+    <Teleport to="body"><dialog ref="zoom" class="rc-zoom" dir="rtl" aria-label="صورة البون" @click="zoom.close()"><img v-if="file && !isPdf(file)" :src="file.url" alt="صورة البون" :style="turn ? {transform: 'rotate(' + turn + 'deg)', maxWidth: turn % 180 ? '90vh' : null, maxHeight: turn % 180 ? '90vw' : null} : null"><button type="button" aria-label="إغلاق"><Icon name="x" :size="20"/></button></dialog>
       <dialog ref="book" class="ex-win rc-book" dir="rtl" aria-labelledby="mb-book"><header><h2 id="mb-book">مراجعة ملف التأسيس</h2><button type="button" aria-label="إغلاق" @click="book.close()"><Icon name="x" :size="20"/></button></header>
         <div class="ex-one"><p v-if="busy && !review" role="status">جارٍ قراءة الملف…</p><p v-if="bookProblem" class="mb-bad" role="alert">{{ bookProblem }}</p>
           <template v-if="review"><div class="mb-sum"><p><span>أسطر في الملف</span><b>{{ review.count }}</b></p><p><span>جديدة</span><b>{{ review.new }}</b></p><p><span>تمويل نقدي</span><b>{{ money(review.funds) }}</b></p><p><span>أصول من الشريك</span><b>{{ money(review.own) }}</b></p><p><span>بقي نقدًا</span><b>{{ money(review.cash) }}</b></p><p><span>بلا بون في الملف</span><b>{{ review.missing }}</b></p></div>
@@ -7189,6 +7252,7 @@ const PartnersBoard = {
             <div><dt>نردّه له</dt><dd>{{ money(person(key).due) }}<button v-if="person(key).due" type="button" class="cl-btn sm" @click="$emit('go', 'due')">ردّ</button></dd></div></dl></section>
       </div>
       <section v-if="stray" class="fm-card fm-note warn"><p>لم يُنسب بعد لأي شريك<small>{{ strayText }}</small></p><button v-if="(stray.cash || stray.assets) && !lines" type="button" class="cl-btn sm" @click="lines = true">تحديد الشريك</button></section>
+      <section v-if="person('outside').later" class="fm-card fm-note"><p>وضعه أشخاص آخرون في رأس المال <b>{{ money(person('outside').later) }}</b></p></section>
       <section v-if="parts.length" class="fm-card mb-bars one"><div>
         <div class="mb-t">أين ذهب ما وضعه الشريكان عند التأسيس<b>{{ money(total) }}</b></div>
         <div class="mb-bar" aria-hidden="true"><i v-for="p in parts.filter(p => p[1] > 0)" :key="p[0]" :style="{flexGrow: p[1], background: p[2]}"></i></div>
@@ -7356,7 +7420,6 @@ const SimpleMoney = {
     const movements = [
       { value: "transfer", title: "تحويل بين الصناديق", label: "تحويل", icon: "swap", action: "تحويل" },
       { value: "withdraw", title: "سحب شخصي", label: "سحب شخصي", icon: "down", action: "تسجيل السحب" },
-      { value: "deposit", title: "إيداع شريك", label: "إيداع", icon: "up", action: "تسجيل الإيداع" },
     ];
     const panelTitles = { closing: "إغلاق الصندوق", detail: "تفاصيل الحركة", cancel: "إلغاء الدفعة", cheque: "تحصيل الصك", handover: "مراجعة تسليم الصندوق", reject: "رفض التسليم" };
     const selectedMovement = computed(() => movements.find((movement) => movement.value === panel.value?.kind));
@@ -7454,20 +7517,22 @@ const SimpleMoney = {
     const rejectHandover = () => perform("reject_handover", { id: panel.value.item.id }, "رُفض التسليم");
     const markCheque = () => perform("clear_cheque", { name: panel.value.item.name }, "سُجّل تحصيل الصك");
 
-    // tabs: 0 movements, 1 dues, 6 expenses (a month, or the founding period), 2 assets, 3 partners
-    const found = ref(false), book = ref(null), board = ref(null);
-    const tabs=[[0,"الحركات"],[1,"المستحقات"],[6,"المصاريف"]];
-    if(state.boot.role==="manager")tabs.push([2,"الأصول"],[3,"الشركاء"]);
+    // tabs: 0 movements, 1 dues, 6 expenses and assets since the first day (staff: one month), 3 partners
+    const chief = state.boot.role === "manager", book = ref(null), board = ref(null);
+    const tabs=[[0,"الحركات"],[1,"المستحقات"],[6,chief?"المصاريف والأصول":"المصاريف"]];
+    if(chief)tabs.push([3,"الشركاء"]);
     const clearSearch = () => { kind.value = "all"; fundSel.value = null; q.value = ""; dueQuery.value = ""; onlyMissing.value = false; lateOnly.value = false; };
-    const openTab = (n, founding = false) => { clearSearch(); found.value = founding; page.value = n; };
-    const follow = (to) => { if (to === "due") { offset.value = 0; openTab(6); } else if (to === "refresh") state.rev++; else openTab(to === "assets" ? 2 : 6, to === "founding"); };
-    const readBook = async () => { openTab(6, true); await nextTick(); book.value?.chooseBook(); };
+    const openTab = (n) => { clearSearch(); page.value = n; if (book.value) book.value.scope = "all"; };
+    const follow = async (to) => { if (to === "refresh") { state.rev++; return; } openTab(6); await nextTick(); if (book.value) book.value.scope = { due: "owed", assets: "as", founding: "ex" }[to] || "all"; };
+    const readBook = async () => { openTab(6); await nextTick(); book.value?.chooseBook(); };
+    const readPhotos = async () => { openTab(6); await nextTick(); book.value?.choosePhotos(); };
+    const addCapital = () => (state.sheet = { type: "capital", funds: funds.value, capital: book.value?.s?.data?.money?.capital });
     const partnerAccess = async () => { openTab(3); await nextTick(); board.value?.openAccess(); };
     const showCancelled = () => { openTab(0); kind.value = "cancelled"; };
     // a figure in the header opens its details; pressing it again shows everything
     const figure = (key) => {
       if (key === "customers" || key === "suppliers") { clearSearch(); debtTab.value = key; page.value = 1; return; }
-      if (key === "out") { openTab(page.value === 6 && !found.value ? 0 : 6); return; }
+      if (key === "out") { openTab(page.value === 6 ? 0 : 6); return; }
       const again = page.value === 0 && kind.value === key;
       openTab(0);
       kind.value = again ? "all" : key;
@@ -7477,13 +7542,13 @@ const SimpleMoney = {
       return [
         { key: "all", icon: "wallet", tone: "f1", label: "في الصناديق اليوم", value: d.value?.cash_balance, on: at === 0 && kind.value === "all" },
         { key: "in", icon: "out", tone: "f2", label: "دخل " + monthName, value: d.value?.income, on: at === 0 && kind.value === "in", note: incomeChange.value },
-        { key: "out", icon: "in", tone: "f3", label: "مصروف " + monthName, value: d.value?.expenses, on: (at === 6 && !found.value) || (at === 0 && kind.value === "out"), note: "كل ما خرج من الصناديق، ومنه ما دُفع للموردين" },
+        { key: "out", icon: "in", tone: "f3", label: "مصروف " + monthName, value: d.value?.expenses, on: at === 6 || (at === 0 && kind.value === "out"), note: "كل ما خرج من الصناديق، ومنه ما دُفع للموردين" },
         { key: "customers", icon: "users", tone: "f4", label: "لنا عند العملاء", value: owed.value, on: at === 1 && debtTab.value === "customers" },
         { key: "suppliers", icon: "factory", tone: "f5", label: "علينا للموردين", value: owe.value, on: at === 1 && debtTab.value === "suppliers" },
       ];
     });
     const menuAction = (run) => { closeActions(); run(); };
-    return { clearSearch,countWord,mainFund,lateOnly,lateTotal,found,book,board,follow,readBook,partnerAccess,showCancelled,dueCustomers,dueSuppliers,debtNote,supplierNote,onlyMissing,missing,openTab,figure,figures,menuAction,pdHue,page,tabs,s, load, d, offset, month, kind, q, fundSel, debtTab, dueQuery, kindLabels, funds, fundLabel, fundNote,
+    return { clearSearch,countWord,mainFund,lateOnly,lateTotal,chief,book,board,follow,readBook,readPhotos,addCapital,partnerAccess,showCancelled,dueCustomers,dueSuppliers,debtNote,supplierNote,onlyMissing,missing,openTab,figure,figures,menuAction,pdHue,page,tabs,s, load, d, offset, month, kind, q, fundSel, debtTab, dueQuery, kindLabels, funds, fundLabel, fundNote,
       movementTotals, dayLabel, date, signed, moveAmount, dateTime, exportMoves, moves, cancelledCount, totalOf, owed, owe, chequeTotal, incomeChange,
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, selectedMovement, panelTitle, openMovement, chooseMovementKind, movementFrom, movementTo, movementAmount, sameMovementAccount,
@@ -7500,14 +7565,17 @@ const SimpleMoney = {
         <button v-for="f in figures" :key="f.key" type="button" :class="f.tone" :aria-pressed="f.on" :title="f.note || null" @click="figure(f.key)"><Icon :name="f.icon" :size="22"/><span><small>{{ f.label }}</small><b>{{ d ? money(f.value) : '—' }}</b></span></button>
       </div>
       <div class="btn-row fm-acts" role="group" aria-label="إجراءات المال">
-        <button v-if="state.boot.can.payment" type="button" class="fm-new" data-g="money-in" data-guide-open="payment" @click="pay()"><Icon name="plus" :size="16"/>تسجيل دخل</button>
+        <button v-if="page === 6 && chief" type="button" class="fm-new" @click="addCapital"><Icon name="plus" :size="16"/>إضافة رأس مال</button>
+        <button v-else-if="state.boot.can.payment" type="button" class="fm-new" data-g="money-in" data-guide-open="payment" @click="pay()"><Icon name="plus" :size="16"/>تسجيل دخل</button>
         <button v-if="state.boot.can.expense" type="button" class="fm-ghost" data-guide-open="expense" @click="state.sheet = {type: 'expense'}">مصروف</button>
         <div v-if="d && !s.error && funds.length" class="cl-pop-host">
           <button ref="actionTrigger" type="button" class="fm-ghost fm-more" data-g="money-move" aria-label="حركات أخرى" title="حركات أخرى" :aria-expanded="actionsOpen" aria-controls="mn-actions" @click.stop="actionsOpen = !actionsOpen"><Icon name="more" :size="18"/></button>
           <div v-show="actionsOpen" id="mn-actions" class="tm-pop money-menu ns-dropdown-menu" data-guide-window="money-menu" @click.stop>
             <template v-if="state.boot.can.expense"><button v-for="movement in movements" :key="movement.value" type="button" class="tm-pop-row" :disabled="movement.value === 'transfer' && funds.length < 2" @click="openMovement(movement.value)">{{ movement.title }}</button></template>
             <button v-if="cancelledCount" type="button" class="tm-pop-row" @click="menuAction(showCancelled)">الدفعات الملغاة ({{ cancelledCount }})</button>
-            <template v-if="state.boot.role === 'manager'"><button type="button" class="tm-pop-row" @click="menuAction(readBook)">تحديث التأسيس من ملف Excel</button>
+            <template v-if="chief"><button type="button" class="tm-pop-row" @click="menuAction(addCapital)">إضافة رأس مال أو قرض</button>
+            <button type="button" class="tm-pop-row" @click="menuAction(readBook)">تحديث التأسيس من ملف Excel</button>
+            <button type="button" class="tm-pop-row" @click="menuAction(readPhotos)">إرفاق صور بونات التأسيس</button>
             <button type="button" class="tm-pop-row" @click="menuAction(partnerAccess)">دخول الشريك للاطلاع</button>
             <button v-if="state.boot.admin" type="button" class="tm-pop-row" @click="menuAction(() => go('/machines'))">تكلفة ساعة العمل</button></template>
             <button type="button" class="tm-pop-row money-export" :disabled="!moves.length" @click="menuAction(exportMoves)">تصدير الحركات إلى Excel</button>
@@ -7518,16 +7586,15 @@ const SimpleMoney = {
 
     <div class="fm-bar">
       <nav class="fm-tabs" aria-label="أقسام المال"><button v-for="[key, title] in tabs" :key="key" type="button" :aria-pressed="page === key" @click="openTab(key)">{{ title }}</button></nav>
-      <div v-if="page === 0 || page === 6" class="fm-month" role="group" aria-label="الشهر">
-        <button type="button" aria-label="الشهر السابق" :disabled="s.loading || found" @click="offset++"><Icon name="back" :size="16"/></button>
-        <button type="button" class="fm-month-l" :title="found ? 'العودة إلى مصاريف الشهر' : 'العودة إلى الشهر الحالي'" :disabled="s.loading" @click="found ? openTab(6) : offset = 0">{{ found ? 'حسب الشهر' : month || 'الشهر الحالي' }}</button>
-        <button type="button" aria-label="الشهر التالي" :disabled="s.loading || found || offset === 0" @click="offset--"><Icon name="chev" :size="16"/></button>
+      <div v-if="page === 0 || (page === 6 && !chief)" class="fm-month" role="group" aria-label="الشهر">
+        <button type="button" aria-label="الشهر السابق" :disabled="s.loading" @click="offset++"><Icon name="back" :size="16"/></button>
+        <button type="button" class="fm-month-l" title="العودة إلى الشهر الحالي" :disabled="s.loading" @click="offset = 0">{{ month || 'الشهر الحالي' }}</button>
+        <button type="button" aria-label="الشهر التالي" :disabled="s.loading || offset === 0" @click="offset--"><Icon name="chev" :size="16"/></button>
       </div>
-      <div v-if="page === 6 && state.boot.role === 'manager'" class="fm-tabs"><button type="button" :aria-pressed="found" @click="openTab(6, !found)">فترة التأسيس</button></div>
       <span class="fm-gap"></span>
-      <div v-if="(page === 6 || page === 2) && missing" class="fm-tabs" role="group" aria-label="البونات"><button type="button" :aria-pressed="!onlyMissing" @click="onlyMissing = false">الكل</button><button type="button" :aria-pressed="onlyMissing" @click="onlyMissing = true">بونات ناقصة<i class="mb-n">{{ missing }}</i></button></div>
+      <div v-if="page === 6 && (missing || onlyMissing)" class="fm-tabs" role="group" aria-label="البونات"><button type="button" :aria-pressed="onlyMissing" @click="onlyMissing = !onlyMissing">بونات ناقصة<i class="mb-n">{{ missing }}</i></button></div>
       <div v-if="page === 1" class="fm-tabs" role="group" aria-label="المستحقات"><button type="button" :aria-pressed="!lateOnly" @click="lateOnly = false">الكل</button><button type="button" :aria-pressed="lateOnly" @click="lateOnly = true">المتأخر فقط</button></div>
-      <label v-if="page === 0 || page === 6 || page === 2" class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث</span><input type="search" v-model="q" placeholder="الاسم أو البيان أو المرجع" @keydown.esc.stop="q = ''"></label>
+      <label v-if="page === 0 || page === 6" class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث</span><input type="search" v-model="q" placeholder="الاسم أو البيان أو المرجع" @keydown.esc.stop="q = ''"></label>
       <label v-if="page === 1" class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المستحقات</span><input type="search" v-model="dueQuery" placeholder="اسم العميل أو المورد" @keydown.esc.stop="dueQuery = ''"></label>
     </div>
 
@@ -7535,7 +7602,7 @@ const SimpleMoney = {
     <div v-else-if="s.error" class="money-body"><div class="alert error" role="alert">{{ s.error }}</div><div><button type="button" class="cl-btn" @click="load">إعادة المحاولة</button></div></div>
     <div v-else-if="d" class="money-body" :aria-busy="s.loading">
       <PartnersBoard v-if="page === 3" ref="board" @go="follow"/>
-      <MoneyBook v-else-if="page === 6 || page === 2" ref="book" :key="page + (found ? 'f' : '')" :view="page === 2 ? 'assets' : found ? 'founding' : 'month'" :offset="offset" :q="q" :only="onlyMissing" @missing="missing = $event; if (!$event) onlyMissing = false" @clear="onlyMissing = false; q = ''" @go="follow"/>
+      <MoneyBook v-else-if="page === 6" ref="book" :view="chief ? 'all' : 'month'" :funds="funds" :offset="offset" :q="q" :only="onlyMissing" @missing="missing = $event; if (!$event) onlyMissing = false" @clear="onlyMissing = false; q = ''" @go="follow"/>
       <div v-else-if="page===0" class="fm-split">
         <section class="fm-card fm-ledger" aria-label="سجل الحركات" :aria-busy="s.loading">
           <div v-if="fundSel || q.trim() || kind === 'cancelled'" class="fm-result" aria-live="polite">
@@ -10936,7 +11003,7 @@ const ExpenseSheet = {
         if (file) {
           // The entry is already booked; a failed upload must not hide that.
           try { const r = await attachReceipt(file, "Journal Entry", journal); if (r.twin) { note += " · الصورة نفسها مرفقة بـ «" + r.twin.title + "»، تأكد أنه ليس مكررًا"; tone = "warn"; } }
-          catch (e) { note += "، لكن تعذّر رفع البون: " + e.message + ". أرفقه من صفحة المصاريف"; tone = "error"; }
+          catch (e) { note += "، لكن تعذّر رفع البون: " + e.message + ". أرفقه من صفحة المال"; tone = "error"; }
         } else if (!plain.value && !why) note += "، والبون ناقص";
         toast(note, tone);
         state.rev++;
@@ -10982,6 +11049,62 @@ const ExpenseSheet = {
             <label>أو اكتب سبب غيابه<input v-model="f.reason" maxlength="140" placeholder="مثلًا: سائق بلا وصل"></label><p class="ex-hint">إن تركتهما فارغين يُحفظ ويظهر ضمن «بونات ناقصة».</p></template></div></div>
         <footer class="sh-foot btn-row"><button type="submit" class="ex-save" :disabled="saving">{{ saving ? 'جارٍ الحفظ…' : 'حفظ' }}</button><button v-if="!settle" type="button" class="ex-plain" :disabled="saving" @click="save(true)">حفظ وتسجيل آخر</button><button type="button" class="ex-plain" :disabled="saving" @click="close">إلغاء</button></footer>
       </template>
+    </form>
+  </div>`,
+};
+
+// money from outside the cash boxes: capital that stays, or a loan to give back
+const CapitalSheet = {
+  props: ["opts"], components: { Icon },
+  setup(props) {
+    const loan = props.opts.loan || null, funds = props.opts.funds || [];
+    const f = reactive({ who: "", name: "", as: "capital", amount: loan ? String(loan.left) : "", account: (funds.find((x) => x.type === "Cash") || funds[0])?.name || "", date: todayISO(), note: "" });
+    const saving = ref(false), error = ref(null), attempted = ref(false), first = ref(null);
+    onMounted(() => nextTick(() => first.value?.focus()));
+    const amount = computed(() => cents(moneyValue(f.amount)));
+    const person = computed(() => f.who === "other" ? f.name.trim() : f.who);
+    const errs = computed(() => ({
+      who: !loan && !f.who ? "اختر من وضع المال" : null, name: !loan && f.who === "other" && !f.name.trim() ? "اكتب الاسم" : null,
+      amount: !(amount.value >= 0.01) ? "اكتب مبلغًا صحيحًا" : loan && amount.value > loan.left + 0.005 ? "أكبر مما بقي: " + money(loan.left) : null,
+      account: !f.account ? "اختر الصندوق" : null, date: !f.date ? "اختر التاريخ" : f.date > todayISO() ? "التاريخ في المستقبل" : loan && f.date < loan.date ? "قبل تاريخ القرض" : null }));
+    const show = (k) => attempted.value ? errs.value[k] : null;
+    const effect = computed(() => {
+      if (loan) return "يخرج المبلغ من الصندوق. لا يُحسب مصروفًا ولا يغيّر رأس المال.";
+      if (f.as === "loan") return "يدخل المبلغ الصندوق ونردّه لاحقًا. رأس المال لا يتغيّر.";
+      return props.opts.capital != null && amount.value > 0 ? "رأس مال الشركة: من " + money(props.opts.capital) + " إلى " + money(cents(props.opts.capital + amount.value)) : "يدخل المبلغ الصندوق ويزيد رأس مال الشركة.";
+    });
+    const token = receiptAttempt();
+    const close = () => { if (!saving.value && (loan || !(f.amount || f.name || f.note) || window.confirm("إغلاق النافذة دون حفظ ما كتبته؟"))) state.sheet = null; };
+    const save = async () => {
+      if (saving.value) return;
+      attempted.value = true; error.value = null;
+      const bad = Object.keys(errs.value).find((k) => errs.value[k]);
+      if (bad) { document.getElementById("cs-" + bad)?.focus(); return; }
+      const { request_id, ...args } = token(loan ? { loan: loan.token, amount: amount.value, account: f.account, date: f.date } : { person: person.value, amount: amount.value, account: f.account, date: f.date, loan: f.as === "loan" ? 1 : 0, note: f.note.trim() });
+      saving.value = true;
+      try { await call(loan ? "repay_loan" : "add_capital", { ...args, token: request_id }, true); toast(loan ? "سُجّل ردّ القرض" : f.as === "loan" ? "سُجّل القرض" : "زاد رأس مال الشركة"); state.sheet = null; state.rev++; }
+      catch (e) { error.value = e.message; }
+      finally { saving.value = false; }
+    };
+    return { f, loan, funds, saving, error, show, effect, close, save, first, money, todayISO };
+  },
+  template: `
+  <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="cs-h" @click.self="close" @keydown.esc.stop="close">
+    <form class="ex-win expense-form cs-win" novalidate @submit.prevent="save">
+      <header class="sh-head"><h2 id="cs-h">{{ loan ? 'ردّ القرض · ' + loan.payer : 'إضافة رأس مال' }}</h2><button type="button" aria-label="إغلاق" :disabled="saving" @click="close"><Icon name="x" :size="20"/></button></header>
+      <div class="ex-body one" :inert="saving"><div>
+        <p v-if="error" class="mb-bad" role="alert">{{ error }}</p>
+        <div v-if="!loan" class="ex-seg" role="group" aria-label="صفة المال"><button type="button" :aria-pressed="f.as === 'capital'" @click="f.as = 'capital'">رأس مال يبقى</button><button type="button" :aria-pressed="f.as === 'loan'" @click="f.as = 'loan'">قرض نردّه</button></div>
+        <div v-if="!loan" class="ex-two" :class="{solo: f.who !== 'other'}"><label>من وضع المال؟<select id="cs-who" ref="first" :class="{bad: show('who')}" v-model="f.who"><option value="" disabled>اختر</option><option value="finance">الشريك المالي</option><option value="work">الشريك بالعمل</option><option value="other">شخص آخر</option></select><em v-if="show('who')">{{ show('who') }}</em></label>
+          <label v-if="f.who === 'other'">الاسم<input id="cs-name" :class="{bad: show('name')}" v-model="f.name" maxlength="80" autocomplete="off"><em v-if="show('name')">{{ show('name') }}</em></label></div>
+        <div class="ex-two"><label>المبلغ بالدينار<input id="cs-amount" data-amount class="big" :class="{bad: show('amount')}" inputmode="text" autocomplete="off" v-model="f.amount" placeholder="مثلًا 5000 أو 2000+3000"><em v-if="show('amount')">{{ show('amount') }}</em></label>
+          <label>التاريخ<input id="cs-date" type="date" :class="{bad: show('date')}" v-model="f.date" :max="todayISO()"><em v-if="show('date')">{{ show('date') }}</em></label></div>
+        <div class="ex-two" :class="{solo: loan}"><label>{{ loan ? 'من أي صندوق؟' : 'إلى أي صندوق؟' }}<select id="cs-account" :class="{bad: show('account')}" v-model="f.account"><option v-for="x in funds" :key="x.name" :value="x.name">{{ x.label }}{{ loan ? ' · ' + money(x.balance) : '' }}</option></select><em v-if="show('account')">{{ show('account') }}</em></label>
+          <label v-if="!loan">ملاحظة<input v-model="f.note" maxlength="120" autocomplete="off"></label></div>
+        <p class="cs-effect" aria-live="polite">{{ effect }}</p>
+        <p v-if="!loan" class="ex-hint">اشترى شريك آلة بماله؟ سجّلها من «مصروف»، واختر «أصل» ثم الشريك و«مساهمة منه».</p>
+      </div></div>
+      <footer class="sh-foot btn-row"><button type="submit" class="ex-save" :disabled="saving">{{ saving ? 'جارٍ الحفظ…' : 'حفظ' }}</button><button type="button" class="ex-plain" :disabled="saving" @click="close">إلغاء</button></footer>
     </form>
   </div>`,
 };
@@ -13214,7 +13337,7 @@ const PurchaseRequestsPage = {
 
 const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });
 const App = {
-  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CapitalSheet, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const allowed = n => (!n.need || state.boot.can[n.need]) && (!n.manager || state.boot.role === "manager");
@@ -13333,6 +13456,7 @@ const App = {
     <AskLayer/>
     <PaymentSheet v-if="state.sheet && state.sheet.type==='payment'" :key="state.sheet.edit || 'new-payment'" :opts="state.sheet"/>
     <ExpenseSheet v-if="state.sheet && state.sheet.type==='expense'" :opts="state.sheet"/>
+    <CapitalSheet v-if="state.sheet && state.sheet.type==='capital'" :opts="state.sheet"/>
     <CustomerSheet2 v-if="state.sheet && state.sheet.type==='customer'" :opts="state.sheet"/>
     <ItemSheet v-if="state.sheet && state.sheet.type==='item'" :opts="state.sheet"/>
     <MaterialsSheet v-if="state.sheet && state.sheet.type==='materials'" :opts="state.sheet"/>

@@ -2818,6 +2818,49 @@ body:has(.od-ov) .toast.toast{top:12px;bottom:auto;justify-content:center}
 #main#main#main#main#main#main#main .mb-row:focus-visible{outline:2px solid #0B6B78!important;outline-offset:-2px}
 @media(max-width:1320px){#main#main#main#main#main#main#main .mb-split.fm-split{grid-template-columns:minmax(0,1fr) 320px}#main#main#main#main#main#main#main .mb-row{grid-template-columns:34px minmax(0,1fr) 104px 122px}#main#main#main#main#main#main#main .mb-payer{display:none}#main#main#main#main#main#main#main .mb-bars>div{padding-inline:13px}#main#main#main#main#main#main#main .mb-legend button{padding-inline:5px!important}#main#main#main#main#main#main#main .mb-legend b{font-size:13px}}
 @media(max-width:1000px){#main#main#main#main#main#main#main :is(.mb-split.fm-split,.mb-bars){grid-template-columns:minmax(0,1fr)}#main#main#main#main#main#main#main .mb-side{position:static}#main#main#main#main#main#main#main .mb-legend{flex-wrap:wrap}}
+/* The capital in one line, and every payment by month with its receipt */
+#main#main#main#main#main#main#main .mb-cap{display:flex;align-items:stretch;margin-bottom:12px;padding:8px}
+#main#main#main#main#main#main#main .mb-cap>i{flex:0 0 26px;display:grid;place-items:center;font:700 20px Cairo,sans-serif;color:#5F7686}
+#main#main#main#main#main#main#main .mb-cap button{--ns-field-size:auto;flex:1 1 0;min-width:0;height:auto!important;min-height:0!important;border:1px solid transparent!important;border-radius:8px!important;background:none!important;box-shadow:none!important;text-align:start;padding:7px 12px!important;font:13px Cairo,sans-serif!important;color:#0B1F2E!important;display:block;opacity:1!important}
+#main#main#main#main#main#main#main .mb-cap button:not(:disabled){cursor:pointer}
+#main#main#main#main#main#main#main .mb-cap button:not(:disabled):hover{background:#F0F6FA!important}
+#main#main#main#main#main#main#main .mb-cap button[aria-pressed=true]{background:#DDF1FC!important;border-color:#9CC9DF!important}
+#main#main#main#main#main#main#main .mb-cap small{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#36505F;white-space:nowrap}
+#main#main#main#main#main#main#main .mb-cap u{width:10px;height:10px;border-radius:3px;flex:none}
+#main#main#main#main#main#main#main .mb-cap b{display:block;font-size:18px;line-height:1.65;white-space:nowrap;font-variant-numeric:tabular-nums}
+#main#main#main#main#main#main#main .mb-cap button:first-child b{color:#04304A;font-size:20px;line-height:1.5}
+#main#main#main#main#main#main#main .mb-cap em{display:block;font-size:12.5px;font-style:normal;color:#4B6272;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#main#main#main#main#main#main#main .mb-month{display:flex;align-items:center;gap:22px;width:100%;min-height:44px!important;height:auto!important;padding:0 14px!important;border:0!important;border-bottom:1px solid #DDE7EE!important;border-radius:0!important;background:#F1F6FA!important;font:12.5px Cairo,sans-serif!important;color:#0B1F2E!important;cursor:pointer;text-align:start;box-shadow:none!important;opacity:1!important}
+#main#main#main#main#main#main#main .mb-month:not(:disabled):hover{background:#E6F0F6!important}
+#main#main#main#main#main#main#main .mb-month strong{font-size:14px;flex:1;display:flex;align-items:center;gap:8px}
+#main#main#main#main#main#main#main .mb-month span{color:#4B6272;white-space:nowrap}
+#main#main#main#main#main#main#main .mb-month span b{color:#0B1F2E;font-size:13.5px;margin-inline-start:5px}
+#main#main#main#main#main#main#main .mb-month .plus b{color:#137A43}
+#main#main#main#main#main#main#main .mb-month[aria-expanded=false] svg{transform:rotate(90deg)}
+#main#main#main#main#main#main#main .mb-month:disabled svg{visibility:hidden}
+#main#main#main#main#main#main#main .mb-line{display:grid;grid-template-columns:70px 42px minmax(0,1fr) 112px 122px;gap:12px;align-items:center;width:100%;min-height:52px!important;height:auto!important;padding:0 14px!important;border:0!important;border-bottom:1px solid #EBF0F5!important;border-radius:0!important;background:#fff!important;font:13px Cairo,sans-serif!important;color:#0B1F2E!important;text-align:start;cursor:pointer;box-shadow:none!important}
+#main#main#main#main#main#main#main .mb-line.sub{background:#FAFCFD!important}
+#main#main#main#main#main#main#main .mb-line:hover{background:#F3FAFE!important}
+#main#main#main#main#main#main#main .mb-line[aria-pressed=true]{background:#DDF1FC!important;box-shadow:inset -4px 0 0 #0B6B78!important}
+#main#main#main#main#main#main#main :is(.mb-line,.mb-month,.mb-cap button):focus-visible{outline:2px solid #0B6B78!important;outline-offset:-2px}
+#main#main#main#main#main#main#main .mb-line.off .fm-amt{color:#5B7080;text-decoration:line-through}
+#main#main#main#main#main#main#main .mb-line .fm-amt.plus{color:#137A43}
+#main#main#main#main#main#main#main .mb-date{font-size:12.5px;color:#36505F;white-space:nowrap}
+#main#main#main#main#main#main#main .mb-th{width:42px;height:42px;border-radius:6px;border:1px solid #BFD0DC;background:#FBFDFE;display:grid;place-items:center;overflow:hidden;color:#0B6B78}
+#main#main#main#main#main#main#main .mb-th.no{border:1.5px dashed #D79A2B;background:#FFF8E8;color:#8A5200}
+#main#main#main#main#main#main#main .mb-th img{width:100%;height:100%;object-fit:cover}
+#main#main#main#main#main#main#main .mb-tell{margin:0;padding:10px 14px;border-bottom:1px solid #E1E9F0;font-size:13px;line-height:1.7;color:#36505F}
+#main#main#main#main#main#main#main .mb-ap{gap:6px!important}
+#main#main#main#main#main#main#main .mb-ap h2{flex:1}
+#main#main#main#main#main#main#main .mb-name{margin:0!important;font-size:14.5px!important;line-height:1.6;font-weight:700;overflow-wrap:anywhere}
+#main#main#main#main#main#main#main .mb-kv dd.big:first-child{grid-column:1/-1;font-size:20px}
+#main#main#main#main#main#main#main .mb-warn .btn-row{display:flex;margin-top:6px}
+html body #main#main#main#main#main#main#main .money-page .mb-in.whole .mb-paper{height:300px!important}
+html body #main#main#main#main#main#main#main .money-page .mb-in.whole .mb-paper img{max-height:300px}
+html body .ex-win.ex-win.ex-win.cs-win{width:560px}
+html body .ex-win.ex-win.ex-win .cs-effect{margin:0;background:#E8F4FA;border:1px solid #BFDDEB;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:600;line-height:1.7;color:#04304A}
+@media(max-width:1320px){#main#main#main#main#main#main#main .mb-line{grid-template-columns:62px 42px minmax(0,1fr) 98px 114px}#main#main#main#main#main#main#main .mb-cap b,#main#main#main#main#main#main#main .mb-cap button:first-child b{font-size:16px}#main#main#main#main#main#main#main .mb-cap>i{flex-basis:18px}#main#main#main#main#main#main#main .mb-cap button{padding-inline:8px!important}#main#main#main#main#main#main#main .mb-month{gap:14px}}
+@media(max-width:1000px){#main#main#main#main#main#main#main .mb-cap{flex-wrap:wrap}#main#main#main#main#main#main#main .mb-cap>i{display:none}#main#main#main#main#main#main#main .mb-cap button{flex-basis:30%}}
 /* Receipts, and the window that records a payment */
 html body :is(#main#main#main#main#main#main#main .money-page,.ex-win.ex-win.ex-win,.overlay .ex-win.ex-win) .rc-drop{height:180px!important;min-height:0!important;width:100%;border:1.5px dashed #D79A2B!important;border-radius:8px!important;background:#FFFBF0!important;box-shadow:none!important;display:grid!important;place-content:center;justify-items:center;gap:7px;text-align:center;color:#6E4300!important;font:13px/1.6 Cairo,sans-serif!important;cursor:pointer;white-space:normal;padding:12px!important}
 html body :is(#main#main#main#main#main#main#main .money-page,.ex-win.ex-win.ex-win,.overlay .ex-win.ex-win) .rc-drop:is(:hover,.over){background:#FFF3D6!important}

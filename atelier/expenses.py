@@ -252,7 +252,7 @@ def cancel(journal, reason):
         frappe.throw("لا يمكن إلغاء هذه الحركة من هنا")
     if row and any(r.original==row.name for r in _live(company)):
         frappe.throw("سُوّي جزء من هذه الحركة أو رُدّ مبلغها. ألغِ التسوية أولًا.")
-    if row and row.source=="return":
+    if row and row.source in ("return","capital_in","loan"):
         api.ensure_funds(doc.accounts[0].account,json.loads(row.details)["amount"])
     doc.cancel()
     doc.add_comment("Comment","سبب الإلغاء: "+reason)
@@ -326,11 +326,10 @@ def detach(file):
 
 def _clean(text):
     text=(text or "مصروف").split("\n")[0]
-    for tag in ("مساهمة شريك — ","[TP-finance] ","[TP-work] "):
-        text=text.replace(tag,"")
-    return text[:120]
+    text=re.sub(r"( — )?\[TP-(finance|work|outside)\] ?",lambda m:m[1] or "",text.replace("مساهمة شريك — ",""))
+    return text.strip(" —")[:120]
 
-def _book_rows(company,moves,funds,live,manager):
+def _book_rows(company,moves,funds,live,manager,quick=False):
     """One readable row per voucher: what it was, who paid, and its receipt."""
     from frappe.utils import flt
     from atelier.simple import _plain_account
@@ -371,7 +370,8 @@ def _book_rows(company,moves,funds,live,manager):
             label="ردّ مبلغ دفعه الشريك" if t.source=="refund" else label or _plain_account(leg.account_name or "")
         payer=("fund",funds[m.fund].account_name) if m.fund else (t.source,PARTNERS.get(t.partner or "work")) if t.source in ("due","capital") else ("advance","من تسبيق")
         note=(j or {}).get("atelier_no_receipt") if j else None
-        simple=bool(j and manager and not t and is_simple_expense(frappe.get_doc("Journal Entry",j.name)))
+        # over a long list the cheap test is enough: cancelling checks the entry itself
+        simple=bool(j and manager and not t and (j.voucher_type in ("Cash Entry","Bank Entry") and j.mode_of_payment and leg.root_type=="Expense" if quick else is_simple_expense(frappe.get_doc("Journal Entry",j.name))))
         rows.append(dict(id=m.voucher_no,doctype=m.voucher_type,date=str(m.date),title=title,label=label,kind=kind,account=leg.account,amount=flt(m.amount),
             source=payer[0],payer=payer[1],fund=m.fund,partner=t.partner or None,by=frappe.utils.get_fullname((j or p or m).owner),files=files.get(m.voucher_no,[]),reason=note,
             missing=bool(j and kind!="back" and not title.startswith("فرق إغلاق") and not files.get(m.voucher_no) and not note),order=t.order,sync=t.sync_status,token=t.name,
@@ -379,44 +379,16 @@ def _book_rows(company,moves,funds,live,manager):
             can_cancel=bool(manager and j and not j.clearance_date and (t or simple)),created=str(m.created or "")))
     return rows
 
-@frappe.whitelist()
-def asset_list():
-    """Every machine and piece of equipment once: from the founding register, and those bought since."""
-    from atelier import api, founding
-    from atelier.simple import _manager_only
-    from frappe.utils import date_diff, flt
-    _manager_only()
-    api._require("GL Entry")
-    company=api._company()
-    funds={a.name:a for a in frappe.get_all("Account",filters=dict(company=company,account_type=["in",["Cash","Bank"]],is_group=0),fields=["name","account_name","account_type"])}
-    moves=frappe.db.sql("""select g.voucher_type,g.voucher_no,g.posting_date date,sum(g.debit-g.credit) amount,max(g.account) asset,max(g.owner) owner,max(g.creation) created,
-        (select max(c.account) from `tabGL Entry` c where c.voucher_no=g.voucher_no and c.is_cancelled=0 and c.credit>0 and c.account in %s) fund
-        from `tabGL Entry` g join tabAccount a on a.name=g.account where g.company=%s and g.is_cancelled=0 and g.is_opening='No' and a.root_type='Asset'
-        and (a.account_type='Fixed Asset' or a.account_number like '215%%') and ifnull(a.account_number,'') not like '409%%'
-        and ifnull(a.account_number,'') not like '425%%' and ifnull(a.account_number,'') not like '238%%'
-        group by g.voucher_type,g.voucher_no,g.posting_date having sum(g.debit-g.credit)>0.005""",(list(funds) or [""],company),as_dict=True)
-    names={a.name:ASSET_NAMES.get(str(a.account_number or "")) or a.account_name for a in frappe.get_all("Account",
-        filters=dict(name=["in",[m.asset for m in moves] or [""]]),fields=["name","account_name","account_number"])}
-    rows=_book_rows(company,moves,funds,_live(company),True)
-    for row,m in zip(rows,moves):
-        row.update(kind="asset",account=m.asset,label=names.get(m.asset))
-        if m.voucher_type=="Purchase Invoice" and not m.fund:
-            row.update(source="supplier",payer="بفاتورة مورد")
-    book=founding.overview()
-    old=[r for r in book["rows"] if r.kind=="as"]
-    for row in rows:
-        # bought from the box during the founding and also entered in the books: one machine, not two
-        twin=next((r for r in old if not r.own and r.posting_date and abs(flt(r.amount)-row["amount"])<.005 and abs(date_diff(r.posting_date,row["date"]))<=3),None)
-        if twin:
-            old.remove(twin)
-            row["both"]=True
-        elif any(not r.own and abs(flt(r.amount)-row["amount"])<.005 for r in old):
-            row["maybe"]=True  # same price on another day: only the owner can tell
-    kept=[]
-    if not book["rows"]:
-        from atelier.partnership import aggregate
-        kept=[dict(title=t,sub=d,amount=v) for t,d,v in aggregate(company)["machines"]]
-    return dict(rows=rows,founding=old,kept=kept,imported=bool(book["rows"]))
+def fund_accounts(company):
+    return {a.name:a for a in frappe.get_all("Account",filters=dict(company=company,account_type=["in",["Cash","Bank"]],is_group=0),fields=["name","account_name","account_type"])}
+
+def payments(company,funds,owner,start="1900-01-01",end=None):
+    """What left the cash boxes. Transfers, handovers, loans and the owner's own money are not expenses."""
+    return frappe.db.sql("""select g.voucher_type,g.voucher_no,g.posting_date date,sum(g.credit) amount,max(g.account) fund,max(g.owner) owner,max(g.creation) created
+        from `tabGL Entry` g where g.company=%s and g.is_cancelled=0 and g.is_opening='No' and g.account in %s and g.posting_date between %s and %s and g.credit>0
+        and g.voucher_no not in (select je.name from `tabJournal Entry` je where je.voucher_type='Contra Entry'
+            or exists (select 1 from `tabJournal Entry Account` x where x.parent=je.name and x.account=%s))
+        group by g.voucher_type,g.voucher_no,g.posting_date""",(company,list(funds) or [""],start,end or nowdate(),owner),as_dict=True)
 
 @frappe.whitelist()
 def month(offset=0):
@@ -432,11 +404,7 @@ def month(offset=0):
     funds={a.name:a for a in frappe.get_all("Account",filters=dict(company=company,account_type=["in",["Cash","Bank"]],is_group=0),fields=["name","account_name","account_type"])}
     owner=owner_account(create=False) or ""
     # the same rule as the header figure: transfers, handovers and the owner's own money are not expenses
-    moves=frappe.db.sql("""select g.voucher_type,g.voucher_no,g.posting_date date,sum(g.credit) amount,max(g.account) fund,max(g.owner) owner,max(g.creation) created
-        from `tabGL Entry` g where g.company=%s and g.is_cancelled=0 and g.is_opening='No' and g.account in %s and g.posting_date between %s and %s and g.credit>0
-        and g.voucher_no not in (select je.name from `tabJournal Entry` je where je.voucher_type='Contra Entry'
-            or exists (select 1 from `tabJournal Entry Account` x where x.parent=je.name and x.account=%s))
-        group by g.voucher_type,g.voucher_no,g.posting_date""",(company,list(funds) or [""],start,end,owner),as_dict=True)
+    moves=payments(company,funds,owner,start,end)
     live=_live(company)
     for r in live:
         if r.source in ("due","capital","advance") and str(start)<=r.date<=str(end):
