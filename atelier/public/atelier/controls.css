@@ -2540,8 +2540,6 @@ body:has(.od-ov) .toast.toast{top:12px;bottom:auto;justify-content:center}
 #main#main#main#main#main#main#main .orders-workspace .lv-new:hover{background:#E3F1F9;border-color:#7FB2CC}
 #main#main#main#main#main#main#main .orders-workspace .lv-empty td{padding-block:8px;border-bottom:0}
 #main#main#main#main#main#main#main .orders-workspace .lv-empty .lv-new{margin-inline-start:8px}
-#main#main#main#main#main#main#main .orders-workspace .tb-filters:has(>.cal2-range){margin:0!important;padding:12px 0!important;gap:12px!important;flex-wrap:nowrap!important}
-#main#main#main#main#main#main#main .orders-workspace .tb-filters:has(>.cal2-range)>.spacer{display:block!important;flex:1}
 #main#main#main#main#main#main#main .orders-workspace .cal2-range{font-size:15px!important;color:#0B1F2E}
 #main#main#main#main#main#main#main .orders-workspace .cal2-nav .cl-btn{--ns-field-size:34px;height:34px!important;min-height:34px!important;border-radius:8px!important;font-size:13px!important}
 #main#main#main#main#main#main#main .orders-workspace .cal2-seg{border:1px solid #D3DEE8!important;border-radius:8px!important;padding:2px;background:#fff;height:34px;box-sizing:border-box;align-items:center}
@@ -2554,7 +2552,6 @@ body:has(.od-ov) .toast.toast{top:12px;bottom:auto;justify-content:center}
 #main#main#main#main#main#main#main .orders-workspace .cal2-side{border-radius:10px!important;border:1px solid #D3DEE8}
 /* the state chip must never run into the date */
 @media(min-width:901px){#main#main#main#main#main#main#main .customers-page .c4-work-col{width:34%!important}#main#main#main#main#main#main#main .customers-page .c4-state-col{width:22%!important}#main#main#main#main#main#main#main .customers-page .c4-date-col{width:13%!important}#main#main#main#main#main#main#main .customers-page .pf-chip{max-width:100%;box-sizing:border-box;overflow:hidden;white-space:nowrap}}
-@media(min-width:901px){#main#main#main#main#main#main#main .orders-workspace .tb-filters:has(>.cal2-range){margin:0 var(--board-inset)!important}}
 #main#main#main#main#main#main#main .orders-workspace .cal2-month{background:#D3DEE8;border-color:#D3DEE8;border-radius:10px;overflow:hidden}
 #main#main#main#main#main#main#main .orders-workspace .cal2-mh{background:#F1F6FA;color:#405D74}
 #main#main#main#main#main#main#main .orders-workspace .cal2-mc{border-radius:0!important}
@@ -2580,3 +2577,12 @@ body:has(.od-ov) .toast.toast{top:12px;bottom:auto;justify-content:center}
 #main#main#main#main#main#main#main .orders-workspace .tb-cols>.tb-col:only-of-type .tb-list{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;align-content:start}
 #main#main#main#main#main#main#main .orders-workspace .tb-cols>.tb-col:only-of-type .tb-list>*{margin:0!important}
 }
+/* calendar navigation shares the search row */
+#main#main#main#main#main#main#main .ow-top .cal2-bar{order:7;display:flex;align-items:center;gap:10px;min-width:0}
+#main#main#main#main#main#main#main .ow-top .cal2-bar .cal2-nav{gap:6px}
+#main#main#main#main#main#main#main .ow-top .cal2-bar .cal2-nav .cl-btn,#main#main#main#main#main#main#main .ow-top .cal2-bar .cal2-seg{height:36px!important;min-height:36px!important}
+#main#main#main#main#main#main#main .ow-top .cal2-bar .cal2-seg button{height:30px!important;min-height:30px!important}
+@media(min-width:901px){#main#main#main#main#main#main#main .ow-top .cal2-bar{flex:1 1 auto}#main#main#main#main#main#main#main .ow-top .cal2-bar .cal2-range{white-space:nowrap;margin:0!important}#main#main#main#main#main#main#main .ow-top .cal2-bar .cal2-seg{margin-inline-start:auto}#main#main#main#main#main#main#main .ow-top :has(>.cal2-bar)>.cl-search{width:230px!important}#main#main#main#main#main#main#main .ow-top ~.cal2{padding-top:4px!important}}
+@media(min-width:901px) and (max-width:1300px){#main#main#main#main#main#main#main .ow-top :has(>.cal2-bar)>.cl-search{width:170px!important}#main#main#main#main#main#main#main .ow-top .cal2-bar~.ow-chips{order:11;flex:0 0 100%;padding-bottom:8px}}
+@media(max-width:900px){#main#main#main#main#main#main#main .ow-top .cal2-bar{order:10;flex:0 0 100%;flex-wrap:wrap;padding-bottom:10px}}
+@media(max-width:900px){#main#main#main#main#main#main#main .ow-top .cal2-bar{justify-content:space-between}#main#main#main#main#main#main#main .ow-top .cal2-bar .cal2-range{order:3}}

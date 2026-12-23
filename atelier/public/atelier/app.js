@@ -5213,6 +5213,12 @@ const Board = {
         </button>
       </div>
       
+      <div v-if="s.data && view === 'calendar'" class="cal2-bar" role="group" aria-label="التنقل في التقويم">
+      <div class="btn-row cal2-nav"><button type="button" class="cl-btn sm" aria-label="السابق" title="السابق" @click="calPrev">‹</button><button type="button" class="cl-btn sm" :class="{on: !weekStart && !monthOff}" @click="calToday">اليوم</button><button type="button" class="cl-btn sm" aria-label="التالي" title="التالي" @click="calNext">›</button></div>
+        <b class="cal2-range">{{ calMode === 'week' ? (days[0].iso.slice(0, 7) === days[6].iso.slice(0, 7) ? +days[0].iso.slice(8) : date(days[0].iso)) + ' – ' + date(days[6].iso, true) : monthTitle }}</b>
+        <span v-if="filtersOn && !resultN" class="m" role="status">لا طلبات تطابق التصفية</span>
+        <div class="cal2-seg" role="group" aria-label="العرض"><button type="button" :aria-pressed="calMode === 'week'" @click="calMode = 'week'">أسبوع</button><button type="button" :aria-pressed="calMode === 'month'" @click="calMode = 'month'">شهر</button></div>
+    </div>
       <div v-if="s.data && (stage || chips.length)" class="ow-chips" role="group" aria-label="التصفية المفعّلة">
         <span v-if="stage" class="tb-af">{{stageCounts.find(c=>c.id===stage)?.name}}<button type="button" aria-label="إلغاء تحديد المرحلة" @click="selectStage('')">×</button></span>
         <span v-for="x in chips" :key="x.k" class="tb-af">{{ x.t }}<button type="button" :aria-label="'إزالة ' + x.t" @click="x.off()">×</button></span>
@@ -5246,12 +5252,6 @@ const Board = {
       
     </div>
     </div>
-    </div>
-    <div v-if="s.data && view === 'calendar'" class="tb-filters" role="group" aria-label="التنقل في التقويم">
-      <div class="btn-row cal2-nav"><button type="button" class="cl-btn sm" aria-label="السابق" title="السابق" @click="calPrev">‹</button><button type="button" class="cl-btn sm" :class="{on: !weekStart && !monthOff}" @click="calToday">اليوم</button><button type="button" class="cl-btn sm" aria-label="التالي" title="التالي" @click="calNext">›</button></div>
-        <b class="cal2-range">{{ calMode === 'week' ? date(days[0].iso) + ' — ' + date(days[6].iso, true) : monthTitle }}</b>
-        <span v-if="filtersOn && !resultN" class="m" role="status">لا طلبات تطابق التصفية</span><span class="spacer"></span>
-        <div class="cal2-seg" role="group" aria-label="العرض"><button type="button" :aria-pressed="calMode === 'week'" @click="calMode = 'week'">أسبوع</button><button type="button" :aria-pressed="calMode === 'month'" @click="calMode = 'month'">شهر</button></div>
     </div>
     <div v-if="s.loading && !s.data" class="ws-loading">{{ t('loading') }}</div>
     <div v-else-if="s.error" class="alert error"><span style="flex:1">{{ s.error }}</span><button class="cl-btn sm" @click="load">{{ t('retry') }}</button></div>
