@@ -303,7 +303,7 @@ def calc_order(data, customer=None, rate=None, column=None):
 	from atelier.pricing_math import calculation
 	from atelier.simple import material_cost_types
 	try:
-		_, units, _, _ = calculation(calc, area, material_cost_types())
+		units = calculation(calc, area, material_cost_types())[1]
 		units = float(units)
 	except (ArithmeticError, ValueError):
 		frappe.throw(_("أكمل الكمية والمقاس قبل إنشاء الطلب."))

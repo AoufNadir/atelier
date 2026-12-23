@@ -97,7 +97,7 @@ def material_cfg(raw):
 		"pack_qty": flt(v.get("pack_qty")), "waste": flt(v.get("waste")),
 		"color": color if isinstance(color, str) and color.startswith("#") and len(color) in (4, 7) else "",
 		"kind": (v.get("kind") or "")[:40], "gsm": flt(v.get("gsm")), "size": (v.get("size") or "")[:30], "section": (v.get("section") or "")[:60],
-		"print_grade": " ".join(str(v.get("print_grade") or "").split())[:80],
+		"checked": str(v.get("checked") or "")[:10], "print_grade": " ".join(str(v.get("print_grade") or "").split())[:80],
 		"parked": v.get("parked") or {}, "roll_id": v.get("roll_id"), "closed": cint(v.get("closed")), "opens": (v.get("opens") or [])[-12:] if isinstance(v.get("opens"), list) else []}
 
 
@@ -152,7 +152,7 @@ def _set_units(item_code, family=None, packs=None):
 	if packs is not None and _has("atelier_packs"):
 		p = frappe.parse_json(packs)
 		if isinstance(p, dict):
-			c = material_cfg(json.dumps({"print_grade": old["print_grade"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"], "roll_id": old["roll_id"], "parked": old["parked"]}))
+			c = material_cfg(json.dumps({"print_grade": old["print_grade"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"], "roll_id": old["roll_id"], "parked": old["parked"], "checked": old["checked"]}))
 			if family == "roll" and c["width"] > 0 and c["length"] > 0:
 				c["pack"], c["pack_qty"] = c["pack"] or "لفّة", round(c["width"] * c["length"], 9)
 			if old["parked"] and any(old[k] != c[k] for k in ("width", "length", "pack_qty", "closed")):
@@ -777,6 +777,125 @@ def _rolls(store, item_code=None):
 	return out
 
 
+def usage(store, codes):
+	"""Per material: what one day uses, this month's issues (quantity and cost) and the last supplier and price.
+	A material younger than 60 days is divided by its own age (never under a week), so it does not look slow."""
+	if not store or not codes:
+		return {}
+	today = nowdate()
+	since, month = frappe.utils.add_days(today, -59), str(frappe.utils.get_first_day(today))
+	out = {}
+	for r in frappe.db.sql("""select item_code, min(posting_date) as first, max(if(voucher_type='Stock Reconciliation', posting_date, null)) as counted,
+			-sum(if(voucher_type='Stock Entry' and actual_qty<0 and posting_date>=%(since)s, actual_qty, 0)) as used,
+			-sum(if(voucher_type='Stock Entry' and actual_qty<0 and posting_date>=%(month)s, actual_qty, 0)) as month_used,
+			-sum(if(voucher_type='Stock Entry' and actual_qty<0 and posting_date>=%(month)s, stock_value_difference, 0)) as month_cost
+			from `tabStock Ledger Entry` where is_cancelled=0 and warehouse=%(store)s and item_code in %(codes)s group by item_code""",
+			dict(since=since, month=month, store=store, codes=tuple(codes)), as_dict=True):
+		age = frappe.utils.date_diff(today, r.first) + 1
+		out[r.item_code] = frappe._dict(counted=str(r.counted or ""), daily=flt(r.used) / min(60, max(7, age)), month_used=flt(r.month_used), month_cost=flt(r.month_cost))
+	for r in frappe.db.sql("""select * from (select pii.item_code, pi.supplier, pi.supplier_name, pii.amount / nullif(pii.stock_qty, 0) as rate,
+			row_number() over(partition by pii.item_code order by pi.posting_date desc, pi.creation desc) as n
+			from `tabPurchase Invoice Item` pii join `tabPurchase Invoice` pi on pi.name=pii.parent
+			where pi.docstatus=1 and pi.is_return=0 and pii.warehouse=%s and pii.item_code in %s) x where n=1""", (store, tuple(codes)), as_dict=True):
+		out.setdefault(r.item_code, frappe._dict(daily=0, month_used=0, month_cost=0)).update(supplier=r.supplier, supplier_name=r.supplier_name, last_rate=flt(r.rate))
+	return out
+
+
+MOVE_KINDS = {"Purchase Invoice": "in", "Purchase Receipt": "in", "Stock Entry": "out", "Stock Reconciliation": "count"}
+
+
+def _month_parts(item_code, store, month):
+	"""Quantities of one material: at the start of the month + in − out ± counts = now."""
+	start = frappe.db.sql("""select qty_after_transaction from `tabStock Ledger Entry` where item_code=%s and warehouse=%s and is_cancelled=0
+		and posting_date<%s order by posting_datetime desc, creation desc limit 1""", (item_code, store, month))
+	start, now = flt(start[0][0]) if start else 0, _on_hand(item_code, store)
+	sums = dict(frappe.db.sql("""select if(voucher_type='Stock Entry' and actual_qty<0, 'out', 'in'), sum(actual_qty) from `tabStock Ledger Entry`
+		where item_code=%s and warehouse=%s and is_cancelled=0 and voucher_type!='Stock Reconciliation' and posting_date>=%s group by 1""", (item_code, store, month)))
+	came, out = flt(sums.get("in")), -flt(sums.get("out"))
+	# a count carries no quantity in ERPNext's ledger: it is what the other moves do not explain
+	return {"start": start, "in": came, "out": out, "count": flt(now - start - came + out, 6), "now": now}
+
+
+@frappe.whitelist()
+def stock_moves(offset=0):
+	"""Every move of a month, newest first, and what the stock was worth before and after them."""
+	api._require("Bin")
+	store, first = store_for(api._company()), frappe.utils.get_first_day(nowdate())
+	first = frappe.utils.add_months(first, -max(0, cint(offset)))
+	end = frappe.utils.add_months(first, 1)
+	where = "from `tabStock Ledger Entry` l join tabItem i on i.name=l.item_code where l.is_cancelled=0 and l.warehouse=%(store)s and i.disabled=0"
+	args = dict(store=store, first=first, end=end)
+	rows = frappe.db.sql(f"""select l.item_code, l.posting_date, l.voucher_type, l.voucher_no, l.actual_qty, l.qty_after_transaction, l.owner, l.creation
+		{where} and l.posting_date>=%(first)s and l.posting_date<%(end)s order by l.posting_datetime desc, l.creation desc limit 1000""", args, as_dict=True)
+	entries = [r.voucher_no for r in rows if r.voucher_type == "Stock Entry"] or [""]
+	extra = [f for f in ("atelier_printer_test", "atelier_issue_reason") if frappe.db.has_column("Stock Entry", f)]
+	info = {e.name: e for e in frappe.get_all("Stock Entry", filters={"name": ["in", entries]}, fields=["name", "project", "remarks", *extra])}
+	orders = {o.project: o for o in frappe.get_all("Sales Order", filters={"project": ["in", [e.project for e in info.values() if e.project] or [""]]}, fields=["name", "project", "atelier_subject"])}
+	bills = dict(frappe.db.sql("select name, supplier_name from `tabPurchase Invoice` where name in %s", [[r.voucher_no for r in rows if r.voucher_type == "Purchase Invoice"] or [""]]))
+	opening = set(frappe.get_all("Stock Reconciliation", filters={"purpose": "Opening Stock", "name": ["in", [r.voucher_no for r in rows if r.voucher_type == "Stock Reconciliation"] or [""]]}, pluck="name"))
+	people = {u: frappe.utils.get_fullname(u) for u in {r.owner for r in rows}}
+	after = {}
+	for r in reversed(rows):  # a count shows the change it made, from the balance before it
+		if r.voucher_type == "Stock Reconciliation" and not flt(r.actual_qty):
+			before = after.get(r.item_code)
+			if before is None:
+				older = frappe.db.sql("""select qty_after_transaction from `tabStock Ledger Entry` where item_code=%s and warehouse=%s and is_cancelled=0
+					and posting_date<%s order by posting_datetime desc, creation desc limit 1""", (r.item_code, store, first))
+				before = flt(older[0][0]) if older else 0
+			r.actual_qty = flt(flt(r.qty_after_transaction) - before, 6)
+		after[r.item_code] = flt(r.qty_after_transaction)
+		e = info.get(r.voucher_no) or {}
+		so = orders.get(e.get("project")) if e.get("project") else None
+		r.kind = "open" if r.voucher_no in opening else "in" if flt(r.actual_qty) > 0 and r.voucher_type == "Stock Entry" else MOVE_KINDS.get(r.voucher_type, "in")
+		r.order, r.order_title = (so.name, so.atelier_subject or so.name) if so else (None, None)
+		r.note, r.reason = bills.get(r.voucher_no) or (None if so else e.get("remarks")), e.get("atelier_issue_reason")
+		r.printer_test = cint(e.get("atelier_printer_test"))
+		r.by = people[r.pop("owner")]
+		r.pop("creation")
+	out = {"month": str(first), "rows": rows}
+	if api._can("GL Entry"):
+		value = {}
+		for code, kind, late, total in frappe.db.sql(f"""select l.item_code, if(l.voucher_type='Stock Reconciliation' and r.purpose='Opening Stock', 'open',
+				if(l.voucher_type='Stock Reconciliation', 'count', if(l.voucher_type='Stock Entry' and l.stock_value_difference<0, 'out', 'in'))),
+				l.posting_date>=%(end)s, sum(l.stock_value_difference)
+				{where.replace(" where ", " left join `tabStock Reconciliation` r on r.name=l.voucher_no and l.voucher_type='Stock Reconciliation' where ")}
+				and l.posting_date>=%(first)s group by 1,2,3""", args):
+			value.setdefault(code, {})["late" if late else kind] = value.setdefault(code, {}).get("late" if late else kind, 0) + flt(total)
+		out["value"] = value
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def stock_count_many(rows):
+	"""One count of several materials: all of it is saved, or nothing. A matching count only records its date."""
+	_need("Stock Reconciliation")
+	rows = json.loads(rows) if isinstance(rows, str) else rows
+	if not isinstance(rows, list) or not rows or len(rows) > 300 or len({r.get("item_code") for r in rows}) != len(rows):
+		frappe.throw(_("راجع مواد الجرد."))
+	store, changed = store_for(api._company()), 0
+	for r in sorted(rows, key=lambda r: str(r.get("item_code"))):
+		code = r["item_code"]
+		name = _material(code).item_name
+		cfg, on_hand, closed = _cfg_of(code, lock=True), _on_hand(code, store, lock=True), r.get("closed_packs")
+		if abs(api._amount(r.get("expected_balance")) - on_hand) > 1e-8 or (r.get("expected_roll") or "") != (cfg["roll_id"] or ""):
+			frappe.throw(_("تغيّر رصيد «{0}» أثناء الجرد. حدّث الصفحة وأعد عدّه.").format(name))
+		if abs(api._amount(r.get("qty")) - on_hand) > 1e-6:
+			try:
+				stock_count(code, r["qty"], closed_packs=closed, expected_roll=r.get("expected_roll") or "", expected_balance=on_hand)
+			except frappe.ValidationError as e:
+				frappe.throw(f"{name}: {e}")
+			changed += 1
+		elif closed is not None and api._amount(closed) != cfg["closed"]:
+			set_closed_packs(code, closed)
+		_mark_counted(code)
+	return {"counted": len(rows), "changed": changed}
+
+
+def _mark_counted(item_code):
+	if _has("atelier_packs"):
+		_save_cfg(item_code, {**_cfg_of(item_code, lock=True), "checked": nowdate()})
+
+
 @frappe.whitelist()
 def material_ledger(item_code, limit=60):
 	"""Every move of one material with the balance after it, and the order or supplier behind it."""
@@ -785,7 +904,7 @@ def material_ledger(item_code, limit=60):
 	company = api._company()
 	store = store_for(company)
 	rows = frappe.get_all("Stock Ledger Entry", filters={"item_code": item_code, "warehouse": store, "is_cancelled": 0},
-		fields=["posting_date", "voucher_type", "voucher_no", "actual_qty", "qty_after_transaction", "valuation_rate"],
+		fields=["posting_date", "voucher_type", "voucher_no", "actual_qty", "qty_after_transaction", "valuation_rate", "owner"],
 		order_by="posting_date desc, posting_time desc, creation desc", limit=cint(limit) or 60)
 	entries = [r.voucher_no for r in rows if r.voucher_type == "Stock Entry"] or [""]
 	entry_fields = ["atelier_printer_test", "atelier_test_length_m"] if frappe.db.has_column("Stock Entry", "atelier_printer_test") else []
@@ -812,10 +931,11 @@ def material_ledger(item_code, limit=60):
 			r.printer_test = True
 			r.test_length_m = flt(e.atelier_test_length_m) or None
 	month = str(frappe.utils.get_first_day(nowdate()))
-	used = -flt(frappe.db.sql("""select sum(actual_qty) from `tabStock Ledger Entry` where item_code=%s and warehouse=%s and is_cancelled=0
-		and voucher_type='Stock Entry' and actual_qty<0 and posting_date>=%s""", (item_code, store, month))[0][0])
-	used60 = -flt(frappe.db.sql("""select sum(actual_qty) from `tabStock Ledger Entry` where item_code=%s and warehouse=%s and is_cancelled=0
-		and voucher_type='Stock Entry' and actual_qty<0 and posting_date>=%s""", (item_code, store, frappe.utils.add_days(nowdate(), -60)))[0][0])
+	parts = _month_parts(item_code, store, month)
+	people = {u: frappe.utils.get_fullname(u) for u in {r.owner for r in rows}}
+	for r in rows:
+		r.by = people[r.pop("owner")]
+	use = usage(store, [item_code]).get(item_code) or frappe._dict(daily=0, month_used=0)
 	# the price as bought (per roll / pack) and per stock unit: a roll at 5,000 is 93.46 per m², not 5,000 per m²
 	last = frappe.db.sql("""select pi.posting_date, pi.supplier_name, pii.rate, pii.uom, pii.conversion_factor,
 		pii.amount / nullif(pii.stock_qty, 0) as stock_rate from `tabPurchase Invoice Item` pii join `tabPurchase Invoice` pi on pi.name=pii.parent
@@ -823,7 +943,7 @@ def material_ledger(item_code, limit=60):
 	cycles = frappe.get_all("Material Cycle", filters={"item": item_code}, fields=["opened_on", "closed_on", "size", "cost", "recorded", "gap", "coverage"],
 		order_by="closed_on desc, creation desc", limit=12) if _cycles_ok() else []
 	real, good = _real_cost(item_code)  # the same figure as the stock list and the reports (all reliable cycles)
-	out = {"rows": rows, "month_used": used, "daily": used60 / 60, "last_buy": last[0] if last else None, "cycles": cycles, "real_cost": real, "good_cycles": good}
+	out = {"rows": rows, "month": parts, "month_used": use.month_used, "daily": use.daily, "last_buy": last[0] if last else None, "cycles": cycles, "real_cost": real, "good_cycles": good}
 	if not api._can("GL Entry"):
 		# production staff see quantities only: no purchase price, valuation or cycle cost
 		for x in rows:

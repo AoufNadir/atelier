@@ -1408,6 +1408,19 @@ def stock(workshop=0):
 			it.pop("value", None)
 		for m in moves:
 			m.pop("stock_value_difference", None)
+	from atelier.materials import usage
+	can_buy = _can("Purchase Invoice", "create")
+	use = usage(store, list(items))
+	for code, it in items.items():
+		u = use.get(code) or {}
+		it["daily"], it["month_used"] = flt(u.get("daily")), flt(u.get("month_used"))
+		it["counted"] = max(it["cfg"]["checked"], u.get("counted") or "")
+		if can_value:
+			it["month_cost"] = flt(u.get("month_cost"))
+		if can_buy:
+			it["supplier"], it["supplier_name"] = u.get("supplier"), u.get("supplier_name")
+			if can_value:
+				it["last_rate"] = u.get("last_rate")
 	from atelier.studio_production import presses
 	ink_presses = [{"id": p["id"], "name": p["name"], "kind": p["kind"], "width_mm": p["width_mm"]} for p in presses(_company()) if not p.get("archived")]
 	# Latest submitted installation per press and ink colour. No stock or cost mutation.
@@ -1441,7 +1454,7 @@ def stock(workshop=0):
 		for press in ink_presses:
 			press.update(last_test=last.get(press["id"]), idle=activity.get(press["id"]))
 	return {"items": list(items.values()), "moves": moves, "can_value": can_value, "ink_presses": ink_presses,
-		"can_buy": _can("Purchase Invoice", "create"), "can_issue": _can("Stock Entry", "create"),
+		"can_buy": can_buy, "can_issue": _can("Stock Entry", "create"),
 		# «انتهت الرزمة / اللفّة» corrects the stock with a count: only for who may count
 		"can_count": _can("Stock Reconciliation", "create"),
 		"can_close": __import__("atelier.simple", fromlist=["app_role"]).app_role() == "manager"}
@@ -2087,7 +2100,7 @@ from atelier.simple import reports2, save_email, test_email  # noqa: E402, F401
 from atelier.simple import supplier_buys, forget_supplier_buy, create_purchase_order, create_supplier_invoice, save_supplier, set_supplier_disabled, supplier2, suppliers2  # noqa: E402, F401
 from atelier.simple import money3, pay_supplier, transfer_funds, close_cash, clear_cheque  # noqa: E402, F401
 from atelier.simple import backup_now, rename_fund, reset_link, save_alerts, save_doc_settings, save_profile, save_user, set_mode_account, settings  # noqa: E402, F401
-from atelier.materials import issue_order_materials, order_materials, recipes, save_recipe, add_material, remove_material, stock_count, stock_issue, stock_purchase, update_material, material_ledger, supplier_names, open_pack, set_closed_packs, mark_outsourced, outsource_cost, skip_materials, reopen_materials, pack_cycle, close_pack, materials_report, material_detail, profit_report, pricing_info, set_target_margin, supplier_materials, create_material_po
+from atelier.materials import issue_order_materials, order_materials, recipes, save_recipe, add_material, remove_material, stock_count, stock_count_many, stock_moves, stock_issue, stock_purchase, update_material, material_ledger, supplier_names, open_pack, set_closed_packs, mark_outsourced, outsource_cost, skip_materials, reopen_materials, pack_cycle, close_pack, materials_report, material_detail, profit_report, pricing_info, set_target_margin, supplier_materials, create_material_po
 from atelier.quotes import card_quote
 from atelier.simple import save_list, add_fund, add_mode, remove_fund, remove_mode, card_cost, save_card_cost, cancel_opening, opening_balances, save_opening, save_units, add_customer_log, customer_credit, merge_customers, save_customer2, save_customer_tags, set_customer_disabled  # noqa: E402, F401
 from atelier.simple import customer2, customers2, reorder_card, set_customer_extra  # noqa: E402, F401
