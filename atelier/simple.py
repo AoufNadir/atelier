@@ -1880,6 +1880,7 @@ def money3(offset=0):
 	debtors.sort(key=lambda d: (-cint(d.late), -flt(d.amount)))
 	ages = frappe.db.sql(
 		"""select sum(case when ifnull(datediff(curdate(), si.due_date), 0) <= 30 then si.outstanding_amount else 0 end) a,
+		sum(case when ifnull(datediff(curdate(), si.due_date), 0) <= 0 then si.outstanding_amount else 0 end) n,
 		sum(case when datediff(curdate(), si.due_date) between 31 and 60 then si.outstanding_amount else 0 end) b,
 		sum(case when datediff(curdate(), si.due_date) > 60 then si.outstanding_amount else 0 end) c
 		from `tabSales Invoice` si where si.docstatus=1 and si.company=%s and si.outstanding_amount > 0.005""", company, as_dict=True)[0]
@@ -1924,7 +1925,7 @@ def money3(offset=0):
 		"funds": [{"name": a.name, "label": a.account_name, "type": a.account_type, "balance": balances[a.name],
 			"last_closing": next((c for c in closings if c["account"] == a.name), None),
 			"cheques": sum(1 for c in cheques if c.paid_to == a.name)} for a in shown],
-		"ages": {"a": flt(ages.a), "b": flt(ages.b), "c": flt(ages.c)}, "cheques": cheques, "closings": closings[:10],
+		"ages": {"n": flt(ages.n), "a": flt(ages.a), "b": flt(ages.b), "c": flt(ages.c)}, "cheques": cheques, "closings": closings[:10],
 		"cash_balance": sum(balances.values()),
 		"income": income, "expenses": expenses, "profit": income - expenses, "owner_out": own("debit"), "owner_in": own("credit"), "prev_income": pin, "prev_expenses": pout,
 		"payers": cint(one("""select count(distinct party) from `tabPayment Entry` where docstatus=1 and payment_type='Receive'

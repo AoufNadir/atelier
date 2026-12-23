@@ -32,6 +32,9 @@ class CompanyFunds extends HTMLElement {
     .hero summary{padding:8px 0}.hero button{min-height:var(--ns-field-size)}
     .totals{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:14px;padding-top:12px;border-top:1px solid #dfebf3}
     @media(max-width:560px){.work{grid-template-columns:1fr}.portions button{min-width:0}.portions b{font-size:15px}}
+    :host([flat]){font-size:13.5px}:host([flat]) article{border-color:#D3DEE8;border-radius:10px;padding:14px 16px}:host([flat]) h2{font-size:14px}:host([flat]) .dash{gap:12px}
+    :host([flat]) .hero,:host([flat]) .hero button{background:#fff;color:#123451}:host([flat]) .hero summary{color:#0872a0}:host([flat]) .hero small{color:#4B6272}:host([flat]) .hero strong{font-size:22px}:host([flat]) .calc{border-color:#E6EBF0}
+    :host([flat]) .portions b,:host([flat]) .split b{font-size:17px}:host([flat]) .moneybar i{border-color:#fff}
     </style><section class=dash>${assetsOnly?'':`
     <article class=hero><div class=spread><h2>صندوق الشركة</h2><small>الرصيد الدفتري الحالي</small></div><strong>${fmt(d.cash)}</strong>
     ${split?'<div class=moneybar><i style="width:'+pct+'%"></i></div>':''}
