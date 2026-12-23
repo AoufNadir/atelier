@@ -47,11 +47,16 @@ def aggregate(company):
 		(company,frappe.utils.get_first_day(frappe.utils.nowdate()),frappe.utils.nowdate(),owner))[0]
 	net = {"finance":0,"work":0,"other":0}
 	deposits=0
-	for note,value in sql("""select j.user_remark,x.credit-x.debit from `tabJournal Entry` j
-		join `tabJournal Entry Account` x on x.parent=j.name where j.company=%s and j.docstatus=1 and j.posting_date<=curdate() and x.account=%s""",(company,owner)):
-		key=next((k for k in ("finance","work") if (note or "").partition(" — ")[2].startswith("[TP-"+k+"]")),"other")
+	for note,value,funded in sql("""select j.user_remark,x.credit-x.debit,
+			exists(select 1 from `tabJournal Entry Account` c join tabAccount a on a.name=c.account where c.parent=j.name and a.account_type in ('Cash','Bank'))
+		from `tabJournal Entry` j join `tabJournal Entry Account` x on x.parent=j.name
+		where j.company=%s and j.docstatus=1 and j.posting_date<=curdate() and x.account=%s""",(company,owner)):
+		# «إيداع — [TP-x] …», and the older out-of-pocket entries that begin with the tag itself
+		note=note or ""
+		key=next((k for k in ("finance","work") if "[TP-"+k+"]" in (note[:len(k)+5],note.partition(" — ")[2][:len(k)+5])),"other")
 		net[key]+=float(value)
-		deposits+=max(0,float(value))
+		if funded:  # an expense a partner paid himself is his contribution, but it never entered a cash box
+			deposits+=max(0,float(value))
 	# Reference snapshot for the matched migration only. Never added to GL balances.
 	source=sql("""select user_remark from `tabJournal Entry` where company=%s and docstatus=1
 		and name in ('ACC-JV-2026-00001','ACC-JV-2026-00002')""",(company,))
@@ -83,6 +88,9 @@ def finance_overview():
 			equipment=1651000,fromCash=319000,review=[["مكتب الاستقبال",70000],["طاولة التشطيب",17500],["الزجاج",72000],["الشبكة والأدوات والكابلات والذاكرة",25600]],
 			funding=[["أوت",1000000],["نوفمبر",500000],["الماكينة مع الحبر",1308800],["حاسوب التشغيل",52000]],
 			initial=2860800,unposted=1391430,overlap=73645,opening=108570,ink=28800)
+	from atelier.founding import TABLE
+	if frappe.db.exists("DocType",TABLE) and frappe.db.exists(TABLE,{"company":company}):
+		data.pop("shop",None)  # the founding register now shows these lines, each with its receipt
 	return data
 
 

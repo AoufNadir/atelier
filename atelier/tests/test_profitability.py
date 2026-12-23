@@ -1,6 +1,7 @@
 from unittest import TestCase
 from unittest.mock import patch
 import frappe
+from atelier import api  # noqa: F401  (loads first: api and profitability import each other)
 from atelier import profitability as profit
 
 

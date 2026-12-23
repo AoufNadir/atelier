@@ -5757,21 +5757,6 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .pay-summary dd.ok { color: var(--success); }
 .pay-summary dd.bad { color: var(--danger); }
 .pay-methods.movement-types button { flex-basis: 30%; padding-block: 2px; }
-.expense-form { --pay-form-width: 834px; }
-.expense-reference {
-  padding-block: var(--s1) var(--s2); border-block-end: 1px solid var(--workspace-line);
-  font-size: var(--fs-meta); font-weight: var(--fw-bold);
-}
-.expense-form .expense-attachment > button.cl-btn.expense-attachment-picker {
-  width: 100%; height: var(--pay-control) !important; min-height: var(--pay-control) !important;
-}
-.expense-attachment-preview {
-  gap: var(--s2); min-height: var(--pay-control); padding: var(--s2);
-  border: 1px solid var(--workspace-line); border-radius: var(--r);
-}
-.expense-attachment-preview img { width: 40px; height: 40px; object-fit: cover; border-radius: var(--r-sm); flex: none; }
-.expense-attachment-preview svg, .expense-attachment-preview button { flex: none; }
-.expense-attachment-name { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 @media (max-width: 640px) {
   .form2.aligned-form {
     --pay-inset: var(--s3); --pay-label: 90px; --pay-gap: var(--s2);
@@ -5785,7 +5770,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
   .pay-receipt-summary { grid-template-columns: 82px minmax(0, 1fr); gap: var(--s2); }
   .pay-receipt-reference { grid-column: 1 / -1; }
   .payment-receipt .sh-foot a.primary { flex: 1; }
-  :is(.expense-form, .movement-dialog, .closing-dialog, .movement-detail-dialog, .cheque-collection-dialog) .sh-foot .cl-btn.primary { flex: 1; }
+  :is(.movement-dialog, .closing-dialog, .movement-detail-dialog, .cheque-collection-dialog) .sh-foot .cl-btn.primary { flex: 1; }
   .movement-detail-dialog .sh-foot > .cl-btn { padding-inline: var(--s2); }
   .movement-detail-dialog .sh-foot > .cl-btn.primary { min-width: min-content; }
 }

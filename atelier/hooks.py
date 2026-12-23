@@ -116,7 +116,7 @@ jinja = {"methods": ["atelier.printing.print_context", "atelier.printing.tafqit"
 
 # before_install = "atelier.install.before_install"
 after_install = "atelier.install.after_install"
-after_migrate = ["atelier.install.after_migrate", "atelier.expenses.install"]
+after_migrate = ["atelier.install.after_migrate", "atelier.expenses.install", "atelier.founding.install"]
 setup_wizard_complete = "atelier.install.after_setup"
 
 # Uninstallation

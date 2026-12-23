@@ -12,9 +12,9 @@ def cells(entry):
     personal=entry.source in ("due","capital")
     tab="مستحقات الشركاء" if personal else "المدفوعات"
     serial=(date.fromisoformat(info["date"])-date(1899,12,30)).days
-    kind={"due":"مستحق للشريك","capital":"مساهمة شخصية","refund":"رد مصروف للشريك","cash":"مصروف مشروع"}[entry.source]
+    kind={"due":"مستحق للشريك","capital":"مساهمة شخصية","refund":"رد مصروف للشريك"}.get(entry.source) or {"asset":"شراء أصل من الصندوق","advance":"تسبيق"}.get(info.get("kind"),"مصروف مشروع")
     categories={"6263":"إنترنت واتصالات","60111":"مواد ولوازم","60112":"مواد ولوازم","60171":"مواد ولوازم","6241":"نقل وتنقلات","6148":"كراء المحل","6152":"صيانة","6073":"مرافق","63111":"أجور","6278":"مصاريف بنكية","6078":"أخرى"}
-    category="تسديد مستحق" if entry.source=="refund" else categories.get(info["account"].split(" - ")[0],"أخرى")
+    category="تسديد مستحق" if entry.source=="refund" else "تسبيق" if info.get("kind")=="advance" else "تجهيزات" if info.get("kind")=="asset" else categories.get(info["account"].split(" - ")[0],"أخرى")
     return tab,[serial,info["amount"],info["description"],kind,category,info["user"] if personal else "",entry.original or "","","",entry.name,entry.journal]
 
 def local_copy(entry):

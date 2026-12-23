@@ -328,6 +328,9 @@ const ICONS = {
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2",
   check: "M5 12l5 5L20 7",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9M12 17h.01",
+  camera: "M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7",
+  bon: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
+  dash: "M7 12h10",
   tag: "M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8ZM7.5 7.5h.01",
   invoice: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6M9 9h2",
   truck: "M1 4h14v12H1zM15 9h4l4 4v3h-8M5.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M18.5 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5",
@@ -6681,50 +6684,283 @@ const ProfitPanel = {
   </div>`
 };
 
-const ExpenseLedger = {
-  setup() {
-    const ledger=ref({rows:[],history:[],accounts:[]}), search=ref(""), scope=ref("all"), error=ref(""), notice=ref(""), busy=ref(false), draft=ref(null);
-    const historyTotal=computed(()=>ledger.value.history.reduce((n,r)=>n+r.amount,0));
-    const cashTotal=computed(()=>list.value.filter(r=>["cash","refund"].includes(r.source)).reduce((n,r)=>n+r.amount,0));
-    const labels={cash:"الصندوق",due:"من مالي · مستحق لي",capital:"من مالي · مساهمة",refund:"استرداد من الصندوق",old:"من الشيت"};
-    const states={sent:"تمت المزامنة",pending:"بانتظار المزامنة",retry:"ستعاد المحاولة",review:"تحتاج مراجعة"};
-    const reload=async()=>{try{ledger.value=await call("expense_overview")}catch(e){error.value=e.message}};
-    onMounted(reload);
-    const list=computed(()=>ledger.value.rows.map(r=>({...r,...JSON.parse(r.details)})));
-    const refunded=r=>list.value.some(a=>a.original===r.name);
-    const owed=computed(()=>list.value.filter(r=>r.source==="due"&&!refunded(r)).reduce((v,r)=>v+r.amount,0));
-    const rows=computed(()=>[...list.value,...ledger.value.history].filter(r=>(scope.value==="all"||scope.value===r.source)&&[r.description,r.account,r.date,r.journal].join(" ").toLowerCase().includes(search.value.toLowerCase())));
-    const key="expense-draft:"+JSON.stringify([state.boot.user,state.boot.company]);
-    try{const stored=sessionStorage.getItem(key);if(stored)draft.value=JSON.parse(stored)}catch{}
-    watch(draft,v=>{try{if(v)sessionStorage.setItem(key,JSON.stringify(v));else sessionStorage.removeItem(key)}catch{}},{deep:true});
-    const open=(r=null)=>{if(draft.value)return;error.value="";notice.value="";draft.value={token:crypto.randomUUID(),description:r?"استرداد · "+r.description:"",amount:r?.amount||"",account:r?.account||"",source:r?"refund":"cash",date:todayISO(),original:r?.name||null}};
-    const save=async()=>{if(busy.value)return;busy.value=true;error.value="";try{
-      const journal=await call("book_expense_transfer",draft.value,true);
-      notice.value="سُجّل القيد "+journal;draft.value=null;await reload();state.rev++;
-    }catch(e){error.value=e.message}finally{busy.value=false}};
-    const category=ref("");
-    const labelAccount=name=>ledger.value.accounts.find(a=>a.name===name)?.account_name||name;
-    const choices=computed(()=>[...new Set([...list.value,...ledger.value.history].map(r=>r.account))]);
-    const visible=computed(()=>rows.value.filter(r=>!category.value||r.account===category.value));
-    return {visible,choices,category,labelAccount,ledger,historyTotal,cashTotal,rows,scope,search,owed,draft,error,notice,busy,labels,states,open,save,reload,refunded,money};
+// ------------------------------------------------------------------ receipts
+const receiptOk = (file) => !/^image\/|^application\/pdf$/.test(file.type) ? "اختر صورة أو ملف PDF" : file.size > 15 * 1048576 ? "الملف أكبر من 15 م.ب" : "";
+async function sendForm(method, file, fields = {}) {
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  let res;
+  try { res = await fetch("/api/method/atelier.api." + method, { method: "POST", body: fd, credentials: "same-origin", headers: { Accept: "application/json", "X-Frappe-CSRF-Token": window.csrf_token } }); }
+  catch { throw new Error(t("error_net")); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(serverMessage(data));
+  return data.message;
+}
+const attachReceipt = async (file, doctype, docname) => sendForm("attach_receipt", await shrinkImage(file), { doctype, docname });
+// one drop area for every receipt: drag, paste or choose
+const ReceiptDrop = {
+  props: { busy: Boolean }, emits: ["pick", "problem"], components: { Icon },
+  setup(props, { emit }) {
+    const input = ref(null), over = ref(false);
+    const take = (file) => {
+      if (!file || props.busy) return;
+      const wrong = receiptOk(file);
+      if (wrong) emit("problem", wrong); else emit("pick", file);
+    };
+    const onPaste = (e) => {
+      const file = [...(e.clipboardData?.files || [])][0];
+      if (file) { e.preventDefault(); take(file); }
+    };
+    onMounted(() => document.addEventListener("paste", onPaste));
+    onBeforeUnmount(() => document.removeEventListener("paste", onPaste));
+    const choose = () => input.value?.click();
+    const chosen = (e) => { take(e.target.files?.[0]); e.target.value = ""; };
+    const dropped = (e) => { over.value = false; take(e.dataTransfer?.files?.[0]); };
+    return { input, over, choose, chosen, dropped };
   },
-  template:`<section class="tp-box expense-ledger"><div class="tp-line"><h2>سجل المصاريف</h2><button class="cl-btn primary" @click="open()">＋ تسجيل مصروف</button></div>
-  <div class="expense-stats"><div>مدفوعات الشيت السابقة<b>{{money(historyTotal)}}</b><small>{{ledger.history.length}} حركة حتى 20 ديسمبر 2026</small></div><div>خرج من الصندوق بعد الربط<b>{{money(cashTotal)}}</b><small>المصروفات والاستردادات المسجلة</small></div><div>مستحق للشريك<b>{{money(owed)}}</b><small>المبالغ الشخصية المطلوب ردّها</small></div><div>بانتظار المزامنة<b>{{ledger.rows.filter(r=>r.sync_status!=='sent').length}}</b><small>حركات قيد الإرسال أو المراجعة</small></div></div>
-  <div class="btn-row"><input class="input" aria-label="بحث في المصاريف" placeholder="البيان أو القيد" v-model="search"><select class="input" aria-label="مصدر الدفع" v-model="scope"><option value="all">كل الحركات</option><option v-for="(v,k) in labels" :value="k">{{v}}</option></select><select class="input" v-model="category" aria-label="التصنيف"><option value="">كل التصنيفات</option><option v-for="v in choices" :value="v">{{labelAccount(v)}}</option></select><button class="cl-btn" @click="reload">تحديث</button></div>
-  <p v-if="error" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p>
-  <form v-if="draft" @submit.prevent="save" class="expense-entry"><label>سبب الدفع<input class="input" required v-model.trim="draft.description"></label>
-  <label>المبلغ بالدينار<input class="input" type="number" min=".01" step=".01" required :disabled="!!draft.original" v-model="draft.amount"></label>
-  <label>تاريخ الشراء أو الاسترداد<input class="input" type="date" required v-model="draft.date"></label>
-  <label>حساب المصروف<select class="input" required :disabled="!!draft.original" v-model="draft.account"><option value="">اختر الحساب</option><option v-for="a in ledger.accounts" :value="a.name">{{a.account_name}}</option></select></label>
-  <label>من دفع؟<select class="input" v-model="draft.source" :disabled="!!draft.original"><option v-for="k in (draft.original?['refund']:['cash','due','capital'])" :value="k">{{labels[k]}}</option></select></label>
-  <div class="btn-row"><button class="cl-btn primary" :disabled="busy">حفظ</button><button class="cl-btn" type="button" :disabled="busy" @click="draft=null">إلغاء</button></div></form>
-  <div class="expense-list"><table><thead><tr><th>التاريخ</th><th>سبب الدفع</th><th>حساب / تصنيف</th><th>من دفع؟</th><th>المبلغ</th><th>القيد والمزامنة</th></tr></thead><tbody><tr v-for="r in visible" :key="r.name"><td>{{r.date}}</td><td>{{r.description}}</td><td>{{labelAccount(r.account)}}</td><td>{{labels[r.source]}} <small v-if="r.source==='due'&&refunded(r)">تم الاسترداد</small></td><td>{{money(r.amount)}}</td><td>{{r.journal}} · {{states[r.sync_status]||'سجل سابق'}} <button type="button" class="cl-btn" v-if="r.source==='due'&&!refunded(r)" @click="open(r)">استرداد</button></td></tr></tbody></table><p v-if="!visible.length">لا توجد حركات مطابقة</p></div></section>`
+  template: `<div><button type="button" class="rc-drop" :class="{over}" :disabled="busy" @click="choose" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="dropped">
+    <Icon name="camera" :size="30"/><b>{{ busy ? 'جارٍ الإرفاق…' : 'أرفق صورة البون' }}</b><small>اسحب الصورة هنا، أو الصقها، أو اضغط لاختيارها</small></button>
+    <input ref="input" type="file" accept="image/*,application/pdf" hidden @change="chosen"></div>`,
 };
 
+// ------------------------------------------------------------------ expenses of a month, and the founding register
+const BOOK_KINDS = {
+  as: ["أصول ومعدات", "#1F6FB5"], fit: ["تهيئة المحل", "#0B6B78"], pre: ["كراء مسبق", "#7A56C2"], ex: ["مصاريف تأسيس", "#D9822B"], mat: ["مواد ولوازم", "#B5476B"],
+  adv: ["تسبيقات", "#7C8F9C"], cash: ["بقي نقدًا", "#2F9E62"], fund: ["تمويل نقدي", "#04304A"], own: ["أصول من الشريك", "#4B9CD3"],
+};
+const EXPENSE_KINDS = { expense: ["مصروف", "#D9822B"], asset: ["أصل", "#1F6FB5"], advance: ["تسبيق", "#7C8F9C"], supplier: ["مورد", "#7A56C2"], back: ["ردّ مبلغ", "#0B6B78"] };
+const MoneyBook = {
+  props: { founding: Boolean, offset: Number, q: String, only: Boolean }, emits: ["missing", "clear"], components: { Icon, ReceiptDrop },
+  setup(props, { emit }) {
+    const { s, load } = useLoad(() => props.founding ? call("founding") : call("expense_month", { offset: props.offset }));
+    onMounted(load);
+    watch([() => state.rev, () => props.offset], load);
+    const filter = ref(null), chosen = ref(null), busy = ref(false), problem = ref(""), twin = ref(null), shown = ref(0);
+    const manager = state.boot.role === "manager";
+    const holders = computed(() => [...new Set((s.data?.rows || []).filter((r) => r.via).map((r) => r.payer))]);
+    const all = computed(() => (s.data?.rows || []).map((r) => props.founding ? {
+      id: r.name, doctype: "Atelier Founding Entry", date: r.posting_date, title: r.title, sub: r.detail, kind: r.kind, kindLabel: BOOK_KINDS[r.kind]?.[0], color: BOOK_KINDS[r.kind]?.[1],
+      payer: r.payer, amount: r.amount, incoming: r.kind === "fund", files: r.files, link: r.receipt_url, reason: r.no_receipt, missing: r.missing, approx: r.approx, own: r.own, via: r.via, note: r.note,
+    } : { ...r, sub: r.label === r.title ? "" : r.label, kindLabel: EXPENSE_KINDS[r.kind][0], color: EXPENSE_KINDS[r.kind][1],
+      payer: r.source === "due" ? r.payer + " · نردّه له" : r.source === "capital" ? r.payer + " · مساهمة" : r.payer }));
+    watch(all, (rows) => emit("missing", rows.filter((r) => r.missing).length), { immediate: true });
+    const rows = computed(() => {
+      const term = (props.q || "").trim().toLowerCase();
+      return all.value.filter((r) => (!props.only || r.missing) && (!filter.value || filter.value.test(r))
+        && (!term || [r.title, r.sub, r.payer, r.id, r.reason, r.amount].some((v) => String(v ?? "").toLowerCase().includes(term))));
+    });
+    const monthFmt = new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { month: "long", year: "numeric" });
+    const dayFmt = new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { weekday: "long", day: "numeric", month: "long" });
+    const groups = computed(() => {
+      const map = new Map();
+      for (const r of rows.value) {
+        const key = props.founding ? (r.date || "").slice(0, 7) : r.date;
+        if (!map.has(key)) map.set(key, { key, label: !key ? "دون تاريخ مسجّل" : props.founding ? monthFmt.format(parseDate(key + "-01")) : (daysFromToday(key) === 0 ? "اليوم · " : daysFromToday(key) === -1 ? "أمس · " : "") + dayFmt.format(parseDate(key)), in: 0, out: 0, rows: [] });
+        const g = map.get(key);
+        g.rows.push(r);
+        if (r.incoming) g.in += r.amount;
+        else if (!r.via && !r.own && r.source !== "advance") g.out += r.amount;
+      }
+      return [...map.values()];
+    });
+    const row = computed(() => rows.value.find((r) => r.id === chosen.value) || rows.value[0] || null);
+    watch(() => row.value?.id, () => { problem.value = ""; twin.value = null; shown.value = 0; reasonOpen.value = false; });
+    const sum = (list) => cents(list.reduce((n, r) => n + r.amount, 0));
+    const bars = computed(() => {
+      const d = s.data;
+      if (!d) return [];
+      if (props.founding) {
+        const k = d.kinds, part = (key, amount, test) => ({ key, label: BOOK_KINDS[key][0], color: BOOK_KINDS[key][1], amount, test });
+        const to = ["as", "pre", "fit", "ex", "mat"].filter((x) => k[x]).map((x) => part(x, k[x], (r) => r.kind === x));
+        if (d.advance) to.push(part("adv", d.advance, (r) => r.kind === "adv"));
+        to.push({ ...part("cash", d.cash), hint: "ما بقي من التمويل بعد كل المدفوعات" });
+        return [["من أين جاء المال", [part("fund", d.funds, (r) => r.kind === "fund"), part("own", d.own, (r) => !!r.own)].filter((x) => x.amount)], ["أين ذهب", to]];
+      }
+      const palette = ["#0B6B78", "#1F6FB5", "#4B9CD3", "#7C8F9C"], from = [], paid = all.value.filter((r) => r.source === "fund");
+      [...new Set(paid.map((r) => r.payer))].forEach((name, i) => from.push({ key: "f" + name, label: name, color: palette[i % 4], amount: sum(paid.filter((r) => r.payer === name)), test: (r) => r.source === "fund" && r.payer === name }));
+      for (const [key, label, color] of [["due", "نردّه للشريك", "#D9822B"], ["capital", "مساهمة شريك", "#B5476B"]]) {
+        const list = all.value.filter((r) => r.source === key && (key !== "due" || openOf(r, "due"))); // once repaid, the fund paid
+        if (list.length) from.push({ key, label, color, amount: sum(list), test: (r) => list.includes(r) });
+      }
+      const colors = ["#7A56C2", "#1F6FB5", "#D9822B"], top = d.types.filter((c) => c.amount > 0).slice(0, 3), rest = d.types.filter((c) => !top.includes(c));
+      const cost = top.map((c, i) => ({ key: c.account, label: c.name, color: colors[i], amount: c.amount, test: (r) => r.account === c.account }));
+      const others = sum(rest);
+      if (others) cost.push({ key: "rest", label: rest.length === 1 ? rest[0].name : "أنواع أخرى", color: "#7C8F9C", amount: others, test: (r) => rest.some((c) => c.account === r.account) });
+      if (d.rent) cost.push({ key: "rent", label: "حصة الكراء", color: "#04304A", amount: d.rent, hint: "الكراء المدفوع مسبقًا، موزّع على الأشهر" });
+      if (d.materials) cost.push({ key: "mat", label: "مواد مستهلكة", color: "#2F9E62", amount: d.materials, hint: "من صرف المواد في المخزون" });
+      return [["من دفع", from], ["تكلفة الشهر", cost]];
+    });
+    const pick = (part) => (filter.value = filter.value?.key === part.key ? null : part);
+    watch(() => props.offset, () => (filter.value = null));
+    const reset = () => { filter.value = null; emit("clear"); };
+    const missingWhy = (r) => r.missing ? "بون ناقص" : r.files.length || r.link ? "البون مرفق" : r.reason ? "بلا بون: " + r.reason : "لا يحتاج بونًا";
+
+    const files = computed(() => row.value?.files || []);
+    const file = computed(() => files.value[shown.value] || files.value[0] || null);
+    const isPdf = (f) => /\.pdf$/i.test(f?.url || "");
+    const work = async (run, done) => {
+      if (busy.value) return;
+      busy.value = true; problem.value = "";
+      try { const result = await run(); if (done) toast(done); await load(); return result ?? true; }
+      catch (e) { problem.value = e.message; }
+      finally { busy.value = false; }
+    };
+    const attach = async (f) => {
+      const id = row.value.id, res = await work(() => attachReceipt(f, row.value.doctype, id), "أُرفق البون");
+      if (!res) return;
+      chosen.value = id; await nextTick(); twin.value = res.twin || null; shown.value = 0;
+    };
+    const detach = () => { if (window.confirm("إزالة هذه الصورة من الحركة؟")) work(() => call("detach_receipt", { file: file.value.id }, true), "أُزيلت الصورة"); };
+    const reasonOpen = ref(false), reason = ref(""), reasonInput = ref(null);
+    const askReason = async () => { reason.value = row.value.reason || ""; reasonOpen.value = true; await nextTick(); reasonInput.value?.focus(); };
+    const saveReason = async () => {
+      if (!reason.value.trim()) { problem.value = "اكتب السبب"; return; }
+      const args = props.founding ? ["update_founding", { name: row.value.id, no_receipt: reason.value }] : ["expense_no_receipt", { journal: row.value.id, reason: reason.value }];
+      if (await work(() => call(args[0], args[1], true), "حُفظ السبب")) reasonOpen.value = false;
+    };
+    const setKind = (kind) => work(() => call("update_founding", { name: row.value.id, kind }, true), "تغيّر التصنيف");
+    const setPayer = (payer) => payer.trim() && payer.trim() !== row.value.payer && work(() => call("update_founding", { name: row.value.id, payer }, true), "حُفظ اسم المموّل");
+    const how = (r) => props.founding ? ({ as: "أصل · يُوزّع ثمنه على سنوات استعماله", pre: "مدفوع مسبقًا · يُوزّع على أشهر العقد", fit: "تهيئة المحل · يعتمدها المحاسب", ex: "مصروف تأسيس · خارج ربح الشهر", mat: "مواد البداية", adv: "تسبيق · يُطرح منه ما اشتراه", fund: "تمويل من الشريك" })[r.kind]
+      : ({ expense: "ضمن تكلفة الشهر", asset: "أصل · لا يُنقص ربح الشهر", advance: "لنا عنده حتى يقدّم البونات", supplier: "دفع لمورد · التكلفة عند استعمال المواد", back: "ردّ مبلغ · ليس مصروفًا" })[r.kind];
+    const open = computed(() => s.data?.open || []);
+    const openOf = (r, source) => open.value.find((e) => e.id === r?.token && e.source === source);
+    const settle = (entry) => (state.sheet = { type: "expense", settle: entry });
+    const cancel = reactive({ on: false, reason: "" });
+    const doCancel = async () => {
+      if (!cancel.reason.trim()) { problem.value = "اكتب سبب الإلغاء"; return; }
+      if (await work(() => call("cancel_expense", { journal: row.value.id, reason: cancel.reason }, true), "أُلغيت الحركة")) { cancel.on = false; state.rev++; }
+    };
+    watch(() => row.value?.id, () => Object.assign(cancel, { on: false, reason: "" }));
+
+    const zoom = ref(null);
+    const openZoom = async () => { if (isPdf(file.value)) return window.open(file.value.url, "_blank", "noopener"); zoom.value?.showModal(); };
+    const book = ref(null), bookInput = ref(null), review = ref(null), bookFile = ref(null), bookProblem = ref("");
+    const readBook = async (e) => {
+      const f = e.target.files?.[0]; e.target.value = "";
+      if (!f || busy.value) return;
+      busy.value = true; bookProblem.value = ""; review.value = null; bookFile.value = f;
+      if (!book.value.open) book.value.showModal();
+      try { review.value = await sendForm("import_founding", f, { confirm: 0 }); } catch (x) { bookProblem.value = x.message; } finally { busy.value = false; }
+    };
+    const saveBook = async () => {
+      busy.value = true; bookProblem.value = "";
+      try { const r = await sendForm("import_founding", bookFile.value, { confirm: 1 }); toast("حُفظ سجل التأسيس · " + countWord(r.count, "سطر واحد", "سطران", "أسطر", "سطرًا")); book.value.close(); await load(); state.rev++; }
+      catch (x) { bookProblem.value = x.message; } finally { busy.value = false; }
+    };
+    const chooseBook = () => bookInput.value?.click();
+    const key = (e) => {
+      const list = rows.value, at = list.findIndex((r) => r.id === row.value?.id), step = e.key === "ArrowDown" ? 1 : -1;
+      const next = list[at + step];
+      if (!next) return;
+      chosen.value = next.id;
+      nextTick(() => document.getElementById("mb-" + next.id)?.focus());
+    };
+    return { s, load, filter, pick, chosen, busy, problem, twin, shown, manager, all, rows, groups, row, bars, sum, reset, missingWhy, files, file, isPdf, attach, detach, holders,
+      reasonOpen, reason, reasonInput, askReason, saveReason, setKind, setPayer, how, open, openOf, settle, cancel, doCancel, zoom, openZoom, book, bookInput, review, bookProblem, readBook, saveBook, chooseBook, key,
+      BOOK_KINDS, money, date, state, go, countWord };
+  },
+  template: `<div>
+    <input ref="bookInput" type="file" accept=".xlsx" hidden @change="readBook">
+    <p v-if="s.loading && !s.data" class="money-empty" role="status">جارٍ التحميل…</p>
+    <div v-else-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
+    <template v-else-if="founding && !all.length">
+      <section class="fm-card mb-start"><Icon name="factory" :size="34"/><h2>سجل تأسيس المشروع</h2>
+        <p>نزّل جدول التأسيس من Google Sheets: «ملف»، ثم «تنزيل»، ثم Microsoft Excel. اختر الملف هنا، راجع الأرقام، ثم احفظ.</p>
+        <button type="button" class="cl-btn primary" @click="chooseBook">اختيار ملف Excel</button>
+        <small>السجل مرجع مع البونات. لا ينشئ قيودًا ولا يغيّر رصيد الصندوق.</small></section>
+      <section v-if="s.data.past?.length" class="fm-card mb-past"><header><h2>مدفوعات الشيت المحفوظة سابقًا</h2><b>{{ money(sum(s.data.past)) }}</b></header>
+        <div v-for="(p, i) in s.data.past" :key="i" class="mb-pastrow"><span>{{ p.title }}</span><small>{{ p.date }}</small><b>{{ money(p.amount) }}</b></div></section>
+    </template>
+    <template v-else>
+      <div class="fm-card mb-bars" :class="{founding}">
+        <div v-for="[title, parts] in bars" :key="title">
+          <div class="mb-t">{{ title }}<b>{{ money(sum(parts)) }}</b></div>
+          <div class="mb-bar" aria-hidden="true"><i v-for="p in parts.filter(p => p.amount > 0)" :key="p.key" :class="{off: filter && filter.key !== p.key}" :style="{flexGrow: p.amount, background: p.color}"></i></div>
+          <div v-if="parts.length" class="mb-legend"><button v-for="p in parts" :key="p.key" type="button" :disabled="!p.test" :aria-pressed="p.test ? filter?.key === p.key : null" :title="p.hint || p.label" @click="pick(p)">
+            <i :style="{background: p.color}"></i><span>{{ p.label }}</span><b>{{ money(p.amount) }}</b></button></div>
+          <p v-else class="mb-zero">لا شيء مسجّل في هذا الشهر</p>
+        </div>
+      </div>
+      <div class="fm-split mb-split">
+        <section class="fm-card" :aria-label="founding ? 'سجل التأسيس' : 'سجل المصاريف'" @keydown.down.prevent="key" @keydown.up.prevent="key">
+          <div v-if="filter" class="fm-result" aria-live="polite"><span>{{ filter.label }} · {{ countWord(rows.length, 'حركة واحدة', 'حركتان', 'حركات', 'حركة') }}</span><b>{{ money(sum(rows)) }}</b><button type="button" class="cl-btn sm" @click="filter = null">إلغاء التصفية</button></div>
+          <div v-if="!rows.length" class="fm-none"><p>{{ all.length ? (only && !q && !filter ? 'كل البونات مكتملة' : 'لا شيء يطابق اختيارك') : 'لا مصاريف في هذا الشهر' }}</p><button v-if="all.length" type="button" class="cl-btn sm" @click="reset">عرض الكل</button></div>
+          <section v-for="g in groups" :key="g.key" class="fm-day">
+            <h3>{{ g.label }}<span><template v-if="g.in">تمويل {{ money(g.in) }}</template><template v-if="g.in && g.out"> · </template><template v-if="g.out">دُفع {{ money(g.out) }}</template></span></h3>
+            <button v-for="r in g.rows" :id="'mb-' + r.id" :key="r.id" type="button" class="mb-row" :aria-pressed="row?.id === r.id" @click="chosen = r.id">
+              <span class="mb-mark" :class="r.missing ? 'no' : r.files.length || r.link ? '' : 'ex'" role="img" :aria-label="missingWhy(r)" :title="missingWhy(r)"><Icon :name="r.missing ? 'camera' : r.files.length || r.link ? 'bon' : 'dash'" :size="18"/></span>
+              <span class="mb-what"><b>{{ r.title }}</b><small>{{ [r.sub, r.approx ? 'تاريخ تقريبي' : '', !r.missing && !r.files.length && !r.link ? r.reason : ''].filter(Boolean).join(' · ') }}</small></span>
+              <span class="mb-kind"><i :style="{background: r.color}"></i>{{ r.kindLabel }}</span>
+              <span class="mb-payer">{{ r.payer }}</span>
+              <b class="fm-amt" :class="{plus: r.incoming}">{{ r.incoming ? '+' : '' }}{{ money(r.amount) }}</b></button>
+          </section>
+        </section>
+        <aside class="mb-side">
+          <section v-if="row" class="fm-card mb-detail" aria-label="تفاصيل الحركة">
+            <header><h2>{{ row.title }}</h2></header>
+            <div class="mb-in">
+              <button v-if="file" type="button" class="mb-paper" :title="isPdf(file) ? 'فتح الملف' : 'تكبير البون'" @click="openZoom"><img v-if="!isPdf(file)" :src="file.url" alt="صورة البون"><span v-else><Icon name="file" :size="34"/><bdi>{{ file.name }}</bdi></span></button>
+              <a v-else-if="row.link" class="mb-paper" :href="row.link" target="_blank" rel="noopener"><span><Icon name="bon" :size="34"/>البون محفوظ في Google Drive<b>فتحه في نافذة جديدة</b></span></a>
+              <ReceiptDrop v-else-if="row.missing || !row.reason" :busy="busy" @pick="attach" @problem="problem = $event"/>
+              <div v-if="files.length > 1" class="mb-pages" role="group" aria-label="صور البون"><button v-for="(f, i) in files" :key="f.id" type="button" :aria-pressed="file === f" @click="shown = i">{{ i + 1 }}</button></div>
+              <p v-if="twin" class="mb-warn" role="alert">الصورة نفسها مرفقة أيضًا بـ «{{ twin.title }}» ({{ date(twin.date) }}). تأكد أن المصروف لم يُسجَّل مرتين.</p>
+              <p v-if="problem" class="mb-bad" role="alert">{{ problem }}</p>
+              <dl class="mb-kv"><dt>المبلغ</dt><dd class="big">{{ money(row.amount) }}</dd>
+                <dt>التاريخ</dt><dd>{{ row.date ? date(row.date, true) : 'غير مسجّل' }}<em v-if="row.approx"> · تقريبي</em></dd>
+                <dt>{{ row.incoming ? 'المموّل' : 'من دفع' }}</dt><dd><input v-if="founding && (row.incoming || row.own)" class="mb-field" aria-label="اسم المموّل" :key="row.id + row.payer" :value="row.payer" @change="setPayer($event.target.value)"><template v-else>{{ row.payer }}</template></dd>
+                <template v-if="founding && !['fund', 'adv'].includes(row.kind)"><dt>التصنيف</dt><dd><select class="mb-field" aria-label="التصنيف" :value="row.kind" :disabled="busy" @change="setKind($event.target.value)"><option v-for="k in ['as', 'fit', 'pre', 'ex', 'mat']" :key="k" :value="k">{{ BOOK_KINDS[k][0] }}</option></select></dd></template>
+                <template v-else-if="!founding && row.label && row.label !== row.title"><dt>النوع</dt><dd>{{ row.label }}</dd></template>
+                <dt>التسجيل</dt><dd>{{ how(row) }}</dd>
+                <template v-if="row.order"><dt>الطلب</dt><dd><a :href="'/atelier/?card=' + encodeURIComponent(row.order)" @click.prevent="go('/?card=' + encodeURIComponent(row.order))"><bdi>{{ row.order }}</bdi></a></dd></template>
+                <template v-if="!founding"><dt>القيد</dt><dd><bdi>{{ row.id }}</bdi> · {{ row.by }}</dd></template>
+                <template v-if="row.reason && !files.length"><dt>لا يوجد بون</dt><dd>{{ row.reason }}</dd></template></dl>
+              <form v-if="reasonOpen" class="mb-inline" @submit.prevent="saveReason" @keydown.esc.stop="reasonOpen = false"><label>لماذا لا يوجد بون؟<input ref="reasonInput" class="mb-field" v-model="reason" maxlength="140" placeholder="مثلًا: سائق نقل بلا وصل"></label><div class="btn-row"><button class="cl-btn sm primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn sm" @click="reasonOpen = false">إلغاء</button></div></form>
+              <form v-else-if="cancel.on" class="mb-inline" @submit.prevent="doCancel" @keydown.esc.stop="cancel.on = false"><label>سبب إلغاء الحركة<input class="mb-field" v-model="cancel.reason" maxlength="140" placeholder="مثلًا: سُجّلت مرتين"></label><div class="btn-row"><button class="cl-btn sm danger" :disabled="busy">إلغاء الحركة</button><button type="button" class="cl-btn sm" @click="cancel.on = false">رجوع</button></div></form>
+              <div v-else class="btn-row mb-acts">
+                <button v-if="openOf(row, 'due')" type="button" class="cl-btn sm primary" @click="settle(openOf(row, 'due'))">ردّ المبلغ للشريك</button>
+                <button v-if="openOf(row, 'advance')" type="button" class="cl-btn sm primary" @click="settle(openOf(row, 'advance'))">تسوية التسبيق</button>
+                <button v-if="row.missing && (founding || row.doctype === 'Journal Entry') && manager" type="button" class="cl-btn sm" @click="askReason">لا يوجد بون</button>
+                <ReceiptAdd v-if="file || row.link || (!row.missing && row.reason)" :busy="busy" :label="file ? 'صورة أخرى' : 'إرفاق صورة'" @pick="attach" @problem="problem = $event"/>
+                <button v-if="file" type="button" class="cl-btn sm" :disabled="busy" @click="detach">إزالة الصورة</button>
+                <button v-if="row.can_cancel" type="button" class="cl-btn sm bad" @click="cancel.on = true">إلغاء الحركة</button></div>
+            </div>
+          </section>
+          <section v-if="founding && s.data.given" class="fm-card"><header><h2>حساب {{ holders[0] || 'التسبيقات' }}</h2></header>
+            <div class="mb-sum"><p><span>أعطيناه</span><b>{{ money(s.data.given) }}</b></p><p><span>اشترى به، بعد الإرجاع</span><b>{{ money(s.data.bought) }}</b></p><p><span>{{ s.data.advance < 0 ? 'له عندنا' : 'بقي لنا عنده' }}</span><b>{{ money(Math.abs(s.data.advance)) }}</b></p></div></section>
+          <section v-if="founding" class="fm-card mb-again"><button type="button" class="cl-btn sm" @click="chooseBook">تحديث من ملف Excel</button><small>تبقى البونات والتصنيفات التي عدّلتها هنا.</small></section>
+          <section v-if="!founding && open.length" class="fm-card"><header><h2>لم يُسوَّ بعد</h2><b>{{ money(sum(open.map(e => ({amount: e.left})))) }}</b></header>
+            <div v-for="e in open" :key="e.id + e.source" class="fm-due plain"><div class="fm-what"><b>{{ e.description }}</b><small>{{ e.source === 'due' ? 'نردّه للشريك' : 'تسبيق' }} · {{ date(e.date) }}</small></div><b class="fm-amt">{{ money(e.left) }}</b>
+              <button type="button" class="cl-btn sm" @click="settle(e)">{{ e.source === 'due' ? 'ردّ' : 'تسوية' }}</button></div></section>
+        </aside>
+      </div>
+    </template>
+    <Teleport to="body"><dialog ref="zoom" class="rc-zoom" dir="rtl" aria-label="صورة البون" @click="zoom.close()"><img v-if="file && !isPdf(file)" :src="file.url" alt="صورة البون"><button type="button" aria-label="إغلاق"><Icon name="x" :size="20"/></button></dialog>
+      <dialog ref="book" class="ex-win rc-book" dir="rtl" aria-labelledby="mb-book"><header><h2 id="mb-book">مراجعة ملف التأسيس</h2><button type="button" aria-label="إغلاق" @click="book.close()"><Icon name="x" :size="20"/></button></header>
+        <div class="ex-one"><p v-if="busy && !review" role="status">جارٍ قراءة الملف…</p><p v-if="bookProblem" class="mb-bad" role="alert">{{ bookProblem }}</p>
+          <template v-if="review"><div class="mb-sum"><p><span>أسطر في الملف</span><b>{{ review.count }}</b></p><p><span>جديدة</span><b>{{ review.new }}</b></p><p><span>تمويل نقدي</span><b>{{ money(review.funds) }}</b></p><p><span>أصول من الشريك</span><b>{{ money(review.own) }}</b></p><p><span>بقي نقدًا</span><b>{{ money(review.cash) }}</b></p><p><span>بلا بون في الملف</span><b>{{ review.missing }}</b></p></div>
+            <p v-if="review.cash < 0" class="mb-warn">المدفوعات أكبر من التمويل المسجّل. راجع صفحة «الأموال المستلمة».</p>
+            <p v-if="review.gone.length" class="mb-warn">لم تعد في الملف وستُزال مع بوناتها: {{ review.gone.join('، ') }}</p>
+            <p class="ex-hint">لا يُنشأ أي قيد محاسبي. قارن «بقي نقدًا» برصيد الجدول قبل الحفظ.</p></template></div>
+        <footer><button type="button" class="ex-save" :disabled="!review || busy" @click="saveBook">حفظ السجل</button><button type="button" class="ex-plain" @click="book.close()">إلغاء</button></footer></dialog></Teleport>
+  </div>`,
+};
+// the same choice of file as the drop area, as one quiet button
+const ReceiptAdd = {
+  props: { busy: Boolean, label: String }, emits: ["pick", "problem"],
+  setup(props, { emit }) {
+    const input = ref(null);
+    const chosen = (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const wrong = receiptOk(f); if (wrong) emit("problem", wrong); else emit("pick", f); };
+    return { input, chosen };
+  },
+  template: `<div class="mb-add"><button type="button" class="cl-btn sm" :disabled="busy" @click="input.click()">{{ busy ? 'جارٍ الإرفاق…' : label }}</button><input ref="input" type="file" accept="image/*,application/pdf" hidden @change="chosen"></div>`,
+};
+MoneyBook.components.ReceiptAdd = ReceiptAdd;
+
 const SimpleMoney = {
-  components: { Icon, BeforeAfterTable, WorkSettings, ProfitPanel, ExpenseLedger },
+  components: { Icon, BeforeAfterTable, WorkSettings, ProfitPanel, MoneyBook },
   setup() {
-    const offset = ref(0), page = ref(0), oldExpenses = ref(false);
+    const offset = ref(0), page = ref(0), onlyMissing = ref(false), missing = ref(0);
     const { s, load } = useLoad(() => call("money3", { offset: offset.value }));
     const pending = ref([]);
     const loadHandovers = async () => {
@@ -6753,7 +6989,6 @@ const SimpleMoney = {
       return (d.value?.moves || []).filter((m) =>
         (m.cancelled ? kind.value === "cancelled" : kind.value === "all" || m.kind === kind.value)
         && (!fundSel.value || m.account === fundSel.value)
-        && (page.value !== 6 || m.kind === "out")
         && (!search || [m.title, m.category, m.order_title, m.by, m.ref, m.fund, m.voucher_no].some((part) => String(part || "").toLowerCase().includes(search))));
     });
     const dayFmt = new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { weekday: "long", day: "numeric", month: "long" });
@@ -6981,12 +7216,13 @@ const SimpleMoney = {
     const sim=ref("profit"),simVal=ref("");
     const ov=ref(null),overviewError=ref(""),mail=ref(""),saving=ref(false),accessNote=ref(""),classify=ref(["","","",""]),reviewed=ref(false);
     const tabs=[[0,"الحركات"],[1,"المستحقات"],[6,"المصاريف"]];
-    if(state.boot.role==="manager")tabs.push([2,"الأصول"],[3,"الشركاء"],[4,"التقارير"]);
-    const clearSearch = () => { kind.value = "all"; fundSel.value = null; q.value = ""; dueQuery.value = ""; };
+    if(state.boot.role==="manager")tabs.push([7,"التأسيس"],[2,"الأصول"],[3,"الشركاء"],[4,"التقارير"]);
+    const clearSearch = () => { kind.value = "all"; fundSel.value = null; q.value = ""; dueQuery.value = ""; onlyMissing.value = false; };
     const openTab = (n) => { clearSearch(); page.value = n; };
     // a figure in the header opens its details; pressing it again shows everything
     const figure = (key) => {
       if (key === "customers" || key === "suppliers") { clearSearch(); debtTab.value = key; page.value = 1; return; }
+      if (key === "out") { openTab(page.value === 6 ? 0 : 6); return; }
       const again = page.value === 0 && kind.value === key;
       openTab(0);
       kind.value = again ? "all" : key;
@@ -6996,7 +7232,7 @@ const SimpleMoney = {
       return [
         { key: "all", icon: "wallet", tone: "f1", label: "في الصناديق اليوم", value: d.value?.cash_balance, on: at === 0 && kind.value === "all" },
         { key: "in", icon: "out", tone: "f2", label: "دخل " + monthName, value: d.value?.income, on: at === 0 && kind.value === "in", note: incomeChange.value },
-        { key: "out", icon: "in", tone: "f3", label: "مصروف " + monthName, value: d.value?.expenses, on: at === 0 && kind.value === "out", note: "يشمل ما دُفع للموردين" },
+        { key: "out", icon: "in", tone: "f3", label: "مصروف " + monthName, value: d.value?.expenses, on: at === 6 || (at === 0 && kind.value === "out"), note: "كل ما خرج من الصناديق، ومنه ما دُفع للموردين" },
         { key: "customers", icon: "users", tone: "f4", label: "لنا عند العملاء", value: owed.value, on: at === 1 && debtTab.value === "customers" },
         { key: "suppliers", icon: "factory", tone: "f5", label: "علينا للموردين", value: owe.value, on: at === 1 && debtTab.value === "suppliers" },
       ];
@@ -7026,7 +7262,7 @@ const SimpleMoney = {
       debtTab.value = tab;
       page.value = 1;
     };
-    return { countWord,kinds,days,dueCustomers,dueSuppliers,debtNote,supplierLate,supplierNote,ages,oldExpenses,openTab,figure,figures,menuAction,pdHue,reportTab,reportWeek,cashTrend,reportDues,sim,simVal,page,ov,overviewError,tabs,classify,reviewed,selected,mail,access,saving,accessNote,s, load, d, offset, month, kind, q, fundSel, debtTab, dueQuery, kindLabels, funds, fundLabel, fundNote,
+    return { clearSearch,countWord,kinds,days,dueCustomers,dueSuppliers,debtNote,supplierLate,supplierNote,ages,onlyMissing,missing,openTab,figure,figures,menuAction,pdHue,reportTab,reportWeek,cashTrend,reportDues,sim,simVal,page,ov,overviewError,tabs,classify,reviewed,selected,mail,access,saving,accessNote,s, load, d, offset, month, kind, q, fundSel, debtTab, dueQuery, kindLabels, funds, fundLabel, fundNote,
       movementTotals, dayLabel, date, signed, moveAmount, dateTime, exportMoves, moves, cancelledCount, totalOf, owed, owe, chequeTotal, catTotal, catShare, incomeChange,
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, selectedMovement, panelTitle, openMovement, chooseMovementKind, movementFrom, movementTo, movementAmount, sameMovementAccount,
@@ -7063,10 +7299,8 @@ const SimpleMoney = {
         <button type="button" aria-label="الشهر التالي" :disabled="s.loading || offset === 0" @click="offset--"><Icon name="chev" :size="16"/></button>
       </div>
       <span class="fm-gap"></span>
-      <div v-if="page === 6 && state.boot.role === 'manager'" class="fm-tabs" role="group" aria-label="سجل المصاريف">
-        <button type="button" :aria-pressed="!oldExpenses" @click="oldExpenses = false">من الصناديق</button><button type="button" :aria-pressed="oldExpenses" @click="oldExpenses = true">سجل الشريك والشيت</button>
-      </div>
-      <label v-if="page === 0 || (page === 6 && !oldExpenses)" class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الحركات</span><input type="search" v-model="q" placeholder="الاسم أو البيان أو المرجع" @keydown.esc.stop="q = ''"></label>
+      <div v-if="page >= 6 && missing" class="fm-tabs" role="group" aria-label="البونات"><button type="button" :aria-pressed="!onlyMissing" @click="onlyMissing = false">الكل</button><button type="button" :aria-pressed="onlyMissing" @click="onlyMissing = true">بونات ناقصة<i class="mb-n">{{ missing }}</i></button></div>
+      <label v-if="page === 0 || page >= 6" class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الحركات</span><input type="search" v-model="q" placeholder="الاسم أو البيان أو المرجع" @keydown.esc.stop="q = ''"></label>
       <label v-if="page === 1" class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في المستحقات</span><input type="search" v-model="dueQuery" placeholder="اسم العميل أو المورد" @keydown.esc.stop="dueQuery = ''"></label>
       <select v-if="page === 0" class="fm-kind" :class="{on: kind !== 'all'}" aria-label="نوع الحركة" v-model="kind">
         <option v-for="[key, label] in kinds" :key="key" :value="key">{{ label }}</option>
@@ -7082,7 +7316,7 @@ const SimpleMoney = {
 <template v-else-if="page===2">
  <company-funds v-if="ov.reference" assets-only :summary="JSON.stringify(ov)"></company-funds>
  <div class="tp-box"><div class="tp-line"><b>الأصول وحاسبة التشغيل</b><button class="cl-btn" @click="go('/machines')">إعدادات التكلفة ←</button></div>
- <small>إذا موّل أحدكما الشراء، سجّل إيداعه أولًا. سجّل الشراء مرة واحدة من الصندوق. إضافة جهاز للتسعير لا تنشئ قيدًا.</small><button type="button" class="cl-btn" @click="openMovement('deposit')">إيداع شريك</button>
+ <small>لشراء جهاز اضغط «مصروف» ثم «أصل»، واختر من دفع. إضافة جهاز للتسعير هنا لا تنشئ قيدًا.</small><button type="button" class="cl-btn" @click="openMovement('deposit')">إيداع شريك</button>
  <div v-if="ov.shop" class="tp-shop"><h2>تجهيز المحل والأدوات</h2>
  <small>مرجع التأسيس · المبالغ مسجّلة سابقًا ولا تُخصم من جديد. أرقام الأسطر من الشيت.</small>
  <details v-for="(title,k) in {direct:'السباكة والزجاج',tools:'الأثاث والشبكة والأدوات',fit:'تجهيز المحل · مصاريف عمر بعد المرتجع'}">
@@ -7164,15 +7398,15 @@ const SimpleMoney = {
     <button @click="reportDues('suppliers')">علينا للموردين<b>{{money(owe)}}</b></button>
   </article>
 </section></template>
-      <ExpenseLedger v-if="page===6 && oldExpenses"/>
-      <div v-else-if="page===0 || page===6" class="fm-split">
+      <MoneyBook v-if="page >= 6" :key="page" :founding="page === 7" :offset="offset" :q="q" :only="onlyMissing" @missing="missing = $event; if (!$event) onlyMissing = false" @clear="clearSearch"/>
+      <div v-else-if="page===0" class="fm-split">
         <section class="fm-card fm-ledger" aria-label="سجل الحركات" :aria-busy="s.loading">
           <div v-if="fundSel || q.trim()" class="fm-result" aria-live="polite">
             <span>{{ fundSel ? fundLabel(fundSel) + ' · ' : '' }}{{ countWord(moves.length, 'حركة واحدة', 'حركتان', 'حركات', 'حركة') }}</span>
             <span v-if="movementTotals.income">دخل <b>{{ money(movementTotals.income) }}</b></span><span v-if="movementTotals.expenses">مصروف <b>{{ money(movementTotals.expenses) }}</b></span>
             <button type="button" class="cl-btn sm" @click="fundSel = null; q = ''">إلغاء التصفية</button>
           </div>
-          <div v-if="!moves.length" class="fm-none"><p>{{ fundSel || q.trim() || kind !== 'all' ? 'لا حركات تطابق اختيارك' : page === 6 ? 'لا مصاريف في ' + month : 'لا حركات في ' + month }}</p>
+          <div v-if="!moves.length" class="fm-none"><p>{{ fundSel || q.trim() || kind !== 'all' ? 'لا حركات تطابق اختيارك' : 'لا حركات في ' + month }}</p>
             <button v-if="fundSel || q.trim() || kind !== 'all'" type="button" class="cl-btn sm" @click="openTab(page)">عرض الكل</button></div>
             <section v-for="g in days" :key="g.date" class="fm-day">
               <h3>{{ g.label }}<span><template v-if="g.in">دخل {{ money(g.in) }}</template><template v-if="g.in && g.out"> · </template><template v-if="g.out">مصروف {{ money(g.out) }}</template></span></h3>
@@ -10552,126 +10786,120 @@ async function uploadPrivate(file, doctype, docname) {
 }
 
 // ------------------------------------------------------------------ expense sheet
+// One window for whatever is paid: an expense, an asset, an advance; and for settling an advance or a partner's money.
+const EXPENSE_HINTS = {
+  expense: "يدخل في تكلفة الشهر.", asset: "آلة أو أثاث يُستعمل سنوات. لا يُنقص ربح الشهر دفعة واحدة.",
+  advance: "مال نعطيه لشخص ليشتري به. يبقى لنا عنده حتى يقدّم البونات.",
+};
 const ExpenseSheet = {
-  props: ["opts"], components: { Icon, PaymentMethodStrip },
+  props: ["opts"], components: { Icon, ReceiptDrop },
   setup(props) {
-    const f = reactive({ account: "", amount: "", mode: "", description: "", order: props.opts.order || "", date: todayISO() });
-    const receipt = ref(null), receiptError = ref(null), uploadWarn = ref(null), fileInput = ref(null), amountInput = ref(null);
-    const chooseReceipt = () => fileInput.value?.click();
-    const onFile = (e) => {
-      const file = e.target.files?.[0]; receiptError.value = null;
-      if (!file) return;
-      if (!/^image\/|^application\/pdf$/.test(file.type)) { receiptError.value = t("e_receipt_type"); e.target.value = ""; return; }
-      if (file.size > 15 * 1048576) { receiptError.value = t("e_receipt_big"); e.target.value = ""; return; }
-      receipt.value = { file, name: file.name, size: file.size, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : null };
-    };
-    const dropReceipt = () => {
+    const settle = props.opts.settle || null, refund = settle?.source === "due", clearing = settle?.source === "advance";
+    const modes = state.boot.modes || [];
+    const f = reactive({ kind: "expense", way: "bought", amount: settle ? String(settle.left) : "", date: todayISO(), description: refund ? "ردّ · " + settle.description : "", account: refund ? settle.account : "",
+      payer: modes[0]?.value || "", owe: "due", order: props.opts.order || "", reason: "" });
+    const opts = ref(null), loadError = ref(null), saving = ref(false), error = ref(null), attempted = ref(false), twin = ref(null);
+    const receipt = ref(null), receiptError = ref(null), amountInput = ref(null);
+    const returning = computed(() => clearing && f.way === "return");
+    const plain = computed(() => refund || returning.value); // money moves only: no type and no receipt
+    const partner = computed(() => ({ "p:finance": "finance", "p:work": "work" })[f.payer] || null);
+    const setReceipt = (file) => {
       if (receipt.value?.url) URL.revokeObjectURL(receipt.value.url);
-      receipt.value = null; receiptError.value = null;
-      if (fileInput.value) fileInput.value.value = "";
+      receiptError.value = null;
+      receipt.value = file ? { file, name: file.name, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : null } : null;
     };
-    onBeforeUnmount(dropReceipt);
-    const opts = ref(null), loadError = ref(null), saving = ref(false), error = ref(null), attempted = ref(false), done = ref(null);
-    const focusAmount = () => nextTick(() => amountInput.value?.focus());
+    onBeforeUnmount(() => setReceipt(null));
     onMounted(async () => {
-      try { opts.value = await call("expense_options"); } catch (e) { loadError.value = e.message; }
-      focusAmount();
+      try { opts.value = await call("expense_window"); } catch (e) { loadError.value = e.message; }
+      await nextTick(); amountInput.value?.focus();
     });
-    const frequent = computed(() => (opts.value?.accounts || []).filter((a) => a.used).sort((a, b) => b.used - a.used).slice(0, 6));
+    const accounts = computed(() => opts.value ? { expense: opts.value.accounts, asset: opts.value.assets, advance: opts.value.advances }[f.kind] || [] : []);
+    const top = computed(() => f.kind === "expense" ? accounts.value.filter((a) => a.used).sort((a, b) => b.used - a.used).slice(0, 6) : accounts.value.filter((a) => a.common));
+    const more = computed(() => f.kind === "expense" ? accounts.value : accounts.value.filter((a) => !a.common));
+    const setKind = (kind) => { if (f.kind !== kind) Object.assign(f, { kind, account: "" }); };
+    const amount = computed(() => cents(moneyValue(f.amount)));
     const errs = computed(() => ({
-      account: !f.account ? t("e_err_account") : null, amount: !(moneyValue(f.amount) >= 0.005) ? t("err_amount") : null,
-      mode: validMode(f.mode) ? null : "اختر طريقة الدفع",
-      description: !f.description.trim() ? t("e_err_desc") : null,
+      amount: !(amount.value >= 0.01) ? "اكتب مبلغًا صحيحًا" : clearing && amount.value > settle.left + 0.005 ? "أكبر مما بقي: " + money(settle.left) : null,
+      date: !f.date ? "اختر التاريخ" : f.date > todayISO() ? "التاريخ في المستقبل" : settle && f.date < settle.date ? "قبل تاريخ الحركة الأصلية" : null,
+      description: !returning.value && !f.description.trim() ? "اكتب البيان" : null,
+      account: !plain.value && !f.account ? "اختر النوع" : null,
+      payer: !f.payer && (!clearing || returning.value) ? "اختر من دفع" : null,
     }));
-    const close = () => { if (!saving.value) state.sheet = null; };
-    async function save() {
-      if (saving.value || done.value) return;
+    const show = (key) => attempted.value ? errs.value[key] : null;
+    // an entry with the same amount on the same day is often the same receipt typed twice
+    let timer;
+    watch([amount, () => f.date], () => {
+      twin.value = null; clearTimeout(timer);
+      if (settle || !(amount.value > 0) || !f.date) return;
+      const asked = [amount.value, f.date];
+      timer = setTimeout(async () => { try { const r = await call("expense_twins", { amount: asked[0], date: asked[1] }); if (asked[0] === amount.value && asked[1] === f.date) twin.value = r; } catch { /* only a hint */ } }, 350);
+    });
+    onBeforeUnmount(() => clearTimeout(timer));
+    const token = receiptAttempt();
+    const dirty = computed(() => !!(receipt.value || f.reason || (!settle && (f.amount || f.description))));
+    const close = () => { if (!saving.value && (!dirty.value || window.confirm("إغلاق النافذة دون حفظ ما كتبته؟"))) state.sheet = null; };
+    async function save(again = false) {
+      if (saving.value) return;
       attempted.value = true; error.value = null;
-      const first = ["account", "amount", "mode", "description"].find((k) => errs.value[k]);
-      if (first) { document.getElementById({ account: "e-q", amount: "e-a", mode: "e-mode", description: "e-d" }[first])?.focus(); return; }
-      const attachment = receipt.value?.file;
+      const first = ["amount", "date", "description", "account", "payer"].find((k) => errs.value[k]);
+      if (first) { document.getElementById("e-" + first)?.focus(); return; }
+      const args = { description: returning.value ? "إرجاع باقي التسبيق · " + settle.description : f.description.trim(), amount: amount.value, account: f.account || settle?.account, date: f.date, kind: plain.value ? "expense" : f.kind,
+        source: refund ? "refund" : returning.value ? "return" : clearing ? "advance" : partner.value ? f.owe : "cash", original: settle?.id || null,
+        partner: partner.value, mode: partner.value || (clearing && !returning.value) ? null : f.payer, sales_order: f.kind === "expense" && !plain.value ? f.order || null : null };
+      const { request_id, ...payload } = token(args);
+      const file = receipt.value?.file, why = plain.value || file ? null : f.reason.trim() || null;
       saving.value = true;
       try {
-        const entry = await call("record_expense", { account: f.account, amount: cents(moneyValue(f.amount)), mode_of_payment: f.mode, description: f.description,
-          sales_order: f.order || null, posting_date: f.date }, true);
-        if (attachment) {
-          // The expense is already booked; a failed upload must not hide that.
-          try { await uploadPrivate(await shrinkImage(attachment), "Journal Entry", entry.name); entry.receipt = true; }
-          catch (e) { uploadWarn.value = t("e_receipt_failed", e.message || t("error_net")); }
-        }
-        done.value = entry;
-        toast(t("e_done", entry.name));
+        const journal = await call("book_expense_transfer", { ...payload, token: request_id, no_receipt: why }, true);
+        let note = refund ? "رُدّ المبلغ للشريك" : returning.value ? "عاد باقي التسبيق إلى الصندوق" : { expense: "سُجّل المصروف", asset: "سُجّل الأصل", advance: "سُجّل التسبيق" }[f.kind], tone = "success";
+        if (file) {
+          // The entry is already booked; a failed upload must not hide that.
+          try { const r = await attachReceipt(file, "Journal Entry", journal); if (r.twin) { note += " · الصورة نفسها مرفقة بـ «" + r.twin.title + "»، تأكد أنه ليس مكررًا"; tone = "warn"; } }
+          catch (e) { note += "، لكن تعذّر رفع البون: " + e.message + ". أرفقه من صفحة المصاريف"; tone = "error"; }
+        } else if (!plain.value && !why) note += "، والبون ناقص";
+        toast(note, tone);
         state.rev++;
+        if (!again) { state.sheet = null; return; }
+        Object.assign(f, { amount: "", description: "", account: "", reason: "" });
+        setReceipt(null); twin.value = null; attempted.value = false;
+        nextTick(() => amountInput.value?.focus());
       } catch (e) { error.value = e.message; }
       finally { saving.value = false; }
     }
-    const again = () => {
-      Object.assign(f, { account: "", amount: "", mode: "", description: "", order: "" });
-      dropReceipt(); uploadWarn.value = null; done.value = null; attempted.value = false;
-      focusAmount();
-    };
-    return { receipt, receiptError, uploadWarn, fileInput, amountInput, chooseReceipt, onFile, dropReceipt, fileSize, f, opts, loadError,
-      saving, error, attempted, errs, save, close, done, again, frequent, t, state, todayISO, dfw, parseDate };
+    const title = refund ? "ردّ مبلغ للشريك" : clearing ? "تسوية تسبيق" : "تسجيل مصروف";
+    return { f, settle, refund, clearing, returning, plain, partner, opts, loadError, saving, error, twin, receipt, receiptError, setReceipt, amountInput, top, more, setKind, show, close, save, title, modes, money, date, todayISO, state, HINTS: EXPENSE_HINTS };
   },
   template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="exp-h" @keydown.esc.stop="close">
-    <form class="sheet form2 dialog-surface" :class="{'expense-form aligned-form': !done}" novalidate @submit.prevent="save">
-      <div class="sh-head">
-        <span v-if="!done" class="pay-icon"><Icon name="wallet" :size="19"/></span>
-        <h2 id="exp-h">مصروف</h2>
-        <button type="button" class="cl-btn icon ghost" :aria-label="t('close')" :disabled="saving" @click="close"><Icon name="x" :size="18"/></button>
-      </div>
-      <template v-if="done">
-        <div class="alert success"><Icon name="check" :size="16"/><span>{{ t('e_done', done.name) }}<template v-if="done.project"> · {{ t('e_on_order') }}</template><template v-if="done.receipt"> · {{ t('e_receipt_saved') }}</template></span></div>
-        <div v-if="uploadWarn" class="alert warn" role="alert"><Icon name="alert" :size="16"/><span>{{ uploadWarn }}</span></div>
-        <div class="row wrap"><button type="button" class="cl-btn primary" @click="again">{{ t('e_another') }}</button>
-          <button type="button" class="cl-btn ghost" @click="close">{{ t('close') }}</button></div>
-      </template>
-      <div v-else-if="loadError" class="alert error" role="alert"><Icon name="alert" :size="16"/><span>{{ loadError }}</span></div>
-      <div v-else-if="!opts" class="meta">{{ t('loading') }}</div>
+  <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="exp-h" @click.self="close" @keydown.esc.stop="close">
+    <form class="ex-win expense-form" novalidate @submit.prevent="save(false)">
+      <header class="sh-head"><h2 id="exp-h">{{ title }}</h2><button type="button" aria-label="إغلاق" :disabled="saving" @click="close"><Icon name="x" :size="20"/></button></header>
+      <div v-if="loadError" class="ex-one"><p class="mb-bad" role="alert">{{ loadError }}</p></div>
+      <div v-else-if="!opts" class="ex-one" role="status">جارٍ التحميل…</div>
       <template v-else>
-        <div class="f2-body solo" :inert="saving"><div class="f2-main">
-        <div v-if="error" class="alert error" role="alert"><Icon name="alert" :size="16"/><span>{{ error }}</span></div>
-        <div class="field f2-amt"><label for="e-a" class="req">المبلغ</label>
-          <div class="pay-amount pay-amount-new">
-            <input data-amount inputmode="text" id="e-a" ref="amountInput" class="input num" :class="{invalid: attempted && errs.amount}" type="text" autocomplete="off" v-model="f.amount" placeholder="مثلاً 5000 أو 2000+3000" enterkeyhint="next">
-            <span class="pay-currency" aria-hidden="true">{{ t('currency') }}</span>
-          </div>
-          <span v-if="attempted && errs.amount" class="error-text">{{ errs.amount }}</span></div>
-        <div class="field"><label for="e-d" class="req">البيان</label>
-          <input id="e-d" class="input" :class="{invalid: attempted && errs.description}" type="text" v-model="f.description" :placeholder="t('e_desc_ph')" enterkeyhint="next">
-          <span v-if="attempted && errs.description" class="error-text">{{ errs.description }}</span></div>
-        <div class="field"><label for="e-q" class="req">نوع المصروف</label>
-          <select id="e-q" class="input" :class="{invalid: attempted && errs.account}" v-model="f.account"><option value="" disabled>اختر النوع</option>
-            <optgroup v-if="frequent.length" label="الأكثر استعمالًا"><option v-for="a in frequent" :key="'f' + a.name" :value="a.name">{{ a.account_name }}</option></optgroup>
-            <optgroup label="كل الأنواع"><option v-for="a in opts.accounts" :key="a.name" :value="a.name">{{ a.account_name }}</option></optgroup></select>
-          <span v-if="attempted && errs.account" class="error-text">{{ errs.account }}</span></div>
-        <div class="field"><span class="label req">طريقة الدفع</span>
-          <PaymentMethodStrip id="e-mode" v-model="f.mode" :modes="state.boot.modes" tabindex="-1" :aria-invalid="attempted && !!errs.mode"/>
-          <span v-if="attempted && errs.mode" class="error-text">{{ errs.mode }}</span></div>
-        <h3 class="expense-reference">المرجع</h3>
-        <div class="field"><label for="e-o">على طلب</label>
-          <select id="e-o" class="input" v-model="f.order"><option value="">{{ t('e_order_none') }}</option>
-            <option v-for="o in opts.orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select>
-          <span class="hint">{{ f.order ? t('e_order_hint') : t('e_general_hint') }}</span></div>
-        <div class="field"><span class="label">الوصل</span>
-          <div class="expense-attachment">
-            <div v-if="receipt" class="row expense-attachment-preview">
-              <img v-if="receipt.url" :src="receipt.url" alt="">
-              <Icon v-else name="file" :size="28" class="muted"/>
-              <span class="expense-attachment-name"><bdi class="ellipsis" :title="receipt.name">{{ receipt.name }}</bdi><span class="meta" v-html="fileSize(receipt.size)"></span></span>
-              <button type="button" class="cl-btn sm ghost" @click="dropReceipt">{{ t('e_receipt_remove') }}</button>
-            </div>
-            <button v-else type="button" class="cl-btn expense-attachment-picker" @click="chooseReceipt"><Icon name="image" :size="18"/>{{ t('e_receipt_add') }}</button>
-            <input id="e-r" ref="fileInput" type="file" accept="image/*,application/pdf" hidden @change="onFile">
-          </div>
-          <span v-if="receiptError" class="error-text" role="alert">{{ receiptError }}</span>
-          <span v-else class="hint">{{ t('e_receipt_hint') }}</span></div>
-        <div class="field"><label for="e-dt">{{ t('c_date') }}</label>
-          <input id="e-dt" class="input" type="date" v-model="f.date" :max="todayISO()">
-          <span v-if="f.date" class="hint">{{ dfw.format(parseDate(f.date)) }}</span></div>
-</div></div>
-        <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="saving">{{ saving ? t('of_saving') : t('e_save') }}</button><button type="button" class="cl-btn" :disabled="saving" @click="close">إلغاء</button></div>
+        <div class="ex-body" :class="{one: plain}" :inert="saving"><div>
+          <p v-if="error" class="mb-bad" role="alert">{{ error }}</p>
+          <p v-if="settle" class="ex-from"><span>{{ settle.description }}<small>{{ date(settle.date) }}</small></span><b>{{ refund ? 'نردّ' : 'بقي' }} {{ money(settle.left) }}</b></p>
+          <div v-if="clearing" class="ex-seg" role="group" aria-label="طريقة التسوية"><button type="button" :aria-pressed="f.way === 'bought'" @click="f.way = 'bought'">قدّم بونًا</button><button type="button" :aria-pressed="f.way === 'return'" @click="f.way = 'return'">أعاد الباقي نقدًا</button></div>
+          <template v-if="opts.partners && !plain"><div class="ex-seg" role="group" aria-label="ماذا دفعنا؟"><button v-for="(label, key) in (clearing ? {expense: 'مصروف', asset: 'أصل'} : {expense: 'مصروف', asset: 'أصل', advance: 'تسبيق'})" :key="key" type="button" :aria-pressed="f.kind === key" @click="setKind(key)">{{ label }}</button></div>
+            <p class="ex-hint">{{ HINTS[f.kind] }}</p></template>
+          <div class="ex-two"><label>المبلغ بالدينار<input id="e-amount" ref="amountInput" data-amount class="big" :class="{bad: show('amount')}" :disabled="refund" inputmode="text" autocomplete="off" v-model="f.amount" placeholder="مثلًا 5000 أو 2000+3000"><em v-if="show('amount')">{{ show('amount') }}</em></label>
+            <label>التاريخ<input id="e-date" type="date" :class="{bad: show('date')}" v-model="f.date" :max="todayISO()"><em v-if="show('date')">{{ show('date') }}</em></label></div>
+          <label v-if="!plain">البيان<input id="e-description" :class="{bad: show('description')}" v-model="f.description" maxlength="140" autocomplete="off" :placeholder="f.kind === 'advance' ? 'لمن ولماذا؟' : 'ماذا اشترينا؟'"><em v-if="show('description')">{{ show('description') }}</em></label>
+          <div class="ex-two" :class="{solo: plain || clearing}">
+            <label v-if="!plain">{{ f.kind === 'expense' ? 'نوع المصروف' : f.kind === 'asset' ? 'نوع الأصل' : 'نوع التسبيق' }}<select id="e-account" :class="{bad: show('account')}" v-model="f.account"><option value="" disabled>اختر النوع</option>
+              <optgroup v-if="top.length" label="الأكثر استعمالًا"><option v-for="a in top" :key="'t' + a.name" :value="a.name">{{ a.account_name }}</option></optgroup>
+              <optgroup v-if="more.length" :label="f.kind === 'expense' ? 'كل الأنواع' : 'أنواع أخرى'"><option v-for="a in more" :key="a.name" :value="a.name">{{ a.account_name }}</option></optgroup></select><em v-if="show('account')">{{ show('account') }}</em></label>
+            <label v-if="!clearing || returning">{{ returning ? 'إلى أي صندوق؟' : 'من دفع؟' }}<select id="e-payer" :class="{bad: show('payer')}" v-model="f.payer"><option v-for="m in modes" :key="m.value" :value="m.value">{{ m.label }}</option>
+              <optgroup v-if="opts.partners && !settle" label="من مال الشريك"><option value="p:finance">الشريك المالي</option><option value="p:work">الشريك بالعمل</option></optgroup></select><em v-if="show('payer')">{{ show('payer') }}</em></label></div>
+          <div v-if="partner" class="ex-seg" role="group" aria-label="مال الشريك"><button type="button" :aria-pressed="f.owe === 'due'" @click="f.owe = 'due'">نردّه له لاحقًا</button><button type="button" :aria-pressed="f.owe === 'capital'" @click="f.owe = 'capital'">مساهمة منه</button></div>
+          <label v-if="f.kind === 'expense' && !plain && opts.orders.length">يخص طلبًا<select v-model="f.order"><option value="">لا، مصروف عام</option><option v-for="o in opts.orders" :key="o.name" :value="o.name">{{ (o.atelier_subject || o.name) + ' — ' + o.customer_name }}</option></select></label>
+          <p v-if="twin" class="mb-warn" role="status">يوجد «{{ twin.title }}» بنفس المبلغ والتاريخ. تأكد أنه ليس مكررًا.</p>
+        </div>
+        <div v-if="!plain" class="expense-attachment"><span class="ex-label">صورة البون</span>
+          <template v-if="receipt"><div class="mb-paper"><img v-if="receipt.url" :src="receipt.url" alt="صورة البون المختارة"><span v-else><Icon name="file" :size="34"/><bdi>{{ receipt.name }}</bdi></span></div><button type="button" class="ex-plain" @click="setReceipt(null)">إزالة الصورة</button></template>
+          <template v-else><ReceiptDrop @pick="setReceipt" @problem="receiptError = $event"/><p v-if="receiptError" class="mb-bad" role="alert">{{ receiptError }}</p>
+            <label>أو اكتب سبب غيابه<input v-model="f.reason" maxlength="140" placeholder="مثلًا: سائق بلا وصل"></label><p class="ex-hint">إن تركتهما فارغين يُحفظ ويظهر ضمن «بونات ناقصة».</p></template></div></div>
+        <footer class="sh-foot btn-row"><button type="submit" class="ex-save" :disabled="saving">{{ saving ? 'جارٍ الحفظ…' : 'حفظ' }}</button><button v-if="!settle" type="button" class="ex-plain" :disabled="saving" @click="save(true)">حفظ وتسجيل آخر</button><button type="button" class="ex-plain" :disabled="saving" @click="close">إلغاء</button></footer>
       </template>
     </form>
   </div>`,
