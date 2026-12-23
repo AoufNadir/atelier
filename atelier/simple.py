@@ -3458,6 +3458,13 @@ def supplier2(name):
 			by_payment[row.parent].invoices.append({"name": row.name, "bill_no": row.bill_no})
 
 	year = str(frappe.utils.getdate(nowdate()).year) + "-01-01"
+	company = api._company()
+	# the lists above stop at 100 rows; the sums must not. Money a supplier gave back is not a payment to them.
+	owe, bought = frappe.db.sql("""select sum(case when outstanding_amount > 0.005 then outstanding_amount else 0 end),
+		sum(case when posting_date >= %s then grand_total else 0 end)
+		from `tabPurchase Invoice` where docstatus=1 and supplier=%s and company=%s""", (year, name, company))[0]
+	paid = frappe.db.sql("""select sum(if(payment_type='Pay', paid_amount, -paid_amount)) from `tabPayment Entry`
+		where docstatus=1 and party_type='Supplier' and party=%s and company=%s and posting_date >= %s""", (name, company, year))[0][0]
 	history = frappe.db.sql("""select i.item_code,i.item_name,i.uom,i.base_net_rate as rate,p.posting_date
 		from `tabPurchase Invoice Item` i join `tabPurchase Invoice` p on p.name=i.parent
 		where p.supplier=%s and p.company=%s and p.docstatus=1 and p.is_return=0 and i.qty>0
@@ -3474,9 +3481,9 @@ def supplier2(name):
 		"can_statement":api._can("GL Entry"), "image": s.image, "recent_prices": list(prices.values())[:10], "name": s.name, "supplier_name": s.supplier_name, "supplies": s.get("atelier_supplies") or "", "phone": s.get("atelier_phone") or "",
 		"email": s.get("atelier_email") or "", "address": s.get("atelier_address") or "", "tax_id": s.tax_id or "", "rc": s.get("atelier_rc") or "",
 		"note": s.get("atelier_note") or "", "disabled": cint(s.disabled), "since": str(s.creation)[:10],
-		"owe": sum(flt(i.outstanding_amount) for i in invoices), "invoices": invoices, "orders": orders, "items": items, "payments": payments,
-		"year_paid": sum(flt(p.paid_amount) for p in payments if str(p.posting_date) >= year),
-		"year_bought": sum(flt(i.grand_total) for i in invoices if str(i.posting_date) >= year),
+		"owe": flt(owe), "invoices": invoices, "orders": orders, "items": items, "payments": payments,
+		"year_paid": flt(paid),
+		"year_bought": flt(bought),
 		"can_edit": bool(frappe.has_permission("Supplier", "write", s)), "accounts": api.expense_options()["accounts"] if api._can("Journal Entry", "create") else [], "last_account": last_account[0][0] if last_account else None,
 		"last_kind": "svc" if (frappe.db.sql("""select i.item_code from `tabPurchase Invoice Item` i join `tabPurchase Invoice` d on d.name=i.parent
 			where d.supplier=%s and d.docstatus=1 order by d.posting_date desc, d.creation desc limit 1""", name) or [[None]])[0][0] == ext else "mat",

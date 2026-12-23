@@ -533,7 +533,7 @@ const firstName = (n) => String(n || "").split(" ")[0];
 const dueText = (o) => {
   if (!o.delivery_date) return { text: "—", late: false };
   const d = daysFromToday(o.delivery_date);
-  if (o.per_delivered < 100 && d < 0) return { text: d === -1 ? "متأخر يومًا" : d === -2 ? "متأخر يومين" : `متأخر ${-d} أيام`, late: true };
+  if (o.per_delivered < 100 && d < 0) return { text: d === -1 ? "متأخر يومًا" : d === -2 ? "متأخر يومين" : "متأخر " + countWord(-d, "يومًا", "يومين", "أيام", "يومًا"), late: true };
   if (d === 0) return { text: "اليوم", late: false };
   if (d === 1) return { text: "غدًا", late: false };
   return { text: date(o.delivery_date), late: false };
@@ -906,7 +906,7 @@ const PaymentSheet = {
       onCleanup(() => { current = false; });
       try {
         const details = await call("customer", { name });
-        const balance = details.balance ?? null;
+        const balance = details.commercial?.total ?? details.balance ?? null;
         if (name === original.value?.customer.name && (current || originalBalance === null)) originalBalance = balance;
         if (!current || f.customer?.name !== name) return;
         receiptRevision = details.receipt_revision;
@@ -1793,7 +1793,7 @@ const BuyField = {
   template: `
   <div class="cf buy-field">
     <input class="input" :value="modelValue" @input="emit('update:modelValue', $event.target.value); open = true" :autofocus="autofocus" :placeholder="placeholder"
-      dir="auto" autocomplete="off" role="combobox" :aria-expanded="open && list.length > 0" @focus="open = true" @click="open = true" @blur="blur" @keydown="key">
+      dir="auto" autocomplete="off" role="combobox" :aria-expanded="open && list.length > 0" @click="open = true" @blur="blur" @keydown="key">
     <div v-if="open && list.length" class="cf-list buy-list" role="listbox" aria-label="اشتريناه من هذا المورد من قبل">
       <div class="buy-head">اشتريناه منه من قبل</div>
       <div v-for="(x, i) in list" :key="x.description" class="buy-row" :class="{hi: i === hi}" role="option" :aria-selected="i === hi" @mousedown.prevent="pick(x)">
@@ -3137,7 +3137,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { countWord, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3516,6 +3516,14 @@ const BoardPanel = {
 
           <section data-order-section="cost" v-if="editing && ed && canQuoteCost && isOpen('cost')" class="od-card"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة</b><button type="button" class="od-fold" aria-label="طي التكلفة" title="طي" @click="secOpen.cost = false"><Icon name="x" :size="14"/></button><span class="m od-r">للمدير فقط</span></div>
             <div class="od-pad"><CostSection :name="ed.name" :version="lineVersion" :key="ed.name" :units="billable" :selling="unpriced?null:priced" @use-price="acceptPrice"/></div></section>
+          <section v-if="editing && ed" class="od-card od-talk"><div class="od-ch"><Icon name="msg" :size="18"/><b>التعليقات والنشاط</b></div><div class="od-pad">
+            <form class="od-comment" @submit.prevent="addComment"><textarea class="input od-desc" v-model="comment" rows="2" placeholder="اكتب تعليقًا… (Ctrl + Enter للحفظ)" aria-label="تعليق" @keydown.ctrl.enter.prevent.stop="addComment"></textarea>
+              <button v-if="comment.trim()" type="submit" class="cl-btn primary sm">حفظ التعليق</button></form>
+            <div class="od-acts"><div v-for="a in (allActs ? ed.activity : ed.activity.slice(0, 3))" :key="a.name" class="od-act"><Avatar :name="a.by" :size="26"/>
+              <div style="flex:1;min-width:0"><b>{{ a.by }}</b> <span v-if="a.comment_type !== 'Comment'">{{ a.content }}</span>
+                <div v-if="a.comment_type === 'Comment'" class="tm3-bubble" v-html="a.content"></div><div class="m">{{ ago(a.creation) }}</div></div></div>
+              <span v-if="!ed.activity.length" class="m">لا نشاط بعد.</span>
+              <button v-if="ed.activity.length > 3" type="button" class="cl-link" @click="allActs = !allActs">{{ allActs ? 'عرض الأحدث فقط' : 'عرض الكل (' + ed.activity.length + ')' }}</button></div></div></section>
         </div>
 
         <aside class="od-side">
@@ -3531,11 +3539,10 @@ const BoardPanel = {
               <div v-if="unpriced" class="r3-sl warn">{{ unpriced }} من البنود تحتاج سعرًا أو مقاسًا</div>
               <div v-if="!isOffer && !unpriced && filled.length && advanceValue > 0" class="r3-sl" :class="{bad: remain < -0.005}"><span>{{ remain < -0.005 ? 'التسبيق يتجاوز الإجمالي بمقدار' : 'الباقي بعد التسبيق' }}</span><b class="num">{{ money(Math.abs(remain)) }}</b></div></div></section>
           <template v-if="!isOffer">
-          <section class="od-card order-due"><div class="od-ch"><Icon name="calendar" :size="18"/><b>موعد التسليم</b></div><div class="od-pad">
+          <section class="od-card order-due"><div class="od-ch"><Icon name="calendar" :size="18"/><b>موعد التسليم</b><button type="button" class="cl-link od-nodue od-r" :aria-pressed="!f.due" @click="f.due = ''; f.due_time = ''">{{ f.due ? 'بلا موعد' : 'بلا موعد ✓' }}</button></div><div class="od-pad">
             <div class="bd-chips od-due-chips"><button v-for="c in dueChips" :key="c[1]" type="button" class="bd-chip" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1])">{{ c[0] }}</button></div>
-            <button type="button" class="cl-link od-nodue" :class="{on: !f.due}" @click="f.due = ''; f.due_time = ''">{{ f.due ? 'بلا موعد' : 'بلا موعد ✓' }}</button>
             <div class="od-due"><input type="date" class="input" v-model="f.due" :min="editing ? null : isoIn(0)" aria-label="تاريخ التسليم"><input v-if="editing" type="time" class="input od-time" v-model="f.due_time" aria-label="الساعة"></div>
-            <span v-if="editing && f.due && daysFromToday(f.due) < 0 && !(ed && ed.per_delivered >= 100)" class="od-late">متأخر {{ -daysFromToday(f.due) }} {{ -daysFromToday(f.due) <= 10 ? 'أيام' : 'يومًا' }}</span></div></section>
+            <span v-if="editing && f.due && daysFromToday(f.due) < 0 && !(ed && ed.per_delivered >= 100)" class="od-late">متأخر {{ countWord(-daysFromToday(f.due), 'يومًا', 'يومين', 'أيام', 'يومًا') }}</span></div></section>
           <section v-if="editing && (ed?.material_used?.length || ed?.materials_pending)" class="od-card issue-overview">
             <div class="od-ch"><Icon name="box" :size="18"/><b>صرف المواد</b>
               <span v-if="ed.issue_status==='issued'" class="order-flag done">✓ اكتمل الصرف</span>
@@ -3622,14 +3629,6 @@ const BoardPanel = {
                 <div class="btn-row lp-btns"><button v-if="tagEdit.id" type="button" class="cl-btn sm lp-del" :disabled="tagBusy" @click="delTag">حذف</button><span class="spacer"></span><button type="button" class="cl-btn sm" @click="tagEdit = null">إلغاء</button><button type="submit" class="cl-btn sm primary" :disabled="tagBusy || !tagEdit.name.trim()">حفظ</button></div></form>
               <div v-if="canTag" class="od-tagbar"><button type="button" class="cl-link" @click="editTag(grp[0], null)">+ {{ grp[3] }} {{ grp[0] === 'statuses' ? 'جديدة' : 'جديد' }}</button></div>
               </template></template></div></section>
-          <section v-if="editing && ed" class="od-card"><div class="od-ch"><Icon name="msg" :size="18"/><b>التعليقات والنشاط</b></div><div class="od-pad">
-            <form class="od-comment" @submit.prevent="addComment"><textarea class="input od-desc" v-model="comment" rows="2" placeholder="اكتب تعليقًا… (Ctrl + Enter للحفظ)" aria-label="تعليق" @keydown.ctrl.enter.prevent.stop="addComment"></textarea>
-              <button v-if="comment.trim()" type="submit" class="cl-btn primary sm">حفظ التعليق</button></form>
-            <div class="od-acts"><div v-for="a in (allActs ? ed.activity : ed.activity.slice(0, 3))" :key="a.name" class="od-act"><Avatar :name="a.by" :size="26"/>
-              <div style="flex:1;min-width:0"><b>{{ a.by }}</b> <span v-if="a.comment_type !== 'Comment'">{{ a.content }}</span>
-                <div v-if="a.comment_type === 'Comment'" class="tm3-bubble" v-html="a.content"></div><div class="m">{{ ago(a.creation) }}</div></div></div>
-              <span v-if="!ed.activity.length" class="m">لا نشاط بعد.</span>
-              <button v-if="ed.activity.length > 3" type="button" class="cl-link" @click="allActs = !allActs">{{ allActs ? 'عرض الأحدث فقط' : 'عرض الكل (' + ed.activity.length + ')' }}</button></div></div></section>
           </template>
           <section v-if="!editing && canQuoteCost && canChangeOffer" class="od-card quote-cost"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة والتسعير</b></div>
             <div class="od-pad">
@@ -3707,7 +3706,7 @@ const BoardPanel = {
           <button type="button" class="cl-btn od-btn" title="Esc" @click="cancelNew">إلغاء</button></div>
         <div v-if="error" class="alert error od-err" role="alert">{{ error }}</div>
         <template v-if="editing && ed">
-          <span class="od-sv ow-sv" :class="sv || 'idle'" role="status">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : ed.can_edit ? 'التعديلات محفوظة' : '' }}</span>
+          <span class="od-sv ow-sv" :class="sv || 'idle'" role="status" :title="sv === 'error' ? svMsg : null">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : ed.can_edit ? 'التعديلات محفوظة' : '' }}</span>
           <span class="spacer"></span>
           <div v-if="!worker" class="ow-due" :class="{ok: !ed.price_pending && +ed.grand_total > 0 && ed.grand_total - ed.paid <= 0.005}"><template v-if="ed.price_pending"><b>بلا سعر</b><small>سعّر البنود لمعرفة الباقي</small></template>
             <template v-else><small>{{ ed.grand_total - ed.paid > 0.005 ? 'الباقي على العميل' : 'مدفوع بالكامل' }}</small><b class="num">{{ money(ed.grand_total - ed.paid > 0.005 ? ed.grand_total - ed.paid : ed.grand_total) }}</b></template></div>
@@ -4395,7 +4394,7 @@ const MorningPanel = {
     const calm = computed(() => d.value && !d.value.late_count && !d.value.due_today.length && !waiting.value);
     const plural = (n, one, two, many) => (n === 1 ? one : n === 2 ? two : `${n} ${many}`);
     const dayName = computed(() => new Date().toLocaleDateString("ar-DZ-u-nu-latn", { weekday: "long", day: "numeric", month: "long" }));
-    const lateWord = (n) => (n === -1 ? "متأخر يومًا" : n === -2 ? "متأخر يومين" : `متأخر ${-n} أيام`);
+    const lateWord = (n) => "متأخر " + countWord(-n, "يومًا", "يومين", "أيام", "يومًا");
     return { d, err, closed, toggle, dayName, money, lateWord, emit, go, waiting, pop, calm, plural };
   },
   template: `
@@ -4824,7 +4823,7 @@ const Board = {
     const hiddenCols = computed(() => cfg.value.columns.filter((c) => c.hidden));
     // column menu
     const colMenu = ref(null), colName = ref(""), colMove = ref(false);
-    const openColMenu = (col, ev) => { menu.value = null; stMenu.value = null; colName.value = col.name; colMove.value = false; colMenu.value = { col, ...place(ev, 250) }; };
+    const openColMenu = (col, ev) => { menu.value = null; stMenu.value = null; colName.value = col.name; colMove.value = false; colMenu.value = { col, ...place(ev, 250) }; fitPop(colMenu, ev); };
     const saveCols = async (list) => {
       try { await call("save_board", { config: JSON.stringify({ columns: list, labels: cfg.value.labels, statuses: cfg.value.statuses }) }, true); await load(); } catch (e) { toast(e.message, "error"); }
     };
@@ -5396,7 +5395,7 @@ const Board = {
           <button type="button" class="cl-btn" :disabled="delBusy" @click="delAsk = null">إلغاء</button></footer>
       </div>
     </div>
-    <div v-if="colMenu" class="tm-pop tb-menu tb-colmenu" data-guide-window="board-column-menu" :style="{top: colMenu.top + 'px', left: colMenu.left + 'px'}" @click.stop>
+    <div v-if="colMenu" class="tm-pop tb-menu tb-colmenu" data-guide-window="board-column-menu" :style="{top: colMenu.top + 'px', left: colMenu.left + 'px', maxHeight: colMenu.maxh ? colMenu.maxh + 'px' : null}" @click.stop>
       <b class="ellipsis">خيارات «{{ colMenu.col.name }}»</b>
       <template v-if="s.data.manager">
         <form class="tb-cm-name" @submit.prevent="renameCol"><input class="input" v-model="colName" aria-label="اسم العمود" maxlength="60"><button type="submit" class="cl-btn" :disabled="!colName.trim() || colName.trim() === colMenu.col.name">حفظ</button></form>
@@ -5502,14 +5501,16 @@ const SimpleCustomers = {
     const ctags = computed(() => Object.fromEntries((s.data?.customer_tags || []).map((x) => [x.id, x])));
     const seesMoney = computed(() => all.value.some((c) => c.balance !== null));
     const lateOf = (c) => +c.overdue_amount || 0;
-    const chase = computed(() => all.value.filter(owes).sort((a, b) => lateOf(b) - lateOf(a) || b.balance - a.balance));
-    const lateTotal = computed(() => all.value.reduce((a, c) => a + lateOf(c), 0));
+    // a stopped customer leaves the pickers, never the debt
+    const counted = computed(() => everyone.value.filter((c) => !c.disabled || owes(c)));
+    const chase = computed(() => counted.value.filter(owes).sort((a, b) => lateOf(b) - lateOf(a) || b.balance - a.balance));
+    const lateTotal = computed(() => counted.value.reduce((a, c) => a + lateOf(c), 0));
     const selRow = computed(() => everyone.value.find((c) => c.name === sel.value) || {});
     const payRow = (c) => { state.sheet = { type: "payment", customer: { name: c.name, customer_name: c.customer_name } }; };
     const owes = (c) => (c.balance || 0) > 0.005;
     const sorter = { last: (a, b) => String(b.last_order || "").localeCompare(String(a.last_order || "")), orders: (a, b) => b.orders - a.orders || b.sales - a.sales,
       debt: (a, b) => (b.balance || 0) - (a.balance || 0), name: (a, b) => a.customer_name.localeCompare(b.customer_name, "ar") };
-    const rows = computed(() => (f.status === "off" ? everyone.value.filter((c) => c.disabled) : all.value)
+    const rows = computed(() => (f.status === "off" ? everyone.value.filter((c) => c.disabled) : ["debt", "late"].includes(f.status) ? counted.value : all.value)
       .filter((c) => f.type === "all" || (f.type === "company") === (c.customer_type === "Company"))
       .filter((c) => f.status !== "debt" || owes(c)).filter((c) => f.status !== "late" || lateOf(c) > 0.005).filter((c) => f.status !== "away" || c.away)
       .filter((c) => !f.tag || (c.tags || []).includes(f.tag))
@@ -5524,7 +5525,7 @@ const SimpleCustomers = {
     });
     const clearOne = (k) => (f[k] = EMPTY[k]);
     const kpi = computed(() => {
-      const debt = all.value.filter(owes), top = [...all.value].sort(sorter.orders)[0];
+      const debt = counted.value.filter(owes), top = [...all.value].sort(sorter.orders)[0];
       return { total: all.value.length, fresh: all.value.filter((c) => c.new).length, debt: debt.reduce((a, c) => a + c.balance, 0), debtN: debt.length,
         late: all.value.filter((c) => c.overdue_days > 0).length, top, away: all.value.filter((c) => c.away).length };
     });
@@ -5628,10 +5629,16 @@ const SimpleCustomers = {
     onBeforeUnmount(() => window.removeEventListener("click", closeMenus));
     const startNote = () => { note.value = d.value.note; editNote.value = true; };
     const saveExtra = async (args) => { try { d.value = await call("set_customer_extra", { name: d.value.name, ...args }, true); editNote.value = false; load(); } catch (e) { err.value = e.message; } };
-    const startRemind = () => { const u = d.value.oldest_unpaid;
-      remind.value = `السلام عليكم ${d.value.customer_name}،\nنذكّركم بأن المبلغ المتبقي هو ${fig(d.value.balance)} دج` + (u ? ` عن «${u.subject || u.name}» (${date(u.posting_date)})` : "") + `.\nشكرًا لثقتكم — ${state.boot.company_label || ""}`; };
+    // ask for delivered work only; name the works when they add up to the sum asked for
+    const startRemind = () => {
+      const due = account.value.delivered > 0.005 ? account.value.delivered : account.value.total;
+      const works = (d.value.orders || []).filter((o) => o.per_delivered >= 100 && remaining(o) > 0.005);
+      const list = works.length <= 6 && Math.abs(works.reduce((a, o) => a + remaining(o), 0) - due) < 1 ? works.map((o) => `- ${o.atelier_subject || o.name} (${date(o.transaction_date)}): ${fig(remaining(o))} دج`).join("\n") : "";
+      remind.value = `السلام عليكم ${d.value.customer_name}،\nنذكّركم بأن المبلغ المتبقي هو ${fig(due)} دج${list ? " عن:\n" + list + "\n" : ".\n"}شكرًا لثقتكم — ${state.boot.company_label || ""}`; };
     const sendRemind = () => { const l = waLink(d.value.mobile_no); if (l) window.open(l + "?text=" + encodeURIComponent(remind.value), "_blank", "noopener"); remind.value = null; };
     const toggleDisabled = async () => { pmenu.value = false;
+      const due = d.value.commercial?.total || 0;
+      if (!d.value.disabled && !(await ask(`إيقاف «${d.value.customer_name}»؟\nيختفي من القوائم ومن اختيار العملاء، وتبقى أعماله.` + (due > 0.005 ? `\nعليه ${money(due)}: يبقى هذا المبلغ ضمن «الباقي على العملاء».` : ""), { ok: "إيقاف العميل" }))) return;
       try { await call("set_customer_disabled", { name: d.value.name, disabled: d.value.disabled ? 0 : 1 }, true); toast(d.value.disabled ? "أُعيد تفعيل العميل" : "أُوقف العميل"); await open(d.value.name, true); load(); } catch (e) { err.value = e.message; } };
     const doMerge = async () => { const target = everyone.value.find((c) => c.name === merging.value);
       if (!target || !(await ask(`دمج «${d.value.customer_name}» في «${target.customer_name}»؟\nتنتقل كل طلباته وفواتيره ودفعاته وملفاته إلى «${target.customer_name}»، ويُحذف الاسم «${d.value.customer_name}».\nلا يمكن التراجع.`))) return;
@@ -5875,8 +5882,9 @@ const SimpleCustomers = {
     const account = computed(() => {
       const o = (d.value?.orders || []).filter((x) => !x.price_pending && !["Closed"].includes(x.status));
       const summary = d.value?.commercial;
-      return { invoices: summary?.ledger ?? 0, unbilled: summary?.unbilled ?? 0, total: summary?.total ?? 0, all: o.reduce((a, x) => a + (x.grand_total || 0), 0),
-        delivered: (d.value?.orders || []).filter((x) => x.per_delivered >= 100).length };
+      const total = summary?.total ?? 0, running = Math.min(d.value?.running_left ?? summary?.unbilled ?? 0, Math.max(0, total));
+      return { invoices: summary?.ledger ?? 0, unbilled: summary?.unbilled ?? 0, running, delivered: Math.max(0, cents(total - running)), total, all: o.reduce((a, x) => a + (x.grand_total || 0), 0),
+      };
     });
     const remaining = (o) => (o.price_pending ? null : Math.max(0, o.grand_total - (o.paid || 0)));
     const showNote = computed(() => !!(d.value?.note) || editNote.value);
@@ -6019,8 +6027,8 @@ const SimpleCustomers = {
             </div>
             <div v-if="d.balance != null" class="pf-cards">
               <div class="t1"><Icon name="layers" :size="34"/><span><small>{{ account.total < -0.005 ? 'رصيد لصالح العميل' : 'إجمالي المتبقي' }}</small><b>{{ money(Math.abs(account.total)) }}</b></span></div>
-              <div class="t2"><Icon name="cycle" :size="34"/><span><small>أعمال جارية</small><b>{{ money(account.unbilled) }}</b></span></div>
-              <div class="t3"><Icon name="okring" :size="34"/><span><small>أعمال مسلّمة<em v-if="lateOf(selRow) > 0.005"> · متأخر {{ countWord(selRow.overdue_days, 'يوم', 'يومين', 'أيام', 'يومًا') }}</em></small><b>{{ money(Math.max(0, account.total - account.unbilled)) }}</b></span></div>
+              <div class="t2"><Icon name="cycle" :size="34"/><span><small>أعمال جارية</small><b>{{ money(account.running) }}</b></span></div>
+              <div class="t3"><Icon name="okring" :size="34"/><span><small>أعمال مسلّمة<em v-if="lateOf(selRow) > 0.005"> · متأخر {{ countWord(selRow.overdue_days, 'يوم', 'يومين', 'أيام', 'يومًا') }}</em></small><b>{{ money(account.delivered) }}</b></span></div>
             </div>
           </div>
           <div class="cp-acts btn-row" role="group" aria-label="إجراءات ملف العميل">
@@ -6172,7 +6180,7 @@ const SimpleCustomers = {
               </section>
             </div>
           </div>
-          <div v-else-if="!jobs.length" class="muted cp-pad">{{ jf === 'done' && !account.delivered ? 'لا أعمال مسلَّمة بعد.' : jq.trim() || jf !== 'all' ? 'لا أعمال تطابق التصفية.' : 'لا أعمال بعد.' }}</div>
+          <div v-else-if="!jobs.length" class="muted cp-pad">{{ jf === 'done' && !(d.orders || []).some(x => x.per_delivered >= 100) ? 'لا أعمال مسلَّمة بعد.' : jq.trim() || jf !== 'all' ? 'لا أعمال تطابق التصفية.' : 'لا أعمال بعد.' }}</div>
           <div v-else-if="hview === 'list'" class="cp-tbl-wrap">
             <table class="cl-table cp-tbl c4-tbl smart-table" aria-label="الأعمال والمبالغ بالدينار الجزائري">
               <colgroup><col class="c4-work-col"><col class="c4-state-col"><col class="c4-date-col"><col class="c4-money-col"><col class="c4-money-col"><col class="doc-col"></colgroup>
@@ -7067,7 +7075,7 @@ const SimpleMoney = {
     const remind = (c) => {
       const link = waLink(c.mobile_no);
       if (!link) return;
-      const text = `السلام عليكم ${c.customer_name}،\nنذكّركم بأن المبلغ المتبقي هو ${money(c.amount)}.\nشكرًا لثقتكم — ${state.boot.company_label || ""}`;
+      const text = `السلام عليكم ${c.customer_name}،\nنذكّركم بأن المبلغ المتبقي هو ${money(c.invoices > 0.005 ? Math.min(c.invoices, c.amount) : c.amount)}.\nشكرًا لثقتكم — ${state.boot.company_label || ""}`;
       window.open(link + "?text=" + encodeURIComponent(text), "_blank", "noopener");
     };
 
@@ -7809,24 +7817,26 @@ const SuppliersPage = {
     };
     const lastWord = (iso) => { if (!iso) return "—"; const n = -daysFromToday(iso); return n <= 0 ? "اليوم" : n === 1 ? "أمس" : n === 2 ? "منذ يومين" : n < 30 ? `منذ ${n} أيام` : date(iso); };
     const all = computed(() => (s.data?.rows || []));
-    const rows = computed(() => all.value.filter((x) => (filter.value === "off" ? x.disabled : !x.disabled))
+    const rows = computed(() => (["owe", "late"].includes(filter.value) ? counted.value : all.value.filter((x) => (filter.value === "off" ? x.disabled : !x.disabled)))
       .filter((x) => filter.value !== "owe" || x.owe > 0.005).filter((x) => filter.value !== "late" || x.late > 0)
       .filter((x) => !q.value || (x.supplier_name + " " + (x.atelier_phone || "") + " " + (x.atelier_supplies || "")).toLowerCase().includes(q.value.trim().toLowerCase()))
       .sort((a, b) => b.late - a.late || b.owe - a.owe || a.supplier_name.localeCompare(b.supplier_name, "ar")));
     const active = computed(() => all.value.filter((x) => !x.disabled));
+    // a stopped supplier leaves the lists, never what we owe them
+    const counted = computed(() => all.value.filter((x) => !x.disabled || x.owe > 0.005));
     const kpi = computed(() => ({ total: active.value.length,
-      owe: active.value.reduce((a, x) => a + x.owe, 0), invoices: active.value.reduce((a, x) => a + x.open_invoices, 0),
-      late: active.value.reduce((a, x) => a + x.late_amount, 0), lateN: active.value.filter((x) => x.late > 0).length,
+      owe: counted.value.reduce((a, x) => a + x.owe, 0), invoices: counted.value.reduce((a, x) => a + x.open_invoices, 0),
+      late: counted.value.reduce((a, x) => a + x.late_amount, 0), lateN: counted.value.filter((x) => x.late > 0).length,
       month: active.value.reduce((a, x) => a + x.month, 0) }));
     const change = (now, prev) => { if (!(prev > 0.005)) return "لا مشتريات الشهر الماضي"; const p = Math.round(((now - prev) / prev) * 100); return p === 0 ? "مثل الشهر الماضي" : `${p > 0 ? "أكثر" : "أقل"} بـ ${Math.abs(p)}% من الشهر الماضي`; };
 
     const supplies = computed(() => { const c = {}; active.value.filter((x) => x.atelier_supplies).forEach((x) => { const k = x.atelier_supplies.split(/[،,]/)[0].trim(); if (k) c[k] = (c[k] || 0) + 1; });
       return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 4); });
     const shown = computed(() => rows.value.filter((x) => !sup.value || (x.atelier_supplies || "").includes(sup.value)));
-    const toPay = computed(() => active.value.filter((x) => x.owe > 0.005).sort((a, b) => b.late - a.late || b.week - a.week || b.owe - a.owe));
-    const owedCount = computed(() => active.value.filter((x) => x.owe > 0.005).length);
+    const toPay = computed(() => counted.value.filter((x) => x.owe > 0.005).sort((a, b) => b.late - a.late || b.week - a.week || b.owe - a.owe));
+    const owedCount = computed(() => counted.value.filter((x) => x.owe > 0.005).length);
     const selectedFilter = computed(() => sup.value || (filter.value === "off" ? FILTERS.find(([key]) => key === filter.value)[1] : ""));
-    const week = computed(() => { const l = active.value.filter((x) => x.week > 0.005); return { amount: l.reduce((a, x) => a + x.week, 0), who: l.map((x) => x.supplier_name) }; });
+    const week = computed(() => { const l = counted.value.filter((x) => x.week > 0.005); return { amount: l.reduce((a, x) => a + x.week, 0), who: l.map((x) => x.supplier_name) }; });
     const selectedRow = computed(() => all.value.find((row) => row.name === sel.value));
     const exportList = () => {
       closeMenus();
@@ -7968,9 +7978,10 @@ const SuppliersPage = {
     const payInvoice = (inv) => {
       state.sheet = { type: "spay", invoice: inv.name, outstanding: inv.outstanding_amount, supplier_name: d.value.supplier_name, ref: inv.bill_no || inv.name };
     };
-    const toggleDisabled = () => {
+    const toggleDisabled = async () => {
       closeMenus();
-      const { name, disabled } = d.value;
+      const { name, disabled, supplier_name, owe } = d.value;
+      if (!disabled && !(await ask(`إيقاف «${supplier_name}»؟\nيختفي من القوائم ومن الشراء، وتبقى فواتيره.` + (owe > 0.005 ? `\nعلينا له ${money(owe)}: يبقى هذا المبلغ ضمن «علينا للموردين».` : ""), { ok: "إيقاف المورد" }))) return;
       return run("off", async () => {
         await call("set_supplier_disabled", { name, disabled: disabled ? 0 : 1 }, true);
         if (sel.value === name) await open(name, true);
@@ -7983,7 +7994,8 @@ const SuppliersPage = {
         order: i.order_name, order_title: i.order_title, amount: i.grand_total, left: i.outstanding_amount, due: i.due_date, late: i.late, src: i }));
       const po = (d.value.orders || []).map((o) => ({ key: o.name, kind: "po", date: o.transaction_date, what: o.what || o.name, ref: o.name,
         order: o.order_name, order_title: o.order_title, amount: o.grand_total, left: null, due: o.schedule_date, src: o }));
-      return [...inv, ...po].filter((x) => hf.value === "all" || (hf.value === "open" ? x.kind === "inv" && x.left > 0.005 : hf.value === "invoices" ? x.kind === "inv" : x.kind === "po"))
+      const pays = hf.value !== "all" ? [] : (d.value.payments || []).map((p) => ({ key: p.name, kind: "payment", date: p.posting_date, what: "دفعة" + (p.invoices?.length === 1 ? " لفاتورة " + (p.invoices[0].bill_no || p.invoices[0].name) : ""), ref: String(p.reference_no || "").replace(/[—\s-]/g, "") ? p.reference_no : "", amount: p.paid_amount, left: null, src: p }));
+      return [...inv, ...po, ...pays].filter((x) => hf.value === "all" || (hf.value === "open" ? x.kind === "inv" && x.left > 0.005 : hf.value === "invoices" ? x.kind === "inv" : x.kind === "po"))
         .sort((a, b) => hf.value === "open" ? (a.due || "9999").localeCompare(b.due || "9999") || String(b.date).localeCompare(String(a.date))
           : String(b.date).localeCompare(String(a.date)));
     });
@@ -8166,9 +8178,9 @@ const SuppliersPage = {
                   <colgroup><col class="sp-label-col"><col class="sp-state-col"><col class="sp-date-col"><col class="sp-money-col"><col class="sp-money-col"><col class="sp-action-col"></colgroup>
                   <thead><tr><th scope="col">البيان</th><th scope="col">الحالة</th><th scope="col">{{ hf === 'open' ? 'الاستحقاق' : hf === 'po' ? 'موعد الاستلام' : 'الموعد' }}</th><th scope="col">المبلغ</th><th scope="col">الباقي</th><th scope="col"><span class="sr-only">إجراء</span></th></tr></thead>
                   <tbody><tr v-for="x in history" :key="x.kind + x.key" class="sp-activity">
-                    <th scope="row"><b>{{ x.what }}</b><span class="cl-sub">{{ x.kind === 'inv' ? 'فاتورة' : 'أمر شراء' }} <bdi>{{ x.ref || x.key }}</bdi> · {{ date(x.date) }}</span>
+                    <th scope="row"><b>{{ x.what }}</b><span class="cl-sub">{{ x.kind === 'inv' ? 'فاتورة' : x.kind === 'po' ? 'أمر شراء' : 'دفعة' }} <bdi v-if="x.kind !== 'payment' || x.ref">{{ x.ref || x.key }}</bdi> · {{ date(x.date) }}</span>
                       <a v-if="x.order" :href="'/atelier/?card=' + encodeURIComponent(x.order)" @click.exact.prevent="go('/?card=' + encodeURIComponent(x.order))" class="cp-final">{{ x.order_title || x.order }}</a></th>
-                    <td><span class="sp-state" :class="x.kind === 'po' ? (x.src.per_billed >= 100 ? 'ok' : 'warn') : x.left <= 0.005 ? 'ok' : x.late ? 'bad' : 'current'">{{ x.kind === 'po' ? (x.src.per_billed >= 100 ? 'مفوتر' : x.src.per_billed > 0 ? 'مفوتر جزئيًا' : 'بانتظار الفاتورة') : x.left <= 0.005 ? 'مدفوعة' : x.late ? 'متأخرة ' + x.late + ' يومًا' : 'مفتوحة' }}</span></td>
+                    <td><span class="sp-state" :class="x.kind === 'payment' ? 'ok' : x.kind === 'po' ? (x.src.per_billed >= 100 ? 'ok' : 'warn') : x.left <= 0.005 ? 'ok' : x.late ? 'bad' : 'current'">{{ x.kind === 'payment' ? 'دفعنا' : x.kind === 'po' ? (x.src.per_billed >= 100 ? 'مفوتر' : x.src.per_billed > 0 ? 'مفوتر جزئيًا' : 'بانتظار الفاتورة') : x.left <= 0.005 ? 'مدفوعة' : x.late ? 'متأخرة ' + countWord(x.late, 'يومًا', 'يومين', 'أيام', 'يومًا') : 'مفتوحة' }}</span></td>
                     <td :data-label="x.kind === 'po' ? 'موعد الاستلام' : 'الاستحقاق'"><template v-if="x.due && (x.kind === 'po' || x.left > 0.005)"><span v-if="x.kind === 'po'" class="sp-receive muted">استلام </span>{{ date(x.due) }}</template><span v-else class="muted">—</span></td>
                     <td data-label="المبلغ"><bdi>{{ fig(x.amount) }}</bdi></td>
                     <td data-label="الباقي"><bdi v-if="x.left > 0.005" :class="{late: x.late}">{{ fig(x.left) }}</bdi><span v-else-if="x.kind === 'inv'" class="ok">مدفوع</span><span v-else class="muted">—</span></td>
@@ -8176,7 +8188,7 @@ const SuppliersPage = {
                       <div class="btn-row sp-act-row">
                         <button v-if="x.kind === 'inv' && x.left > 0.005 && state.boot.can.payment" type="button" class="cl-btn sm" :aria-label="'دفع فاتورة ' + (x.ref || x.key)" @click="payInvoice(x.src)">دفع</button>
                         <button v-if="x.kind === 'po' && x.src.per_billed < 100" type="button" class="cl-btn sm" @click="newInvoice(x.src)">{{ x.src.stock ? 'استلمت السلعة' : 'سجّل فاتورته' }}</button>
-                        <button v-if="state.boot.role === 'manager'" type="button" class="cl-btn icon sp-row-options" :aria-label="(x.kind === 'inv' ? 'خيارات الفاتورة ' : 'خيارات أمر الشراء ') + (x.ref || x.key)" :aria-expanded="purchaseMenu?.row.key === x.key"
+                        <button v-if="state.boot.role === 'manager'" type="button" class="cl-btn icon sp-row-options" :aria-label="(x.kind === 'inv' ? 'خيارات الفاتورة ' : x.kind === 'po' ? 'خيارات أمر الشراء ' : 'خيارات الدفعة ') + (x.ref || x.key)" :aria-expanded="purchaseMenu?.row.key === x.key"
                           :aria-controls="purchaseMenu?.row.key === x.key ? 'sp-purchase-actions' : null" @click.stop="togglePurchaseMenu(x, $event)"><Icon name="more" :size="16"/></button>
                       </div>
                     </td>
@@ -13363,7 +13375,7 @@ if (forgetMe && !document.cookie.split("; ").includes("atelier_live=1")) {
       },
     },
     template: `<button type="button" class="amount-max" :disabled="disabled || !maximum" :aria-label="hint" :title="hint"
-      @click.stop.prevent="$emit('fill', String(maximum))">MAX</button>`,
+      @click.stop.prevent="$emit('fill', String(maximum))">الكل</button>`,
   }).component("PartyPhoto",{
     props:["form"],
     data:()=>({img:null,size:1,x:0,y:0,issue:"",loading:false}),

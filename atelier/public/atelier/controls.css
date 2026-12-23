@@ -2877,3 +2877,46 @@ html body dialog.rc-zoom::backdrop{background:#04202fcc}
 html body dialog.rc-zoom img{display:block;max-width:92vw;max-height:92vh;border-radius:10px;background:#fff}
 html body dialog.rc-zoom button{position:absolute;top:10px;inset-inline-end:10px;width:36px;height:36px;border:0;border-radius:8px;background:#04304A;color:#fff;display:grid;place-items:center;cursor:pointer}
 @media(max-width:760px){html body .ex-win.ex-win.ex-win .ex-body{grid-template-columns:minmax(0,1fr)}}
+
+/* ---- Audit 2026-12-23: every window wears the same navy heading; menus keep an even inset ---- */
+html body :is(.overlay,dialog,#main) :is(.dialog-surface,.dialog-surface>form,.sheet).sheet>.sh-head,
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head,
+html body dialog.sit-box:not(#ns-x)>header{background:#04304A!important;color:#fff!important;border:0!important;min-height:56px;padding-block:8px!important;align-items:center!important}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head :is(h2,strong,b){color:#fff!important;font-size:16px!important;font-weight:800}
+html body dialog.sit-box:not(#ns-x)>header strong{color:#fff!important;font-size:16px!important}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head :is(small,.sp-fh-sub,.m,bdi){color:#C9DCE6!important}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head :is(.pay-icon,.customer-editor-icon){background:#0B5670!important;border:0!important;color:#fff!important}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head .pay-icon svg{color:#fff!important}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head>button:not(.ctx-help),
+html body dialog.sit-box:not(#ns-x)>header>button.cl-btn:not(.ctx-help){background:none!important;border:0!important;color:#fff!important;box-shadow:none!important;border-radius:8px!important;order:3}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head>button:not(.ctx-help):hover,
+html body dialog.sit-box:not(#ns-x)>header>button.cl-btn:not(.ctx-help):hover{background:#0B5670!important}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x):not(#ns-y):not(#ns-a):not(#ns-b):not(#ns-c):not(#ns-d)>.sh-head :is(button,button svg,.pay-icon,.pay-icon svg){color:#fff!important;stroke:currentColor}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x):not(#ns-y)>.sh-head>div :is(small,span,p,bdi,a){color:#C9DCE6!important}
+/* the guide sits beside the title it explains, the close button alone at the far end */
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head>.ctx-help,
+html body dialog.sit-box:not(#ns-x)>header>.ctx-help{--ns-field-size:26px;order:1;margin:0!important;margin-inline-end:auto!important;width:26px!important;min-width:26px!important;height:26px!important;min-height:26px!important;border:1px solid #6F93A8!important;border-radius:50%!important;background:none!important;color:#fff!important;padding:0!important}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head>:is(div,h2){flex:0 1 auto!important}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head>button:not(.ctx-help){margin-inline-start:auto!important}
+html body :is(.dialog-surface,.dialog-surface>form):not(.tb-bell-pop):not(.ex-win):not(#ns-x)>.sh-head>.ctx-help~button:not(.ctx-help){margin-inline-start:0!important}
+html body :is(dialog.sp-editor,dialog.customer-editor,dialog.sit-box):not(#ns-x){border:0!important;border-radius:12px!important}
+html body dialog.sp-editor:not(#ns-x)>.sh-head{border-radius:12px 12px 0 0}
+/* new order and offer: guide first, close last */
+html body .od-ov .od:not(#ns-x) .od-hd>.od-new-actions{order:2}
+html body .od-ov .od:not(#ns-x) .od-hd>.ctx-help{order:1;margin-inline-start:auto}
+html body .od-ov .od:not(#ns-x) .od-hd>.ctx-help~.od-x{order:3}
+html body .od-ov .od:not(#ns-x) .od-nodue.od-r{margin:0!important;margin-inline-start:auto!important;font-size:13px!important}
+html body .od-ov .od:not(#ns-x) .ow-sv.error{white-space:normal!important;max-width:380px;line-height:1.5}
+html body .od-ov .od:not(#ns-x) .od-talk .od-comment textarea{min-height:44px}
+/* smallest text is 12px */
+html body :is(.sit-box,.sp-editor,.od-ov .od,#main .sp-page,#main .party-page) small{font-size:max(12px,.85em)}
+html body #main :is(.tb-fpop,.cl-filters):not(#ns-x){padding:14px!important;gap:10px!important}
+html body #main .tb-fpop:not(#ns-x) .cl-btn.primary{min-width:88px}
+html body #main#main .tb-menu[data-guide-window="board-card-menu"]:not(.tb-colmenu){width:264px!important}
+html body #main#main .tb-menu .tb-moves{grid-template-columns:auto auto!important;gap:0!important}
+html body #main#main .tb-menu .tb-moves .tm-pop-row{padding-inline:8px!important;gap:6px!important}
+html body dialog.sp-editor:not(#ns-x) .sp-sec{padding-block:10px!important}
+html body dialog.sp-editor:not(#ns-x) .sp-st{padding-top:0!important}
+@media(max-width:1400px){html body #main#main#main#main#main#main#main .pf .cp-acts .cl-btn:not(.icon):not(#ns-x)>svg{display:none!important}
+html body #main#main#main#main#main#main#main .pf .cp-acts .cl-btn:not(.icon):not(#ns-x){padding-inline:10px!important}}
+html body #main#main .sp-tbl .sp-state:not(#ns-x){white-space:nowrap!important;padding-inline:6px!important}

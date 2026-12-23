@@ -81,6 +81,8 @@ export default {
       let ctx = surface ? windowContext(surface) : details || page;
       const specializedBoard = !surface && page?.key === "orders" && ["designer", "printer"].includes(props.boot.role);
       if (specializedBoard || (surface && find(surface, "[aria-label='جولة هذه النافذة']:not(.ctx-help), .od-help"))) ctx = null;
+      // a menu explains itself: no guide button inside it
+      if (ctx?.kind === "window" && ctx.root.matches(".tm-pop, .cl-pop, .cl-menu")) ctx = null;
       setLauncher(ctx?.mount ? ctx : null);
       if (active.value && (!active.value.root.isConnected || (active.value.kind === "window" && active.value.root !== surface))) close(false);
       if (!pending || props.busy) return;

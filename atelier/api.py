@@ -698,6 +698,8 @@ def customer(name):
 			where party_type='Customer' and party=%s and company=%s and is_cancelled=0 and posting_date<=%s""",
 			(name, company, cutoff))[0][0])
 		res["commercial"], _rows = _commercial_balance(name, company, cutoff, res["balance"])
+		running = _order_rows({"customer": name, "docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0)
+		res["running_left"] = flt(sum(_left_to_invoice(running).values()), 2) if running else 0
 		res["outstanding"] = flt(frappe.db.sql(
 			"select sum(outstanding_amount) from `tabSales Invoice` where customer=%s and docstatus=1", name)[0][0])
 		res["invoiced"] = flt(frappe.db.sql(
@@ -709,7 +711,7 @@ def customer(name):
 			"GL Entry",
 			filters={"party_type": "Customer", "party": name, "is_cancelled": 0, "company": company},
 			fields=["posting_date", "voucher_type", "voucher_no", "debit", "credit", "against_voucher", "remarks"],
-			order_by="posting_date asc, creation asc", limit=500,
+			order_by="posting_date asc, creation asc", limit=0,
 		)
 		running = 0
 		for e in entries:
