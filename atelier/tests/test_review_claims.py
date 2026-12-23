@@ -123,3 +123,19 @@ class TestReviewClaims(unittest.TestCase):
 		row = next((x for x in moves if x.get("voucher_no") == je), None)
 		self.assertIsNotNone(row, "transfer missing from the movements")
 		self.assertAlmostEqual(abs(flt(row.get("amount"))), 250, places=2)
+
+	# 7. only the invoice past its date is late, not everything the customer owes
+	def test_7_overdue_amount_is_the_late_invoice_only(self):
+		from frappe.utils import add_days, nowdate
+
+		so = _order(1000)
+		cust = frappe.db.get_value("Sales Order", so, "customer")
+		inv = _deliver(so)
+		_order(500)
+		frappe.db.set_value("Sales Invoice", inv, "due_date", add_days(nowdate(), -10))
+		row = next(r for r in simple.customers2()["rows"] if r.name == cust)
+		self.assertGreaterEqual(row.overdue_days, 10)
+		self.assertGreaterEqual(row.balance - row.overdue_amount, 500)
+		late = flt(frappe.db.sql("""select sum(outstanding_amount) from `tabSales Invoice` where docstatus=1
+			and customer=%s and outstanding_amount>0 and due_date<curdate()""", cust)[0][0])
+		self.assertAlmostEqual(row.overdue_amount, late, places=2)

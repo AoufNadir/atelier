@@ -530,15 +530,19 @@ def customers(q=None, full=0, include_disabled=0):
 		balances = dict(frappe.db.sql(
 			"""select party, sum(debit - credit) from `tabGL Entry` where party_type='Customer' and is_cancelled=0
 			and company=%s and party in %s group by party""", (_company(), names)))
-	sales, overdue = {}, {}
-	if _can("Sales Invoice"):
+	sales, overdue, overdue_amount = {}, {}, {}
+	see_sales = _can("Sales Invoice")
+	if see_sales or balances is not None:  # whoever sees what is owed also sees how much of it is late
 		for si in frappe.db.sql("""select customer, sum(grand_total) total,
-				max(case when outstanding_amount > 0 and due_date < curdate() then datediff(curdate(), due_date) else 0 end) late
-				from `tabSales Invoice` where docstatus=1 and customer in %s group by customer""", [names], as_dict=True):
-			sales[si.customer], overdue[si.customer] = flt(si.total), int(si.late or 0)
+				max(case when outstanding_amount > 0 and due_date < curdate() then datediff(curdate(), due_date) else 0 end) late,
+				sum(case when outstanding_amount > 0 and due_date < curdate() then outstanding_amount else 0 end) late_amount
+				from `tabSales Invoice` where docstatus=1 and company=%s and customer in %s group by customer""", (_company(), names), as_dict=True):
+			sales[si.customer], overdue[si.customer] = flt(si.total) if see_sales else 0, int(si.late or 0)
+			overdue_amount[si.customer] = flt(si.late_amount)
 	for r in rows:
 		r.sales = sales.get(r.name, 0)
 		r.overdue_days = overdue.get(r.name, 0)
+		r.overdue_amount = overdue_amount.get(r.name, 0)
 		r.relation = _relation(r.customer_group)
 		r.open_orders = open_orders.get(r.name, 0)
 		r.last_order = last_order.get(r.name)

@@ -58,7 +58,7 @@ def board():
 	out = []
 	for r in rows:
 		r.column = column_of(r.atelier_stage, r.per_delivered)
-		if r.column == "done" and str(r.transaction_date) < since and r.paid >= flt(r.grand_total) - 0.005:
+		if r.column == "done" and str(r.transaction_date) < since and flt(r.paid) >= flt(r.grand_total) - 0.005:
 			continue
 		r.assignee = extra.get(r.name)
 		out.append(r)
@@ -734,7 +734,7 @@ def board2():
 			continue
 		r.update({k: e.get(k) for k in ("atelier_column", "atelier_cover")})
 		r.column = _column_for(r, cfg)
-		if r.column == deliver and str(r.transaction_date) < since and r.paid >= flt(r.grand_total) - 0.005:
+		if r.column == deliver and str(r.transaction_date) < since and flt(r.paid) >= flt(r.grand_total) - 0.005:
 			continue
 		labels = _jl(e.get("atelier_labels"))
 		if not e.get("atelier_labels"):  # before the board: tags become labels
@@ -1598,6 +1598,10 @@ def customers2():
 		r.unbilled = unbilled.get(r.name, 0)
 		if r.balance is not None:
 			r.balance = round(flt(r.balance) + gross.get(r.name, 0), 2)
+			# only the invoices past their date are late, and never more than what the customer still owes
+			r.overdue_amount = round(min(flt(r.overdue_amount), max(r.balance, 0)), 2)
+		else:
+			r.overdue_amount = None
 		r.invoices = round(flt(r.balance) - r.unbilled, 2)
 		r.covers = covers.get(r.name, [])
 		e = extra.get(r.name) or {}
