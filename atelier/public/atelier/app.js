@@ -5116,7 +5116,7 @@ const Board = {
         full: calCfg.value.day_limit > 0 && items.length > calCfg.value.day_limit, ...extra }; };
     const days = computed(() => {
       const base = satOf(parseDate(todayISO())); base.setDate(base.getDate() + weekStart.value * 7);
-      return Array.from({ length: 7 }, (_, i) => { const d = new Date(base); d.setDate(base.getDate() + i); return dayOf(d); });
+      return Array.from({ length: 14 }, (_, i) => { const d = new Date(base); d.setDate(base.getDate() + i); return dayOf(d); });
     });
     const monthDays = computed(() => {
       const t = parseDate(todayISO()), first = new Date(t.getFullYear(), t.getMonth() + monthOff.value, 1), start = satOf(first);
@@ -5127,7 +5127,11 @@ const Board = {
     const calHead = computed(() => WEEK.map((_, i) => WEEK[(i + 6) % 7]));
     const lateRows = computed(() => openRows.value.filter((c) => c.due && daysFromToday(c.due) < 0).sort((a, b) => (a.due < b.due ? -1 : 1)));
     const lateCount = computed(() => lateRows.value.length);
-    const laterRows = computed(() => openRows.value.filter((c) => c.due && c.due > days.value[6].iso).sort((a, b) => (a.due < b.due ? -1 : 1)));
+    const shownDays = computed(() => (calMode.value === "week" ? days.value : monthDays.value));
+    const laterRows = computed(() => openRows.value.filter((c) => c.due && c.due > shownDays.value[shownDays.value.length - 1].iso));
+    // late orders whose day is before the shown weeks: they wait in the strip under the grid
+    const lateBefore = computed(() => lateRows.value.filter((c) => c.due < shownDays.value[0].iso));
+    const evTitle = (c) => [c.title, c.customer_name, colOf(c).name, c.due && daysFromToday(c.due) < 0 ? "متأخر " + lateWord(c.due) : ""].filter(Boolean).join(" · ");
     const undated = computed(() => openRows.value.filter((c) => !c.due));
     const lateWord = (iso) => { const n = -daysFromToday(iso); return n === 1 ? "أمس" : n === 2 ? "منذ يومين" : `منذ ${n} ${n <= 10 ? "أيام" : "يومًا"}`; };
     const colOf = (c) => (cfg.value.columns || []).find((x) => x.id === c.column) || { name: "", color: "#9B87F5" };
@@ -5158,7 +5162,7 @@ const Board = {
     return { chips, emptyCols, resultN, countWord, summary, conflict, workLabel, remindTicket:ref(""),railDocs,railExpanded,previewRail,docLabel,resultRows:rows, focusTicket, hasRail, closeRail, reason, inspectTicket, railMove, openValue, delCol, sumTick, inkOn, urgent, daysFromToday, otherFilters, whenN, stage, stageCounts, showAllColumns, selectStage, selectMetric, matching, toCollect, sortMode, expandAll, colsEl, colsH, boardWide, measureBoard, leftEdge, rightEdge, scrollBoard, fitSoon, nextOf, cycleStatus, shownCols, WHEN, activeFilters, nFilters, colTip, SCALES, sizeState, setScale, setSupplierCol, stockCol, setStockCol, colDrag, colOver, colIdx, colPointer, colDrop, flash, flashCards, isLate, menuView, team, menuStatus, toggleMember, menuDue, hovered, isoIn, fCust, fMember, when, custOpts, memberOpts, filtersOn, clearFilters, colSort, hiddenCols, colMenu, colName, colMove, openColMenu, renameCol, setColColor, hideCol, sortCol, moveAll,
       tplAsk, tplName, tplBusy, saveTpl, BOARD_COLORS, money, me, delAsk, delBusy, doDelete, stMenu, openStatus, pickStatus, fopen, more, openCount, s, load, cfg, labels, mine, label, q, view, cols, panel, open, busy, dragging, over, before, moveTo, drop, dropOn, adding, newTitle, addCard, startAdd,
       newCol, addingCol, addColumn, startCol, archivePaid, paidCount, menu, openMenu, act, photoInput, onPhoto, archive, archTab, showArchive, restore,
-      productionGuide, boardTour, notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, lateRows, laterRows, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
+      productionGuide, boardTour, notes, bell, toggleBell, weekStart, days, lateCount, dropDay, calMode, monthDays, monthTitle, calHead, shownDays, laterRows, lateBefore, evTitle, undated, lateWord, colOf, calPrev, calNext, calToday, openWeek, calCfg, saved, closePanel, labelStyle, ago, dueWord, date, state, go, t };
   },
   template: `
   <div class="page tb cb orders-workspace" :data-guide-board="s.loading && !s.data ? 'loading' : s.error ? 'error' : 'ready'">
@@ -5215,9 +5219,9 @@ const Board = {
       
       <div v-if="s.data && view === 'calendar'" class="cal2-bar" role="group" aria-label="التنقل في التقويم">
       <div class="btn-row cal2-nav"><button type="button" class="cl-btn sm" aria-label="السابق" title="السابق" @click="calPrev">‹</button><button type="button" class="cl-btn sm" :class="{on: !weekStart && !monthOff}" @click="calToday">اليوم</button><button type="button" class="cl-btn sm" aria-label="التالي" title="التالي" @click="calNext">›</button></div>
-        <b class="cal2-range">{{ calMode === 'week' ? (days[0].iso.slice(0, 7) === days[6].iso.slice(0, 7) ? +days[0].iso.slice(8) : date(days[0].iso)) + ' – ' + date(days[6].iso, true) : monthTitle }}</b>
+        <b class="cal2-range">{{ calMode === 'week' ? (days[0].iso.slice(0, 7) === days[13].iso.slice(0, 7) ? +days[0].iso.slice(8) : date(days[0].iso)) + ' – ' + date(days[13].iso, true) : monthTitle }}</b>
         <span v-if="filtersOn && !resultN" class="m" role="status">لا طلبات تطابق التصفية</span>
-        <div class="cal2-seg" role="group" aria-label="العرض"><button type="button" :aria-pressed="calMode === 'week'" @click="calMode = 'week'">أسبوع</button><button type="button" :aria-pressed="calMode === 'month'" @click="calMode = 'month'">شهر</button></div>
+        <div class="cal2-seg" role="group" aria-label="العرض"><button type="button" :aria-pressed="calMode === 'week'" @click="calMode = 'week'">أسبوعان</button><button type="button" :aria-pressed="calMode === 'month'" @click="calMode = 'month'">شهر</button></div>
     </div>
       <div v-if="s.data && (stage || chips.length)" class="ow-chips" role="group" aria-label="التصفية المفعّلة">
         <span v-if="stage" class="tb-af">{{stageCounts.find(c=>c.id===stage)?.name}}<button type="button" aria-label="إلغاء تحديد المرحلة" @click="selectStage('')">×</button></span>
@@ -5256,37 +5260,27 @@ const Board = {
     <div v-if="s.loading && !s.data" class="ws-loading">{{ t('loading') }}</div>
     <div v-else-if="s.error" class="alert error"><span style="flex:1">{{ s.error }}</span><button class="cl-btn sm" @click="load">{{ t('retry') }}</button></div>
 
-    <div v-else-if="view === 'calendar'" class="tb-cal cal2">
-      <div class="cal2-body" :class="{'cal2-wk': calMode === 'week'}"><div class="cal2-main">
-        <section v-if="lateRows.length" class="cal2-late" aria-label="متأخرة"><h3>متأخرة <span class="cal2-n">{{ lateRows.length }}</span><span class="m">— اسحبها إلى يوم جديد</span></h3>
-          <div class="cal2-late-row"><button v-for="c in lateRows" :key="c.name" type="button" class="cal2-ev" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
-            <b>{{ c.title }}</b><span class="m"><span class="cal2-st">{{ colOf(c).name }}</span><span class="cal2-late-d">{{ lateWord(c.due) }}</span><span class="tc-members"><Avatar v-for="m in c.members.slice(0, 2)" :key="m" :name="m"/></span></span></button></div></section>
-        <div v-if="calMode === 'week'" class="cal2-week">
-          <section v-for="d in days" :key="d.iso" class="cal2-day" :class="{today: d.today, off: d.off, over: over === d.iso}" :aria-label="d.name + ' ' + d.num"
-            @dragover.prevent="over = d.iso" @dragleave="over === d.iso && (over = null)" @drop.prevent="dropDay(d.iso)">
-            <div class="cal2-dh">{{ d.name }} <span class="cal2-num">{{ d.num }}</span><span v-if="d.off && !d.items.length" class="cal2-off">عطلة</span>
-              <span v-else-if="d.items.length" class="cal2-cnt" :class="{full: d.full}" :title="d.full ? 'تجاوز الحد اليومي (' + calCfg.day_limit + ')' : ''">{{ d.items.length }}<template v-if="d.full"> / {{ calCfg.day_limit }}</template></span></div>
-            <div class="cal2-dl"><button v-for="c in d.items" :key="c.name" type="button" class="cal2-ev" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
-              <b>{{ c.title }}</b><span class="m"><span class="cal2-st">{{ colOf(c).name }}</span>{{ c.due_time || '' }} {{ c.customer_name }}<span class="tc-members"><Avatar v-for="m in c.members.slice(0, 2)" :key="m" :name="m"/></span></span></button></div>
-          </section></div>
-        <div v-else class="cal2-month">
-          <div v-for="h in calHead" :key="h" class="cal2-mh">{{ h }}</div>
-          <div v-for="d in monthDays" :key="d.iso" class="cal2-mc" :class="{out: d.out, off: d.off, today: d.today, over: over === d.iso}" role="button" tabindex="0" :aria-label="d.name + ' ' + d.num"
-            @click="openWeek(d.iso)" @keydown.enter="openWeek(d.iso)" @keydown.space.prevent="openWeek(d.iso)" @dragover.prevent="over = d.iso" @dragleave="over === d.iso && (over = null)" @drop.prevent="dropDay(d.iso)">
-            <span class="cal2-mn"><span class="agenda-name">{{d.name}} </span>{{ d.num }}<span v-if="d.items.length" class="cal2-cnt" :class="{full: d.full}">{{ d.items.length }}</span></span>
-            <span v-for="c in d.items.slice(0, 3)" :key="c.name" class="cal2-pill" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart.stop="dragging = c" @click.stop="open = c.name">{{ c.title }}</span>
-            <span v-if="d.items.length > 3" class="cal2-more">+ {{ d.items.length - 3 }} المزيد</span></div></div>
-        <span class="m cal2-hint">اسحب بطاقة إلى يوم لتغيير موعدها. الرقم في رأس اليوم عدد الطلبات، ويصبح برتقاليًا إذا تجاوز الحد اليومي ({{ calCfg.day_limit }}).</span>
+    <div v-else-if="view === 'calendar'" class="tb-cal cg" :class="{'cg-month': calMode === 'month'}">
+      <div class="cg-grid">
+        <div v-for="h in calHead" :key="h" class="cg-h">{{ h }}</div>
+        <section v-for="d in shownDays" :key="d.iso" class="cg-day" :class="{today: d.today, off: d.off, out: d.out, over: over === d.iso}" :aria-label="d.name + ' ' + date(d.iso)"
+          @dragover.prevent="over = d.iso" @dragleave="over === d.iso && (over = null)" @drop.prevent="dropDay(d.iso)">
+          <div class="cg-n"><span class="cg-name">{{ d.name }}</span><b>{{ d.num === 1 || d.iso === shownDays[0].iso ? date(d.iso) : d.num }}</b>
+            <span v-if="d.today && d.items.length < 2">اليوم</span><span v-else-if="d.off && !d.items.length">عطلة</span>
+            <span v-else-if="d.items.length > 1" :class="{full: d.full}" :title="d.full ? 'تجاوز الحد اليومي (' + calCfg.day_limit + ')' : null">{{ countWord(d.items.length, 'طلب', 'طلبان', 'طلبات', 'طلبًا') }}</span></div>
+          <button v-for="c in calMode === 'month' ? d.items.slice(0, 2) : d.items" :key="c.name" type="button" class="cg-ev" :class="{late: daysFromToday(c.due) < 0}" :title="evTitle(c)" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @dragend="over = null" @click="open = c.name"><b>{{ c.title }}</b><span><template v-if="c.due_time">{{ c.due_time }} </template>{{ c.customer_name }}</span></button>
+          <button v-if="calMode === 'month' && d.items.length > 2" type="button" class="cg-more" @click="openWeek(d.iso)">+ {{ d.items.length - 2 }} أخرى</button>
+        </section>
       </div>
-      <aside v-if="undated.length || !filtersOn" class="cal2-side" @dragover.prevent @drop.prevent="dragging = null; over = null"><h3>بلا موعد <span class="cal2-n">{{ undated.length }}</span></h3>
-        <div class="cal2-dl"><button v-for="c in undated" :key="c.name" type="button" class="cal2-ev" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
-          <b>{{ c.title }}</b><span class="m"><span class="cal2-st">{{ colOf(c).name }}</span>{{ c.customer_name }}</span></button>
-          <span v-if="!undated.length" class="m">كل الطلبات لها موعد.</span></div>
-        <span v-if="undated.length" class="m">اسحب إلى يوم لتعطيه موعدًا.</span>
-        <div v-if="calMode === 'month'" class="cal2-legend"><span v-for="c in (cfg.columns || []).filter((x) => !x.deliver && !x.hidden)" :key="c.id"><i :style="{background: c.color}"></i>{{ c.name }}</span></div></aside>
-      <aside v-if="calMode === 'week' && laterRows.length" class="cal2-side cal2-later"><h3>بعد هذا الأسبوع <span class="cal2-n">{{ laterRows.length }}</span></h3>
-        <div class="cal2-dl"><button v-for="c in laterRows" :key="c.name" type="button" class="cal2-ev" :data-guide-ticket="c.name" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @click="open = c.name">
-          <b>{{ c.title }}</b><span class="m"><span class="cal2-st">{{ date(c.due) }}</span>{{ c.customer_name }}</span></button></div></aside></div>
+      <div class="cg-wait" @dragover.prevent @drop.prevent="dragging = null; over = null">
+        <div class="cg-wh"><h3>{{ undated.length ? 'بلا موعد، اسحبها إلى يوم' : filtersOn ? 'لا طلبات بلا موعد في هذه التصفية' : 'كل الطلبات لها موعد' }}</h3><span v-if="undated.length">{{ countWord(undated.length, 'طلب واحد', 'طلبان', 'طلبات', 'طلبًا') }}</span>
+          <button v-if="laterRows.length" type="button" class="cg-more" @click="calNext">بعد {{ date(shownDays[shownDays.length - 1].iso) }}: {{ countWord(laterRows.length, 'طلب واحد', 'طلبان', 'طلبات', 'طلبًا') }} ‹</button>
+          <div class="cg-leg" aria-label="ألوان المراحل"><span v-for="c in (cfg.columns || []).filter((x) => !x.deliver && !x.hidden)" :key="c.id"><i :style="{background: c.color}"></i>{{ c.name }}</span></div></div>
+        <div v-if="undated.length || lateBefore.length" class="cg-wl">
+          <button v-for="c in lateBefore" :key="c.name" type="button" class="cg-ev" :class="{late: true}" :title="evTitle(c)" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @dragend="over = null" @click="open = c.name"><b>{{ c.title }}</b><span>متأخر {{ lateWord(c.due) }} · {{ c.customer_name }}</span></button>
+          <button v-for="c in undated" :key="c.name" type="button" class="cg-ev" :class="{late: false}" :title="evTitle(c)" :data-guide-ticket="c.per_delivered < 100 ? c.name : null" draggable="true" :style="{'--c': colOf(c).color}" @dragstart="dragging = c" @dragend="over = null" @click="open = c.name"><b>{{ c.title }}</b><span>{{ c.customer_name }}</span></button>
+        </div>
+      </div>
     </div>
 
     <div v-else-if="view === 'list'" class="tb-lv">
