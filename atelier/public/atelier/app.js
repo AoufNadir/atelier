@@ -69,7 +69,7 @@ function receiptAttempt() {
 }
 
 const recoverableWrites = new Set(["owner_move", "quick_order", "update_card", "update_lines", "partial_deliver",
-  "create_return", "purchase_bill", "issue_order_materials", "record_expense", "pay_supplier", "add_opening", "reverse_opening"]);
+  "create_return", "purchase_bill", "issue_order_materials", "record_expense", "pay_supplier", "pay_party", "use_credit", "add_opening", "reverse_opening"]);
 const pendingWrites = new Map();
 async function call(method, args = {}, post = false) {
   if (!post || (!recoverableWrites.has(method) && !(method === "record_payment" && args.request_id))) {
@@ -1011,7 +1011,7 @@ const PaymentSheet = {
     });
     watch(()=>[f.customer?.name,f.order,f.amount],()=>{waive.value=false},{flush:"sync"});
     return { cents,partial,invoiceDue,concession,waive,canWaive,remaining,received,selected, editing, original, loading, loadError, loadOriginal, amountInput, paymentMax, owesNow, after, sameCustomer, showOriginalOrder, balanceLabel,
-      f, orders, readingBalance, saving, error, attempted, errs, save, close, receipt, t, money, state };
+      f, orders, readingBalance, saving, error, attempted, errs, save, close, receipt, t, money, state, pdfUrl };
   },
   template: `
   <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="pay-h" @keydown.esc.stop="close">
@@ -1028,7 +1028,7 @@ const PaymentSheet = {
       <template v-if="receipt">
         <div class="f2-body solo">
           <div class="dialog-message">
-            <p class="pay-receipt-note" role="status">أصبح وصل الدفعة جاهزًا للطباعة.</p>
+            <p v-if="state.boot.can.receipt_pdf" class="pay-receipt-note" role="status">أصبح وصل الدفعة جاهزًا للطباعة.</p>
             <div class="pay-receipt-summary">
               <span id="pay-receipt-summary-label">ملخّص الدفعة</span>
               <dl class="pay-summary" aria-labelledby="pay-receipt-summary-label">
@@ -1040,7 +1040,7 @@ const PaymentSheet = {
             </div>
           </div>
         </div>
-        <div class="sh-foot btn-row"><a class="cl-btn primary" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(receipt.name)">تحميل وصل الدفع PDF</a>
+        <div class="sh-foot btn-row"><a v-if="state.boot.can.receipt_pdf" class="cl-btn primary" target="_blank" rel="noopener" :href="pdfUrl('Payment Entry', receipt.name)">تحميل وصل الدفع PDF</a>
           <button type="button" class="cl-btn" @click="close">{{ t('close') }}</button>
         </div>
       </template>
@@ -1101,6 +1101,174 @@ const PaymentSheet = {
         </div>
         </div></div>
         <div class="sh-foot"><strong v-if="f.order && received>0 && remaining>=0">{{canWaive && waive ? (remaining>concession ? "تسوية الفاتورة فقط" : "مسدّد مع تنازل") : remaining ? "دفع جزئي" : "دفع كامل"}}</strong><button type="submit" class="cl-btn primary" :disabled="saving || readingBalance || (!!f.order && remaining<0)">{{ readingBalance ? 'قراءة الرصيد…' : saving ? t('of_saving') : editing ? 'حفظ التعديل' : t('p_save') }}</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
+      </template>
+    </form>
+  </div>`,
+};
+
+// One payment for a customer or a supplier, spread over what is open; and, with opts.credit, the spreading of
+// money already left with the party (no new money). An order's own payment keeps its window (PaymentSheet).
+const PartyPaySheet = {
+  props: ["opts"], components: { Icon, CustomerPicker },
+  setup(props) {
+    const o = props.opts, sup = o.kind === "Supplier", spread = !!o.credit;
+    const who = ref(o.party ? { name: o.party, customer_name: o.name } : null);
+    const info = ref(null), loading = ref(false), busy = ref(false), err = ref(null), loadErr = ref(null), done = ref(null);
+    const raw = ref(""), mode = ref(""), how = ref("old"), extra = ref(false), pick = reactive({}), amountInput = ref(null), body = ref(null);
+    const chq = reactive({ ref: "", date: "" });
+    const using = ref(spread);  // spreading the credit instead of taking a payment
+    const modes = computed(() => state.boot.modes || []);
+    const strip = computed(() => modes.value.length <= 4 && modes.value.reduce((a, m) => a + String(m.label).length, 0) <= 30);
+    const docs = computed(() => info.value?.docs || []);
+    const total = computed(() => info.value?.total || 0), credit = computed(() => info.value?.credit || 0), usable = computed(() => info.value?.usable || 0);
+    const openTotal = computed(() => cents(docs.value.reduce((a, d) => a + d.left, 0)));
+    const fill = computed(() => using.value ? Math.min(usable.value, openTotal.value) : total.value > 0.005 ? total.value : 0);
+    const clearPick = () => Object.keys(pick).forEach((k) => delete pick[k]);
+    const focusFirst = () => nextTick(() => { const el = how.value === "pick" ? body.value?.querySelector(".pz-row input[inputmode]") : amountInput.value; el?.focus(); el?.select?.(); });
+    const plain = (v) => String(cents(v));
+    async function load() {
+      info.value = null; loadErr.value = null; clearPick(); raw.value = ""; extra.value = false; how.value = "old";
+      const party = who.value?.name;
+      if (!party) return;
+      loading.value = true;
+      try {
+        const data = await call("payment_info", { party_type: o.kind, party });
+        if (who.value?.name !== party) return;
+        info.value = data;
+        if (!data.docs.length) how.value = "credit";
+        else if (o.key && data.docs.some((d) => d.name === o.key)) { how.value = "pick"; pick[o.key] = plain(data.docs.find((d) => d.name === o.key).left); }
+        if (using.value) raw.value = fill.value ? plain(fill.value) : "";
+      } catch (e) { loadErr.value = e.message; } finally { loading.value = false; focusFirst(); }
+    }
+    watch(() => who.value?.name, load, { immediate: true });
+    const amountOf = (v) => { if (!String(v ?? "").trim()) return 0; const n = readAmount(v); return n == null || !(n >= 0) ? NaN : cents(n); };
+    const plan = computed(() => {
+      const share = {}; let bad = false, sum = 0, amount;
+      if (how.value === "pick") {
+        for (const d of docs.value) { const v = amountOf(pick[d.name]); if (Number.isNaN(v) || v > d.left + 0.004) bad = true; share[d.name] = v || 0; sum = cents(sum + (v || 0)); }
+        amount = sum;
+      } else {
+        amount = amountOf(raw.value);
+        let left = how.value === "credit" ? 0 : amount || 0;
+        for (const d of docs.value) { const take = cents(Math.min(left, d.left)); share[d.name] = take; left = cents(left - take); sum = cents(sum + take); }
+      }
+      return { share, bad, sum, amount, rest: Math.max(0, cents((amount || 0) - sum)) };
+    });
+    const over = computed(() => how.value === "old" && !using.value && docs.value.length > 0 && plan.value.rest > 0.004);
+    const why = computed(() => {
+      const p = plan.value;
+      if (!who.value) return "اختر العميل";
+      if (!info.value) return loading.value ? "قراءة الحساب…" : "";
+      if (Number.isNaN(p.amount)) return "اكتب المبلغ أرقامًا فقط";
+      if (p.bad) return "مبلغ غير صحيح أو أكبر من الباقي في أحد الأسطر";
+      if (!(p.amount >= 0.005)) return how.value === "pick" ? "اختر ما تريد دفعه" : "اكتب المبلغ";
+      if (using.value) return p.amount > usable.value + 0.004 ? `الرصيد المتاح ${money(usable.value)} فقط` : p.rest > 0.004 ? "المبلغ أكبر من الباقي كله" : "";
+      if (over.value && !extra.value) return "قرّر أين تذهب الزيادة";
+      if (!validMode(mode.value)) return "اختر طريقة الدفع";
+      if (mode.value === "Cheque" && !chq.ref.trim()) return "اكتب رقم الصك";
+      if (mode.value === "Cheque" && !chq.date) return "اختر تاريخ الصك";
+      return "";
+    });
+    const after = computed(() => cents(total.value - (using.value ? 0 : plan.value.amount || 0)));
+    const setHow = (k) => {
+      if (k === how.value) return;
+      if (k === "pick") { clearPick(); for (const [n, a] of Object.entries(plan.value.share)) if (a) pick[n] = plain(a); }
+      else if (how.value === "pick") raw.value = plan.value.amount ? plain(plan.value.amount) : "";
+      how.value = k; extra.value = false; focusFirst();
+    };
+    const toggle = (d) => { if (plan.value.share[d.name] || pick[d.name]) delete pick[d.name]; else pick[d.name] = plain(using.value ? Math.max(0, Math.min(d.left, cents(usable.value - plan.value.sum))) : d.left); };
+    const fillAll = (v) => { raw.value = plain(v); extra.value = false; focusFirst(); };
+    const spreadFirst = () => { using.value = true; load(); };
+    const close = () => { if (!busy.value) state.sheet = null; };
+    const modeLabel = (m) => modes.value.find((x) => x.value === m)?.label || m;
+    const save = async () => {
+      if (busy.value || why.value || !info.value) return;
+      const p = plan.value, chosen = docs.value.filter((d) => p.share[d.name] > 0);
+      const parts = chosen.map((d) => ({ kind: d.kind, name: d.name, left: d.left, amount: p.share[d.name] }));
+      busy.value = true; err.value = null;
+      try {
+        const args = { party_type: o.kind, party: who.value.name, parts };
+        const name = using.value ? await call("use_credit", args, true)
+          : await call("pay_party", { ...args, amount: p.amount, mode_of_payment: mode.value, credit: p.rest,
+            ...(mode.value === "Cheque" ? { reference_no: chq.ref.trim(), reference_date: chq.date } : {}) }, true);
+        done.value = { name: using.value ? null : name, amount: p.amount, mode: modeLabel(mode.value), rest: p.rest, after: after.value,
+          rows: chosen.map((d) => ({ ...d, paid: p.share[d.name], still: cents(d.left - p.share[d.name]) })) };
+        state.rev++;
+        nextTick(() => document.querySelector(".pz .sh-foot .primary")?.focus());
+      } catch (e) { err.value = e.message; body.value?.scrollTo?.(0, 0); } finally { busy.value = false; }
+    };
+    const receiptUrl = computed(() => pdfUrl("Payment Entry", done.value?.name || ""));
+    const waUrl = computed(() => {
+      const link = !sup && done.value && waLink(info.value?.phone);
+      if (!link) return null;
+      const d = done.value, lines = d.rows.map((x) => `- ${x.title}: ${money(x.paid)}${x.still > 0.004 ? ` (الباقي ${money(x.still)})` : " (خالص)"}`);
+      return link + "?text=" + encodeURIComponent([`السلام عليكم ${partyName.value}،`, `استلمنا منكم ${money(d.amount)} (${d.mode}).`, ...lines,
+        d.after > 0.004 ? `الباقي في حسابكم: ${money(d.after)}.` : d.after < -0.004 ? `لكم رصيد عندنا: ${money(-d.after)}.` : "حسابكم خالص.", "شكرًا لثقتكم."].join("\n"));
+    });
+    const partyName = computed(() => who.value?.customer_name || who.value?.name || "");
+    const title = computed(() => done.value ? (using.value ? "وُزّع الرصيد" : "سُجّلت الدفعة") : using.value ? "استعمال الرصيد" : sup ? "دفعة للمورد" : "دفعة من عميل");
+    const HOW = computed(() => [["old", "الأقدم أولًا"], ...(docs.value.length > 1 ? [["pick", "أختار بنفسي"]] : []), ...(!sup && !using.value ? [["credit", "تبقى رصيدًا له"]] : [])]);
+    const bal = (v) => v < -0.004 ? (sup ? "لنا " : "له ") + money(-v) : money(v);
+    return { o, sup, who, info, loading, busy, err, loadErr, done, raw, mode, how, extra, pick, amountInput, body, chq, using, modes, strip, docs, total, credit, usable, openTotal, fill,
+      plan, over, why, after, setHow, toggle, fillAll, spreadFirst, close, save, load, receiptUrl, waUrl, partyName, title, HOW, bal, money, fig: (v) => num(cents(v)), date, countWord, state,
+      pickedCustomer: !o.party };
+  },
+  template: `
+  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" :aria-labelledby="sup ? 'spay-title' : 'pay-h'" @keydown.esc.stop="close">
+    <form class="sheet form2 dialog-surface pz" novalidate @submit.prevent="save">
+      <div class="sh-head"><span class="pay-icon"><Icon :name="done ? 'check' : 'wallet'" :size="19"/></span>
+        <div><h2 :id="sup ? 'spay-title' : 'pay-h'">{{ title }}</h2><small v-if="partyName"><bdi>{{ partyName }}</bdi></small></div>
+        <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="busy" @click="close"><Icon name="x" :size="18"/></button></div>
+      <template v-if="done">
+        <div class="pz-b">
+          <div class="pz-done" role="status"><i aria-hidden="true"><Icon name="check" :size="24"/></i><div><b>{{ money(done.amount) }}</b>
+            <span>{{ using ? 'من الرصيد، دون مال جديد' : done.mode + (done.rows.length > 1 ? ' · وصل واحد، موزّع على ' + (sup ? countWord(done.rows.length, '', 'فاتورتين', 'فواتير', 'فاتورة') : countWord(done.rows.length, '', 'عملين', 'أعمال', 'عملًا')) : '') }}</span></div></div>
+          <div class="pz-t r">
+            <div class="pz-row pz-th"><span>{{ sup ? 'الفاتورة' : 'العمل' }}</span><span>{{ using ? 'خُصم' : sup ? 'دُفع' : 'قُبض' }}</span><span>الباقي</span></div>
+            <div v-for="x in done.rows" :key="x.name" class="pz-row"><div><b>{{ x.title }}</b><small><bdi dir="ltr">{{ x.ref || x.name }}</bdi></small></div><span class="p">{{ fig(x.paid) }}</span><span v-if="x.still > 0.004">{{ fig(x.still) }}</span><span v-else class="ok">خالص</span></div>
+            <div v-if="done.rest > 0.004" class="pz-row"><div><b>{{ sup ? 'تسبيق عند المورد' : 'رصيد للعميل' }}</b><small>يُخصم من {{ sup ? 'فاتورته القادمة' : 'عمله القادم' }}</small></div><span class="p">{{ fig(done.rest) }}</span><span>—</span></div>
+          </div>
+        </div>
+        <div class="sh-foot btn-row"><button type="button" class="cl-btn primary" @click="close">تم</button>
+          <a v-if="done.name && !sup && state.boot.can.receipt_pdf" class="cl-btn" target="_blank" rel="noopener" :href="receiptUrl">وصل الدفع</a>
+          <a v-if="waUrl && !using" class="cl-btn" target="_blank" rel="noopener" :href="waUrl">إرسال بواتساب</a></div>
+      </template>
+      <template v-else>
+        <div class="pz-b" ref="body">
+          <div v-if="err" class="alert error" role="alert"><Icon name="alert" :size="16"/><span>{{ err }}</span></div>
+          <div v-if="pickedCustomer"><label class="pz-l" for="pz-c">العميل</label><CustomerPicker v-model="who" input-id="pz-c"/></div>
+          <div v-if="loadErr" class="alert error" role="alert">{{ loadErr }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
+          <div v-else-if="loading" class="pz-wait" role="status">قراءة الحساب…</div>
+          <template v-if="info">
+            <div v-if="!using && usable > 0.004 && docs.length" class="pz-n ok"><p>{{ sup ? 'لنا عنده تسبيق' : 'له رصيد' }} <b>{{ money(usable) }}</b> لم يوزَّع بعد، وهو محسوب في «{{ sup ? 'علينا له الآن' : 'عليه الآن' }}».</p><button type="button" class="cl-btn" @click="spreadFirst">وزّعه أولًا</button></div>
+            <div :class="{'pz-2': !using}">
+              <div><label class="pz-l" for="pz-a">{{ how === 'pick' ? 'المجموع' : using ? 'المبلغ من الرصيد' : sup ? 'المبلغ المدفوع' : 'المبلغ المقبوض' }}</label>
+                <div class="pz-a" :class="{ro: how === 'pick'}"><input id="pz-a" ref="amountInput" data-amount inputmode="text" autocomplete="off" placeholder="0" :readonly="how === 'pick'" :value="how === 'pick' ? (plan.amount ? fig(plan.amount) : '') : raw" @input="raw = $event.target.value; extra = false"><span>دج</span><button v-if="how !== 'pick' && fill > 0.004" type="button" @click="fillAll(fill)">الكل</button></div></div>
+              <div v-if="!using"><span class="pz-l" id="pz-m">طريقة الدفع</span>
+                <div v-if="strip" class="pz-s" role="group" aria-labelledby="pz-m"><button v-for="m in modes" :key="m.value" type="button" :aria-pressed="mode === m.value" @click="mode = m.value">{{ m.label }}</button></div>
+                <select v-else class="pz-i" aria-labelledby="pz-m" v-model="mode"><option disabled value="">اختر الطريقة</option><option v-for="m in modes" :key="m.value" :value="m.value">{{ m.label }}</option></select></div>
+            </div>
+            <div v-if="mode === 'Cheque' && !using" class="pz-2"><div><label class="pz-l" for="pz-r">رقم الصك</label><input id="pz-r" class="pz-i" v-model="chq.ref" autocomplete="off"></div><div><label class="pz-l" for="pz-d">تاريخ الصك</label><input id="pz-d" class="pz-i" type="date" v-model="chq.date"></div></div>
+            <div v-if="docs.length" class="pz-h"><span class="pz-l">{{ sup ? 'توزيعها على الفواتير' : 'توزيعها على الأعمال' }}</span><div v-if="HOW.length > 1" class="pz-s" role="group" aria-label="طريقة التوزيع"><button v-for="[k, t] in HOW" :key="k" type="button" :aria-pressed="how === k" @click="setHow(k)">{{ t }}</button></div></div>
+            <div v-if="docs.length && how !== 'credit'" class="pz-t" :class="{k: how === 'pick'}">
+              <div class="pz-row pz-th"><span v-if="how === 'pick'"></span><span>{{ sup ? 'الفاتورة' : 'العمل' }}</span><span>الباقي</span><span>{{ using ? 'يُخصم الآن' : sup ? 'يُدفع الآن' : 'يُقبض الآن' }}</span><span>يبقى بعدها</span></div>
+              <div v-for="x in docs" :key="x.name" class="pz-row" :class="{on: plan.share[x.name] > 0 && plan.share[x.name] <= x.left + 0.004}">
+                <input v-if="how === 'pick'" type="checkbox" :aria-label="x.title" :checked="plan.share[x.name] > 0" @change="toggle(x)">
+                <div><b :title="x.title">{{ x.title }}</b><small><bdi dir="ltr">{{ x.ref || x.name }}</bdi> · <template v-if="sup"><em v-if="x.late">متأخرة {{ countWord(x.late, 'يومًا', 'يومين', 'أيام', 'يومًا') }}</em><template v-else>تستحق {{ date(x.date) }}</template></template><template v-else-if="x.state === 'open'">لم يُسلّم بعد</template><template v-else><em v-if="x.late">متأخر {{ countWord(x.late, 'يومًا', 'يومين', 'أيام', 'يومًا') }}</em><template v-else>{{ x.state === 'partial' ? 'سُلّم جزء منه' : 'مسلّم' }}</template></template></small></div>
+                <span>{{ fig(x.left) }}</span>
+                <input v-if="how === 'pick'" class="pz-i" inputmode="text" autocomplete="off" placeholder="0" :aria-label="'المبلغ على ' + x.title" :aria-invalid="plan.share[x.name] > x.left + 0.004" v-model="pick[x.name]"><span v-else :class="plan.share[x.name] ? 'p' : 'z'">{{ plan.share[x.name] ? fig(plan.share[x.name]) : '—' }}</span>
+                <span v-if="plan.share[x.name] > x.left + 0.004" class="bad">أكبر من الباقي</span><span v-else-if="plan.share[x.name] >= x.left - 0.004" class="ok">خالص</span><span v-else>{{ fig(x.left - plan.share[x.name]) }}</span>
+              </div>
+            </div>
+            <div v-else-if="!docs.length" class="pz-n ok"><p>{{ using ? 'لا شيء مفتوح يُخصم منه الرصيد الآن.' : sup ? 'لا فاتورة مفتوحة لهذا المورد. يُسجَّل المبلغ تسبيقًا عنده.' : 'لا عمل مفتوحًا لهذا العميل. يُسجَّل المبلغ رصيدًا له.' }}</p></div>
+            <div v-else class="pz-n ok"><p>يُقبض المبلغ الآن دون ربطه بأي عمل، ويظهر في ملفه «له رصيد». توزّعه متى شئت.</p></div>
+            <div v-if="over" class="pz-n" :class="{ok: extra}"><p v-if="extra"><b>{{ money(plan.rest) }}</b> {{ sup ? 'تبقى تسبيقًا لنا عند المورد، وتُخصم من فاتورته القادمة.' : 'تبقى رصيدًا للعميل، وتُخصم من عمله القادم.' }}</p><p v-else>المبلغ أكبر من {{ sup ? 'كل الفواتير' : 'كل الأعمال' }} بـ <b>{{ money(plan.rest) }}</b>.</p>
+              <button v-if="extra" type="button" class="cl-btn" @click="extra = false">تراجع</button><template v-else><button type="button" class="cl-btn" @click="extra = true">{{ sup ? 'تبقى تسبيقًا عنده' : 'تبقى رصيدًا له' }}</button><button type="button" class="cl-btn" @click="fillAll(openTotal)">صحّح إلى {{ fig(openTotal) }}</button></template></div>
+            <dl class="pz-sum" aria-live="polite"><div><dt>{{ sup ? 'علينا له الآن' : 'عليه الآن' }}</dt><dd>{{ bal(total) }}</dd></div><div><dt>{{ using ? 'من الرصيد' : 'هذه الدفعة' }}</dt><dd>{{ money(plan.amount || 0) }}</dd></div>
+              <div><dt>{{ using ? 'الرصيد بعد التوزيع' : after < -0.004 ? (sup ? 'يصير لنا عنده' : 'يصير له عندنا') : 'يبقى بعدها' }}</dt><dd>{{ money(using ? Math.max(0, credit - (plan.amount || 0)) : Math.abs(after)) }}</dd></div></dl>
+          </template>
+        </div>
+        <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !!why || !info">{{ busy ? 'جارٍ التسجيل…' : using ? 'توزيع الرصيد' : 'تسجيل الدفعة' }}</button><button type="button" class="cl-btn" :disabled="busy" @click="close">إلغاء</button><span v-if="why" class="pz-why">{{ why }}</span></div>
       </template>
     </form>
   </div>`,
@@ -5506,7 +5674,7 @@ const SimpleCustomers = {
     const chase = computed(() => counted.value.filter(owes).sort((a, b) => lateOf(b) - lateOf(a) || b.balance - a.balance));
     const lateTotal = computed(() => counted.value.reduce((a, c) => a + lateOf(c), 0));
     const selRow = computed(() => everyone.value.find((c) => c.name === sel.value) || {});
-    const payRow = (c) => { state.sheet = { type: "payment", customer: { name: c.name, customer_name: c.customer_name } }; };
+    const payRow = (c) => { state.sheet = { type: "partypay", kind: "Customer", party: c.name, name: c.customer_name }; };
     const owes = (c) => (c.balance || 0) > 0.005;
     const sorter = { last: (a, b) => String(b.last_order || "").localeCompare(String(a.last_order || "")), orders: (a, b) => b.orders - a.orders || b.sales - a.sales,
       debt: (a, b) => (b.balance || 0) - (a.balance || 0), name: (a, b) => a.customer_name.localeCompare(b.customer_name, "ar") };
@@ -5565,7 +5733,7 @@ const SimpleCustomers = {
     const exportList = () => { more.value = false; csv("العملاء.csv", ["العميل", "النوع", "الهاتف", "الطلبات", "آخر طلب", "الرصيد"],
       rows.value.map((c) => [c.customer_name, c.customer_type === "Company" ? "مؤسسة" : "فرد", c.mobile_no || "", c.orders || 0, c.last_order || "", (c.balance || 0).toFixed(2)])); };
     const newOrderFor = (c) => { state.sheet = { type: "order", customer: { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type, mobile_no: c.mobile_no } }; };
-    const pay = () => (state.sheet = { type: "payment", customer: { name: d.value.name, customer_name: d.value.customer_name } });
+    const pay = (credit) => (state.sheet = { type: "partypay", kind: "Customer", party: d.value.name, name: d.value.customer_name, credit: credit === true });
 
     const financeDocKinds = { "Sales Invoice": "sales_invoice", "Delivery Note": "delivery_note", "Payment Entry": "payment" };
     const docMore = ref(""), expandedDocs = ref(""), allDocs = ref(false);
@@ -5882,8 +6050,8 @@ const SimpleCustomers = {
     const account = computed(() => {
       const o = (d.value?.orders || []).filter((x) => !x.price_pending && !["Closed"].includes(x.status));
       const summary = d.value?.commercial;
-      const total = summary?.total ?? 0, running = Math.min(d.value?.running_left ?? summary?.unbilled ?? 0, Math.max(0, total));
-      return { invoices: summary?.ledger ?? 0, unbilled: summary?.unbilled ?? 0, running, delivered: Math.max(0, cents(total - running)), total, all: o.reduce((a, x) => a + (x.grand_total || 0), 0),
+      const total = summary?.total ?? 0, running = d.value?.running_left ?? summary?.unbilled ?? 0, credit = d.value?.credit?.credit || 0;
+      return { invoices: summary?.ledger ?? 0, unbilled: summary?.unbilled ?? 0, running, delivered: Math.max(0, cents(total + credit - running)), credit, usable: d.value?.credit?.usable || 0, total, all: o.reduce((a, x) => a + (x.grand_total || 0), 0),
       };
     });
     const remaining = (o) => (o.price_pending ? null : Math.max(0, o.grand_total - (o.paid || 0)));
@@ -6096,6 +6264,7 @@ const SimpleCustomers = {
             </div>
           </div>
         </header>
+          <div v-if="account.credit > 0.004" class="pz-strip"><span>له رصيد عندنا <b>{{ money(account.credit) }}</b>{{ account.running + account.delivered > 0.004 ? '، لم يوزَّع بعد' : '، يُخصم من عمله القادم' }}</span><button v-if="state.boot.can.payment && account.usable > 0.004 && account.running + account.delivered > 0.004" type="button" class="cl-btn" @click="pay(true)">وزّع الرصيد</button></div>
         <div v-if="d.disabled" class="cl-note muted-note">هذا العميل موقوف: لا يظهر في القوائم ولا في اختيار العملاء.</div>
         <div v-if="merging !== null" class="cp-card cp-pad">
           <b>دمج «{{ d.customer_name }}» في عميل آخر</b>
@@ -7070,8 +7239,8 @@ const SimpleMoney = {
       const pct = Math.round((d.value.income / d.value.prev_income - 1) * 100);
       return pct === 0 ? "مثل " + previous : (pct > 0 ? "أكثر" : "أقل") + " بـ " + Math.abs(pct) + "% من " + previous;
     });
-    const pay = (c) => (state.sheet = { type: "payment", customer: c ? { name: c.customer, customer_name: c.customer_name } : null });
-    const paySupplier = (p) => (state.sheet = { type: "spay", invoice: p.name, outstanding: p.amount, supplier_name: p.supplier_name, ref: p.what });
+    const pay = (c) => (state.sheet = { type: "partypay", kind: "Customer", party: c?.customer, name: c?.customer_name });
+    const paySupplier = (p) => (state.sheet = { type: "partypay", kind: "Supplier", party: p.supplier, name: p.supplier_name, key: p.name });
     const remind = (c) => {
       const link = waLink(c.mobile_no);
       if (!link) return;
@@ -7976,7 +8145,7 @@ const SuppliersPage = {
       }, "تم الإلغاء");
     };
     const payInvoice = (inv) => {
-      state.sheet = { type: "spay", invoice: inv.name, outstanding: inv.outstanding_amount, supplier_name: d.value.supplier_name, ref: inv.bill_no || inv.name };
+      state.sheet = { type: "partypay", kind: "Supplier", party: d.value.name, name: d.value.supplier_name, key: inv?.name, credit: inv === true };
     };
     const toggleDisabled = async () => {
       closeMenus();
@@ -8009,8 +8178,8 @@ const SuppliersPage = {
     const openByDue = computed(() => [...openInvoices.value].sort((a, b) =>
       (a.due_date || "9999").localeCompare(b.due_date || "9999")));
     const oldest = computed(() => openByDue.value[0]);
-    const overdue = computed(() => openInvoices.value.filter((i) => i.late).reduce((sum, i) => sum + (+i.outstanding_amount || 0), 0));
-    const nextDue = computed(() => openByDue.value.find((i) => i.due_date && !i.late));
+    const overdue = computed(() => openInvoices.value.filter((i) => i.late).reduce((sum, i) => sum + (+i.net || 0), 0));
+    const nextDue = computed(() => openByDue.value.find((i) => i.due_date && !i.late && i.net > 0.005));
     const historyFilters = computed(() => [
       ["open", "الفواتير المفتوحة", openInvoices.value.length],
       ["invoices", "الفواتير", d.value?.invoices?.length || 0],
@@ -8089,7 +8258,7 @@ const SuppliersPage = {
             <a v-for="x in shown" :key="x.name" :href="supplierUrl(x.name)" :data-supplier="x.name" class="r3-ci pd-row" :class="{on: sel === x.name, off: x.disabled}" :aria-current="sel === x.name ? 'true' : null" @click.exact.prevent="open(x.name, false, true)">
               <img v-if="x.image" :src="x.image" class="ns-mini" alt="" loading="lazy"><span v-else class="pd-av" :class="pdHue(x.name)" aria-hidden="true">{{ initials(x.supplier_name) }}</span>
               <span class="pd-t"><b :title="x.supplier_name">{{ x.supplier_name }}</b><small>{{ x.atelier_supplies || 'مورد' }}</small></span>
-              <span class="pd-v"><b :class="x.owe > 0.005 ? 'owed' : 'ok'">{{ x.owe > 0.005 ? money(x.owe) : 'خالص' }}</b><small v-if="x.late || x.disabled" class="late">{{ x.disabled ? 'موقوف' : 'متأخر ' + countWord(x.late, 'يوم', 'يومين', 'أيام', 'يومًا') }}</small></span>
+              <span class="pd-v"><b :class="x.owe > 0.005 ? 'owed' : 'ok'">{{ x.owe > 0.005 ? money(x.owe) : x.credit > 0.005 ? 'لنا ' + money(x.credit) : 'خالص' }}</b><small v-if="x.late || x.disabled" class="late">{{ x.disabled ? 'موقوف' : 'متأخر ' + countWord(x.late, 'يوم', 'يومين', 'أيام', 'يومًا') }}</small></span>
             </a>
           </div>
         </aside>
@@ -8133,12 +8302,12 @@ const SuppliersPage = {
                   </div>
                   <div class="pf-cards">
                     <div class="t1"><Icon name="layers" :size="34"/><span><small>علينا للمورد</small><b>{{ money(d.owe) }}</b></span></div>
-                    <div class="t2"><Icon name="calendar" :size="34"/><span><small>{{ nextDue ? 'يستحق ' + date(nextDue.due_date) : 'الاستحقاق القادم' }}</small><b>{{ money(nextDue ? nextDue.outstanding_amount : 0) }}</b></span></div>
+                    <div class="t2"><Icon name="calendar" :size="34"/><span><small>{{ nextDue ? 'يستحق ' + date(nextDue.due_date) : 'الاستحقاق القادم' }}</small><b>{{ money(nextDue ? nextDue.net : 0) }}</b></span></div>
                     <div :class="overdue > 0.005 ? 't4' : 't3'"><Icon :name="overdue > 0.005 ? 'clock' : 'okring'" :size="34"/><span><small>تأخرنا في دفعه</small><b>{{ money(overdue) }}</b></span></div>
                   </div>
                 </div>
                 <div class="cp-acts btn-row" role="group" aria-label="إجراءات ملف المورد">
-                  <button v-if="oldest && state.boot.can.payment" type="button" class="cl-btn primary" @click="payInvoice(oldest)"><Icon name="wallet" :size="15"/>تسجيل دفعة</button>
+                  <button v-if="state.boot.can.payment" type="button" class="cl-btn" :class="{primary: oldest}" @click="payInvoice()"><Icon name="wallet" :size="15"/>تسجيل دفعة</button>
                   <button type="button" class="cl-btn" @click="newInvoice(null)"><Icon name="file" :size="15"/>فاتورة مورد</button>
                   <button v-if="state.boot.can.expense" type="button" class="cl-btn sp-po-direct" @click="newPO"><Icon name="plus" :size="15"/>أمر شراء</button>
                   <a v-if="d.can_statement" class="cl-btn" target="_blank" rel="noopener" :href="supplierStatement(d.name)">كشف الحساب</a>
@@ -8154,6 +8323,7 @@ const SuppliersPage = {
                   </div>
                 </div>
               </header>
+              <div v-if="d.credit?.credit > 0.004" class="pz-strip"><span>لنا عنده تسبيق <b>{{ money(d.credit.credit) }}</b>{{ openInvoices.length ? '، لم يوزَّع بعد' : '، يُخصم من فاتورته القادمة' }}</span><button v-if="state.boot.can.payment && d.credit.usable > 0.004 && openInvoices.length" type="button" class="cl-btn" @click="payInvoice(true)">وزّع التسبيق</button></div>
               <div v-if="err && !form" class="alert error" role="alert">{{ err }}</div>
           <div class="cp-2col">
             <div class="cp-main">
@@ -9332,7 +9502,7 @@ const ProjectsPage = {
     const statementUrl = computed(() => `/api/method/atelier.api.statement_pdf?name=${encodeURIComponent(cust.value)}`);
     const payNow = () => {
       const c = sel.value;
-      if (c) state.sheet = { type: "payment", customer: { name: c.customer, customer_name: c.name } };
+      if (c) state.sheet = { type: "partypay", kind: "Customer", party: c.customer, name: c.name };
     };
     const delPast = async (p) => {
       const trigger = menuTrigger;
@@ -11183,50 +11353,6 @@ const ReturnSheet = {
     <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !confirmReady">تسجيل الإرجاع</button><button type="button" class="cl-btn" @click="close">إلغاء</button></div>
   </form></div>`,
 };
-// The amount for a supplier must be positive and cannot exceed the invoice balance.
-const SupplierPaySheet = {
-  props: ["opts"],
-  setup(props) {
-    const o = props.opts, left = +(+o.outstanding).toFixed(2), amount = ref(""), busy = ref(false), err = ref(null);
-    const modes = state.boot.modes || [], mode = ref("");
-    // never change the typed amount silently: zero, negative or more than owed is refused with a reason
-    const typed = computed(() => readAmount(amount.value));
-    const problem = computed(() => (String(amount.value).trim() === "" ? "اكتب المبلغ" : !(typed.value >= 0.005) ? "المبلغ يجب أن يكون أكبر من صفر"
-      : cents(typed.value) > left ? `المبلغ أكبر من الباقي للمورد (${money(left)})` : null));
-    const out = computed(() => (problem.value ? 0 : cents(typed.value)));
-    const close = () => { if (!busy.value) state.sheet = null; };
-    const save = async () => { if (busy.value || problem.value || !validMode(mode.value)) return; busy.value = true; err.value = null;
-      const paid = out.value;
-      try { await call("pay_supplier", { invoice: o.invoice, mode_of_payment: mode.value, amount: paid, expected_outstanding: left }, true);
-        toast(left - paid > 0.005 ? `سُجّل الدفع — يبقى للمورد ${money(left - paid)}` : "سُجّل الدفع — خالص");
-        state.rev++;
-        if (state.sheet === o) state.sheet = null; }
-      catch (e) { err.value = e.message; } finally { busy.value = false; } };
-    return { o, left, amount, modes, mode, out, problem, amountError: computed(() => String(amount.value).trim() ? problem.value : null), busy, err, close, save, money };
-  },
-  components: { Icon },
-  template: `
-  <div class="overlay" @click.self="close" role="dialog" aria-modal="true" aria-labelledby="spay-title"><form class="sheet form2 aligned-form dialog-surface sp-pay-sheet" @submit.prevent="save">
-    <div class="sh-head"><span class="pay-icon"><Icon name="wallet" :size="19"/></span><div><h2 id="spay-title">دفع للمورد</h2><span class="muted">{{ o.supplier_name }}<template v-if="o.ref"> · {{ o.ref }}</template></span></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" :disabled="busy" @click="close"><Icon name="x" :size="18"/></button></div>
-    <div class="f2-body solo"><div class="f2-main">
-      <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-      <div class="field f2-amt"><label for="sp-a">المبلغ</label><div class="pay-amount pay-amount-new"><input data-amount inputmode="text" id="sp-a" class="input num" v-model="amount" placeholder="0" :disabled="busy" :aria-invalid="!!amountError" :aria-describedby="amountError ? 'sp-problem' : null"><AmountMax :limit="left" @fill="amount=$event" :disabled="busy"/><span class="pay-currency" aria-hidden="true">دج</span></div><span v-if="amountError" id="sp-problem" class="error-text">{{ amountError }}</span></div>
-      <div class="field"><span class="label" id="sp-mode">طريقة الدفع</span>
-        <div v-if="modes.length" class="pay-methods" role="group" aria-labelledby="sp-mode">
-          <button v-for="m in modes" :key="m.value" type="button" :aria-pressed="mode === m.value" :disabled="busy" @click="mode = m.value">{{ m.label }}</button>
-        </div>
-        <p v-else class="muted">لا توجد طرق دفع مفعّلة</p>
-      </div>
-      <div class="field pay-account"><span class="label" id="sp-pay-summary">ملخّص الحساب</span>
-        <dl class="pay-summary" aria-labelledby="sp-pay-summary">
-          <div><dt>عليك له</dt><dd>{{ money(left) }}</dd></div>
-          <div class="pay-result"><dt>يبقى بعد الدفع</dt><dd aria-live="polite">{{ money(Math.max(0, left - out)) }}</dd></div>
-        </dl>
-      </div>
-    </div></div>
-    <div class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !!problem || !mode">تسجيل الدفع</button><button type="button" class="cl-btn" :disabled="busy" @click="close">إلغاء</button></div>
-  </form></div>`,
-};
 // an amount typed by hand: spaces and thousands separators are ignored; a comma followed by 1–2 digits at the end is the decimal mark (100,50)
 function parseAmount(v) {
   let t = String(v ?? "").trim().replace(/\s/g, "");
@@ -12924,7 +13050,7 @@ const TodayPage = {
     <header class="r3-ph home-head">
       <div class="home-title"><h1>ملخّص اليوم</h1><time v-if="d" :datetime="d.date">{{ today }}</time></div>
       <div class="btn-row home-actions">
-        <button v-if="state.boot.can.payment" type="button" class="cl-btn primary" @click="state.sheet = {type: 'payment'}"><Icon name="wallet" :size="16"/>استلمت دفعة</button>
+        <button v-if="state.boot.can.payment" type="button" class="cl-btn primary" @click="state.sheet = {type: 'partypay', kind: 'Customer'}"><Icon name="wallet" :size="16"/>استلمت دفعة</button>
         <button v-if="state.boot.can.finance" type="button" class="cl-btn" data-guide-open="expense" @click="state.sheet = {type: 'expense'}">مصروف</button>
       </div>
     </header>
@@ -13189,7 +13315,7 @@ const PurchaseRequestsPage = {
 
 const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });
 const App = {
-  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, SupplierPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const allowed = n => (!n.need || state.boot.can[n.need]) && (!n.manager || state.boot.role === "manager");
@@ -13210,7 +13336,7 @@ const App = {
     };
     onMounted(async () => {
       await loadBoot();
-      if (state.query.get("action") === "payment" && state.boot?.can.payment) state.sheet = { type: "payment" };
+      if (state.query.get("action") === "payment" && state.boot?.can.payment) state.sheet = { type: "partypay", kind: "Customer" };
       if (state.query.get("action") === "expense" && state.boot?.can.expense) state.sheet = { type: "expense" };
       if ("serviceWorker" in navigator) navigator.serviceWorker.register("/atelier-sw.js", { scope: "/atelier" }).catch(() => {});
     });
@@ -13313,7 +13439,7 @@ const App = {
     <MaterialsSheet v-if="state.sheet && state.sheet.type==='materials'" :opts="state.sheet"/>
     <OutsourceSheet v-if="state.sheet && state.sheet.type==='outsource'" :opts="state.sheet"/>
     <CollectSheet v-if="state.sheet && state.sheet.type==='collect'" :key="state.sheet.order" :opts="state.sheet"/>
-    <SupplierPaySheet v-if="state.sheet && state.sheet.type==='spay'" :key="state.sheet.invoice" :opts="state.sheet"/>
+    <PartyPaySheet v-if="state.sheet && state.sheet.type==='partypay'" :key="'pp' + (state.sheet.party || '') + (state.sheet.key || '') + (state.sheet.credit ? 'c' : '')" :opts="state.sheet"/>
     <CorrectionSheet v-if="state.correction" :request="state.correction"/>
     <CancelSheet v-if="state.sheet && state.sheet.type==='cancel'" :key="'cx' + state.sheet.order" :opts="state.sheet"/>
     <ReturnSheet v-if="state.sheet && state.sheet.type==='return'" :key="'rt' + state.sheet.order" :opts="state.sheet"/>

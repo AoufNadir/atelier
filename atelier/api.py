@@ -192,6 +192,7 @@ def boot():
 			"order": _can("Sales Order", "create") and not worker,
 			"customer": _can("Customer", "create") and not worker,
 			"prices": _can("Item Price", "write") or role == "manager",
+			"receipt_pdf": bool(_can("Payment Entry", "print")),
 			"payment": (_can("Payment Entry", "create") or role == "sales") and not worker,
 			"box": role == "sales" and not worker,
 			"deliver": _may_deliver(),
@@ -285,8 +286,11 @@ def home():
 
 
 def _money():
+	from atelier.payments import net_payables
+
 	company = _company()
 	start, end = get_first_day(nowdate()), get_last_day(nowdate())
+	payables = net_payables()
 
 	def gl(sql, *args):
 		return flt(frappe.db.sql(sql, args)[0][0])
@@ -313,12 +317,11 @@ def _money():
 		"receivable": gl("select sum(outstanding_amount) from `tabSales Invoice` where company=%s and docstatus=1", company),
 		"receivable_overdue": gl("""select sum(outstanding_amount) from `tabSales Invoice` where company=%s and docstatus=1
 			and due_date < %s""", company, nowdate()),
-		"payable_due": gl("""select sum(outstanding_amount) from `tabPurchase Invoice` where company=%s and docstatus=1
-			and due_date <= %s""", company, nowdate()),
+		"payable_due": sum(p.amount for p in payables if p.due_date and str(p.due_date) <= nowdate()),
 		"advances_held": gl("""select sum(unallocated_amount) from `tabPayment Entry` where company=%s and docstatus=1
 			and payment_type='Receive' and party_type='Customer'""", company)
 			+ gl("""select sum(advance_paid) from `tabSales Order` where company=%s and docstatus=1 and per_billed=0""", company),
-		"payable": gl("select sum(outstanding_amount) from `tabPurchase Invoice` where company=%s and docstatus=1", company),
+		"payable": sum(p.amount for p in payables),
 		"result": pl.get("Income", 0) + pl.get("Expense", 0),
 	}
 
@@ -361,6 +364,17 @@ def _order_rows(filters, limit=8):
 	# it is paid on that order too, until an invoice uses it
 	tagged = dict(frappe.db.sql("""select atelier_order, sum(paid_amount) from `tabPayment Entry` where docstatus=1
 		and payment_type='Receive' and atelier_order in %s group by atelier_order""", [names])) if frappe.db.has_column("Payment Entry", "atelier_order") else {}
+	# a payment spread over several jobs carries no order name: each job's share is in its references
+	shares = dict(frappe.db.sql("""select o, sum(amount) from (
+		select r.reference_name o, r.allocated_amount amount, pe.atelier_order tag from `tabPayment Entry Reference` r
+			join `tabPayment Entry` pe on pe.name=r.parent
+			where pe.docstatus=1 and pe.payment_type='Receive' and r.reference_doctype='Sales Order' and r.reference_name in %s
+		union all
+		select i.sales_order o, r.allocated_amount amount, pe.atelier_order tag from `tabPayment Entry Reference` r
+			join `tabPayment Entry` pe on pe.name=r.parent
+			join (select distinct parent, sales_order from `tabSales Invoice Item` where sales_order in %s) i on i.parent=r.reference_name
+			where pe.docstatus=1 and pe.payment_type='Receive' and r.reference_doctype='Sales Invoice'
+		) x where ifnull(tag, '')!=o group by o""", (names, names))) if frappe.db.has_column("Payment Entry", "atelier_order") else {}
 	from atelier import settlements
 	reserved = settlements.pending(names)
 	invoice_due = _invoice_due(names) if _can_settle_receipt() else {}
@@ -378,11 +392,12 @@ def _order_rows(filters, limit=8):
 		r.step = steps.get(r.project)
 		r.owner_name = names_cache.setdefault(r.owner, frappe.utils.get_fullname(r.owner))
 		r.price_pending = r.name in pending
-		r.paid = max(flt(r.advance_paid), flt(paid_on_invoices.get(r.name)), flt(tagged.get(r.name)))
+		received = flt(tagged.get(r.name)) + flt(shares.get(r.name))
+		r.paid = max(flt(r.advance_paid), flt(paid_on_invoices.get(r.name)), received)
 		r.post_waiver = flt(waivers.get(r.name))
 		r.invoice_due = flt(invoice_due.get(r.name))
 		r.pending_waiver = flt(reserved.get(r.name))
-		r.paid = max(r.paid,flt(tagged.get(r.name))+r.post_waiver) + r.pending_waiver
+		r.paid = max(r.paid, received + r.post_waiver) + r.pending_waiver
 		r.post_waiver += r.pending_waiver
 		r.waived = r.post_waiver + (flt(r.discount_amount) if r.name in marked else 0)
 	from atelier.simple import is_worker
@@ -530,19 +545,21 @@ def customers(q=None, full=0, include_disabled=0):
 		balances = dict(frappe.db.sql(
 			"""select party, sum(debit - credit) from `tabGL Entry` where party_type='Customer' and is_cancelled=0
 			and company=%s and party in %s group by party""", (_company(), names)))
-	sales, overdue, overdue_amount = {}, {}, {}
+	sales, overdue, overdue_amount, invoiced = {}, {}, {}, {}
 	see_sales = _can("Sales Invoice")
 	if see_sales or balances is not None:  # whoever sees what is owed also sees how much of it is late
 		for si in frappe.db.sql("""select customer, sum(grand_total) total,
 				max(case when outstanding_amount > 0 and due_date < curdate() then datediff(curdate(), due_date) else 0 end) late,
-				sum(case when outstanding_amount > 0 and due_date < curdate() then outstanding_amount else 0 end) late_amount
+				sum(case when outstanding_amount > 0 and due_date < curdate() then outstanding_amount else 0 end) late_amount,
+				sum(greatest(outstanding_amount, 0)) due
 				from `tabSales Invoice` where docstatus=1 and company=%s and customer in %s group by customer""", (_company(), names), as_dict=True):
 			sales[si.customer], overdue[si.customer] = flt(si.total) if see_sales else 0, int(si.late or 0)
-			overdue_amount[si.customer] = flt(si.late_amount)
+			overdue_amount[si.customer], invoiced[si.customer] = flt(si.late_amount), flt(si.due)
 	for r in rows:
 		r.sales = sales.get(r.name, 0)
 		r.overdue_days = overdue.get(r.name, 0)
 		r.overdue_amount = overdue_amount.get(r.name, 0)
+		r.invoiced_due = invoiced.get(r.name, 0)
 		r.relation = _relation(r.customer_group)
 		r.open_orders = open_orders.get(r.name, 0)
 		r.last_order = last_order.get(r.name)
@@ -700,6 +717,9 @@ def customer(name):
 		res["commercial"], _rows = _commercial_balance(name, company, cutoff, res["balance"])
 		running = _order_rows({"customer": name, "docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0)
 		res["running_left"] = flt(sum(_left_to_invoice(running).values()), 2) if running else 0
+		from atelier import payments
+
+		res["credit"] = payments._position("Customer", name)
 		res["outstanding"] = flt(frappe.db.sql(
 			"select sum(outstanding_amount) from `tabSales Invoice` where customer=%s and docstatus=1", name)[0][0])
 		res["invoiced"] = flt(frappe.db.sql(
@@ -1730,7 +1750,8 @@ def _make_invoice(so, delivery_note, make_sales_invoice):
 	# ERPNext offers every open advance of the customer; keep only this order's own advances,
 	# so an advance paid for one job is never swallowed by another job's invoice.
 	own = set(frappe.get_all("Payment Entry Reference", filters={"reference_doctype": "Sales Order", "reference_name": so.name, "docstatus": 1}, pluck="parent"))
-	own |= set(frappe.get_all("Payment Entry", filters={"atelier_order": so.name, "docstatus": 1}, pluck="name"))
+	tagged = set(frappe.get_all("Payment Entry", filters={"atelier_order": so.name, "docstatus": 1}, pluck="name"))
+	own |= tagged
 	# ERPNext has already capped each row against all earlier customer advances.
 	# Recompute the cap after filtering, including rows previously allocated zero.
 	if si.party_account_currency == si.company_currency:
@@ -1742,7 +1763,8 @@ def _make_invoice(so, delivery_note, make_sales_invoice):
 		if remaining <= 0:
 			break
 		if row.reference_type == "Payment Entry":
-			if row.reference_name not in own:
+			# the untied rest of a payment spread over several jobs is the customer's credit, not this job's money
+			if row.reference_name not in own or (not row.reference_row and row.reference_name not in tagged):
 				continue
 			available = row.advance_amount
 		else:
@@ -1774,9 +1796,9 @@ def _order_docs(so):
 	invoices = [d["name"] for d in docs if d["doctype"] == "Sales Invoice"]
 	refs = [so.name, *invoices]
 	for p in frappe.db.sql(
-		"""select distinct pe.name, pe.posting_date, pe.creation, pe.paid_amount from `tabPayment Entry` pe
-		join `tabPayment Entry Reference` per on per.parent = pe.name
-		where pe.docstatus = 1 and per.reference_name in %s""", [refs], as_dict=True):
+		"""select pe.name, pe.posting_date, pe.creation, if(pe.atelier_order=%s, pe.paid_amount, sum(per.allocated_amount)) as paid_amount
+		from `tabPayment Entry` pe join `tabPayment Entry Reference` per on per.parent = pe.name
+		where pe.docstatus = 1 and per.reference_name in %s group by pe.name""", (so.name, refs), as_dict=True):
 		docs.append({"doctype": "Payment Entry", **p})
 	docs.sort(key=lambda d: d["creation"])
 	for d in docs:
@@ -2095,6 +2117,7 @@ from atelier.simple import save_board_tag, delete_board_tag  # noqa: E402, F401
 from atelier.materials import services_overview, sheet_prices, workshop_health, switch_roll, save_offset_profile  # noqa: E402, F401
 from atelier.printing import pdf  # noqa: E402, F401
 from atelier.returns import cancel_info, cancel_order, cancel_payment, cancel_supplier_invoice, cancel_supplier_order, correct_supplier_purchase, supplier_purchase_for_edit, payment_cancel_effect, correct_customer_payment, customer_payment, return_info, create_return, purge_mistaken_order, undeliver_order
+from atelier.payments import payment_info, pay_party, use_credit  # noqa: E402, F401
 from atelier.corrections import correction_preview, reverse_mistaken_record
 from atelier.simple import partial_info, partial_deliver  # noqa: E402, F401
 from atelier.simple import morning  # noqa: E402, F401
@@ -2214,6 +2237,7 @@ from atelier.labour import line_time, work_settings  # noqa: E402, F401
 def save_once(action, payload, token):
 	"""Serialize retries and commit a small acknowledgement with the business transaction."""
 	handlers = {
+		"pay_party": pay_party, "use_credit": use_credit,
 		"quick_order": quick_order, "update_card": update_card, "update_lines": update_lines,
 		"partial_deliver": partial_deliver, "create_return": create_return,
 		"purchase_bill": purchase_bill, "issue_order_materials": issue_order_materials, "record_expense": record_expense,

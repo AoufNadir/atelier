@@ -42,8 +42,9 @@ def home_today():
 		if getdate(d) == day:
 			modes[mode or ""] = modes.get(mode or "", 0.0) + flt(amount)
 	count_today = frappe.db.count("Payment Entry", {"docstatus": 1, "payment_type": "Receive", "company": company, "posting_date": day})
-	payables = flt(frappe.db.sql("""select coalesce(sum(outstanding_amount), 0) from `tabPurchase Invoice`
-		where docstatus=1 and company=%s and outstanding_amount > 0.005""", company)[0][0])
+	from atelier.payments import net_payables
+
+	payables = sum(p.amount for p in net_payables())
 	archive = frappe.db.count("Past Work", {"is_archive": 1, "moved_to": ["is", "not set"]}) if frappe.db.has_column("Past Work", "moved_to") else 0
 
 	# what happened lately: card notes and payments, newest first

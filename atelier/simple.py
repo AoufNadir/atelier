@@ -1599,7 +1599,9 @@ def customers2():
 		if r.balance is not None:
 			r.balance = round(flt(r.balance) + gross.get(r.name, 0), 2)
 			# only the invoices past their date are late, and never more than what the customer still owes
-			r.overdue_amount = round(min(flt(r.overdue_amount), max(r.balance, 0)), 2)
+			# money he left with us counts against what is late first
+			r.credit = max(0, round(flt(r.invoiced_due) + r.unbilled - r.balance, 2))
+			r.overdue_amount = round(min(max(0, flt(r.overdue_amount) - r.credit), max(r.balance, 0)), 2)
 		else:
 			r.overdue_amount = None
 		r.invoices = round(flt(r.balance) - r.unbilled, 2)
@@ -1877,6 +1879,21 @@ def money3(offset=0):
 			debtors.append(d)
 		d.unbilled += left
 		d.amount = flt(d.amount) + left
+	# the balance is the one the customer pages show: what he left with us, tied to no job, is taken off
+	parties = [d.customer for d in debtors] or [""]
+	ledger = dict(frappe.db.sql("""select party, sum(debit - credit) from `tabGL Entry` where party_type='Customer' and is_cancelled=0
+		and company=%s and party in %s group by party""", (company, parties)))
+	gross = {}
+	for o in open_orders:
+		if not o.price_pending:
+			gross[o.customer] = gross.get(o.customer, 0) + flt(o.grand_total) * (1 - flt(o.per_billed) / 100)
+	for d in debtors:
+		net = round(flt(ledger.get(d.customer)) + gross.get(d.customer, 0), 2)
+		d.credit = max(0, round(d.amount - net, 2))
+		d.amount = round(d.amount - d.credit, 2)
+		d.invoices = max(0, round(d.invoices - d.credit, 2))
+		d.unbilled = round(d.amount - d.invoices, 2)
+	debtors = [d for d in debtors if d.amount > 0.005]
 	debtors.sort(key=lambda d: (-cint(d.late), -flt(d.amount)))
 	ages = frappe.db.sql(
 		"""select sum(case when ifnull(datediff(curdate(), si.due_date), 0) <= 30 then si.outstanding_amount else 0 end) a,
@@ -1916,10 +1933,9 @@ def money3(offset=0):
 			m.customer_receipt = payment.get("payment_type") == "Receive" and payment.get("party_type") == "Customer"
 			if m.ref == "—":
 				m.ref = None
-	payables = frappe.db.sql(
-		"""select pi.name, pi.supplier, pi.supplier_name, pi.outstanding_amount amount, pi.due_date,
-		(select coalesce(nullif(pii.description, ''), pii.item_name) from `tabPurchase Invoice Item` pii where pii.parent=pi.name order by pii.idx limit 1) what
-		from `tabPurchase Invoice` pi where pi.docstatus=1 and pi.company=%s and pi.outstanding_amount > 0.005 order by pi.due_date asc""", company, as_dict=True)
+	from atelier.payments import net_payables
+
+	payables = [p for p in net_payables() if p.amount > 0.005]
 	return {
 		"month": str(start), "offset": cint(offset),
 		"funds": [{"name": a.name, "label": a.account_name, "type": a.account_type, "balance": balances[a.name],
@@ -3393,11 +3409,22 @@ def suppliers2():
 	company = api._company()
 	month = get_first_day(nowdate())
 	rows = frappe.get_all("Supplier", fields=["name", "image", "supplier_name", "disabled", "atelier_supplies", "atelier_phone", "creation"], order_by="supplier_name asc", limit=1000)
-	owe = {r.supplier: r for r in frappe.db.sql("""select supplier, sum(outstanding_amount) amount, count(*) n,
-		max(case when due_date < curdate() then datediff(curdate(), due_date) else 0 end) late,
-		sum(case when due_date < curdate() then outstanding_amount else 0 end) late_amount,
-		sum(case when due_date between curdate() and date_add(curdate(), interval 7 day) then outstanding_amount else 0 end) week_amount
-		from `tabPurchase Invoice` where docstatus=1 and company=%s and outstanding_amount > 0.005 group by supplier""", company, as_dict=True)}
+	from atelier.payments import net_payables, supplier_credits
+
+	today, week_end = frappe.utils.getdate(nowdate()), frappe.utils.getdate(add_days(nowdate(), 7))
+	owe, sum_open, credits = {}, {}, supplier_credits()
+	for p in net_payables():
+		sum_open[p.supplier] = sum_open.get(p.supplier, 0) + flt(p.outstanding)
+		o = owe.setdefault(p.supplier, frappe._dict(amount=0, n=0, late=0, late_amount=0, week_amount=0))
+		o.n += 1
+		if p.amount <= 0.005:
+			continue
+		o.amount += p.amount
+		due = frappe.utils.getdate(p.due_date) if p.due_date else None
+		if due and due < today:
+			o.late, o.late_amount = max(o.late, (today - due).days), o.late_amount + p.amount
+		elif due and due <= week_end:
+			o.week_amount += p.amount
 	last = dict(frappe.db.sql("""select supplier, max(posting_date) from `tabPurchase Invoice` where docstatus=1 and company=%s group by supplier""", company))
 	last_po = dict(frappe.db.sql("""select supplier, max(transaction_date) from `tabPurchase Order` where docstatus=1 and company=%s group by supplier""", company))
 	bought = dict(frappe.db.sql("""select supplier, sum(base_net_total) from `tabPurchase Invoice` where docstatus=1 and company=%s and posting_date >= %s group by supplier""", (company, month)))
@@ -3405,6 +3432,7 @@ def suppliers2():
 		o = owe.get(r.name) or {}
 		r.owe, r.open_invoices, r.late, r.late_amount = flt(o.get("amount")), cint(o.get("n")), cint(o.get("late")), flt(o.get("late_amount"))
 		r.week = flt(o.get("week_amount"))
+		r.credit = max(0, round(credits.get(r.name, 0) - sum_open.get(r.name, 0), 2))  # what is left after his open invoices
 		dates = [str(d) for d in (last.get(r.name), last_po.get(r.name)) if d]
 		r.last = max(dates) if dates else None
 		r.month = flt(bought.get(r.name))
@@ -3463,6 +3491,12 @@ def supplier2(name):
 	owe, bought = frappe.db.sql("""select sum(case when outstanding_amount > 0.005 then outstanding_amount else 0 end),
 		sum(case when posting_date >= %s then grand_total else 0 end)
 		from `tabPurchase Invoice` where docstatus=1 and supplier=%s and company=%s""", (year, name, company))[0]
+	from atelier.payments import _position, net_payables
+
+	position = _position("Supplier", name)
+	net = {p.name: p.amount for p in net_payables(name)}
+	for i in invoices:
+		i.net = net.get(i.name, 0)
 	paid = frappe.db.sql("""select sum(if(payment_type='Pay', paid_amount, -paid_amount)) from `tabPayment Entry`
 		where docstatus=1 and party_type='Supplier' and party=%s and company=%s and posting_date >= %s""", (name, company, year))[0][0]
 	history = frappe.db.sql("""select i.item_code,i.item_name,i.uom,i.base_net_rate as rate,p.posting_date
@@ -3481,7 +3515,7 @@ def supplier2(name):
 		"can_statement":api._can("GL Entry"), "image": s.image, "recent_prices": list(prices.values())[:10], "name": s.name, "supplier_name": s.supplier_name, "supplies": s.get("atelier_supplies") or "", "phone": s.get("atelier_phone") or "",
 		"email": s.get("atelier_email") or "", "address": s.get("atelier_address") or "", "tax_id": s.tax_id or "", "rc": s.get("atelier_rc") or "",
 		"note": s.get("atelier_note") or "", "disabled": cint(s.disabled), "since": str(s.creation)[:10],
-		"owe": flt(owe), "invoices": invoices, "orders": orders, "items": items, "payments": payments,
+		"owe": max(0, round(flt(owe) - position.credit, 2)), "credit": position, "invoices": invoices, "orders": orders, "items": items, "payments": payments,
 		"year_paid": flt(paid),
 		"year_bought": flt(bought),
 		"can_edit": bool(frappe.has_permission("Supplier", "write", s)), "accounts": api.expense_options()["accounts"] if api._can("Journal Entry", "create") else [], "last_account": last_account[0][0] if last_account else None,

@@ -24,10 +24,10 @@ def _manager():
 def _paid_on(so_name):
 	"""Payments received for this order: linked to it, or kept on the customer with its name (priced later)."""
 	linked = frappe.db.sql("""select sum(r.allocated_amount) from `tabPayment Entry Reference` r join `tabPayment Entry` pe on pe.name=r.parent
-		where pe.docstatus=1 and r.reference_doctype='Sales Order' and r.reference_name=%s""", so_name)[0][0]
+		where pe.docstatus=1 and r.reference_doctype='Sales Order' and r.reference_name=%s and ifnull(pe.atelier_order, '')!=%s""", (so_name, so_name))[0][0]
 	tagged = frappe.db.sql("""select sum(paid_amount) from `tabPayment Entry` where docstatus=1 and payment_type='Receive' and atelier_order=%s""",
 		so_name)[0][0] if frappe.db.has_column("Payment Entry", "atelier_order") else 0
-	return max(flt(linked), flt(tagged))
+	return flt(linked) + flt(tagged)  # a tagged payment is left out of the first sum, so nothing counts twice
 
 
 def _refund(customer, amount, mode, remark):
@@ -598,8 +598,10 @@ def correct_customer_payment(name, customer, amount, mode_of_payment, sales_orde
 	try:
 		_cancel_payment_doc(pe, _("استُبدلت بدفعة مصحّحة"), outgoing=outgoing)
 		options = {"posting_date": pe.posting_date, "account": account}
-		if not sales_order and not original_order and invoices and pe.party == customer:
-			new = api._receive_invoices(invoices, amount, mode_of_payment, **options)
+		if not sales_order and not original_order and pe.references and pe.party == customer:
+			from atelier import payments
+
+			new = payments.make_entry("Customer", customer, amount, mode_of_payment, payments.respread(pe.references, amount), **options)
 		else:
 			new = api._record_payment(customer, amount, mode_of_payment, sales_order, order_locked=True, **options)
 		api._with_ref(new, reference_no, reference_date)
