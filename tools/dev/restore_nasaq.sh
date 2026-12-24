@@ -12,6 +12,8 @@ done
 echo "This REPLACES all data of nasaq.localhost on this computer with: $(basename "$src")"
 read -r -p 'Type RESTORE to continue: ' answer
 [ "$answer" = RESTORE ] || { echo 'Cancelled.'; exit 1; }
+# The containers stop when WSL does; start them before touching the site.
+(cd "$FRAPPE_DOCKER_DIR" && compose up -d --no-recreate)
 bench_dir=/workspace/development/frappe-bench
 # The current site is saved first, in the site's private/backups folder.
 docker exec -w "$bench_dir" "$FRAPPE_CONTAINER" bash -lc 'bench --site nasaq.localhost backup --with-files'
