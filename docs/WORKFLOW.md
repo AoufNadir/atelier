@@ -48,6 +48,14 @@ wsl -d Ubuntu-24.04 -- bash tools/dev/dc.sh "bench --site nasaq.localhost migrat
 wsl -d Ubuntu-24.04 -- bash tools/dev/restart_nasaq_web.sh
 ```
 
+لنقل بيانات حاسوب آخر: نزّل مجلد نسخة واحدًا (أربعة ملفات) من Drive وفك ضغطه، ثم من داخل المشروع:
+
+```powershell
+wsl -d Ubuntu-24.04 -- bash tools/dev/restore_nasaq.sh "C:\Users\<اسمك>\Downloads\<مجلد النسخة>"
+```
+
+يستبدل بيانات `nasaq.localhost` على هذا الحاسوب بعد أخذ نسخة منها وكتابة `RESTORE`. كلمات المرور تصير كلمات مرور المصدر. مجلدات ملفات العملاء (`D:\نسق`) ليست ضمن النسخة.
+
 ## المزامنة بين الحواسيب
 
 **المهم: ما لم يُرفع إلى GitHub لا ينتقل. الحاسوب الآخر لا يرى التعديلات المحلية ولا الـcommits غير المرفوعة، حتى لو كان ملف الحالة محدثًا عندك.**
