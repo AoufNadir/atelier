@@ -48,10 +48,10 @@ wsl -d Ubuntu-24.04 -- bash tools/dev/dc.sh "bench --site nasaq.localhost migrat
 wsl -d Ubuntu-24.04 -- bash tools/dev/restart_nasaq_web.sh
 ```
 
-لنقل بيانات حاسوب آخر: نزّل مجلد نسخة واحدًا (أربعة ملفات) من Drive وفك ضغطه، ثم من داخل المشروع:
+لنقل بيانات حاسوب آخر: نزّل مجلد نسخة واحدًا (أربعة ملفات) من Drive وضع الملفات في `C:\Projects\backup`، ثم من داخل المشروع (اكتب المسار بصيغة `/mnt/...`، فالشرطة المائلة العكسية تضيع عند تمريرها إلى `wsl`):
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash tools/dev/restore_nasaq.sh "C:\Users\<اسمك>\Downloads\<مجلد النسخة>"
+wsl -d Ubuntu-24.04 -- bash tools/dev/restore_nasaq.sh /mnt/c/Projects/backup
 ```
 
 يستبدل بيانات `nasaq.localhost` على هذا الحاسوب بعد أخذ نسخة منها وكتابة `RESTORE`. كلمات المرور تصير كلمات مرور المصدر. مجلدات ملفات العملاء (`D:\نسق`) ليست ضمن النسخة.
