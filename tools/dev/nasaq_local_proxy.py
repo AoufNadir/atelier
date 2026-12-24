@@ -10,8 +10,11 @@ import socket
 import socketserver
 import subprocess
 
+# Windows starts this file directly, without lib.sh: apply the same choice of stack here.
+state = os.environ.get("NASAQ_STATE_DIR") or os.path.expanduser("~/.local/state/nasaq")
+project = os.environ.get("NASAQ_COMPOSE_PROJECT") or ("erpdev" if os.path.exists(os.path.join(state, "dev-stack")) else "nsdrive")
 networks = json.loads(subprocess.check_output([
-    "docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", os.environ.get("NASAQ_COMPOSE_PROJECT", "nsdrive") + "-frappe-1",
+    "docker", "inspect", "--format", "{{json .NetworkSettings.Networks}}", project + "-frappe-1",
 ], text=True))
 target = str(ipaddress.ip_address(next(n["IPAddress"] for n in networks.values() if n.get("IPAddress"))))
 # 8001 = the main site; another port (NASAQ_PORT) for a separate test site served by start_test_site.sh
