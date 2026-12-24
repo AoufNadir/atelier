@@ -56,6 +56,17 @@ wsl -d Ubuntu-24.04 -- bash tools/dev/restore_nasaq.sh /mnt/c/Projects/backup
 
 يستبدل بيانات `nasaq.localhost` على هذا الحاسوب بعد أخذ نسخة منها وكتابة `RESTORE`. كلمات المرور تصير كلمات مرور المصدر. مجلدات ملفات العملاء (`D:\نسق`) ليست ضمن النسخة.
 
+### النسخ الاحتياطي على الحاسوب المجهَّز بهذه الخطوات
+
+يحتاج Google Drive لسطح المكتب مسجلًا بالحساب الذي فيه مجلد `raqmi-backups`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\dev\Backup-Auto.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\dev\Install-Backup-Task.ps1
+```
+
+الأول يأخذ نسخة الآن في `..\Nasaq-Backups` وينسخها إلى Drive ويطابق كل ملف، وآخر سطر `OK`. الثاني يسجل مهمة يومية الساعة 14 (تعمل والمستخدم مسجل الدخول، وتُستدرك إن كان الحاسوب مطفأ). لا حذف تلقائي، وكل نسخة نحو 75 MB. السجل: `..\Nasaq-Backups\backup.log`.
+
 ## المزامنة بين الحواسيب
 
 **المهم: ما لم يُرفع إلى GitHub لا ينتقل. الحاسوب الآخر لا يرى التعديلات المحلية ولا الـcommits غير المرفوعة، حتى لو كان ملف الحالة محدثًا عندك.**
