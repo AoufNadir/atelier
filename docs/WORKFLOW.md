@@ -14,7 +14,7 @@
 
    ```powershell
    winget install --id Git.Git -e
-   git clone https://github.com/AoufNadir/atelier.git
+   git clone -b codex/finance-layout https://github.com/AoufNadir/atelier.git
    ```
 
 3. من داخل مجلد المستودع، ثبّت Docker داخل WSL، ثم أغلق WSL وافتحه من جديد:
@@ -39,6 +39,14 @@
    الرابط: <http://nasaq.localhost:8001/atelier-login>
 
 لتغيير اسم الشركة أو غيره قبل الخطوة 4: انسخ `tools/dev/nasaq.env.example` إلى `tools/dev/nasaq.env`.
+
+الحاسوب المجهَّز بهذه الخطوات يحمل علامة `dev-stack` فيستعمل حاويات التطوير القياسية. `Publish-Nasaq.ps1` والنسخ الاحتياطي وملف `DRIVE.md` تخص حاسوب القرص D وحده. لتحديثه:
+
+```powershell
+git pull --ff-only
+wsl -d Ubuntu-24.04 -- bash tools/dev/dc.sh "bench --site nasaq.localhost migrate"
+wsl -d Ubuntu-24.04 -- bash tools/dev/restart_nasaq_web.sh
+```
 
 ## المزامنة بين الحواسيب
 

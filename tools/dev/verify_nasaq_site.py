@@ -66,7 +66,7 @@ print("EXISTING_EMPTY_CONFIGURATION_PRESERVED_OK")
 # Exercise real application writes and PDF rendering in a transaction that is
 # rolled back. No customer, item, order, payment, or demonstration record remains.
 try:
-    customer = api.save_customer2(json.dumps({"customer_name": "Installation verification", "customer_type": "Individual"}))
+    customer = api.save_customer2(json.dumps({"customer_name": "Installation verification", "customer_type": "Individual", "mobile_no": "0550000000"}))
     item = api.create_item(json.dumps({"item_name": "Installation verification service", "stock_uom": "Nos"}))
     if isinstance(item, dict):
         item = item.get("item_code") or item.get("name")

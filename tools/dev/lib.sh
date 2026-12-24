@@ -9,8 +9,12 @@ if [ -f "$NASAQ_TOOLS_DIR/nasaq.env" ]; then
 fi
 
 export FRAPPE_DOCKER_DIR="${FRAPPE_DOCKER_DIR:-$HOME/erp/frappe_docker}"
-export NASAQ_COMPOSE_PROJECT="${NASAQ_COMPOSE_PROJECT:-nsdrive}"
 export NASAQ_STATE_DIR="${NASAQ_STATE_DIR:-$HOME/.local/state/nasaq}"
+# Two layouts. A computer prepared by bootstrap_nasaq.sh carries the dev-stack mark and runs
+# the standard frappe_docker stack; without the mark, the drive-D stack (compose.drive.yml).
+if [ -f "$NASAQ_STATE_DIR/dev-stack" ]; then NASAQ_STACK=dev; NASAQ_PROJECT_DEFAULT=erpdev
+else NASAQ_STACK=drive; NASAQ_PROJECT_DEFAULT=nsdrive; fi
+export NASAQ_STACK NASAQ_COMPOSE_PROJECT="${NASAQ_COMPOSE_PROJECT:-$NASAQ_PROJECT_DEFAULT}"
 export NASAQ_APP_DIR="${NASAQ_APP_DIR:-$(cd "$NASAQ_TOOLS_DIR/../.." && pwd)}"
 export FRAPPE_CONTAINER="${NASAQ_COMPOSE_PROJECT}-frappe-1"
 export MARIADB_CONTAINER="erpdev-mariadb-1"
@@ -26,6 +30,15 @@ mkdir -p "$NASAQ_FILES_DIR" 2>/dev/null || true
 # The mount is added only once the bench exists: a mount point would create the
 # frappe-bench folder early and make the installer skip it.
 compose() {
+  if [ "$NASAQ_STACK" = dev ]; then
+    local files=(-f .devcontainer/docker-compose.yml)
+    [ -f "$FRAPPE_DOCKER_DIR/.devcontainer/compose.ports.yml" ] && files+=(-f .devcontainer/compose.ports.yml)
+    # env/bin/python points into the container's pyenv installation, so it cannot
+    # be resolved on the WSL host. The regular venv config survives that boundary.
+    [ -f "$FRAPPE_DOCKER_DIR/development/frappe-bench/env/pyvenv.cfg" ] && files+=(-f "$NASAQ_TOOLS_DIR/compose.nasaq.yml")
+    (cd "$FRAPPE_DOCKER_DIR" && docker compose -p "$NASAQ_COMPOSE_PROJECT" "${files[@]}" "$@")
+    return
+  fi
   if [ "$1" = up ]; then
     for name in erpdev-mariadb-1 erpdev-redis-cache-1 erpdev-redis-queue-1; do
       if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then docker start "$name" || return 1; fi
