@@ -1,0 +1,388 @@
+"""Cost engine, stage 1: work places, monthly expenses and the breakdown fund. Managers only.
+
+One document per company. Nothing here posts to the books: money already recorded in «المال» is read.
+The old work settings (labour.py) stay as they are and keep feeding today's order pricing.
+"""
+import math
+
+import frappe
+from frappe.utils import add_months, get_first_day, get_last_day, getdate, nowdate
+
+from atelier import api
+from atelier.calculator import _archive_rows, _store_archive
+from atelier.labour import month_index
+from atelier.pricing_followup import _key
+from atelier.simple import require_cost_admin
+
+FUND_PERCENT = 10
+DEFAULT_CATS = [("k1", "كراء وفواتير"), ("k2", "أجور"), ("k3", "اشتراكات"), ("k4", "أخرى")]
+
+
+def _empty():
+	return dict(rev=0, life=60, days=24, keep=30, places=[], costs=[],
+		cats=[dict(id=i, name=n) for i, n in DEFAULT_CATS])
+
+
+def _storage():
+	return _key("costs", api._company())
+
+
+def _load(lock=False):
+	rows = _archive_rows(_storage(), lock)
+	return rows[0] if rows else _empty()
+
+
+def _number(value, label, maximum=1e9, minimum=0):
+	try:
+		n = float(value)
+	except (TypeError, ValueError):
+		n = -1
+	if not math.isfinite(n) or not minimum <= n <= maximum:
+		frappe.throw(f"راجع {label}")
+	return int(n) if n.is_integer() else n
+
+
+def _whole(value, label, maximum, minimum=1):
+	n = _number(value, label, maximum, minimum)
+	if not isinstance(n, int):
+		frappe.throw(f"راجع {label}: عدد صحيح")
+	return n
+
+
+def _name(value, label, seen):
+	name = " ".join(str(value or "").split())
+	if not name or len(name) > 100:
+		frappe.throw(f"اكتب {label}")
+	if name.casefold() in seen:
+		frappe.throw(f"الاسم «{name}» مكرر")
+	seen.add(name.casefold())
+	return name
+
+
+def _id(value, seen):
+	key = str(value or "")
+	if not key or len(key) > 40 or not key.replace("-", "").isalnum() or key in seen:
+		frappe.throw("تعذّر الحفظ. أعد فتح الصفحة")
+	seen.add(key)
+	return key
+
+
+def _items(data, key, limit):
+	rows = data.get(key) or []
+	if not isinstance(rows, list) or len(rows) > limit or not all(isinstance(r, dict) for r in rows):
+		frappe.throw("راجع القائمة: عدد البنود كبير أو غير صالح")
+	return rows
+
+
+def clean(data, today=None):
+	"""Validate a draft coming from the page. Server-owned history is added by `save`."""
+	month = (today or nowdate())[:7]
+	out = dict(life=_whole(data.get("life", 60), "عمر الماكينة بالأشهر", 600),
+		days=_whole(data.get("days", 24), "أيام العمل في الشهر", 31),
+		keep=_number(data.get("keep", 30), "نسبة الاستبدال", 100))
+	ids, names = set(), set()
+	out["cats"] = [dict(id=_id(c.get("id"), ids), name=_name(c.get("name"), "اسم الصنف", names))
+		for c in _items(data, "cats", 50)]
+	ids, names = set(), set()
+	places = []
+	for p in _items(data, "places", 100):
+		bought = str(p.get("bought") or "")
+		month_index(bought)
+		if bought > month:
+			frappe.throw("تاريخ الشراء في المستقبل")
+		per = _number(p.get("perDay"), "ساعات العمل في اليوم (من 1 إلى 24)", 24, 0.25)
+		fund = p.get("fund")
+		buys, buy_ids = [], set()
+		for b in _items(p, "buys", 500):
+			day = str(getdate(b.get("date") or nowdate()))
+			journal = str(b.get("journal") or "")
+			buys.append(dict(id=_id(b.get("id"), buy_ids), date=day, journal=journal,
+				name=_name(b.get("name"), "ماذا اشتريت", set()),
+				amount=_number(b.get("amount"), "المبلغ", minimum=0.01)))
+		places.append(dict(id=_id(p.get("id"), ids), name=_name(p.get("name"), "اسم الماكينة", names),
+			price=_number(p.get("price") or 0, "الثمن"), bought=bought, perDay=per,
+			fund=None if fund in (None, "") else _number(fund, "مبلغ الصندوق"), buys=buys))
+	out["places"] = places
+	known, cats = {p["id"] for p in places}, {c["id"] for c in out["cats"]}
+	ids, names = set(), set()
+	costs = []
+	for c in _items(data, "costs", 300):
+		freq = c.get("freq")
+		if freq not in ("m", "n", "avg") or c.get("cat") not in cats:
+			frappe.throw("اختر الصنف وتكرار المصروف")
+		to = c.get("to")
+		if to != "all":
+			if not isinstance(to, list):
+				frappe.throw("اختر على من يُحسب المصروف")
+			to = [x for x in dict.fromkeys(to) if x in known]
+			if not to:
+				frappe.throw("اختر مكانًا واحدًا على الأقل")
+		account = str(c.get("account") or "") if freq == "avg" else ""
+		if freq == "avg" and not frappe.db.exists("Account",
+				dict(name=account, company=api._company(), root_type="Expense", is_group=0)):
+			frappe.throw("اختر البند من «المال»")
+		costs.append(dict(id=_id(c.get("id"), ids), name=_name(c.get("name"), "اسم المصروف", names),
+			cat=c["cat"], freq=freq, account=account, to=to,
+			amount=0 if freq == "avg" else _number(c.get("amount"), "المبلغ"),
+			every=_whole(c.get("every") or 1, "عدد الأشهر", 120) if freq == "n" else 1))
+	out["costs"] = costs
+	return out
+
+
+def auto_fund(price):
+	return round(price * FUND_PERCENT / 100 / 12)
+
+
+def effective_fund(place):
+	return auto_fund(place["price"]) if place.get("fund") is None else place["fund"]
+
+
+def _ym(index):
+	year, month = divmod(index - 1, 12)
+	return f"{year:04d}-{month + 1:02d}"
+
+
+def history(place, old, month):
+	"""Month by month record of what was set aside: changing the amount never rewrites the past."""
+	amount = effective_fund(place)
+	if not old or old.get("created") == month or not old.get("fundLog"):
+		return old.get("created", month) if old else month, [dict(start=place["bought"], amount=amount)]
+	log = [dict(x) for x in old["fundLog"]]
+	if amount != log[-1]["amount"]:
+		if log[-1]["start"] == month:
+			log[-1]["amount"] = amount
+		else:
+			log.append(dict(start=month, amount=amount))
+	if place["bought"] < log[0]["start"]:
+		log[0]["start"] = place["bought"]
+	return old["created"], log
+
+
+def saved_in_fund(place, month):
+	log = place.get("fundLog") or [dict(start=place["bought"], amount=effective_fund(place))]
+	total = 0
+	for index in range(month_index(place["bought"]), month_index(month)):
+		at = _ym(index)
+		total += next((x["amount"] for x in reversed(log) if x["start"] <= at), log[0]["amount"])
+	return total
+
+
+def compute(doc, month, averages=None, cancelled=()):
+	"""Pure arithmetic: what each place costs per month and per hour. Full precision, rounded on screen."""
+	averages = averages or {}
+	monthly = {c["id"]: (averages.get(c["account"], {}).get("amount", 0) if c["freq"] == "avg"
+		else c["amount"] / c["every"]) for c in doc["costs"]}
+	hours = {p["id"]: round(p["perDay"] * doc["days"]) for p in doc["places"]}
+	share = {p["id"]: {} for p in doc["places"]}
+	lost = []
+	for c in doc["costs"]:
+		targets = [p["id"] for p in doc["places"] if c["to"] == "all" or p["id"] in c["to"]]
+		total = sum(hours[x] for x in targets)
+		if not total:
+			lost.append(c["id"])
+			continue
+		for x in targets:
+			share[x][c["cat"]] = share[x].get(c["cat"], 0) + monthly[c["id"]] * hours[x] / total
+	places = {}
+	for p in doc["places"]:
+		age = max(0, month_index(month) - month_index(p["bought"]))
+		ended = age >= doc["life"] and p["price"] > 0
+		wear = p["price"] / doc["life"] * (doc["keep"] / 100 if ended else 1)
+		fund = effective_fund(p)
+		saved = saved_in_fund(p, month)
+		spent = sum(b["amount"] for b in p["buys"] if not b["journal"] or b["journal"] not in cancelled)
+		total = wear + fund + sum(share[p["id"]].values())
+		h = hours[p["id"]]
+		places[p["id"]] = dict(age=age, ended=ended, wear=wear, fund=fund, autoFund=auto_fund(p["price"]),
+			shared=sum(share[p["id"]].values()), cats=share[p["id"]], total=total, hours=h,
+			rate=total / h if h else 0, saved=saved, spent=spent, balance=saved - spent)
+	by_cat = {c["id"]: sum(monthly[x["id"]] for x in doc["costs"] if x["cat"] == c["id"]) for c in doc["cats"]}
+	return dict(month=month, places=places, costs=monthly, cats=by_cat, lost=lost,
+		wear=sum(x["wear"] for x in places.values()), fund=sum(x["fund"] for x in places.values()),
+		total=sum(x["total"] for x in places.values()), balance=sum(x["balance"] for x in places.values()),
+		averages=averages)
+
+
+def _linked(doc):
+	return {b["journal"] for p in doc["places"] for b in p["buys"] if b.get("journal")}
+
+
+def _cancelled(journals):
+	if not journals:
+		return set()
+	live = set(frappe.get_all("Journal Entry", filters=dict(name=["in", list(journals)], docstatus=1,
+		company=api._company()), pluck="name"))
+	return set(journals) - live
+
+
+def _averages(doc, today=None):
+	"""Average of the last three full months of an expense account. Fund purchases are left out:
+	the fund is already in the hour cost."""
+	today = today or nowdate()
+	accounts = {c["account"] for c in doc["costs"] if c["freq"] == "avg"}
+	if not accounts:
+		return {}
+	end = get_last_day(add_months(today, -1))
+	linked = list(_linked(doc)) or [""]
+	out = {}
+	for account in accounts:
+		rows = frappe.db.sql("""select date_format(posting_date,'%%Y-%%m') month, sum(debit-credit) amount
+			from `tabGL Entry` where company=%s and account=%s and is_cancelled=0 and is_opening='No'
+			and voucher_type<>'Period Closing Voucher' and voucher_no not in %s and posting_date<=%s
+			group by 1""", (api._company(), account, linked, today), as_dict=True)
+		amounts = {r.month: float(r.amount or 0) for r in rows}
+		full = [m for m in amounts if m <= str(end)[:7]]
+		if not full:
+			out[account] = dict(amount=amounts.get(today[:7], 0), months=0)
+			continue
+		last = month_index(str(end)[:7])
+		months = min(3, last - month_index(min(full)) + 1)
+		out[account] = dict(amount=sum(amounts.get(_ym(last - i), 0) for i in range(months)) / months, months=months)
+	return out
+
+
+def _result(doc):
+	month = nowdate()[:7]
+	return compute(doc, month, _averages(doc), _cancelled(_linked(doc)))
+
+
+def _money(doc):
+	"""What «المال» already holds, so it is picked and not typed twice."""
+	from atelier.expenses import _clean
+	since = get_first_day(add_months(nowdate(), -12))
+	rows = frappe.db.sql("""select g.voucher_no journal, g.posting_date date, sum(g.debit) amount,
+		j.user_remark remark, a.root_type from `tabGL Entry` g
+		join `tabJournal Entry` j on j.name=g.voucher_no and j.docstatus=1
+		join tabAccount a on a.name=g.account
+		where g.company=%s and g.is_cancelled=0 and g.is_opening='No' and g.debit>0 and g.posting_date>=%s
+		and (a.root_type='Expense' or (a.root_type='Asset' and (a.account_type='Fixed Asset'
+			or a.account_number like '218%%' or a.account_number like '204%%')))
+		group by g.voucher_no, g.posting_date, j.user_remark, a.root_type order by g.posting_date desc limit 300""",
+		(api._company(), since), as_dict=True)
+	linked = _linked(doc)
+	out = dict(spend=[], assets=[])
+	for r in rows:
+		entry = dict(journal=r.journal, date=str(r.date), amount=float(r.amount), name=_clean(r.remark)[:100])
+		if r.root_type == "Asset":
+			out["assets"].append(entry)
+		elif r.journal not in linked and len(out["spend"]) < 60:
+			out["spend"].append(entry)
+	return out
+
+
+def _old_settings():
+	rows = _archive_rows(_key("wages", api._company()))
+	return rows[0] if rows else None
+
+
+def _accounts(doc):
+	"""The same short list as the expense window, plus whatever a saved cost already points to."""
+	from atelier.simple import _plain_account
+	rows = {a.name: a.account_name for a in api.expense_options()["accounts"]}
+	for c in doc["costs"]:
+		if c["account"] and c["account"] not in rows:
+			rows[c["account"]] = frappe.db.get_value("Account", c["account"], "account_name")
+	return [dict(value=k, label=_plain_account(v)) for k, v in rows.items()]
+
+
+def _view(doc):
+	old = _old_settings()
+	return dict(doc=doc, calc=_result(doc), money=_money(doc), accounts=_accounts(doc),
+		canImport=bool(old and not doc["places"] and not doc["costs"]
+			and any(old.get(k) for k in ("team", "devices", "expenses"))))
+
+
+@frappe.whitelist()
+def cost_setup():
+	require_cost_admin()
+	return _view(_load())
+
+
+@frappe.whitelist(methods=["POST"])
+def cost_preview(data):
+	"""The same arithmetic on a draft, without saving."""
+	require_cost_admin()
+	draft = clean(frappe.parse_json(data))
+	old = {p["id"]: p for p in _load()["places"]}
+	month = nowdate()[:7]
+	for p in draft["places"]:
+		p["created"], p["fundLog"] = history(p, old.get(p["id"]), month)
+	return _result(draft)
+
+
+def save(data):
+	draft = clean(data)
+	frappe.db.sql("select name from tabCompany where name=%s for update", api._company())
+	stored = _load(lock=True)
+	if str(data.get("rev")) != str(stored["rev"]):
+		frappe.throw("تغيّرت التكاليف في نافذة أخرى. أعد فتح الصفحة")
+	old = {p["id"]: p for p in stored["places"]}
+	before = {(p["id"], b["id"]): b for p in stored["places"] for b in p["buys"]}
+	month = nowdate()[:7]
+	used = set()
+	for p in draft["places"]:
+		p["created"], p["fundLog"] = history(p, old.get(p["id"]), month)
+		for b in p["buys"]:
+			journal = b["journal"]
+			if not journal:
+				continue
+			if journal in used:
+				frappe.throw("هذه الحركة من «المال» مسجلة مرتين")
+			used.add(journal)
+			previous = before.get((p["id"], b["id"]))
+			if previous and previous["journal"] == journal:
+				b["amount"] = previous["amount"]
+				continue
+			row = frappe.db.sql("""select sum(g.debit) from `tabGL Entry` g join tabAccount a on a.name=g.account
+				join `tabJournal Entry` j on j.name=g.voucher_no and j.docstatus=1
+				where g.company=%s and g.voucher_no=%s and g.is_cancelled=0 and a.root_type='Expense'""",
+				(api._company(), journal))
+			if not row or not row[0][0]:
+				frappe.throw("الحركة المختارة من «المال» غير متاحة")
+			b["amount"] = float(row[0][0])
+	draft["rev"] = stored["rev"] + 1
+	_store_archive(_storage(), [draft])
+	return draft
+
+
+@frappe.whitelist(methods=["POST"])
+def cost_save(data):
+	require_cost_admin()
+	return _view(save(frappe.parse_json(data)))
+
+
+def from_old_settings(old, today):
+	"""Build the first document from the old work settings. They are only read."""
+	doc = _empty()
+	month, hours = today[:7], old.get("hours") or 8
+	for n, x in enumerate(old.get("devices") or []):
+		start = x.get("start") or month
+		doc["places"].append(dict(id=f"d{n}", name=x["name"], price=x["amount"], bought=min(start, month),
+			perDay=hours, fund=x.get("reserve") or None, buys=[]))
+	seen = set()
+
+	def add(name, cat, amount, every=1):
+		while name.casefold() in seen:
+			name += " ·"
+		seen.add(name.casefold())
+		doc["costs"].append(dict(id=f"c{len(doc['costs'])}", name=name[:100], cat=cat, amount=amount,
+			every=every, freq="n" if every > 1 else "m", account="", to="all"))
+
+	for x in old.get("team") or []:
+		add(x["name"], "k2", x["amount"] * x.get("count", 1))
+	if old.get("operator") and old.get("workers"):
+		add("عمال الطباعة", "k2", old["operator"] * old["workers"])
+	for x in old.get("expenses") or []:
+		add(x["name"], "k1", x["amount"], x.get("period", 1))
+	return doc
+
+
+@frappe.whitelist(methods=["POST"])
+def cost_import():
+	require_cost_admin()
+	stored, old = _load(), _old_settings()
+	if stored["places"] or stored["costs"] or not old:
+		frappe.throw("لا يمكن النقل: الصفحة فيها بيانات")
+	doc = from_old_settings(old, nowdate())
+	doc["rev"] = stored["rev"]
+	return _view(save(doc))

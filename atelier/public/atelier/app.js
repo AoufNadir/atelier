@@ -4,6 +4,7 @@ import { createApp, reactive, ref, computed, watch, onMounted, onBeforeUnmount, 
 const { default: STR } = await import(`./i18n/ar.js${new URL(import.meta.url).search}`);
 const guideVersion = new URL(import.meta.url).search;
 const { makeMontagePage } = await import(`./montage.js${guideVersion}`);
+const { makeCosts } = await import(`./costs.js${guideVersion}`);
 const { default: ContextGuide } = await import(`./guide-context.js${guideVersion}`);
 const { pageArticles, pageGuide, pageKey, pageWindows } = await import(`./guide-context-data.js${guideVersion}`);
 let GUIDE = null;
@@ -2090,7 +2091,7 @@ const PurchaseExpenses={
     <small v-if="cost.invalid" role="alert">راجع المصاريف وسعة القارورة.</small>
 
     <div class="fee-recap">
-      <label class="buy-tax">الضريبة<select class="input" v-model="form.tva"><option :value="0">بلا</option><option :value="9">9%</option><option :value="19">19%</option></select></label>
+      <label v-if="+state.boot.tva_rate>0 || +form.tva" class="buy-tax">الضريبة<select class="input" v-model="form.tva"><option :value="0">بلا</option><option :value="9">9%</option><option :value="19">19%</option></select></label>
       <span>المواد {{money(cost.net-cost.fee)}}</span>
       <span v-if="cost.fee">المصاريف {{money(cost.fee)}} · توزيع حسب {{cost.basis}}</span>
       <span v-if="tax">الضريبة {{money(tax)}}</span>
@@ -10085,7 +10086,7 @@ const SettingsPage = {
         if (uploaded.vector === false) toast("حُفظت معاينة عالية الدقة لأن الشعار يحتوي على عناصر مركبة.");
       }, "رُفع الشعار — اضغط «حفظ»");
     };
-    const saveDocs = () => run("docs", async () => Object.assign(docs, await call("save_doc_settings", { docs: JSON.stringify(docs) }, true)), "حُفظت إعدادات الوثائق");
+    const saveDocs = () => run("docs", async () => { Object.assign(docs, await call("save_doc_settings", { docs: JSON.stringify(docs) }, true)); state.boot.tva_rate = docs.tva ? +docs.tva_rate || 0 : 0; }, "حُفظت إعدادات الوثائق");
     const saveAlerts = () => run("alerts", async () => Object.assign(alerts, await call("save_alerts", { alerts: JSON.stringify(alerts) }, true)), "حُفظت التنبيهات");
     // accounts
     const nu = reactive({ email: "", full_name: "", role: "sales" }), link = ref(null);
@@ -10828,7 +10829,7 @@ const ReportsPage2 = {
     const isCur = (iso) => d.value && String(iso).slice(0, 7) === String(d.value.period.to).slice(0, 7);
     const rtab = ref("general"), previous = ref(false);
     const boot = state.boot, manager = boot.role === "manager";
-    const TABS = [["general", "الملخّص"], ...(boot.admin ? [["profit", "ربح الطلبات"]] : []), ["materials", "المواد"], ...(manager ? [["tva", "TVA"]] : [])];
+    const TABS = [["general", "الملخّص"], ...(boot.admin ? [["profit", "ربح الطلبات"]] : []), ["materials", "المواد"], ...(manager && +boot.tva_rate > 0 ? [["tva", "TVA"]] : [])];
     const MORE = [["details", "تفاصيل المبيعات"], ...(manager ? [["result", "مراجعة ربح الشهر"], ["health", "صحة المطبعة"]] : [])];
     const dated = computed(() => !["tva", "health", "result"].includes(rtab.value));
     const reset = () => { rtab.value = "general"; setPeriod("month"); };
@@ -11609,6 +11610,8 @@ const InkHistory={
     <div v-for="r in result.rows.filter(x=>x.quality===quality)" :key="r.id">{{r.ref}} · {{r.area}} م² · {{r.ml}} مل <button type="button" class="cl-btn" :disabled="busy" @click="load('remove',r.id)">حذف</button></div></template>
   </details>`
 };
+const canCost = () => !!state.boot?.admin;
+const CostSetup = makeCosts({ call, money, toast, ask, go, state, Icon, listPicker: () => ListPicker });
 const CalcPage = {
   emits: ["back"],
   components: { InkHistory, PricingCoach, RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
@@ -11791,7 +11794,7 @@ const CalcPage = {
       await save();
       if(!err.value&&c.value.id)go("/prices?calculation="+c.value.id);
     };
-    return { sendPricing,useEstimate, draftStudy, showStudy, go, s, reload, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, rateLabel, incomplete, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
+    return { canCost, sendPricing,useEstimate, draftStudy, showStudy, go, s, reload, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, rateLabel, incomplete, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
       KINDS, busy, err, dialog, keepDialogFocus, calcMontage, staleMontage, startMontage, date, saveMargins, savePrice, list, save, open, drop, fresh, sheet, customers, startOrder, pickCustomer, submitOrder, money, moneyValue, num, uom, state };
   },
   template: `
@@ -11800,6 +11803,7 @@ const CalcPage = {
       <button type="button" class="cl-btn icon ghost operations-back" aria-label="رجوع" @click="$emit('back')"><Icon name="back" :size="19"/></button>
       <h1>حاسبة التكلفة</h1>
       <div class="workspace-actions btn-row">
+        <button v-if="canCost()" type="button" class="cl-btn" @click="go('/calc?tab=places')"><Icon name="gear" :size="16"/>أماكن العمل والمصاريف</button>
         <button type="button" class="cl-btn" :disabled="!s.data" :aria-expanded="list" :aria-controls="list ? 'calc-saved' : null" @click="list = !list"><Icon name="file" :size="16"/>الحسابات المحفوظة</button>
         <button v-if="c.title||c.item_code||c.lines.length||c.qty!=1||c.width||c.height" type="button" class="cl-btn" :disabled="!s.data || !!busy" @click="fresh"><Icon name="plus" :size="16"/>حساب جديد</button>
       </div>
@@ -13404,7 +13408,7 @@ const PurchaseRequestsPage = {
 
 const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });
 const App = {
-  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CapitalSheet, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CapitalSheet, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, CostSetup, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const allowed = n => (!n.need || state.boot.can[n.need]) && (!n.manager || state.boot.role === "manager");
@@ -13452,7 +13456,7 @@ const App = {
       try { localStorage.removeItem("atelier.remember"); } catch { /* private mode */ }
       location.href = "/atelier-login";
     };
-    return { logout, state, route, primary, sections, closeMontage, isActive, bootErr, loadBoot, t, go, initials };
+    return { canCost,  logout, state, route, primary, sections, closeMontage, isActive, bootErr, loadBoot, t, go, initials };
   },
   template: `
   <div v-if="bootErr" class="page"><div class="alert error" role="alert"><span style="flex:1">{{ bootErr }}</span><button class="cl-btn sm" @click="loadBoot">{{ t('retry') }}</button></div></div>
@@ -13506,6 +13510,7 @@ const App = {
           <div v-else class="noaccess"><h1>المونتاج الذكي</h1><p class="muted">هذه الصفحة مخصّصة لحسابات الفريق.</p></div>
         </template>
         <QuoteChat v-else-if="route.name==='calc' && ['1','assistant'].includes(state.query.get('chat')) && state.boot.role==='manager'" :workshop="state.query.get('chat')==='assistant'" @open="go"/>
+        <CostSetup v-else-if="route.name==='calc' && canCost() && ['places','costs'].includes(state.query.get('tab'))"/>
         <CalcPage v-else-if="route.name==='calc'" @back="back"/>
         <ReportsPage2 v-else-if="route.name==='reports'" @back="back"/>
         <ServicesPage v-else-if="route.name==='prices'" @back="back"/>

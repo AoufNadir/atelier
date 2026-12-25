@@ -2244,6 +2244,7 @@ def quote_chat(messages, online=0, context="", machine=None, costing=0):
 		return {"answer": "راجع العدد والمقاس والمبلغ ثم أعد المحاولة."}
 
 from atelier.labour import line_time, work_settings  # noqa: E402, F401
+from atelier.costing import cost_setup, cost_preview, cost_save, cost_import  # noqa: E402, F401
 
 
 @frappe.whitelist(methods=["POST"])
