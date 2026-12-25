@@ -139,7 +139,10 @@ def calc_data():
 		m.stock_date = read_date if m.rate else None
 	types = custom_list("cost_types")
 	mat = material_cost_types()
+	from atelier.costing import place_rates
+
 	return {
+		"places": place_rates(),
 		"services": services, "materials": materials,
 		"cost_types": [{"value": t["value"], "label": t["label"], "material": 1 if t["value"] in mat else 0} for t in types],
 		"margins": margins(), "saved": [_listed(c) for c in _saved()],
@@ -187,6 +190,10 @@ def _clean(data):
 				line["manual_rate"] = True
 			if line["source"] == "recipe" and l.get("per") is not None:
 				line["per"] = flt(l["per"])
+		if line["source"] == "place":
+			# وقت ماكينة: الكمية بالساعات والثمن ثمن الساعة كما كان وقت الحساب
+			line["place"] = str(l.get("place") or "")[:40]
+			line["min"] = flt(l.get("min"))
 		if line["source"] == "montage":
 			plan = _options((l.get("montage") or {}).get("input"))
 			if (plan["width_mm"] != round(flt(d.get("width")) * 1000, 3)
@@ -197,6 +204,7 @@ def _clean(data):
 		lines.append(line)
 	return {
 		"estimate_qty": flt(d.get("estimate_qty")) or None,
+		"client": "Company" if d.get("client") == "Company" else "Individual",
 		"item_code": d.get("item_code") or None, "title": (d.get("title") or "").strip()[:140],
 		"qty": flt(d.get("qty", 1)), "width": flt(d.get("width")), "height": flt(d.get("height")),
 		"waste_percent": max(0, min(100, flt(d.get("waste_percent")))), "lines": lines,
@@ -287,6 +295,16 @@ def delete_calc(id, revision=None):
 	return True
 
 
+def _card_line(l):
+	"""Machine time goes to the card as one amount: hours rounded to three decimals would change it."""
+	line = {"cost_type": l["cost_type"], "description": l["description"], "qty": l["qty"] or 1,
+		"rate": l["rate"], "source": l["source"]}
+	if l["source"] == "place":
+		line.update(description="%s · %g دقيقة" % (l["description"], l["min"]), qty=1,
+			rate=flt(flt(l["qty"]) * flt(l["rate"]), 2))
+	return line
+
+
 @frappe.whitelist(methods=["POST"])
 def calc_order(data, customer=None, rate=None, column=None):
 	"""Turn the calculation into a card: one order line at the chosen price, and the cost on the card."""
@@ -327,9 +345,7 @@ def calc_order(data, customer=None, rate=None, column=None):
 	so = res["sales_order"]
 	if calc["lines"]:
 		save_card_cost(so, json.dumps({"qty": units, "waste_percent": calc["waste_percent"],
-			"lines": [{"cost_type": l["cost_type"], "description": l["description"], "qty": l["qty"] or 1,
-				"rate": l["rate"], "source": l["source"]} for l in calc["lines"]]},
-			ensure_ascii=False))
+			"lines": [_card_line(l) for l in calc["lines"]]}, ensure_ascii=False))
 	return so
 
 

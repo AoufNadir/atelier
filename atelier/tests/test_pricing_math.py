@@ -1,6 +1,7 @@
 import unittest
 from decimal import Decimal as D
 
+import atelier.api  # noqa: F401  loads the modules in the app's own order
 from atelier.pricing_math import calculation, summary, unit_price
 from atelier.quote_economy import chat
 

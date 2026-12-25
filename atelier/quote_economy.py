@@ -185,8 +185,37 @@ def infer_sticker(text,data,config,local):
 	return dict(local,usage=usage,fallback=True)
 
 
+FAMILIES = ("بطاق|كارت|carte", "ملصق|ستيكر|توكولون|autocollant|sticker", "لافت|بنر|بانر|باش|bâche|bache", "مطوي|بروشور",
+	"فلاير|flyer|منشور", "دعو", "أكواب|كوب", "قمصان|قميص|تيشرت", "كتب|دفاتر|أجند", "أكياس|كيس", "مجل|كتالوج",
+	"أظرف|ظرف", "أختام|ختم", "رول أب|رولاب", "واجهة|بلاكة|لوحة", "قبعات", "علب", "affiche")
+EDITING = re.compile(r"^(?:و(?!اجهة)|أو\s|أضف|اضف|أضيف|ضيف|زيد|ajoute|احذف|نحي|نحّي|انزع|عدل|بدل|غير|خلي|رد|دير|البند|الخدمة|رقم|مع\s|زائد|كذلك|أيضا|ايضا|نفس)|[+؛;]")
+
+
+def families(text):
+	return {i for i,words in enumerate(FAMILIES) if re.search(r"(?<![ء-ي])(?:ال)?(?:"+words+")",text)}
+
+
+def current_job(messages):
+	"""A message naming another product with its own numbers is a new request: the first job's cost must not price it."""
+	start, seen = 0, set()
+	for i,line in enumerate(messages):
+		found = families(line)
+		fresh = found and seen and not found & seen and re.search(r"\d",line)
+		if fresh and not EDITING.search(line) and not re.search("أيضا|ايضا|كذلك",line):
+			start, seen = i, set()
+		seen |= found
+	return messages[start:]
+
+
 def chat(messages,data,config=None):
-	messages = [normalize_request(line) for line in messages]
+	messages = current_job([normalize_request(line) for line in messages])
+	result = answer_job(messages,data,config)
+	if result.get("total") and not result.get("items") and re.search("خارج الورشة|عند (?:ال)?(?:مورد|مناول)|ورشة خارجية|المناول يحسبلي|sous[- ]?trait|externe"," ".join(messages)):
+		result["outside"] = True
+	return result
+
+
+def answer_job(messages,data,config=None):
 	text = messages[-1].strip()
 	change = re.fullmatch(r"(ضاعف|دوبل|نصّف|نصف|نقص للنصف|خليها الضعف|خليها النص)(?: الكمية| العدد)?(?: (?:للبند|البند) (\d+))?[؟!]?",text)
 	if change and len(messages)>1:

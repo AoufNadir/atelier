@@ -3257,3 +3257,40 @@ html body .stk-win.stk-win.stk-win>.sh-foot{display:flex;gap:8px;justify-content
 .shell .costing .ce-unit>span{font-size:13px;font-weight:400;color:var(--ink-3)}
 .shell .costing .ce-x{height:32px;border:0;background:none;color:var(--ink-3);cursor:pointer}
 .shell .costing .ce-foot{margin-inline:-16px;margin-bottom:-16px}
+
+/* ---- حاسبة التكلفة: تبويب الحساب ---- */
+.shell .calc-page .cc{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start}
+.shell .calc-page .cc-card{background:#fff;border:1px solid #D3DEE8;border-radius:10px;margin-bottom:12px}
+.shell .calc-page .cc-h{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid #E1E9F0;min-height:52px}
+.shell .calc-page .cc-h b{font-size:14px}.shell .calc-page .cc-h small{display:block;font-size:12px;color:#4B6272;font-weight:400}
+.shell .calc-page .cc-form{display:flex;gap:10px;flex-wrap:wrap;padding:12px 16px 0}.shell .calc-page .cc-form:last-of-type{padding-bottom:12px}
+.shell .calc-page .cc-f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#4B6272;flex:1;min-width:88px;margin:0}
+.shell .calc-page .cc-f.w2{flex:2.4;min-width:200px}
+.shell .calc-page .cc .input{--ns-field-size:36px;height:36px!important;min-height:36px!important;width:100%;min-width:0;padding-block:0!important}
+.shell .calc-page .cc-l{display:grid;grid-template-columns:minmax(0,1fr) 104px 132px minmax(86px,auto) 28px;gap:8px;align-items:center;padding:8px 16px;border-bottom:1px solid #E1E9F0}
+.shell .calc-page .cc-l:last-child{border-bottom:0}
+.shell .calc-page .cc-l>b{font-size:14px;text-align:end;white-space:nowrap}
+.shell .calc-page .cc-l>small{grid-column:1/-1;font-size:12px;color:#4B6272;margin-top:-4px}
+.shell .calc-page .cc-u{display:flex;align-items:center;gap:6px;font-size:12px;color:#4B6272;margin:0;min-width:0;white-space:nowrap}
+.shell .calc-page .cc-x{width:28px;height:28px;min-height:28px;display:grid;place-items:center;border:1px solid #D3DEE8;border-radius:8px;background:#fff;cursor:pointer;padding:0}
+.shell .calc-page .cc-none{padding:10px 16px;font-size:13px;color:#4B6272;margin:0}
+.shell .calc-page .cc-side{position:sticky;top:12px;min-width:0}
+.shell .calc-page .cc-pane{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.shell .calc-page .cc-pane .cc-none,.shell .calc-page .cc-pane p{padding:0;margin:0}
+.shell .calc-page .cc-seg{display:flex;gap:6px}
+.shell .calc-page .cc-seg button{flex:1;height:36px;border:1px solid #D3DEE8;border-radius:8px;background:#fff;font:500 13px Cairo,sans-serif;color:#0B1F2E;cursor:pointer}
+.shell .calc-page .cc-seg button[aria-pressed=true]{background:#0B6B78;border-color:#0B6B78;color:#fff;font-weight:700}
+.shell .calc-page .cc-big{background:#EAF3F8;border-radius:10px;padding:12px 14px}
+.shell .calc-page .cc-big small{display:block;font-size:12px;color:#4B6272}.shell .calc-page .cc-big b{display:block;font-size:26px;line-height:1.5}
+.shell .calc-page .cc-r{display:flex;justify-content:space-between;gap:10px;font-size:13.5px}
+.shell .calc-page .cc-r.sum{border-top:1px solid #E1E9F0;padding-top:8px;font-weight:700}
+.shell .calc-page .cc-act{display:flex;gap:8px}.shell .calc-page .cc-act button{flex:1;white-space:nowrap;justify-content:center}
+.shell .calc-page .cc-saved{display:grid;grid-template-columns:minmax(0,1fr) 150px auto;gap:12px;align-items:center;min-height:56px;padding:8px 16px;border-bottom:1px solid #E1E9F0;font-size:13.5px}
+.shell .calc-page .cc-saved:last-child{border-bottom:0}.shell .calc-page .cc-saved small{display:block;font-size:12px;color:#4B6272}.shell .calc-page .cc-saved b{display:block}
+.shell .calc-page .cl-pop-host .tm-pop button:disabled{opacity:.45;cursor:default}
+@media(max-width:1100px){.shell .calc-page .cc{grid-template-columns:minmax(0,1fr)}.shell .calc-page .cc-side{position:static}}
+.shell .fm-band .tm-pop{color:#0B1F2E}
+.shell .calc-page .cc-other{grid-template-columns:minmax(0,1fr) 118px 92px 132px minmax(80px,auto) 28px}
+.shell .calc-page .cc-type .lp-box{height:36px;min-height:36px}
+.shell .calc-page .cl-link{font-size:12px}
+.shell .calc-page .study-panel small,.shell .calc-page .ns-coach small{font-size:12px!important}

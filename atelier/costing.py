@@ -292,6 +292,16 @@ def _view(doc):
 			and any(old.get(k) for k in ("team", "devices", "expenses"))))
 
 
+def place_rates():
+	"""Hour cost of each work place for the calculator; None when the user may not see costs."""
+	from atelier.simple import cost_admin
+	if not cost_admin():
+		return None
+	doc = _load()
+	rates = _result(doc)["places"]
+	return [dict(id=p["id"], name=p["name"], rate=rates[p["id"]]["rate"]) for p in doc["places"]]
+
+
 @frappe.whitelist()
 def cost_setup():
 	require_cost_admin()

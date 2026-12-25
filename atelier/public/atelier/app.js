@@ -1,5 +1,5 @@
 // Atelier daily app — Vue 3 (vendored, no build step) on top of the ERPNext API (atelier.api).
-import { createApp, reactive, ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h, TransitionGroup, provide, inject } from "./vendor/vue.esm-browser.prod.js";
+import { createApp, reactive, ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h, TransitionGroup, provide, inject, toRaw } from "./vendor/vue.esm-browser.prod.js";
 // Strings follow the app's cache-busting version (?v=…) so text updates are never stale.
 const { default: STR } = await import(`./i18n/ar.js${new URL(import.meta.url).search}`);
 const guideVersion = new URL(import.meta.url).search;
@@ -1626,7 +1626,7 @@ const MarketPanel={
 };
 
 const PricingCoach={
-  props:["items","cost","margin","missing","rates","materialsOnly","units","draft","selected","canEdit"],
+  props:["items","cost","margin","missing","rates","materialsOnly","units","draft","selected","canEdit","autoChat"],
   components:{MarketPanel,get QuoteChat(){return QuoteChat;}},
   emits:["use-calc","saved"],
   data:()=>({source:"",data:null,record:null,preview:null,bid:"",busy:false,request:0,error:"",chatOpen:false,started:false,manual:"",selection:"",ai:"",aiBusy:false}),
@@ -1660,6 +1660,7 @@ const PricingCoach={
   },
   mounted(){
     const id=state.query.get("calculation");
+    if(this.autoChat)this.toggle();
     if(this.items&&id){this.source=id;this.$refs.panel.open=true;}
   },
   beforeUnmount(){clearTimeout(this.timer);this.request++;},
@@ -11614,8 +11615,8 @@ const canCost = () => !!state.boot?.admin;
 const CostSetup = makeCosts({ call, money, toast, ask, go, state, Icon, listPicker: () => ListPicker });
 // مسودة الحاسبة تبقى عند مغادرة الصفحة والعودة إليها داخل الجلسة
 let calcKept = null;
-const calcShape = ({ title, item_code, qty, width, height, waste_percent, lines }) =>
-  JSON.stringify([title, item_code, String(qty), String(width), String(height), String(waste_percent), lines]);
+const calcShape = ({ title, item_code, qty, width, height, waste_percent, lines, client }) =>
+  JSON.stringify([client || "Individual", title, item_code, String(qty), String(width), String(height), String(waste_percent), lines]);
 const CalcPage = {
   emits: ["back"],
   components: { InkHistory, PricingCoach, RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
@@ -11645,6 +11646,7 @@ const CalcPage = {
           add(label,cents(key==="extra"?part.extra:p[key]));
       }
       if(!lines.length)add(row.title,row.costBasis);
+      if(row.outside&&lines.length===1&&hasOutside())lines[0].cost_type="Sous-traitance";
       const diff=cents(row.costBasis-lines.reduce((a,l)=>a+l.rate,0));
       if(diff){const biggest=lines.reduce((a,b)=>a.rate>b.rate?a:b);biggest.rate=cents(biggest.rate+diff);}
       c.value={...blank(),title:row.title,qty:row.qty,waste_percent:0,lines,estimate_qty:row.qty};
@@ -11668,17 +11670,17 @@ const CalcPage = {
     };
     const { s, load } = useLoad(() => call("calc_data"));
     const num = (v) => +v || 0;
-    const blank = () => ({ id: null, title: "", item_code: "", qty: 1, width: "", height: "", waste_percent: 5, lines: [],
+    const blank = () => ({ id: null, title: "", item_code: "", qty: 1, width: "", height: "", waste_percent: 5, lines: [], client: "Individual",
       margins: { ...(s.data?.margins || { Individual: 40, Company: 30 }) } });
     const kept = calcKept?.company === state.boot.company ? calcKept : null;
     const c = ref(kept ? kept.draft : blank());
     let savedShape = kept ? kept.saved : calcShape(c.value);
     const dirty = () => !!(c.value.title || c.value.item_code || c.value.lines.length) && calcShape(c.value) !== savedShape;
-    onBeforeUnmount(() => { calcKept = { company: state.boot.company, draft: c.value, saved: savedShape }; });
+    onBeforeUnmount(() => { calcKept = { company: state.boot.company, draft: c.value, saved: savedShape, bid: bid.value }; });
     const reload = async () => {
       await load();
       if (s.data) {
-        c.value.margins = { ...s.data.margins };
+        if (!dirty() && !c.value.id) c.value.margins = { ...s.data.margins };
         const id=state.query.get("calculation");
         if(id && s.data.saved.some(v=>v.id===id))await open({id});
       }
@@ -11703,10 +11705,19 @@ const CalcPage = {
       c.value.lines = [...recipeLines().filter((l) => l.item !== calcMontage.value?.item), ...c.value.lines.filter((l) => l.source !== "recipe")];
     };
     watch(units, (u) => { for (const l of c.value.lines) if (l.source === "recipe" && l.per != null) l.qty = +(l.per * u).toFixed(3); });
+    const otherType = () => (types.value.find((t) => t.value === "Autre") || types.value.find((t) => !t.material) || types.value[0] || {}).value || "Autre";
+    const hasOutside = () => types.value.some((t) => t.value === "Sous-traitance");
+    const placeLine = (x) => ({ place: x.id, description: x.name, rate: cents(x.rate) });
+    watch(units, (u) => { if (area.value) for (const l of c.value.lines) if (l.source === "stock" && l.auto) l.qty = +u.toFixed(3); });
+    const placeNow = (l) => { const x = (s.data?.places || []).find((y) => y.id === l.place); return x && cents(x.rate) !== moneyValue(l.rate) ? cents(x.rate) : null; };
     const addLine = (kind) => c.value.lines.push(kind === "mat"
-      ? { cost_type: "Matière", description: "", item: "", qty: units.value || 1, rate: "", source: "stock" }
-      : { cost_type: (types.value.find((t) => !t.material) || types.value[0] || {}).value || "Autre", description: "", qty: 1, rate: "", source: "manual" });
-    const pickMaterial = (l) => { const m = (s.data?.materials || []).find((x) => x.item_code === l.item); if (m) { l.description = m.item_name; l.uom = m.stock_uom; l.rate = m.rate ?? ""; l.edited = false; l.manual_rate = false; l.stock_rate = m.rate; l.stock_date = m.stock_date; } };
+      ? { cost_type: "Matière", description: "", item: "", qty: "", rate: "", source: "stock", auto: !!svc.value?.area }
+      : kind === "time"
+        ? { cost_type: types.value.find((t) => t.value === "Machine")?.value || otherType(), ...placeLine(s.data.places[0]), min: "", qty: 0, source: "place" }
+        : { cost_type: kind === "out" && hasOutside() ? "Sous-traitance" : otherType(), description: "", qty: 1, rate: "", source: "manual" });
+    const pickPlace = (l) => { const x = (s.data?.places || []).find((y) => y.id === l.place); if (x) Object.assign(l, placeLine(x)); };
+    const pickMaterial = (l) => { const m = (s.data?.materials || []).find((x) => x.item_code === l.item); if (m) { l.description = m.item_name; l.uom = m.stock_uom; l.rate = m.rate ?? ""; l.edited = false; l.manual_rate = false; l.stock_rate = m.rate; l.stock_date = m.stock_date; if (l.auto) { l.auto = isSquare(m.stock_uom); l.qty = l.auto && area.value ? +units.value.toFixed(3) : ""; } } };
+    const isSquare = (u) => /(²|m2|sq|متر مربع)/i.test(u || "");
     const calcMontage = computed(() => c.value.lines.find((l) => l.source === "montage"));
     const staleMontage = computed(() => calcMontage.value && !montageMatches(calcMontage.value.montage, c.value, 1000));
     const startMontage = (anchor) => {
@@ -11732,6 +11743,35 @@ const CalcPage = {
     };
     const incomplete = l => (readAmount(l.rate)===0 && ["stock","recipe"].includes(l.source) && !l.edited && !l.manual_rate) || readAmount(l.rate)==null || !(readAmount(l.rate) >= 0) || !(num(l.qty) > 0) || (l.source === "montage" && staleMontage.value);
     const missing = computed(() => Number((c.value.estimate_qty && +c.value.qty!==+c.value.estimate_qty) || !(num(c.value.qty)>0) || (svc.value?.area && !(num(c.value.width)>0 && num(c.value.height)>0)) || !(+c.value.waste_percent>=0 && +c.value.waste_percent<=100)) + c.value.lines.filter(l => (l.description?.trim() || l.item || l.rate !== "") && (!l.description?.trim() || incomplete(l))).length);
+    const keys = new WeakMap(); let nextKey = 0;
+    const lineKey = (l) => { const raw = toRaw(l); if (!keys.has(raw)) keys.set(raw, ++nextKey); return keys.get(raw); };
+    const removeLine = (l) => c.value.lines.splice(c.value.lines.indexOf(l), 1);
+    const isMatLine = (l) => isMat(l.cost_type) || ["stock", "recipe", "montage"].includes(l.source);
+    const kindOf = (l) => (l.source === "place" ? "time" : isMatLine(l) ? "mat" : l.cost_type === "Sous-traitance" ? "out" : "other");
+    const groups = computed(() => [
+      { key: "mat", title: "المواد", hint: "الكمية للعمل كله، والتلف يُضاف تلقائيًا", add: "+ مادة", empty: "لا مواد بعد." },
+      { key: "time", title: "وقت الماكينة", hint: "دقائق العمل كله. ثمن الساعة من «أماكن العمل»، وفيه الكراء والأجور", add: "+ ماكينة", empty: "لا وقت ماكينة." },
+      { key: "out", title: "عند ورشة خارجية", hint: "ما يُنجَز لك عند غيرك: العمل واسم الورشة، ثم الكمية والثمن الذي تدفعه", add: "+ عمل خارجي", empty: "لا عمل خارجي." },
+      { key: "other", title: "مصاريف هذا العمل", hint: "نقل، تركيب، تصميم لهذا الطلب وحده. الكراء والأجور الشهرية ليست هنا", add: "+ مصروف", empty: "لا مصاريف أخرى." },
+    ].map((g) => ({ ...g, lines: c.value.lines.filter((l) => kindOf(l) === g.key) }))
+      .filter((g) => g.lines.length || (g.key === "time" ? !!s.data?.places : g.key === "out" ? hasOutside() : true)));
+    const outTotal = computed(() => c.value.lines.filter((l) => kindOf(l) === "out").reduce((a, l) => a + amount(l), 0));
+    // ماذا ينقص ليظهر السعر، بالاسم
+    const problems = computed(() => {
+      const d = c.value, out = [];
+      if (!(num(d.qty) > 0)) out.push("اكتب الكمية");
+      if (svc.value?.area && !(num(d.width) > 0 && num(d.height) > 0)) out.push("أدخل العرض والارتفاع");
+      if (!(+d.waste_percent >= 0 && +d.waste_percent <= 100)) out.push("تلف المواد من 0 إلى 100%");
+      if (d.estimate_qty && +d.qty !== +d.estimate_qty) out.push("الكمية تغيّرت عن تقدير المحادثة");
+      for (const l of d.lines) {
+        if (!(l.description?.trim() || l.item || l.rate !== "")) continue;
+        const name = l.description?.trim();
+        if (!name) out.push(l.source === "stock" ? "اختر المادة" : "اكتب اسم البند");
+        else if (!(num(l.qty) > 0)) out.push((l.source === "place" ? "اكتب دقائق «" : "اكتب كمية «") + name + "»");
+        else if (incomplete(l)) out.push("اكتب سعر «" + name + "»");
+      }
+      return [...new Set(out)];
+    });
     const rateLabel = l => {
       if (readAmount(l.rate)===0 && !incomplete(l)) return "صفر مدخل";
       if (!(readAmount(l.rate) > 0)) return "سعر غير محدد";
@@ -11746,7 +11786,18 @@ const CalcPage = {
     const current = (k) => (svc.value ? svc.value[k === "Individual" ? "price_individual" : "price_company"] : null);
     // no cost lines = cost unknown, not zero: no margin then (it would read 100%)
     const curMargin = (k) => { const p = num(current(k)); return !missing.value && p && unitCost.value > 0 ? Math.round((p - unitCost.value) / p * 100) : null; };
-    const KINDS = [["Individual", "الأفراد"], ["Company", "المؤسسات"]];
+    const KINDS = [["Individual", "زبون نهائي"], ["Company", "مناولة"]];
+    const client = computed({ get: () => c.value.client || "Individual", set: (v) => { c.value.client = v; } }), bid = ref(kept?.bid || ""), q = ref(""), menu = ref(false), showInk = ref(false), showCoach = ref(false), coachStarted = ref(false);
+    const badMargin = computed(() => !(String(c.value.margins[client.value]).trim() !== "" && +c.value.margins[client.value] >= 0 && +c.value.margins[client.value] <= 90));
+    const timeTotal = computed(() => c.value.lines.filter((l) => l.source === "place").reduce((a, l) => a + amount(l), 0));
+    const sale = computed(() => (total.value > 0 && suggest(client.value) ? cents(suggest(client.value) * units.value) : 0));
+    const offer = computed(() => { const v = readAmount(bid.value); return v > 0 && total.value > 0 && !missing.value ? { profit: v - total.value, margin: Math.round((v - total.value) / v * 100) } : null; });
+    const savedRows = computed(() => (s.data?.saved || []).filter((x) => !q.value.trim() || x.title.includes(q.value.trim())));
+    const focusOn = (what) => { list.value = false; nextTick(() => { const el = document.getElementById(what === "lines" ? "cc-lines" : "cc-" + what); el?.scrollIntoView({ block: "nearest" }); if (what !== "lines") el?.focus(); }); };
+    const toggleStudy = () => { showStudy.value = !showStudy.value; list.value = false; if (showStudy.value) nextTick(() => document.getElementById("ns-roll")?.scrollIntoView({ block: "start" })); };
+    const closeMenu = () => (menu.value = false);
+    onMounted(() => document.addEventListener("click", closeMenu));
+    onBeforeUnmount(() => document.removeEventListener("click", closeMenu));
 
     const busy = ref(null), err = ref(null);
     const run = async (key, fn, msg) => { busy.value = key; err.value = null; try { const r = await fn(); if (msg) toast(msg); return r; } catch (e) { err.value = e.message; } finally { busy.value = null; } };
@@ -11758,17 +11809,24 @@ const CalcPage = {
       return JSON.stringify({ ...c.value, lines });
     };
     const saveMargins = () => run("margins", async () => { s.data.margins = await call("save_margins", { data: JSON.stringify(c.value.margins) }, true); }, "حُفظت الهوامش كقيمة افتراضية");
-    const savePrice = (k) => run("price" + k, async () => {
-      const draft=payload(), preview=await call("pricing_preview",{data:draft},true);
-      const rate=preview.tiers?.[k]?.unit;
-      if(!rate || rate!==suggest(k) || draft!==payload())throw new Error("راجع بيانات التكلفة قبل تحديث السعر.");
-      if(!await ask("تغيير سعر القائمة لكل "+unitName.value+" إلى "+money(rate)+"؟"+(preview.materialsOnly?" الحساب يشمل الخامات فقط.":"")) || draft!==payload())throw new Error("لم يتغير السعر");
-      const code=c.value.item_code, key=k === "Individual" ? "price_individual" : "price_company";
-      const r = await call("set_price", { item_code: code, kind: k, rate }, true);
-      for(const group of [s.data.services,state.boot.items]){const item=group?.find(v=>v.item_code===code);if(item)item[key]=r;}
-    }, "حُفظ السعر للخدمة");
+    const savePrice = async (k) => {
+      let draft, preview, rate;
+      await run("price" + k, async () => {
+        draft = payload(); preview = await call("pricing_preview", { data: draft }, true);
+        rate = preview.tiers?.[k]?.unit;
+        if (!rate || rate !== suggest(k) || draft !== payload()) { rate = null; throw new Error("راجع بيانات التكلفة قبل تحديث السعر."); }
+      });
+      const listed = k === "Company" ? "المؤسسات" : "الأفراد";
+      if (!rate || !(await ask(`تغيير سعر ${listed} في القائمة إلى ${money(rate)} لكل ${unitName.value}؟\nالسعر الحالي: ${current(k) ? money(current(k)) : "غير محدد"}. تستعمله الطلبات الجديدة لكل الكميات.${preview.materialsOnly ? " الحساب يشمل المواد فقط." : ""}`))) return;
+      await run("price" + k, async () => {
+        if (draft !== payload()) throw new Error("تغيّر الحساب. أعد المحاولة.");
+        const code = c.value.item_code, key = k === "Individual" ? "price_individual" : "price_company";
+        const r = await call("set_price", { item_code: code, kind: k, rate }, true);
+        for (const group of [s.data.services, state.boot.items]) { const item = group?.find((v) => v.item_code === code); if (item) item[key] = r; }
+      }, "حُفظ السعر للخدمة");
+    };
     // saved calculations
-    const list = ref(false);
+    const list = ref(state.query.get("tab") === "saved");
     const save = () => run("save", async () => {
       if (!c.value.title) c.value.title = svc.value?.item_name || "";
       const r = await call("save_calc", { data: payload(), id: c.value.id, revision: c.value.revision }, true);
@@ -11776,19 +11834,19 @@ const CalcPage = {
     }, "حُفظ الحساب");
     const open = async (x, revision) => {
       if (dirty() && !(await ask("في الحاسبة تعديلات لم تُحفظ. فتح الحساب المحفوظ يستبدلها."))) return;
-      await run("open", async () => { const r = await call("get_calc", revision ? { id: x.id, revision } : { id: x.id }); c.value = { ...blank(), ...r.data, id: revision ? null : r.id, revision: revision ? null : r.revision, margins: { ...r.data.margins } }; savedShape = calcShape(c.value); list.value = false; });
+      await run("open", async () => { const r = await call("get_calc", revision ? { id: x.id, revision } : { id: x.id }); c.value = { ...blank(), ...r.data, item_code: r.data.item_code || "", id: revision ? null : r.id, revision: revision ? null : r.revision, margins: { ...r.data.margins } }; savedShape = calcShape(c.value); bid.value = ""; list.value = false; });
     };
     const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟\nيُحذف الحساب وجميع إصداراته المحفوظة، ولا يمس أي طلب.`))) run("drop", async () => { await call("delete_calc", { id: x.id, revision: x.revision }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); if (c.value.id === x.id) { c.value.id = c.value.revision = null; savedShape = ""; } }); };
-    const fresh = async () => { if(!dirty() || await ask("بدء حساب جديد؟ ستُفقد التعديلات غير المحفوظة.")){c.value=blank();savedShape=calcShape(c.value);err.value=null;list.value=false;} };
+    const fresh = async () => { if(!dirty() || await ask("بدء حساب جديد؟ ستُفقد التعديلات غير المحفوظة.")){c.value=blank();savedShape=calcShape(c.value);bid.value="";err.value=null;list.value=false;} };
     // order / devis
     const sheet = ref(null), customers = ref([]);
     const dialog = useOperationsDialogFocus();
     const startOrder = async (kind) => {
       err.value = null;
-      sheet.value = { kind, customer: "", rate: suggest("Individual"), error: null };
+      sheet.value = { kind, customer: "", rate: suggest(client.value), error: null };
       if (!customers.value.length) { try { customers.value = (await call("customers2")).rows; } catch { customers.value = []; } }
     };
-    const pickCustomer = () => { const x = customers.value.find((y) => y.name === sheet.value.customer); sheet.value.rate = suggest(x?.customer_type === "Company" ? "Company" : "Individual"); };
+    const pickCustomer = () => { const x = customers.value.find((y) => y.name === sheet.value.customer); sheet.value.kindOff = x && ((x.relation === "subcontract") !== (client.value === "Company")) ? (x.relation === "subcontract" ? "مناولة" : "زبون نهائي") : ""; };
     const submitOrder = async () => {
       if (busy.value || !sheet.value) return;
       const f = sheet.value, win = f.kind === "devis" ? window.open("about:blank", "_blank") : null;
@@ -11805,114 +11863,132 @@ const CalcPage = {
       await save();
       if(!err.value&&c.value.id)go("/prices?calculation="+c.value.id);
     };
-    return { canCost, sendPricing,useEstimate, draftStudy, showStudy, go, s, reload, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, rateLabel, incomplete, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
+    return { placeNow, outTotal, problems, badMargin, hasOutside, client, bid, q, menu, showInk, showCoach, coachStarted, timeTotal, sale, offer, savedRows, focusOn, toggleStudy, groups, lineKey, removeLine, pickPlace, canCost, sendPricing,useEstimate, draftStudy, showStudy, go, s, reload, c, svc, types, isMat, area, units, unitName, pickService, addLine, pickMaterial, rateLabel, incomplete, amount, missing, matTotal, total, unitCost, suggest, current, curMargin,
       KINDS, busy, err, dialog, keepDialogFocus, calcMontage, staleMontage, startMontage, date, saveMargins, savePrice, list, save, open, drop, fresh, sheet, customers, startOrder, pickCustomer, submitOrder, money, moneyValue, num, uom, state };
   },
   template: `
-  <div class="page tb cb calc workspace-page operations-workspace operations-calc">
-    <header class="operations-head">
-      <button type="button" class="cl-btn icon ghost operations-back" aria-label="رجوع" @click="$emit('back')"><Icon name="back" :size="19"/></button>
-      <h1>حاسبة التكلفة</h1>
-      <div class="workspace-actions btn-row">
-        <button v-if="canCost()" type="button" class="cl-btn" @click="go('/calc?tab=places')"><Icon name="gear" :size="16"/>أماكن العمل والمصاريف</button>
-        <button type="button" class="cl-btn" :disabled="!s.data" :aria-expanded="list" :aria-controls="list ? 'calc-saved' : null" @click="list = !list"><Icon name="file" :size="16"/>الحسابات المحفوظة</button>
-        <button v-if="c.title||c.item_code||c.lines.length||c.qty!=1||c.width||c.height" type="button" class="cl-btn" :disabled="!s.data || !!busy" @click="fresh"><Icon name="plus" :size="16"/>حساب جديد</button>
+  <div class="money-page calc-page">
+    <header class="fm-band">
+      <Icon name="calc" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="العودة إلى الحساب" @click="list = false">حاسبة التكلفة</button></h1></div>
+      <div class="fm-figs" role="group" aria-label="أرقام الحساب">
+        <button type="button" @click="focusOn('lines')"><Icon name="layers" :size="22"/><span><small>{{ missing ? 'مجموع جزئي' : 'التكلفة' }}</small><b>{{ total ? money(total) : '—' }}</b></span></button>
+        <button type="button" class="f2" @click="focusOn('margin')"><Icon name="money" :size="22"/><span><small>سعر البيع</small><b>{{ sale ? money(sale) : '—' }}</b></span></button>
+        <button type="button" class="f4" @click="focusOn('bid')"><Icon name="coins" :size="22"/><span><small>الربح</small><b>{{ sale ? money(sale - total) : '—' }}</b></span></button>
+      </div>
+      <div class="btn-row fm-acts" role="group" aria-label="إجراءات الحساب">
+        <button type="button" class="fm-new" :disabled="!sale || !!busy" @click="startOrder('devis')">إنشاء عرض سعر</button>
+        <div class="cl-pop-host">
+          <button type="button" class="fm-ghost fm-more" aria-label="إجراءات أخرى" title="إجراءات أخرى" :aria-expanded="menu" @click.stop="menu = !menu"><Icon name="more" :size="18"/></button>
+          <div v-if="menu" class="tm-pop money-menu ns-dropdown-menu">
+            <button type="button" class="tm-pop-row" :disabled="!!busy" @click="fresh">حساب جديد</button>
+            <button v-if="state.boot.role==='manager'" type="button" class="tm-pop-row" :disabled="!sale || !!busy" @click="sendPricing">حفظ وفتح التسعير</button>
+            <button v-if="svc && s.data?.can_price" type="button" class="tm-pop-row" :disabled="!sale || !!busy" @click="savePrice(client)">حفظ كسعر الخدمة</button>
+            <button type="button" class="tm-pop-row" :disabled="!!busy" @click="saveMargins">اجعل الهوامش افتراضية</button>
+            <button type="button" class="tm-pop-row" :disabled="!s.data" @click="toggleStudy">{{ showStudy ? 'إخفاء دراسة الرولو' : 'دراسة الرولو' }}</button>
+            <button v-if="state.boot.role==='manager'" type="button" class="tm-pop-row" :disabled="!s.data" @click="showInk = !showInk; list = false">{{ showInk ? 'إخفاء معايرة الحبر' : 'معايرة حبر الملصقات' }}</button>
+          </div>
+        </div>
       </div>
     </header>
-    <div class="operations-body">
-    <div v-if="s.error" class="alert error operations-error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="reload">إعادة المحاولة</button></div>
-    <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الحاسبة…</div>
-    <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-    <PricingCoach v-if="s.data && state.boot.role==='manager'" :draft="c" @use-calc="useEstimate" :cost="unitCost" :units="units" :margin="c.margins" :missing="missing||staleMontage" :rates="[current('Individual'),current('Company')]" :materials-only="matTotal>0&&matTotal===total"/>
-    <section id="ns-roll" v-show="showStudy"><button type="button" class="cl-btn" @click="showStudy=false">إغلاق الدراسة</button>
-    <RollStudy @transfer="draftStudy" :can-offer="!!state.boot.can.order" v-if="s.data" v-show="showStudy" :materials="s.data.materials"/></section>
-    <section v-if="list && s.data" class="mn-card calc-saved" id="calc-saved" aria-labelledby="calc-saved-title">
-      <div class="operations-panel-head"><h2 id="calc-saved-title">الحسابات المحفوظة</h2><span class="muted">{{ s.data.saved.length }} حساب · آخر 10 إصدارات لكل حساب</span></div>
-      <div v-for="x in s.data.saved" :key="x.id" class="cl-line"><div style="flex:1;min-width:0"><a href="#" class="cl-line-t ellipsis" style="display:block" @click.prevent="open(x)">{{ x.title }}</a><span class="muted">الإصدار {{ x.revision || 1 }} · {{ x.at }} · {{ x.by }}</span>
-        <details v-if="x.versions?.length"><summary>الإصدارات السابقة</summary>
-          <div v-for="v in x.versions" :key="v.revision"><button type="button" class="cl-btn sm ghost" @click="open(x, v.revision)">فتح نسخة من الإصدار {{ v.revision }}</button> {{ v.at }} · {{ v.by }}</div>
-        </details></div>
-        <button type="button" class="cl-btn sm ghost" :aria-label="'حذف ' + x.title" @click="drop(x)"><Icon name="x" :size="14"/></button></div>
-      <p v-if="!s.data.saved.length" class="mn-empty">لا حسابات محفوظة بعد.</p></section>
-    <div v-if="s.data" class="calc-body">
-      <div class="calc-main">
-        <section class="mn-card" aria-labelledby="calc-fields-title"><div class="operations-panel-head"><h2 id="calc-fields-title">بيانات الحساب</h2></div>
-          <div class="calc-fields">
-            <div class="calc-row"><label class="cl-fgroup grow2"><span>الخدمة</span><select class="input" v-model="c.item_code" @change="pickService"><option value="">اختر الخدمة</option><option v-for="x in s.data.services" :key="x.item_code" :value="x.item_code">{{ x.item_name }}</option></select></label>
-              <label class="cl-fgroup grow2"><span>اسم الحساب</span><input class="input" v-model="c.title" placeholder="مثال: لافتة مخبزة السعادة"></label></div>
-            <div class="calc-row"><label class="cl-fgroup"><span>الكمية</span><div class="unit-wrap"><input class="input num" v-model="c.qty" inputmode="decimal"><span class="u">قطعة</span></div></label>
-              <template v-if="svc?.area || calcMontage"><label class="cl-fgroup"><span>العرض</span><div class="unit-wrap"><input class="input num" v-model="c.width" inputmode="decimal"><span class="u">م</span></div></label>
-                <label class="cl-fgroup"><span>الارتفاع</span><div class="unit-wrap"><input class="input num" v-model="c.height" inputmode="decimal"><span class="u">م</span></div></label></template>
-              <label class="cl-fgroup"><span>نسبة التلف</span><div class="unit-wrap"><input class="input num" v-model="c.waste_percent" inputmode="decimal"><span class="u">%</span></div></label></div>
-            <span v-if="c.estimate_qty" :class="+c.qty!==+c.estimate_qty?'bad':'muted'">تقدير لـ {{c.estimate_qty}} قطعة. غيّر الكمية في المحادثة ثم انقل التقدير مجددًا.</span>
-            <span v-if="area" class="muted">المساحة: {{ +units.toFixed(2) }} م² · مع التلف {{ +(units * (1 + num(c.waste_percent) / 100)).toFixed(2) }} م²</span>
-            <span v-else-if="svc && svc.area" class="muted">هذه الخدمة تُسعَّر بالمتر المربع: أدخل العرض والارتفاع.</span>
-            <span v-if="svc && !svc.recipe.length" class="muted">لا وصفة مواد لهذه الخدمة. أضف المواد يدويًا هنا، أو سجّل وصفتها في <a href="/atelier/settings?tab=prices" @click.prevent="go('/settings?tab=prices')">الإعدادات ← الخدمات والأسعار</a>.</span></div></section>
-        <section class="mn-card" aria-labelledby="calc-lines-title">
-          <div class="operations-panel-head"><h2 id="calc-lines-title">بنود التكلفة</h2>
-            <div class="btn-row"><button type="button" class="cl-btn sm" @click="addLine('manual')"><Icon name="plus" :size="14"/>مصروف</button><button type="button" class="cl-btn sm" @click="addLine('mat')"><Icon name="plus" :size="14"/>مادة من المخزون</button></div>
-          </div>
-          <div class="calc-lines">
-            <div v-if="c.lines.length" class="calc-line calc-line-head" aria-hidden="true"><span>البند</span><span>النوع</span><span>الكمية</span><span>سعر الوحدة</span><span>المجموع</span></div>
-            <div v-for="(l, i) in c.lines" :key="i" class="calc-line">
-              <div class="calc-l-name"><select v-if="l.source === 'stock'" class="input" v-model="l.item" @change="pickMaterial(l)" aria-label="المادة"><option value="" disabled>اختر المادة</option><option v-for="m in s.data.materials" :key="m.item_code" :value="m.item_code">{{ $materialLabel(m) }}</option></select>
-                <input v-else class="input" v-model="l.description" :readonly="l.source === 'montage'" aria-label="البند" placeholder="مثال: تشغيل آلة الطباعة">
-                <span class="muted"><template v-if="l.source === 'recipe' && l.per != null">وصفة · {{ l.per }} لكل {{ unitName }} · </template><template v-if="l.source === 'montage'">مونتاج · </template>{{ rateLabel(l) }}</span></div>
-              <ListPicker class="calc-l-type" v-model="l.cost_type" :list="types" list-key="cost_types" value-key="value" label-key="label" noun="نوع" title="أنواع التكلفة" :disabled="l.source !== 'manual'"/>
-              <label class="unit-wrap calc-l-n"><input class="input num" v-model="l.qty" :readonly="l.source === 'montage'" inputmode="decimal" aria-label="الكمية"><span class="u">{{ l.uom ? uom(l.uom) : '' }}</span></label>
-              <label class="unit-wrap calc-l-n"><input data-amount inputmode="text" class="input num" v-model="l.rate" @input="l.edited=true" :readonly="l.source === 'montage'" aria-label="سعر الوحدة" :class="{'calc-miss': incomplete(l)}" placeholder="السعر"><span class="u">دج</span></label>
-              <b class="money calc-l-amt">{{ incomplete(l) ? '—' : money(amount(l)) }}</b>
-              <button type="button" class="cl-btn sm ghost" :aria-label="'حذف ' + (l.description || 'البند')" @click="c.lines.splice(i, 1)"><Icon name="x" :size="14"/></button></div>
-            <div v-if="!c.lines.length" class="calc-empty muted">اختر مادة من المخزون أو أضف مصروفًا مثل أجرة القص.</div>
-            <span v-if="staleMontage" class="calc-warn">تغيّر المقاس أو عدد القطع. أعد حساب المونتاج لتحديث التكلفة.</span>
-            <span v-else-if="missing" class="calc-warn">{{ missing }} بند يحتاج وصفًا وكمية وسعرًا صالحًا. يمكنك حفظ المسودة.</span></div></section>
-        <details class="ns-fold"><summary>أدوات الرولو والمونتاج</summary>
-          <div class="btn-row">
-            <button class="cl-btn" type="button" :aria-expanded="showStudy" @click="showStudy=!showStudy; if(showStudy) $nextTick(()=> $el.querySelector('#ns-roll').scrollIntoView({block:'start'}))">{{showStudy?'إخفاء الدراسة':'دراسة الرولو'}}</button>
-        <button v-if="state.boot.can.montage" type="button" class="cl-btn" :disabled="!s.data || !!busy" @click="startMontage($event.currentTarget)"><Icon name="montage" :size="16"/>المونتاج الذكي</button>
-          </div>
-          <InkHistory v-if="s.data&&state.boot.role==='manager'"/>
-</details>
-      </div>
-      <aside class="calc-side">
-        <section class="mn-card calc-result" aria-labelledby="calc-result-title">
-          <div class="operations-panel-head"><h2 id="calc-result-title">نتيجة الحساب</h2></div>
-          <button v-if="total>0 && !missing" class="cl-btn" type="button" :disabled="!!busy" @click="sendPricing">حفظ وفتح التسعير</button>
-          <p class="ns-note" v-if="!c.lines.length">أضف مادة أو مصروفًا لعرض التكلفة وسعر البيع.</p><dl v-else class="calc-totals">
-            <div><dt>{{ missing ? 'مجموع جزئي' : 'التكلفة الكلية' }}</dt><dd class="money">{{ money(total) }}</dd></div>
-            <div><dt>تكلفة {{ unitName }}</dt><dd class="money">{{ missing ? '—' : money(unitCost) }}</dd></div>
-          </dl>
-          <div v-if="c.lines.length" class="calc-breakdown">
-            <div class="calc-kv"><span>المواد مع التلف</span><span class="money">{{ money(matTotal) }}</span></div>
-            <div class="calc-kv"><span>بنود أخرى</span><span class="money">{{ money(total - matTotal) }}</span></div>
-            <div v-if="area && !missing" class="calc-kv"><span>تكلفة القطعة</span><span class="money">{{ money(num(c.qty) ? total / num(c.qty) : 0) }}</span></div>
-          </div>
-        </section>
-        <section v-if="total>0 && !missing" class="mn-card calc-pricing" aria-labelledby="calc-pricing-title">
-          <div class="operations-panel-head"><h2 id="calc-pricing-title">أسعار البيع المقترحة</h2></div>
-          <div v-if="total && !missing" class="ns-estimates" aria-live="polite">
-            <div v-for="[kind,label] in KINDS" :key="kind"><span>{{label}} · {{c.margins[kind]}}٪</span><b>{{suggest(kind)?money(suggest(kind)*units):'—'}}</b><small v-if="units!==1 && suggest(kind)">{{money(suggest(kind))}} / {{unitName}}</small></div>
-          </div>
-          <details class="ns-fold"><summary>تعديل هوامش الربح</summary>
-          <div v-for="k in KINDS" :key="k[0]" class="calc-price">
-            <div class="row" style="gap:8px"><span class="muted" style="flex:1">هامش ربح {{ k[1] }}</span>
-              <div class="unit-wrap" style="width:96px"><input class="input num" v-model="c.margins[k[0]]" inputmode="decimal" :aria-label="'هامش ' + k[1]"><span class="u">%</span></div></div>
-            <div class="calc-sug"><span class="money">{{ suggest(k[0]) ? money(suggest(k[0])) : '—' }}</span><span class="muted"> لكل {{ unitName }}</span></div>
-            <span v-if="svc" class="muted">السعر المسجّل: {{ current(k[0]) ? money(current(k[0])) : 'غير محدد' }}<template v-if="curMargin(k[0]) === null && current(k[0])"> · <span class="muted">التكلفة غير معروفة بعد، أضف بنودها لحساب الهامش</span></template><template v-if="curMargin(k[0]) !== null"> · <b :class="curMargin(k[0]) < num(c.margins[k[0]]) ? 'bad' : 'good'">ربحه {{ curMargin(k[0]) }}%</b></template></span>
-            <button v-if="svc && s.data.can_price" type="button" class="cl-btn sm" :disabled="!suggest(k[0]) || !!busy" @click="savePrice(k[0])">حفظ كسعر {{ k[1] }}</button></div>
-          <button type="button" class="cl-link calc-default-margins" :disabled="!!busy" @click="saveMargins">اجعل هذه الهوامش افتراضية</button></details></section>
-        <div v-if="c.lines.length" class="calc-work-actions btn-row"><button v-if="total && !missing" type="button" class="cl-btn primary" :disabled="!total || !!missing || !!busy" @click="startOrder('devis')">إنشاء عرض سعر</button>
-          <button v-if="total&&!missing" type="button" class="cl-btn" :disabled="!!busy" @click="startOrder('order')">إنشاء طلب</button>
-          <button type="button" class="cl-link" :disabled="!c.lines.length || !!busy" @click="save">{{ busy === 'save' ? 'جارٍ…' : 'حفظ التقدير' }}</button></div>
-      </aside>
+    <div class="fm-bar">
+      <nav class="fm-tabs" aria-label="أقسام حاسبة التكلفة">
+        <button type="button" :aria-pressed="!list" @click="list = false">الحساب</button>
+        <button type="button" :aria-pressed="list" :disabled="!s.data" @click="list = true">المحفوظة {{ s.data?.saved.length || '' }}</button>
+        <button v-if="canCost()" type="button" aria-pressed="false" @click="go('/calc?tab=places')">أماكن العمل</button>
+        <button v-if="canCost()" type="button" aria-pressed="false" @click="go('/calc?tab=costs')">المصاريف والأجور</button>
+      </nav>
+      <span class="fm-gap"></span>
+      <label v-if="list" class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الحسابات</span><input type="search" v-model="q" placeholder="اسم الحساب" @keydown.esc.stop="q = ''"></label>
+      <button v-if="state.boot.role==='manager' && s.data" type="button" class="cl-btn" :aria-expanded="showCoach" @click="coachStarted = true; showCoach = !showCoach">{{ showCoach ? 'إخفاء المساعد' : 'اسأل توش برينت' }}</button>
     </div>
+    <div class="money-body">
+    <div v-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="reload">إعادة المحاولة</button></div>
+    <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الحاسبة…</div>
+    <template v-else>
+    <div v-if="err" class="alert error" role="alert">{{ err }}</div>
+    <PricingCoach v-if="coachStarted" v-show="showCoach" :auto-chat="true" :draft="c" @use-calc="useEstimate" :cost="unitCost" :units="units" :margin="c.margins" :missing="missing||staleMontage" :rates="[current('Individual'),current('Company')]" :materials-only="matTotal>0&&matTotal===total"/>
+    <section id="ns-roll" v-show="showStudy"><button type="button" class="cl-btn" @click="showStudy=false">إغلاق الدراسة</button>
+      <RollStudy @transfer="draftStudy" :can-offer="!!state.boot.can.order" v-show="showStudy" :materials="s.data.materials"/></section>
+    <InkHistory v-if="showInk"/>
+    <section v-if="list" class="cc-card calc-saved" aria-label="الحسابات المحفوظة">
+      <div v-for="x in savedRows" :key="x.id" class="cc-saved"><div><b class="ellipsis">{{ x.title }}</b><small>الإصدار {{ x.revision || 1 }} · {{ x.by }}</small>
+          <details v-if="x.versions?.length"><summary>الإصدارات السابقة</summary>
+            <div v-for="v in x.versions" :key="v.revision"><button type="button" class="cl-btn sm ghost" @click="open(x, v.revision)">فتح نسخة من الإصدار {{ v.revision }}</button> {{ v.at }} · {{ v.by }}</div></details></div>
+        <span>{{ x.at }}</span>
+        <div class="btn-row"><button type="button" class="cl-btn" @click="open(x)">فتح</button><button type="button" class="cc-x" :aria-label="'حذف ' + x.title" @click="drop(x)"><Icon name="x" :size="14"/></button></div></div>
+      <p v-if="!savedRows.length" class="cc-none">{{ q ? 'لا نتيجة.' : 'لا حسابات محفوظة بعد.' }}</p></section>
+    <div v-else class="cc">
+      <div>
+        <section class="cc-card" aria-label="العمل"><div class="cc-h"><b id="calc-fields-title">العمل</b></div>
+          <div class="cc-form">
+            <label class="cc-f w2">الخدمة<select class="input" v-model="c.item_code" @change="pickService"><option value="">اختر الخدمة</option><option v-for="x in s.data.services" :key="x.item_code" :value="x.item_code">{{ x.item_name }}</option></select></label>
+            <label class="cc-f w2">اسم الحساب<input class="input" v-model="c.title" placeholder="مثال: لافتة مخبزة السعادة"></label></div>
+          <div class="cc-form">
+            <label class="cc-f">الكمية<input class="input num" v-model="c.qty" inputmode="decimal"></label>
+            <template v-if="svc?.area || calcMontage"><label class="cc-f">العرض (م)<input class="input num" v-model="c.width" inputmode="decimal"></label>
+              <label class="cc-f">الارتفاع (م)<input class="input num" v-model="c.height" inputmode="decimal"></label></template>
+            <label class="cc-f">تلف المواد %<input class="input num" v-model="c.waste_percent" inputmode="decimal"></label>
+            <label v-if="area" class="cc-f">المساحة<input class="input" :value="+units.toFixed(2) + ' م²'" readonly></label></div>
+          <p v-if="c.estimate_qty" class="cc-none" :class="{bad: +c.qty!==+c.estimate_qty}">تقدير لـ {{c.estimate_qty}} قطعة. غيّر الكمية في المحادثة ثم انقل التقدير مجددًا.</p>
+          <p v-if="svc?.area && !area" class="cc-none">هذه الخدمة تُسعَّر بالمتر المربع: أدخل العرض والارتفاع.</p>
+          <p v-if="svc && !svc.recipe.length" class="cc-none">لا وصفة مواد لهذه الخدمة. أضف المواد هنا، أو سجّل وصفتها في <a href="/atelier/settings?tab=prices" @click.prevent="go('/settings?tab=prices')">الإعدادات ← الخدمات والأسعار</a>.</p>
+        </section>
+        <div id="cc-lines"><span id="calc-lines-title" class="sr-only">بنود التكلفة</span>
+        <section v-for="g in groups" :key="g.key" class="cc-card" :aria-label="g.title">
+          <div class="cc-h"><div><b>{{ g.title }}</b><small>{{ g.hint }}</small></div>
+            <div class="btn-row"><button v-if="g.key === 'mat' && state.boot.can.montage" type="button" class="cl-btn" :disabled="!!busy" @click="startMontage($event.currentTarget)">المونتاج</button>
+              <button type="button" class="cl-btn" :disabled="g.key === 'time' && !s.data.places?.length" @click="addLine(g.key)">{{ g.add }}</button></div></div>
+          <div v-for="l in g.lines" :key="lineKey(l)" class="cc-l" :class="'cc-' + g.key">
+            <template v-if="g.key === 'time'">
+              <select class="input" v-model="l.place" @change="pickPlace(l)" aria-label="الماكينة"><option v-if="!(s.data.places || []).some(x => x.id === l.place)" :value="l.place">{{ l.description }}</option><option v-for="x in s.data.places" :key="x.id" :value="x.id">{{ x.name }}</option></select>
+              <label class="cc-u"><input class="input num" v-model="l.min" @input="l.qty = num(l.min) / 60" inputmode="decimal" aria-label="الدقائق">دقيقة</label>
+              <span class="cc-u">{{ money(moneyValue(l.rate)) }} للساعة</span>
+            </template>
+            <template v-else>
+              <select v-if="l.source === 'stock'" class="input" v-model="l.item" @change="pickMaterial(l)" aria-label="المادة"><option value="" disabled>اختر المادة</option><option v-for="m in s.data.materials" :key="m.item_code" :value="m.item_code">{{ $materialLabel(m) }}</option></select>
+              <input v-else class="input" v-model="l.description" :readonly="l.source === 'montage'" aria-label="البند" :placeholder="g.key === 'mat' ? 'اسم المادة' : g.key === 'out' ? 'مثال: طباعة أوفست — مطبعة النور' : 'مثال: تركيب'">
+              <ListPicker v-if="g.key === 'other'" class="cc-type" v-model="l.cost_type" :list="types" list-key="cost_types" value-key="value" label-key="label" noun="نوع" title="أنواع التكلفة" :disabled="l.source !== 'manual'"/>
+              <label v-if="g.key === 'mat'" class="cc-u"><input class="input num" v-model="l.qty" @input="l.auto = false" :readonly="l.source === 'montage'" inputmode="decimal" aria-label="الكمية" placeholder="الكمية">{{ l.uom ? uom(l.uom) : '' }}</label>
+              <label v-else class="cc-u">×<input class="input num" v-model="l.qty" inputmode="decimal" aria-label="الكمية"></label>
+              <label class="cc-u"><input data-amount inputmode="text" class="input num" v-model="l.rate" @input="l.edited=true" :readonly="l.source === 'montage'" aria-label="سعر الوحدة" :class="{'calc-miss': incomplete(l)}" placeholder="السعر">دج</label>
+            </template>
+            <b class="money">{{ incomplete(l) ? '—' : money(amount(l)) }}</b>
+            <button type="button" class="cc-x" :aria-label="'حذف ' + (l.description || 'البند')" @click="removeLine(l)"><Icon name="x" :size="14"/></button>
+            <small v-if="g.key === 'time' && placeNow(l) !== null">ثمن الساعة الآن {{ money(placeNow(l)) }}. <button type="button" class="cl-link" @click="l.rate = placeNow(l)">استعمله</button></small>
+            <small v-if="g.key === 'mat'"><template v-if="l.source === 'recipe' && l.per != null">وصفة · {{ l.per }} لكل {{ unitName }} · </template><template v-if="l.source === 'montage'">مونتاج · </template>{{ rateLabel(l) }}</small>
+          </div>
+          <p v-if="!g.lines.length" class="cc-none">{{ g.key === 'time' && !s.data.places?.length ? 'أضف ماكينتك أولًا في «أماكن العمل».' : g.empty }}</p>
+        </section>
+        </div>
+        <p v-if="staleMontage" class="calc-warn">تغيّر المقاس أو عدد القطع. أعد حساب المونتاج لتحديث التكلفة.</p>
+        <p v-else-if="problems.length" class="calc-warn" role="status">ليظهر السعر: {{ problems.slice(0, 3).join("، ") }}{{ problems.length > 3 ? "، وغيرها" : "" }}. يمكنك حفظ المسودة.</p>
+      </div>
+      <aside class="cc-side"><section class="cc-card" aria-label="سعر البيع"><div class="cc-h"><b id="calc-result-title">سعر البيع</b></div>
+        <div class="cc-pane">
+          <div class="cc-seg" role="group" aria-label="نوع الزبون"><button v-for="[k, label] in KINDS" :key="k" type="button" :aria-pressed="client === k" @click="client = k">{{ label }}</button></div>
+          <div class="cc-big" aria-live="polite"><small>{{ area ? 'سعر القطعة المقترح' : 'السعر المقترح لكل ' + unitName }}</small><b>{{ sale ? money(area ? sale / num(c.qty) : suggest(client)) : '—' }}</b><small v-if="area && sale">{{ money(suggest(client)) }} للمتر المربع</small></div>
+          <label class="cc-f">هامش الربح % من سعر البيع<input id="cc-margin" class="input num" v-model="c.margins[client]" inputmode="decimal"></label>
+          <p v-if="badMargin" class="cc-none bad" role="alert">الهامش رقم من 0 إلى 90.</p>
+          <div class="cc-r"><span>المواد مع التلف</span><span class="money">{{ money(matTotal) }}</span></div>
+          <div class="cc-r"><span>وقت الماكينة</span><span class="money">{{ money(timeTotal) }}</span></div>
+          <div v-if="hasOutside() || outTotal" class="cc-r"><span>عند ورشة خارجية</span><span class="money">{{ money(outTotal) }}</span></div>
+          <div class="cc-r"><span>مصاريف العمل</span><span class="money">{{ money(total - matTotal - timeTotal - outTotal) }}</span></div>
+          <div class="cc-r sum"><span>التكلفة</span><span class="money">{{ money(total) }}</span></div>
+          <p v-if="svc && current(client)" class="cc-none">السعر المسجّل {{ money(current(client)) }}<template v-if="curMargin(client) !== null"> · <b :class="curMargin(client) < num(c.margins[client]) ? 'bad' : 'good'">ربحه {{ curMargin(client) }}%</b></template></p>
+          <label class="cc-f">الزبون يعرض (للطلب كله)<input id="cc-bid" data-amount inputmode="text" class="input num" v-model="bid" placeholder="اختياري"></label>
+          <p v-if="offer" class="cc-r" :class="offer.profit > 0 ? 'good' : 'bad'" role="status"><span>{{ offer.profit > 0 ? 'ربح' : 'خسارة' }} {{ money(Math.abs(offer.profit)) }}</span><span>هامش {{ offer.margin }}%</span></p>
+          <div class="cc-act"><button type="button" class="cl-btn" :disabled="!sale || !!busy" @click="startOrder('order')">إنشاء طلب</button>
+            <button type="button" class="cl-btn" :disabled="!(c.lines.length || c.title || c.item_code) || !!busy" @click="save">{{ busy === 'save' ? 'جارٍ…' : 'حفظ' }}</button></div>
+        </div></section></aside>
+    </div>
+    </template>
     </div>
     <Teleport to="body">
     <div v-if="sheet" class="overlay" @keydown.tab="keepDialogFocus" @click.self="!busy && (sheet = null)" @keydown.esc.stop="!busy && (sheet = null)" role="dialog" aria-modal="true" aria-labelledby="calc-request-title"><form ref="dialog" class="sheet form2 aligned-form dialog-surface operations-dialog calc-request" @submit.prevent="submitOrder"><div class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="file" :size="19"/></span><div><h2 id="calc-request-title">{{ sheet.kind === 'devis' ? 'إنشاء عرض سعر' : 'إنشاء طلب' }}</h2></div><button type="button" class="cl-btn icon ghost f2-x" aria-label="إغلاق" @click="sheet = null" :disabled="!!busy"><Icon name="x" :size="18"/></button></div>
       <div v-if="sheet.error" class="alert error" role="alert">{{ sheet.error }}
         <a v-if="sheet.order" :href="'/atelier/orders/' + encodeURIComponent(sheet.order)" @click.prevent="go('/orders/' + encodeURIComponent(sheet.order))">فتح الطلب المسجّل</a></div>
       <div class="field"><label for="calc-cust">العميل</label><select id="calc-cust" class="input" :disabled="!!sheet.order || !!busy" v-model="sheet.customer" @change="pickCustomer"><option value="">زبون نقدي</option><option v-for="x in customers" :key="x.name" :value="x.name">{{ x.customer_name }}</option></select></div>
-      <div class="field"><label for="calc-rate">السعر لكل {{ unitName }} (دج)</label><input data-amount inputmode="text" id="calc-rate" class="input num" :disabled="!!sheet.order || !!busy" v-model="sheet.rate"><span class="muted">مقترح حسب نوع العميل. المجموع: {{ money(moneyValue(sheet.rate) * units) }}</span></div>
+      <div class="field"><label for="calc-rate">السعر لكل {{ unitName }} (دج)</label><input data-amount inputmode="text" id="calc-rate" class="input num" :disabled="!!sheet.order || !!busy" v-model="sheet.rate"><span class="muted">سعر «{{ client === 'Company' ? 'مناولة' : 'زبون نهائي' }}» من الحاسبة. المجموع: {{ money(moneyValue(sheet.rate) * units) }}</span><span v-if="sheet.kindOff" class="muted" role="status">هذا العميل مسجّل «{{ sheet.kindOff }}». السعر لم يتغير: راجعه، أو أغلق النافذة واختر «{{ sheet.kindOff }}» في الحاسبة.</span></div>
       <div class="sh-foot"><button type="submit" class="cl-btn primary" :disabled="busy === 'order' || !(moneyValue(sheet.rate) > 0)">{{ busy === 'order' ? 'جارٍ…' : sheet.order ? 'إعادة إنشاء عرض السعر' : 'إنشاء' }}</button><button type="button" class="cl-btn" @click="sheet = null" :disabled="!!busy">إلغاء</button></div>
     </form></div>
     </Teleport>

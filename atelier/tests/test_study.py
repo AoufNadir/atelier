@@ -1,6 +1,7 @@
 import unittest
 from decimal import Decimal as D
 
+import atelier.api  # noqa: F401  loads the modules in the app's own order
 from atelier.study import operations
 
 
@@ -125,6 +126,20 @@ class TestStudy(unittest.TestCase):
 		self.assertEqual(simulate(dict(job, side=40, extra=80))["length"], 45.22)
 		with self.assertRaises(ValueError):
 			simulate(dict(job, side=50, extra=100))
+
+	def test_chat_new_product_starts_a_new_job(self):
+		from atelier.quote_economy import chat
+		d = dict(margins={"Individual": 40, "Company": 30}, services=[], materials=[])
+		cards = "500 بطاقة زيارة خارج الورشة تكلفة 12 للقطعة"
+		self.assertTrue(chat([cards], d)["outside"])
+		# the cards' cost must never price the banner
+		self.assertNotIn("total", chat([cards, "لافتة باش 3×1 متر عدد 2"], d))
+		r = chat([cards, "لافتة باش 3×1 متر عدد 2", "تكلفة 3000"], d)
+		self.assertEqual((r["qty"], r["total"]), (2, 5000))
+		self.assertNotIn("outside", r)
+		# still the same job: a new count, an extra and an added service
+		self.assertEqual(chat([cards, "خليها 1000"], d)["total"], 20000)
+		self.assertEqual(len(chat([cards, "أضف 200 فلاير تكلفة 900"], d)["items"]), 2)
 
 	def test_chat(self):
 		from atelier.quote_chat import estimate

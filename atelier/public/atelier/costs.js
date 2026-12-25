@@ -212,6 +212,7 @@ export function makeCosts({ call, money, toast, ask, go, state, Icon, listPicker
     <div class="fm-bar">
       <nav class="fm-tabs" aria-label="أقسام حاسبة التكلفة">
         <button type="button" aria-pressed="false" @click="showTab('calc')">الحساب</button>
+        <button type="button" aria-pressed="false" @click="showTab('saved')">المحفوظة</button>
         <button type="button" :aria-pressed="tab === 'places'" @click="showTab('places')">أماكن العمل</button>
         <button type="button" :aria-pressed="tab === 'costs'" @click="showTab('costs')">المصاريف والأجور</button>
       </nav>
