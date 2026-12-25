@@ -2121,7 +2121,7 @@ from atelier.simple import save_calendar  # noqa: E402, F401
 from atelier.simple import set_file_kind  # noqa: E402, F401
 from atelier.simple import delete_customer_file  # noqa: E402, F401
 from atelier.sharing import create_share, revoke_share, share_customer_pdf, customer_language  # noqa: E402, F401
-from atelier.cashbox import my_box, hand_over, boxes, confirm_handover, reject_handover  # noqa: E402, F401
+from atelier.cashbox import my_box, my_box_order, my_handover, withdraw_handover, hand_over, boxes, confirm_handover, reject_handover  # noqa: E402, F401
 from atelier.simple import owner_move  # noqa: E402, F401
 from atelier.simple import save_stock_section, delete_stock_section  # noqa: E402, F401
 from atelier.simple import save_list_item, delete_list_item  # noqa: E402, F401

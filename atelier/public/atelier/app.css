@@ -3048,16 +3048,6 @@ table.t thead th, .cl-table th { background: var(--bg); color: var(--ink-3); fon
 .bs-cpop { position: absolute; top: calc(100% + 8px); inset-inline-start: 0; z-index: 40; display: grid; gap: 8px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow-pop); }
 .bs-cpop .bs-sw { width: 26px; height: 26px; border-radius: 50%; }
 /* my cash box (seller): header with the action, figures in a row, the collections as a table */
-.bx2-body { padding: 20px 24px 40px; display: flex; flex-direction: column; gap: 16px; }
-.bx2-kpis { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; }
-.bx2-k { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; box-shadow: var(--shadow); }
-.bx2-k span { font-size: var(--fs-meta); color: var(--ink-3); }
-.bx2-k b { font-size: var(--fs-figure); font-weight: 700; } .bx2-k b.sm { font-size: var(--fs-section); }
-.bx2-k.main b { font-size: var(--fs-page); color: var(--primary); }
-.bx2-list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 18px; box-shadow: var(--shadow); }
-.bx2-h { font-size: var(--fs-meta); font-weight: 700; color: var(--primary); border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 6px; }
-.bx2-empty { color: var(--ink-3); margin: 14px 0 6px; }
-@media (max-width: 760px) { .bx2-kpis { grid-template-columns: 1fr 1fr; } .bx2-k.main { grid-column: 1 / -1; } .bx2-body { padding: 14px 16px 90px; } }
 /* settings rows built from .st2-row / .cl-fgroup: label beside the field too */
 .st2 .st2-fields .st2-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; }
 .st2 .st2-fields .cl-fgroup { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; column-gap: 14px; }
@@ -3320,7 +3310,6 @@ body { font-size: var(--fs-body); }
 @media (max-width:700px){.stk-tabs{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none}.stk-tabs button{white-space:nowrap;flex:none}}
 
 /* ===== items 3-6 ===== */
-.bx2-body{max-width:none!important}
 .calc-actions,.calc-actions.btn-row{flex-direction:row!important;flex-wrap:nowrap!important;align-items:center;gap:8px}
 .calc-actions>.cl-btn,.calc-actions .cl-btn{height:var(--control-h)!important;flex:none}
 .calc-actions .cl-link{margin-inline-start:auto;white-space:nowrap}
@@ -3862,7 +3851,6 @@ main#main>*{animation:r2fade 140ms ease both}
   .shell .main .cl:not(.r3-cl):not(.mn):not(.rp) .cs-grid { padding-inline: 32px !important; }
   .shell .main .cl:not(.r3-cl) .cs-grid > * { margin-inline: 0 !important; }
   .shell .main .calc-body, .shell .main .sv-body, .shell .main .bx2-body, .shell .main .stock-body { padding-inline: 32px !important; }
-  .shell .main .bx2-body > .bx2-kpis, .shell .main .bx2-body > * { margin-inline: 0 !important; }
   .shell .main .sv-body > .sv-bar { padding-inline: 0 !important; }
 }
 @media (max-width: 1023px) {
@@ -5181,8 +5169,6 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .workspace-page .rp-custom { justify-content: flex-start; gap: var(--s2); }
 .workspace-page .rp-stats > div { background: var(--surface); border-color: var(--workspace-line); }
 .workspace-page .calc-main > .mn-card, .workspace-page .calc-side > .mn-card { min-width: 0; }
-.workspace-page .bx2-k.main { background: var(--workspace-tint); }
-.workspace-page .bx2-list { overflow: auto; }
 .workspace-page.board-settings-workspace :is(.bs-col, .bs-row, .bs-family) { border-color: var(--workspace-line); background: var(--surface); }
 
 /* Shared dialog furniture and notifications. Keep large work panels at their existing dimensions. */
@@ -5313,6 +5299,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .cheque-collection-dialog .cheque-collection-effect {
   margin: 0 var(--pay-inset) var(--s4); border: 1px solid var(--info-line); color: var(--ink-2);
 }
+.handover-review-dialog .handover-reject-why { margin: 0 var(--pay-inset) var(--s3); }
 .handover-review-dialog .handover-reject-effect {
   margin: 0 var(--pay-inset) var(--s4); border: 1px solid var(--warning-line);
 }

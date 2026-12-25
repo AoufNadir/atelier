@@ -3486,3 +3486,13 @@ html body .stk-win.stk-win.stk-win>.sh-foot{display:flex;gap:8px;justify-content
 #main#main .pq .pq-f .btn-row{gap:8px}#main#main#main .pq .pq-f .cl-btn{padding-inline:12px;white-space:nowrap}
 #main#main .pq .pl-fx{margin:0;font-size:12px;line-height:1.8}
 #main#main .pq .pq-why{white-space:pre-wrap}
+
+/* «صندوقي» */
+#main#main .bxp .pl-t .c1{width:38%}#main#main .bxp .pl-t .c2{width:26%}
+#main#main .bxp .pl-t td>b{font-weight:600}
+#main#main .bxp .fm-new:disabled{opacity:.55;cursor:not-allowed}
+#main#main .bxp .bx-tg{justify-self:start;font-size:12px}
+#main#main .bxp .bx-n{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#main#main .bxp .pq-f .bx-n label{display:flex;align-items:center;gap:8px}
+#main#main .bxp .bx-n label span{flex:0 0 38px;font-size:12.5px}
+#main#main#main#main#main#main#main .bxp .pq-f .bx-v{font-size:16px;font-weight:600}

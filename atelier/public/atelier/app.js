@@ -6715,78 +6715,183 @@ const CustomerSheet2 = {
   </dialog>`,
 };
 
+// the notes and coins in circulation: a counting aid only, the total typed by hand always works
+const CASH_PIECES = [2000, 1000, 500, 200, 100, 50, 20, 10, 5];
 const BoxPage = {
   components: { Icon },
   setup() {
     const { s, load } = useLoad(() => call("my_box"));
+    const tab = ref("moves"), only = ref(""), q = ref(""), mode = ref(""), cur = ref(null), extra = ref(null), side = ref(null);
+    const busy = ref(false), fail = ref("");
+    const blank = () => ({ value: "", reason: "", pieces: null, expected: 0 });
+    const form = reactive(blank());
+    const d = computed(() => s.data);
     onMounted(load); watch(() => state.rev, load);
-    const ho = ref(null);
-    const open = () => (ho.value = { counted: "", reason: "", busy: false, err: null });
-    const close = () => { if (!ho.value?.busy) ho.value = null; };
-    const counted = computed(() => {
-      const value = readAmount(ho.value?.counted);
-      return value !== null && value >= 0 ? cents(value) : null;
+
+    const counted = computed(() => { const v = readAmount(form.value); return String(form.value).trim() && v !== null && v >= 0 ? cents(v) : null; });
+    const diff = computed(() => counted.value === null ? null : cents(counted.value - form.expected));
+    const sums = computed(() => {
+      const list = d.value?.moves || [], add = (rows) => cents(rows.reduce((n, r) => n + r.amount, 0));
+      return { in: add(list.filter((r) => r.amount > 0)), out: -add(list.filter((r) => r.amount < 0)) };
     });
-    const diff = computed(() => s.data && counted.value !== null ? cents(counted.value - s.data.balance) : null);
-    const send = async () => {
-      const h = ho.value;
-      if (!h || h.busy || counted.value === null || s.data?.pending) return;
-      h.busy = true; h.err = null;
-      try {
-        await call("hand_over", { counted: counted.value, reason: h.reason }, true);
-        toast("أُرسل التسليم إلى المدير");
-        await load();
-        ho.value = null;
-      } catch (e) { h.err = e.message; }
-      finally { h.busy = false; }
+    const lastDone = computed(() => d.value?.handovers.find((h) => h.status === "done"));
+    // the newest answer is a refusal: the seller has to count again
+    const refused = computed(() => d.value?.handovers[0]?.status === "rejected" ? d.value.handovers[0] : null);
+    const monthStart = todayISO().slice(0, 8) + "01";
+    const FILTERS = { pending: (h) => h.status === "pending", diff: (h) => h.status === "done" && Math.abs(h.diff) >= 0.01 && h.at >= monthStart };
+    const showsHandovers = computed(() => only.value ? !!FILTERS[only.value] : tab.value === "handovers");
+    const gap = (v) => Math.abs(v || 0) < 0.01 ? "مطابق" : (v < 0 ? "عجز " : "زيادة ") + money(Math.abs(v));
+    const gapTone = (v) => Math.abs(v || 0) < 0.01 ? "jv-ok" : v < 0 ? "jv-late" : "jv-now";
+    const figs = computed(() => { const x = d.value; return [
+      { k: "hand", icon: "wallet", label: "في يدك الآن", v: x ? money(x.hand) : "—" },
+      { k: "today", icon: "coins", label: "قبضته اليوم", v: x ? money(x.today_total) : "—", cls: "f3" },
+      { k: "pending", icon: "clock", label: "بانتظار المدير", v: x?.pending ? money(x.pending.counted) : "—", cls: "f5" },
+      { k: "diff", icon: "alert", label: "فروق هذا الشهر", v: !x ? "—" : Math.abs(x.month_diff) < 0.01 ? "لا فرق" : gap(x.month_diff), cls: "f4" }]; });
+    const STATUS = { done: { text: "استُلم", tone: "ok" }, pending: { text: "بانتظار المدير", tone: "wait" }, rejected: { text: "رُفض", tone: "late" } };
+    const day = (v) => { const x = String(v || "").slice(0, 10), n = -daysFromToday(x); return n === 0 ? "اليوم" : n === 1 ? "أمس" : date(x, x.slice(0, 4) !== todayISO().slice(0, 4)); };
+    const hour = (v) => String(v || "").slice(11, 16);
+    const title = (r) => r.party || (r.amount < 0 ? "خرج من صندوقك" : "دخل إلى صندوقك");
+    const moves = computed(() => {
+      const w = q.value.trim().toLowerCase();
+      return (only.value === "today" ? d.value?.today : d.value?.moves || []).filter((r) => !w || [title(r), r.order, r.what].join(" ").toLowerCase().includes(w));
+    });
+    const handovers = computed(() => {
+      const w = q.value.trim().toLowerCase();
+      return (d.value?.handovers || []).filter((h) => (!only.value || FILTERS[only.value]?.(h)) && (!w || [day(h.at), h.reason, h.note, h.counted, h.recorded].join(" ").toLowerCase().includes(w)));
+    });
+
+    const clear = () => { mode.value = ""; cur.value = null; extra.value = null; fail.value = ""; Object.assign(form, blank()); };
+    const leave = async () => !(mode.value === "give" && (String(form.value).trim() || form.reason.trim())) || await ask("لم تُرسل التسليم. تتركه؟", { ok: "اتركه" });
+    const close = async () => { if (!busy.value && await leave()) clear(); };
+    const setFig = async (k) => { if (!busy.value && await leave()) { clear(); only.value = only.value === k ? "" : k; tab.value = FILTERS[k] ? "handovers" : "moves"; } };
+    const setTab = async (k) => { if (!busy.value && await leave()) { clear(); only.value = ""; tab.value = k; } };
+    const reset = async () => { if (!busy.value && await leave()) { clear(); only.value = ""; q.value = ""; tab.value = "moves"; } };
+    const keyOf = (x) => x?.id || x?.voucher_no;
+    const show = (x) => {
+      clear(); cur.value = x;
+      const done = (v) => { if (keyOf(cur.value) === keyOf(x)) extra.value = v; };
+      if (x.id) call("my_handover", { id: x.id }).then(done).catch((e) => { if (cur.value === x) fail.value = e.message; });
+      else if (x.order) call("my_box_order", { order: x.order }).then(done).catch(() => {});
     };
-    const when = (at) => ago(String(at).replace(" ", "T"));
-    return { s, ho, open, close, counted, diff, send, when, money, date, keepDialogFocus };
+    const pick = async (x) => { if (!busy.value && (mode.value || keyOf(cur.value) !== keyOf(x)) && await leave()) show(x); };
+    const give = async () => {
+      if (mode.value === "give" || busy.value) return;
+      clear(); mode.value = "give"; form.expected = d.value.hand;
+      await nextTick(); side.value?.querySelector("[name=counted]")?.focus({ preventScroll: true });
+    };
+    const togglePieces = async () => {
+      form.pieces = form.pieces ? null : Object.fromEntries(CASH_PIECES.map((n) => [n, ""]));
+      form.value = ""; fail.value = "";
+      await nextTick(); side.value?.querySelector(form.pieces ? ".bx-n input" : "[name=counted]")?.focus();
+    };
+    const pieceCount = (v) => { const n = readAmount(v); return String(v).trim() && n > 0 ? Math.floor(n) : 0; };
+    const addPieces = () => {
+      const any = Object.values(form.pieces).some((v) => String(v).trim());
+      form.value = any ? String(CASH_PIECES.reduce((n, p) => n + p * pieceCount(form.pieces[p]), 0)) : "";
+    };
+    const run = async (work) => {
+      if (busy.value) return;
+      busy.value = true; fail.value = "";
+      try { await work(); } catch (e) { fail.value = e.message; return false; } finally { busy.value = false; }
+      return true;
+    };
+    const send = async () => {
+      if (counted.value === null) return (fail.value = "اكتب المبلغ الذي عددته.");
+      const ok = await run(async () => {
+        const h = await call("hand_over", { counted: counted.value, reason: diff.value ? form.reason : "", expected: form.expected }, true);
+        await load();
+        only.value = ""; tab.value = "handovers"; show(d.value.handovers.find((x) => x.id === h.id) || d.value.handovers[0]);
+        toast("أُرسل التسليم إلى المدير");
+      });
+      // the box moved while the seller was counting: show the new amount beside what was counted
+      if (ok === false) { await load(); if (mode.value === "give" && d.value) form.expected = d.value.hand; }
+    };
+    const withdraw = async (h) => {
+      if (!await ask("تتراجع عن هذا التسليم؟ يرجع المبلغ إلى صندوقك.", { ok: "تراجع عن التسليم" })) return;
+      await run(async () => { await call("withdraw_handover", { id: h.id }, true); await load(); clear(); only.value = ""; tab.value = "moves"; toast("رجع المبلغ إلى صندوقك"); });
+    };
+    const openPending = () => { only.value = ""; tab.value = "handovers"; show(d.value.pending); };
+    const canGive = computed(() => !!d.value && !d.value.pending && d.value.hand > 0);
+    const times = (n) => countWord(n, "دفعة واحدة", "دفعتان", "دفعات", "دفعة");
+    return { s, d, state, tab, only, q, mode, cur, extra, side, busy, fail, form, counted, diff, sums, lastDone, refused, figs, STATUS, showsHandovers, moves, handovers, load, CASH_PIECES,
+      gap, gapTone, day, hour, title, times, setFig, setTab, reset, pick, close, give, togglePieces, addPieces, send, withdraw, openPending, canGive, keyOf, money, num, go, pdfUrl };
   },
   template: `
-  <div class="page bx bx2 workspace-page">
-    <div class="stk-head ph2"><div class="ph-title"><h1>صندوقي</h1><span v-if="s.data" class="ph-meta">{{ s.data.name }} · {{ s.data.since ? 'منذ آخر تسليم ' + when(s.data.since) : 'لم تسلّم بعد' }}</span></div><span class="spacer"></span>
-      <button v-if="s.data" type="button" class="cl-btn primary" data-g="box-handover" data-guide-open="box-handover" :disabled="!!s.data.pending || !(s.data.balance > 0)" @click="open">سلّمت الصندوق</button></div>
-    <div v-if="s.error" class="alert error" style="margin:16px 24px">{{ s.error }}</div>
-    <div v-else-if="s.data" class="bx2-body">
-      <div v-if="s.data.pending" class="alert warn">سلّمت {{ money(s.data.pending.counted) }} {{ when(s.data.pending.at) }} — بانتظار تأكيد المدير.</div>
-      <div class="bx2-kpis">
-        <div class="bx2-k main" data-g="box-now"><span>في يدي الآن (نقدًا)</span><b class="money">{{ money(s.data.balance) }}</b></div>
-        <div class="bx2-k"><span>تحصيلات منذ آخر تسليم</span><b>{{ s.data.collections.length }}</b></div>
-        <div class="bx2-k"><span>آخر تسليم</span><b class="sm">{{ s.data.since ? when(s.data.since) : '—' }}</b></div></div>
-      <section class="bx2-list"><div class="bx2-h">التحصيلات النقدية</div>
-        <table v-if="s.data.collections.length" class="f2-tbl"><thead><tr><th>العميل</th><th>التاريخ</th><th class="n">المبلغ</th></tr></thead><tbody>
-          <tr v-for="c in s.data.collections" :key="c.name"><td>{{ c.party_name }}</td><td class="num">{{ date(c.posting_date) }}</td><td class="n money">{{ money(c.paid_amount) }}</td></tr></tbody></table>
-        <p v-else class="bx2-empty">لا تحصيلات نقدية منذ آخر تسليم. ما تقبضه نقدًا من العملاء يظهر هنا، ثم تسلّمه للمدير.</p></section>
+  <div class="money-page prices-page jv pq bxp">
+    <header class="fm-band">
+      <Icon name="wallet" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="عرض ما في يدك وإلغاء التصفية" @click="reset">صندوقي</button></h1></div>
+      <div class="fm-figs" role="group" aria-label="تصفية صندوقي">
+        <button v-for="f in figs" :key="f.k" type="button" :class="f.cls" :disabled="!d" :aria-pressed="only === f.k" :data-g="f.k === 'hand' ? 'box-now' : null" @click="setFig(f.k)"><Icon :name="f.icon" :size="22"/><span><small>{{ f.label }}</small><b>{{ f.v }}</b></span></button>
+      </div>
+      <div class="btn-row fm-acts"><button type="button" class="fm-new" data-g="box-handover" :disabled="!canGive" :title="d?.pending ? 'لديك تسليم بانتظار المدير' : ''" @click="give">سلّم الصندوق</button></div>
+    </header>
+    <div class="fm-bar">
+      <nav class="fm-tabs jv-tabs" aria-label="القائمة"><button type="button" :aria-pressed="!only && tab === 'moves'" @click="setTab('moves')">لم تُسلَّم <b v-if="d">{{ num(d.moves.length) }}</b></button><button type="button" :aria-pressed="!only && tab === 'handovers'" @click="setTab('handovers')">التسليمات <b v-if="d">{{ num(d.handovers.length) }}</b></button></nav>
+      <span class="fm-gap"></span>
+      <label class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في صندوقي</span><input type="search" v-model="q" autocomplete="off" :placeholder="showsHandovers ? 'يوم أو مبلغ' : 'عميل أو طلب'" @keydown.esc.stop="q = ''"></label>
     </div>
-    <div v-if="ho" class="overlay" @click.self="close" @keydown.esc.stop="close" @keydown.tab="keepDialogFocus" role="dialog" aria-modal="true" aria-labelledby="bx-title">
-      <form class="sheet form2 aligned-form dialog-surface" @submit.prevent="send">
-        <header class="sh-head"><span class="pay-icon"><Icon name="wallet" :size="19"/></span>
-          <div><h2 id="bx-title">تسليم الصندوق</h2><span class="muted">إلى المدير</span></div>
-          <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="ho.busy" @click="close"><Icon name="x" :size="18"/></button>
-        </header>
-        <div class="f2-body solo" :inert="ho.busy"><div class="f2-main">
-          <div v-if="ho.err" class="alert error" role="alert">{{ ho.err }}</div>
-          <div class="field f2-amt"><label class="req" for="bx-c">المبلغ المعدود</label>
-            <div class="pay-amount pay-amount-new">
-              <input id="bx-c" class="input num" data-amount inputmode="text" autocomplete="off" placeholder="0" v-model="ho.counted" required
-                :aria-invalid="!!ho.counted.trim() && counted === null" :aria-describedby="ho.counted.trim() && counted === null ? 'bx-count-error' : null">
-              <span class="pay-currency" aria-hidden="true">دج</span>
-            </div>
-            <span v-if="ho.counted.trim() && counted === null" id="bx-count-error" class="error-text">المبلغ المعدود غير صحيح.</span>
-          </div>
-          <div v-if="diff" class="field"><label for="bx-r">سبب الفرق</label><textarea id="bx-r" class="input" rows="2" v-model="ho.reason" maxlength="200" placeholder="سبب الفرق إن وُجد"></textarea></div>
-          <div class="field pay-account"><span class="label" id="bx-summary">ملخّص الحساب</span>
-            <dl class="pay-summary" aria-labelledby="bx-summary">
-              <div><dt>الرصيد المسجّل</dt><dd>{{ money(s.data?.balance) }}</dd></div>
-              <div><dt>المبلغ للتسليم</dt><dd>{{ money(counted) }}</dd></div>
-              <div><dt>التحصيلات</dt><dd>{{ s.data?.collections.length ?? '—' }}</dd></div>
-              <div><dt>الفرق</dt><dd aria-live="polite" :class="{ok: diff === 0, bad: !!diff}">{{ diff === null ? '—' : diff === 0 ? 'مطابق' : (diff < 0 ? 'عجز ' : 'زيادة ') + money(Math.abs(diff)) }}</dd></div>
-            </dl>
-          </div>
-        </div></div>
-        <footer class="sh-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="ho.busy || counted === null || !!s.data?.pending">إرسال للمدير</button><button type="button" class="cl-btn" :disabled="ho.busy" @click="close">إلغاء</button></footer>
-      </form>
+    <div v-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
+    <div v-if="!d && !s.error" class="ws-loading" role="status">جارٍ تحميل الصندوق…</div>
+    <div v-if="d" class="pl-grid">
+      <section class="pl-card" aria-label="القائمة">
+        <table v-if="showsHandovers && handovers.length" class="pl-t"><thead><tr><th class="c2">التسليم</th><th class="n">المسجّل</th><th class="n">ما عددته</th><th>الفرق</th><th>الحالة</th></tr></thead>
+          <tbody><tr v-for="h in handovers" :key="h.id" class="r" :class="{on: cur?.id === h.id}" @click="pick(h)">
+            <td><button type="button" class="pl-nm" :aria-pressed="cur?.id === h.id" @click.stop="pick(h)">{{ day(h.at) }}</button><small><bdi>{{ hour(h.at) }}</bdi> · {{ times(h.count) }}</small></td>
+            <td class="n">{{ money(h.recorded) }}</td><td class="n"><b>{{ money(h.counted) }}</b></td><td :class="gapTone(h.diff)">{{ gap(h.diff) }}</td><td :class="'jv-' + STATUS[h.status].tone">{{ STATUS[h.status].text }}</td></tr></tbody></table>
+        <table v-else-if="!showsHandovers && moves.length" class="pl-t"><thead><tr><th class="c1">العميل</th><th>الطلب</th><th>الوقت</th><th class="n">المبلغ</th></tr></thead>
+          <tbody><tr v-for="r in moves" :key="r.voucher_no" class="r" :class="{on: cur?.voucher_no === r.voucher_no}" @click="pick(r)">
+            <td><button type="button" class="pl-nm" :title="title(r)" :aria-pressed="cur?.voucher_no === r.voucher_no" @click.stop="pick(r)">{{ title(r) }}</button><small v-if="r.what">{{ r.what }}</small></td>
+            <td><bdi v-if="r.order">{{ r.order }}</bdi><template v-else>—</template></td><td>{{ day(r.at) }}<small><bdi>{{ hour(r.at) }}</bdi></small></td>
+            <td class="n" :class="{'jv-late': r.amount < 0}"><b>{{ r.amount < 0 ? 'خرج ' : '' }}{{ money(Math.abs(r.amount)) }}</b></td></tr></tbody></table>
+        <div v-else class="jv-none"><b>{{ q ? 'لا نتيجة للبحث' : showsHandovers ? 'لا تسليم هنا' : only === 'today' ? 'لم تقبض نقدًا اليوم' : 'لا مال نقدي في يدك' }}</b><button v-if="q || only" type="button" class="cl-btn" @click="reset">إلغاء التصفية</button><span v-else-if="!showsHandovers">ما تقبضه نقدًا من العملاء يظهر هنا.</span></div>
+      </section>
+      <aside ref="side" class="pl-card pl-d" aria-labelledby="bx-side">
+        <template v-if="mode === 'give'">
+          <header><div><h2 id="bx-side">تسليم الصندوق</h2><small>إلى المدير</small></div><button type="button" class="pl-lnk" :disabled="busy" @click="close">إغلاق</button></header>
+          <section><div class="pl-l"><span>المقبوضات</span><span>{{ money(sums.in) }}</span></div><div v-if="sums.out" class="pl-l"><span>خرج من صندوقك</span><span>{{ money(sums.out) }}</span></div>
+            <div v-if="Math.abs(d.other) >= 0.01" class="pl-l"><span>تصحيح فترة سابقة</span><span>{{ money(d.other) }}</span></div><div class="pl-l t"><span>يجب أن يكون في يدك</span><span>{{ money(form.expected) }}</span></div></section>
+          <section><form class="pq-f" novalidate @submit.prevent="send">
+            <label>المبلغ الذي عددته (دج)<input class="input bx-v" name="counted" data-amount dir="ltr" inputmode="text" autocomplete="off" v-model="form.value" :readonly="!!form.pieces" :disabled="busy"></label>
+            <button type="button" class="pl-lnk bx-tg" :aria-expanded="!!form.pieces" :disabled="busy" @click="togglePieces">{{ form.pieces ? 'اكتب المبلغ مباشرة' : 'عُدّ بالأوراق والقطع' }}</button>
+            <div v-if="form.pieces" class="bx-n"><label v-for="p in CASH_PIECES" :key="p"><span>{{ num(p) }}</span><input class="input" dir="ltr" inputmode="numeric" autocomplete="off" :aria-label="'عدد ' + p + ' دج'" v-model="form.pieces[p]" :disabled="busy" @input="addPieces"></label></div>
+            <div class="pl-l t"><span>الفرق</span><span aria-live="polite" :class="diff === null ? '' : gapTone(diff)">{{ diff === null ? '—' : gap(diff) }}</span></div>
+            <label v-if="diff">سبب الفرق<textarea class="input" rows="2" maxlength="200" v-model="form.reason" :disabled="busy"></textarea></label>
+            <small v-if="fail" class="bad" role="alert">{{ fail }}</small>
+            <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy">أرسل للمدير</button><button type="button" class="cl-btn" :disabled="busy" @click="close">إلغاء</button></div>
+          </form></section>
+        </template>
+        <template v-else-if="cur?.id">
+          <header><div><h2 id="bx-side">تسليم {{ day(cur.at) }}</h2><small><bdi>{{ hour(cur.at) }}</bdi> · {{ times(cur.count) }}</small></div><button type="button" class="pl-lnk" @click="close">إغلاق</button></header>
+          <section><h3>المبلغ <small :class="'jv-' + STATUS[cur.status].tone">{{ STATUS[cur.status].text }}</small></h3>
+            <div class="pl-l"><span>المسجّل</span><span>{{ money(cur.recorded) }}</span></div><div class="pl-l"><span>ما عددته</span><span>{{ money(cur.counted) }}</span></div>
+            <div class="pl-l t"><span>الفرق</span><span :class="gapTone(cur.diff)">{{ gap(cur.diff) }}</span></div></section>
+          <section v-if="cur.reason"><h3>سبب الفرق</h3><p class="pq-why">{{ cur.reason }}</p></section>
+          <section v-if="cur.note"><h3>ردّ المدير</h3><p class="pq-why">{{ cur.note }}</p></section>
+          <section v-if="extra?.length"><h3>ما كان فيه</h3><div v-for="r in extra" :key="r.voucher_no" class="pl-l"><span>{{ title(r) }}</span><span :class="{'jv-late': r.amount < 0}">{{ r.amount < 0 ? 'خرج ' : '' }}{{ money(Math.abs(r.amount)) }}</span></div></section>
+          <section v-if="fail"><small class="bad" role="alert">{{ fail }}</small></section>
+          <template v-if="cur.status === 'pending'"><section><p>يبقى المبلغ مسجّلًا باسمك حتى يؤكد المدير الاستلام.</p></section><div class="btn-row jv-a"><button type="button" class="cl-btn" :disabled="busy" @click="withdraw(cur)">تراجع عن التسليم</button></div></template>
+        </template>
+        <template v-else-if="cur">
+          <header><div><h2 id="bx-side">{{ title(cur) }}</h2><small>{{ day(cur.at) }} · <bdi>{{ hour(cur.at) }}</bdi></small></div><button type="button" class="pl-lnk" @click="close">إغلاق</button></header>
+          <section><div class="pl-l t"><span>{{ cur.amount < 0 ? 'خرج من صندوقك' : 'دخل إلى صندوقك' }}</span><span>{{ money(Math.abs(cur.amount)) }}</span></div>
+            <div v-if="cur.order" class="pl-l"><span>الطلب</span><bdi>{{ cur.order }}</bdi></div><p v-if="cur.what" class="pq-why">{{ cur.what }}</p>
+            <div v-if="extra?.left != null" class="pl-l"><span>باقي الطلب</span><span :class="extra.left ? 'jv-late' : 'jv-ok'">{{ extra.left ? money(extra.left) : 'مدفوع' }}</span></div></section>
+          <div v-if="cur.order || (cur.voucher_type === 'Payment Entry' && cur.amount > 0 && state.boot.can.receipt_pdf)" class="btn-row jv-a"><button v-if="cur.order" type="button" class="cl-btn primary" @click="go('/?card=' + encodeURIComponent(cur.order))">افتح الطلب</button>
+            <a v-if="cur.voucher_type === 'Payment Entry' && cur.amount > 0 && state.boot.can.receipt_pdf" class="cl-btn" target="_blank" rel="noopener" :href="pdfUrl('Payment Entry', cur.voucher_no)">وصل الدفع</a></div>
+        </template>
+        <template v-else-if="d.pending">
+          <header><div><h2 id="bx-side">تسليمك عند المدير</h2><small>{{ day(d.pending.at) }} · <bdi>{{ hour(d.pending.at) }}</bdi></small></div></header>
+          <section><div class="pl-l"><span>سلّمت</span><span>{{ money(d.pending.counted) }}</span></div><div class="pl-l"><span>الفرق</span><span :class="gapTone(d.pending.diff)">{{ gap(d.pending.diff) }}</span></div><div class="pl-l t"><span>في يدك بعده</span><span>{{ money(d.hand) }}</span></div></section>
+          <section><p>يبقى المبلغ مسجّلًا باسمك حتى يؤكد المدير الاستلام.</p></section><div class="btn-row jv-a"><button type="button" class="cl-btn" @click="openPending">افتح التسليم</button></div>
+        </template>
+        <template v-else>
+          <header><div><h2 id="bx-side">صندوقك الآن</h2><small>{{ lastDone ? 'آخر تسليم استلمه المدير: ' + day(lastDone.at) + '، ' + money(lastDone.counted) : 'لم يستلم المدير منك أي تسليم بعد' }}</small></div></header>
+          <section v-if="refused"><h3>رُفض تسليم {{ day(refused.at) }}</h3><p class="pq-why jv-late">{{ refused.note || 'أعد عدّ المال ثم سلّمه.' }}</p></section>
+          <section><div class="pl-l"><span>المقبوضات</span><span>{{ money(sums.in) }}</span></div><div v-if="sums.out" class="pl-l"><span>خرج من صندوقك</span><span>{{ money(sums.out) }}</span></div>
+            <div v-if="Math.abs(d.other) >= 0.01" class="pl-l"><span>تصحيح فترة سابقة</span><span>{{ money(d.other) }}</span></div><div class="pl-l t"><span>يجب أن يكون في يدك</span><span>{{ money(d.hand) }}</span></div></section>
+          <div v-if="canGive" class="btn-row jv-a"><button type="button" class="cl-btn primary" @click="give">سلّم الصندوق</button></div>
+        </template>
+      </aside>
     </div>
   </div>`,
 };
@@ -7578,7 +7683,7 @@ const SimpleMoney = {
       const h = panel.value.item;
       return perform("confirm_handover", { id: h.id }, `استلمت ${money(h.counted)} من ${h.name}`);
     };
-    const rejectHandover = () => perform("reject_handover", { id: panel.value.item.id }, "رُفض التسليم");
+    const rejectHandover = () => perform("reject_handover", { id: panel.value.item.id, reason: panel.value.reason || "" }, "رُفض التسليم");
     const markCheque = () => perform("clear_cheque", { name: panel.value.item.name }, "سُجّل تحصيل الصك");
 
     // tabs: 0 movements, 1 dues, 6 expenses and assets since the first day (staff: one month), 3 partners
@@ -7939,9 +8044,10 @@ const SimpleMoney = {
               </dl></dd>
             </div>
           </dl>
+          <div v-if="panel.type === 'reject'" class="field handover-reject-why"><label for="mn-reject-why">سبب الرفض</label><textarea id="mn-reject-why" class="input" rows="2" maxlength="200" placeholder="يقرؤه البائع" v-model="panel.reason" :disabled="busy"></textarea></div>
           <p v-if="panel.type === 'reject'" class="alert warn handover-reject-effect">يعود الصندوق إلى البائع ليعيد العدّ.</p>
           <footer v-if="panel.type === 'reject'" class="sh-foot btn-row"><button type="button" class="cl-btn r3-dng" :disabled="busy" @click="rejectHandover">تأكيد الرفض</button><button type="button" class="cl-btn" :disabled="busy" @click="handover(panel.item)">رجوع</button></footer>
-          <footer v-else class="sh-foot btn-row"><button type="button" class="cl-btn primary" :disabled="busy" @click="acceptHandover">استلمت</button><button type="button" class="cl-btn" :disabled="busy" @click="openPanel({type: 'reject', item: panel.item})">رفض</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إغلاق</button></footer>
+          <footer v-else class="sh-foot btn-row"><button type="button" class="cl-btn primary" :disabled="busy" @click="acceptHandover">استلمت</button><button type="button" class="cl-btn" :disabled="busy" @click="openPanel({type: 'reject', item: panel.item, reason: ''})">رفض</button><button type="button" class="cl-btn" :disabled="busy" @click="closePanel">إغلاق</button></footer>
         </template>
       </template>
     </dialog>
@@ -8986,7 +9092,7 @@ const TOURS = {
     { route: "/orders", sel: ["[data-tour=new-order]"], t: "طلب جديد", x: "كل عمل يبدأ من هنا: تختار العميل، تكتب ما يطلبه وسعره، وتسجّل التسبيق إن دفع." },
     { route: "/orders", sel: [".tb-cols .tc2", ".tb-cols"], t: "البطاقة", x: "كل طلب بطاقة. اضغطها لترى البنود والملفات والتعليقات، أو لتسجّل دفعة." },
     { sel: ["[data-tour=nav-customers]"], t: "العملاء", x: "ابحث عن العميل، ثم «استلمت دفعة» لتسجيل ما دفعه. منه أيضًا كشف حسابه." },
-    { sel: ["[data-tour=nav-box]"], t: "صندوقي", x: "ما قبضته نقدًا اليوم. آخر اليوم: عُدّ المال ثم «سلّمت الصندوق» للمدير." },
+    { sel: ["[data-tour=nav-box]"], t: "صندوقي", x: "ما قبضته نقدًا اليوم. آخر اليوم: عُدّ المال ثم اضغط «سلّم الصندوق»." },
     { route: "/orders", sel: [".search", ".cl-search"], t: "البحث", x: "اكتب اسم عميل أو رقم طلب أو فاتورة. ومن أي صفحة: Ctrl+K." },
     { sel: ["[data-tour=nav-help]"], t: "الدليل", x: "إن نسيت شيئًا: كل مهمة خطوة بخطوة، ومنه تعيد هذه الجولة متى شئت." },
   ],
