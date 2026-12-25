@@ -360,6 +360,8 @@ class TestFinancePaths(unittest.TestCase):
 		so = _order(3000, qty=3)
 		inv = _deliver(so)
 		r = returns.create_return(so, json.dumps({frappe.get_doc("Sales Invoice", inv).items[0].name: 1}))
+		frappe.form_dict.lang = "ar"  # documents open in French unless Arabic is asked for
+		self.addCleanup(frappe.form_dict.pop, "lang", None)
 		html = frappe.get_print("Sales Invoice", r["credit_note"], print_format="الورشة — عربي — Sales Invoice")
 		self.assertIn("فاتورة دائنة", html)
 		self.assertIn(inv, html)
