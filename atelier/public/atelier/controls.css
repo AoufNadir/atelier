@@ -3350,3 +3350,70 @@ html body .stk-win.stk-win.stk-win>.sh-foot{display:flex;gap:8px;justify-content
 @media(max-width:1000px){#main#main .prices-page .pl-d{position:static;max-height:none}}
 #main#main .prices-page .ns-coach select.input{padding-block:0;line-height:34px}
 #main#main .prices-page .pl-t button.pl-nm{margin-inline-start:-8px!important;max-width:calc(100% + 8px)}
+
+/* الرئيسية */
+#main#main#main#main#main#main#main .home-page .hm-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;margin:10px 0 20px;align-items:start}
+#main#main#main#main#main#main#main .home-page .hm-col{display:grid;gap:12px;min-width:0}
+#main#main#main#main#main#main#main .home-page .hm-card{background:#fff;border:1px solid #D9E1EA;border-radius:10px;min-width:0}
+#main#main#main#main#main#main#main .home-page .hm-h{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:46px;padding:0 16px;border-bottom:1px solid #E2E8EF}
+#main#main#main#main#main#main#main .home-page .hm-h h2{font-size:15px;font-weight:700;margin:0;color:#0E1730;white-space:nowrap}
+#main#main#main#main#main#main#main .home-page .hm-h small{font-size:12px;color:#53617A}
+#main#main#main#main#main#main#main .home-page .hm-g{display:flex;align-items:center;gap:8px;min-height:34px;margin:0;padding:0 16px;background:#F4F7FA;border-bottom:1px solid #EDF1F5;font-weight:700;font-size:12px;color:#33475B}
+#main#main#main#main#main#main#main .home-page .hm-g span{font-weight:500;color:#53617A}
+#main#main#main#main#main#main#main .home-page .hm-r{display:grid;grid-template-columns:36px minmax(0,1fr) auto 118px 122px;gap:12px;align-items:center;min-height:56px;padding:6px 16px;border-bottom:1px solid #EDF1F5;position:relative}
+#main#main#main#main#main#main#main .home-page .hm-r:last-child{border-bottom:0}
+#main#main#main#main#main#main#main .home-page .hm-r.go{cursor:pointer}
+#main#main#main#main#main#main#main .home-page .hm-r.go:hover{background:#F8FAFC}
+#main#main#main#main#main#main#main .home-page .hm-ph{width:36px;height:36px;border-radius:8px;background:#EAF3F8;color:#0B5670;display:grid;place-items:center;position:relative;overflow:hidden}
+#main#main#main#main#main#main#main .home-page .hm-ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#main#main#main#main#main#main#main .home-page .hm-nm{min-width:0}
+#main#main#main#main#main#main#main .home-page .hm-r .nm,#main#main#main#main#main#main#main .home-page .hm-ev .nm{appearance:none;border:0!important;background:none!important;box-shadow:none;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;display:block;max-width:100%;text-align:right;cursor:pointer;font:700 13.5px/1.7 Cairo,sans-serif;color:#0E1730;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#main#main#main#main#main#main#main .home-page .hm-nm small{display:block;font-size:12px;color:#53617A;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#main#main#main#main#main#main#main .home-page .hm-ts{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:150px}
+#main#main#main#main#main#main#main .home-page .hm-t{border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#main#main#main#main#main#main#main .home-page .hm-t.bad{background:#FDECEA;color:#B42318}
+#main#main#main#main#main#main#main .home-page .hm-t.w{background:#FFF6E0;color:#7A4B00}
+#main#main#main#main#main#main#main .home-page .hm-t.ok{background:#E3F5EC;color:#0F6B48}
+#main#main#main#main#main#main#main .home-page .hm-t.n{background:#EDF2F7;color:#33475B}
+#main#main#main#main#main#main#main .home-page .hm-m{text-align:left;font-size:13.5px;font-weight:700;color:#0E1730;white-space:nowrap}
+#main#main#main#main#main#main#main .home-page .hm-m small{display:block;font-size:12px;font-weight:500;color:#53617A}
+#main#main#main#main#main#main#main .home-page .hm-b{display:flex;align-items:center;justify-content:center;height:36px;min-height:36px;width:100%;border-radius:8px;border:1px solid #BFCBD8;background:#fff;color:#0E1730;font:600 13px Cairo,sans-serif;cursor:pointer;white-space:nowrap;padding:0 8px;text-decoration:none}
+#main#main#main#main#main#main#main .home-page .hm-b:hover{background:#EAF3F8;border-color:#0B6B78}
+#main#main#main#main#main#main#main .home-page .hm-b.p,#main#main#main#main#main#main#main .home-page .hm-b[aria-pressed=true]{background:#0B6B78;border-color:#0B6B78;color:#fff}
+#main#main#main#main#main#main#main .home-page .hm-b:disabled{opacity:.45;cursor:default}
+#main#main#main#main#main#main#main .home-page .hm-all{padding:9px 16px;border-bottom:1px solid #EDF1F5}
+#main#main#main#main#main#main#main .home-page .hm-pop{position:absolute;inset-inline-end:16px;top:50px;z-index:9;width:310px;background:#fff;border:1px solid #D0DAE5;border-radius:10px;box-shadow:0 12px 32px rgba(16,24,40,.18);padding:12px 14px;cursor:default;font-size:13px}
+#main#main#main#main#main#main#main .home-page .hm-pop p{margin:0 0 8px;font-size:12px;color:#53617A}
+#main#main#main#main#main#main#main .home-page .hm-pop .q{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
+#main#main#main#main#main#main#main .home-page .hm-pop label{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12px;font-weight:600;color:#33475B;white-space:nowrap}
+#main#main#main#main#main#main#main .home-page .hm-pop label input{flex:1;min-width:0;height:36px;min-height:36px;margin:0;border:1px solid #9FB1C4;border-radius:8px;padding:0 10px;font:500 13px Cairo,sans-serif;background:#fff;color:#0E1730}
+#main#main#main#main#main#main#main .home-page .hm-pop .fx{background:#EAF3F8;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px;line-height:1.7;color:#0E1730}
+#main#main#main#main#main#main#main .home-page .hm-pop .fx.w{background:#FFF6E0;color:#7A4B00}
+#main#main#main#main#main#main#main .home-page .hm-pop .er{color:#B42318;margin:0 0 8px}
+#main#main#main#main#main#main#main .home-page .hm-pop .a{display:flex;gap:8px}
+#main#main#main#main#main#main#main .home-page .hm-none{margin:0;padding:34px 16px;text-align:center;color:#53617A;font-size:13px}
+#main#main#main#main#main#main#main .home-page .hm-none b{display:block;color:#0F6B48;font-size:14px;margin-bottom:4px}
+#main#main#main#main#main#main#main .home-page .hm-s{padding:12px 16px;border-bottom:1px solid #EDF1F5}
+#main#main#main#main#main#main#main .home-page .hm-s:last-child{border-bottom:0}
+#main#main#main#main#main#main#main .home-page .hm-s h3{font-size:13px;font-weight:700;margin:0 0 8px;color:#0E1730;display:flex;justify-content:space-between;gap:8px}
+#main#main#main#main#main#main#main .home-page .hm-bars{display:flex;gap:4px;align-items:flex-end}
+#main#main#main#main#main#main#main .home-page .hm-bars button{appearance:none;flex:1;min-width:0;border:0!important;background:none!important;box-shadow:none;padding:2px 0!important;margin:0!important;min-height:0!important;height:auto!important;text-align:center;font:500 12px Cairo,sans-serif;color:#53617A;cursor:pointer;display:block;border-radius:6px}
+#main#main#main#main#main#main#main .home-page .hm-bars i{display:block;background:#A9CBD3;border-radius:4px 4px 0 0;margin:0 auto 4px;width:24px}
+#main#main#main#main#main#main#main .home-page .hm-bars button:hover i{background:#6FA9B4}
+#main#main#main#main#main#main#main .home-page .hm-bars button[aria-pressed=true]{color:#0B6B78;font-weight:700}
+#main#main#main#main#main#main#main .home-page .hm-bars button[aria-pressed=true] i{background:#0B6B78}
+#main#main#main#main#main#main#main .home-page .hm-l{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:5px 0;margin:0;color:#0E1730}
+#main#main#main#main#main#main#main .home-page .hm-l dd{margin:0;font-weight:700}
+#main#main#main#main#main#main#main .home-page .hm-l .bad{color:#B42318}
+#main#main#main#main#main#main#main .home-page .hm-s dl{margin:0}
+#main#main#main#main#main#main#main .home-page .hm-lnk{appearance:none;border:0!important;background:none!important;box-shadow:none;padding:4px!important;min-height:0!important;height:auto!important;cursor:pointer;color:#0B6B78;font:600 12px Cairo,sans-serif}
+#main#main#main#main#main#main#main .home-page .hm-lnk:hover{text-decoration:underline}
+#main#main#main#main#main#main#main .home-page .hm-evs{list-style:none;margin:0;padding:6px 16px}
+#main#main#main#main#main#main#main .home-page .hm-ev{font-size:13px;padding:7px 0;color:#0E1730;border-bottom:1px solid #EDF1F5;overflow-wrap:anywhere}
+#main#main#main#main#main#main#main .home-page .hm-ev:last-child{border-bottom:0}
+#main#main#main#main#main#main#main .home-page .hm-ev .nm{font-weight:500;font-size:13px;white-space:normal}
+#main#main#main#main#main#main#main .home-page .hm-ev .nm:hover{color:#0B6B78;text-decoration:underline}
+#main#main#main#main#main#main#main .home-page .hm-ev small{display:block;font-size:12px;color:#53617A}
+#main#main#main#main#main#main#main .home-page .hm-card :is(.nm,.hm-lnk,.hm-b):focus-visible,#main#main#main#main#main#main#main .home-page .hm-bars button:focus-visible{outline:2px solid #0B6B78;outline-offset:2px}
+@media(max-width:1320px){#main#main#main#main#main#main#main .home-page .hm-grid{grid-template-columns:minmax(0,1fr) 300px}#main#main#main#main#main#main#main .home-page .hm-r{grid-template-columns:36px minmax(0,1fr) auto 100px 112px;gap:10px;padding-inline:12px}#main#main#main#main#main#main#main .home-page .hm-ts{width:132px}}
+@media(max-width:1000px){#main#main#main#main#main#main#main .home-page .hm-grid{grid-template-columns:minmax(0,1fr)}}

@@ -3831,7 +3831,7 @@ def morning():
 		where so.docstatus=0 and soi.atelier_price_pending=1 and so.creation < %s""", frappe.utils.add_days(today, -2))[0][0] \
 		if frappe.db.has_column("Sales Order Item", "atelier_price_pending") else 0
 	low = frappe.db.sql("""select i.item_name, coalesce(sum(b.actual_qty), 0) qty, i.safety_stock from `tabItem` i left join `tabBin` b on b.item_code=i.name
-		where i.is_stock_item=1 and i.disabled=0 and i.safety_stock > 0 group by i.name having qty < i.safety_stock order by i.item_name limit 5""", as_dict=True)
+		where i.is_stock_item=1 and i.disabled=0 and i.safety_stock > 0 group by i.name having qty < i.safety_stock order by i.item_name""", as_dict=True)
 	check = frappe.parse_json(frappe.db.get_default("atelier_books_check") or "{}") or {}
 	# each decision: a short title, one line of detail, and the action that settles it (text kept for older screens)
 	decisions = []

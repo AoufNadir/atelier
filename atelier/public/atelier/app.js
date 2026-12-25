@@ -5440,7 +5440,7 @@ const Board = {
 
           <button v-if="productionGuide" type="button" @click="more = false; boardTour()"><Icon name="help" :size="16"/>جولة هذه الصفحة</button>
           <button type="button" @click="more = false; showArchive()"><Icon name="box" :size="16"/>الأرشيف</button>
-          <button v-if="state.boot.role === 'manager'" type="button" @click="more = false; go('/today')"><Icon name="home" :size="16"/>الرئيسية: ملخص اليوم</button>
+          <button v-if="state.boot.role === 'manager'" type="button" @click="more = false; go('/today')"><Icon name="home" :size="16"/>الرئيسية</button>
           <button v-if="s.data && s.data.manager" type="button" @click="go('/settings?tab=board')"><Icon name="gear" :size="16"/>تخصيص اللوحة</button>
           <template v-if="hiddenCols.length && s.data && s.data.manager"><span class="m tb-more-h">أعمدة مخفية</span>
             <button v-for="hc in hiddenCols" :key="hc.id" type="button" @click="hideCol(false, hc.id)"><i class="st-sw" :style="{background: hc.color}"></i>إظهار «{{ hc.name }}»</button></template>
@@ -9000,7 +9000,7 @@ const SetupPanel = {
 // ------------------------------------------------------------------ first-login tour: the real screen, one button at a time
 const TOURS = {
   manager: [
-    { route: "/today", sel: [".home-title h1"], t: "الرئيسية", x: "هنا تسليمات اليوم والمتأخر والإجراءات المطلوبة. اضغط على عمل لفتح بطاقته." },
+    { route: "/today", sel: [".home-page .fm-title h1"], t: "الرئيسية", x: "هنا ما يحتاجك اليوم: المتأخر أولًا، ثم تسليمات اليوم وما ينتظر قرارك. الأرقام في الأعلى تصفّي القائمة." },
     { route: "/orders", sel: ["[data-tour=new-order]"], t: "طلب جديد", x: "كل عمل يبدأ من هنا: تختار العميل، تكتب ما يطلبه وسعره، وتسجّل التسبيق إن دفع." },
     { route: "/orders", sel: [".tb-cols"], t: "لوحة الطلبات", x: "كل طلب بطاقة. تنتقل البطاقة من عمود إلى آخر كلما تقدّم العمل، وعمود التسليم يُنشئ الفاتورة." },
     { sel: ["[data-tour=nav-customers]"], t: "العملاء", x: "دين كل عميل وكشف حسابه، ومنه تسجّل «استلمت دفعة»." },
@@ -13266,143 +13266,209 @@ const TodayPage = {
   components: { Icon },
   setup() {
     const { s, load } = useLoad(() => call("home_today"));
-    onMounted(load);
-    watch(() => state.rev, load);
     const d = computed(() => s.data);
+    const filter = ref(""), menu = ref(false), busy = ref(""), pickDay = ref("");
+    const LIMIT = 8;  // rows of one group before «عرض الكل»; a picked figure shows them all
+    const can = computed(() => state.boot.can);
+    const days = (n) => countWord(n, "يومًا", "يومين", "أيام", "يومًا"), works = (n) => countWord(n, "عمل واحد", "عملان", "أعمال", "عملًا");
     const open = (name) => (state.sheet = { type: "order", edit: name });
-    const pay = (r) => (state.sheet = { type: "payment", customer: { name: r.customer_id, customer_name: r.customer }, order: r.name });
-    const lateWord = (days) => {
-      const n = -days;
-      return n === 1 ? "متأخر يومًا" : n === 2 ? "متأخر يومين" : n <= 10 ? `متأخر ${n} أيام` : `متأخر ${n} يومًا`;
+    const visit = (path) => { menu.value = false; go(path); };
+
+    // one row = one job or one thing to settle; the same job may belong to two groups and is listed once in the whole list
+    const jobRow = (r, group) => {
+      const late = r.days !== null && r.days < 0, tags = [];
+      if (late) tags.push(["متأخر " + days(-r.days), "bad"]);
+      const ready = r.ready && r.days !== null && r.days <= 0;
+      if (ready) tags.push(["جاهز للتسليم", "ok"]);
+      const ask4 = [...(r.unpriced ? [["بلا سعر", "w"]] : []), ...r.waiting.map((x) => [x, "w"])];
+      if (group === "dec") tags.unshift(...ask4); else tags.push(...ask4);
+      if (!tags.length) tags.push(r.days === 0 ? ["يُسلَّم اليوم", "w"] : ["غدًا", "n"]);
+      const deliver = ready && !r.unpriced && can.value.deliver !== false;
+      const act = r.unpriced && (group !== "late") ? ["حدّد السعر", () => open(r.name)]
+        : deliver ? ["سلّم الطلب", () => deliverJob(r)] : late && group === "late" ? ["موعد جديد", () => openDue(r)] : ["افتح الطلب", () => open(r.name)];
+      return { key: r.name, job: r, icon: "orders", cover: r.cover, title: r.title, sub: [r.customer, r.column].filter(Boolean).join(" · "), tags: tags.slice(0, 2),
+        amount: r.unpriced ? null : r.amount || null, note: r.unpriced || !r.amount ? "" : r.left <= 0.005 ? "مدفوع" : r.left < r.amount - 0.005 ? "بقي " + money(r.left) : "",
+        act: act[0], run: act[1], open: () => open(r.name) };
     };
-    const filter = ref("all");
-    const groups = computed(() => d.value ? [
-      { key: "today", label: "للتسليم اليوم", count: d.value.due_today.length, items: d.value.due_today },
-      { key: "late", label: "متأخرة", count: d.value.late_count, items: d.value.late },
-    ] : []);
-
-    const shown = computed(() => groups.value.filter((g) => (filter.value === "all" || g.key === filter.value) && g.items.length).reverse());
-    const empty = computed(() => filter.value === "late" ? "لا طلبات متأخرة." : filter.value === "today" ? "لا تسليمات اليوم." : "لا تسليمات اليوم ولا طلبات متأخرة.");
-
-    const today = computed(() => d.value ? dfw.format(parseDate(d.value.date)) : "");
-    const weekday = new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { weekday: "short" });
-    const week = computed(() => {
-      const items = d.value?.money.week || [];
-      const peak = Math.max(1, ...items.map((x) => x.amount));
-      return items.map((x) => ({ ...x, label: weekday.format(parseDate(x.date)).replace(/^ال/, ""), percent: x.amount ? Math.max(4, Math.round(x.amount / peak * 100)) : 0 }));
-    });
-    const pickDay = ref("");
-    const selectedDay = computed(() => week.value.find((w) => w.date === pickDay.value)
-      || week.value.find((w) => w.date === d.value?.date));
-    const modes = computed(() => Object.entries(d.value?.money.modes || {}));
-    const modeName = (method) => (state.boot.modes || []).find((x) => x.value === method)?.label || method || "—";
-
-    const decisions = computed(() => {
-      const v = d.value;
-      if (!v) return [];
+    const TAG = { handover: ["ينتظر تأكيدك", "w"], low: ["مخزون منخفض", "w"], backup: ["نسخة احتياطية", "bad"] };
+    const ICONS_OF = { handover: "wallet", low: "box" };
+    const groups = computed(() => {
+      const v = d.value; if (!v) return [];
+      const is = (f) => v.jobs.filter(f);
+      const system = v.decisions.map((x) => ({ key: x.kind + x.title, icon: ICONS_OF[x.kind] || "alert", title: x.title, sub: x.detail,
+        tags: [TAG[x.kind] ? [TAG[x.kind][0], x.tone === "bad" ? "bad" : TAG[x.kind][1]] : ["للمراجعة", "w"]], act: x.action, run: () => go(x.go), open: () => go(x.go) }));
+      if (v.archive_unsorted) system.push({ key: "archive", icon: "box", title: countWord(v.archive_unsorted, "بطاقة أرشيف تحتاج فرزًا", "بطاقتا أرشيف تحتاجان فرزًا", "بطاقات أرشيف تحتاج فرزًا", "بطاقة أرشيف تحتاج فرزًا"),
+        sub: "قيد الإنجاز، أو تنتظر العميل، أو سُلّمت بدَين", tags: [["أرشيف", "n"]], act: "افرزها", run: () => go("/projects"), open: () => go("/projects") });
       return [
-        ...v.waiting.map((r) => ({ key: "w" + r.name, title: r.title, sub: r.customer, flag: "بانتظار الموافقة", tone: "warn", icon: "clock", act: "فتح البطاقة", run: () => open(r.name) })),
-        ...v.unpriced.map((r) => ({ key: "p" + r.name, title: r.title, sub: r.customer, flag: "بلا سعر", tone: "warn", icon: "tag", act: "حدّد السعر", run: () => open(r.name) })),
-        ...v.owed_orders.map((r) => ({ key: "o" + r.name, title: r.title, sub: r.customer, flag: "الباقي " + money(r.left), tone: "late", icon: "wallet", act: "استلمت دفعة", run: () => pay(r) })),
-        ...(v.archive_unsorted ? [{ key: "archive", title: v.archive_unsorted + " بطاقات أرشيف تحتاج فرزًا", sub: "قيد الإنجاز، أو تنتظر العميل، أو سُلّمت بدَين", flag: "أرشيف", tone: "mute", icon: "box", act: "افرزها", run: () => go("/projects") }] : []),
-        ...v.decisions.map((x) => ({ key: x.kind + x.title, title: x.title, sub: x.detail, flag: "", tone: x.tone === "bad" ? "late" : "warn", icon: "alert", act: x.action, run: () => go(x.go === "/" ? "/orders" : x.go) })),
+        { key: "late", label: "متأخرة", rows: is((r) => r.days !== null && r.days < 0).map((r) => jobRow(r, "late")) },
+        { key: "today", label: "تسليم اليوم", rows: is((r) => r.days === 0).map((r) => jobRow(r, "today")) },
+        { key: "dec", label: "تنتظر قرارك", rows: [...system, ...is((r) => r.unpriced || r.waiting.length).map((r) => jobRow(r, "dec"))] },
+        { key: "owe", label: "سُلّمت ولم تُدفع كاملة", rows: v.owed_orders.map((r) => ({ key: r.name, icon: "wallet", title: r.title,
+          sub: [r.customer, r.since === null ? "" : r.since === 0 ? "سُلّم اليوم" : "سُلّم منذ " + countWord(r.since, "يوم", "يومين", "أيام", "يومًا")].filter(Boolean).join(" · "),
+          tags: [["بقي " + money(r.left), "bad"]], amount: r.amount, act: can.value.payment ? "استلمت دفعة" : "افتح الطلب", run: () => can.value.payment ? pay(r) : open(r.name), open: () => open(r.name) })) },
+        { key: "tom", label: "تسليم الغد", rows: is((r) => r.days === 1).map((r) => jobRow(r, "tom")) },
       ];
     });
+    const shown = computed(() => {
+      if (filter.value) return groups.value.filter((g) => g.key === filter.value && g.rows.length).map((g) => ({ ...g, list: g.rows, count: g.rows.length }));
+      const seen = new Set();
+      return groups.value.map((g) => { const rows = g.rows.filter((r) => !seen.has(r.key) && seen.add(r.key)); return { ...g, count: rows.length, list: rows.length > LIMIT + 1 ? rows.slice(0, LIMIT) : rows }; }).filter((g) => g.count);
+    });
+    const need = computed(() => shown.value.reduce((n, g) => n + (g.key === "tom" ? 0 : g.count), 0));
+    const size = (key) => groups.value.find((g) => g.key === key)?.rows.length || 0;
+    const modeName = (method) => (state.boot.modes || []).find((x) => x.value === method)?.label || method || "—";
+    const figs = computed(() => { const v = d.value; return [
+      { k: "late", label: "متأخرة", icon: "clock", tone: "f3", n: size("late") }, { k: "today", label: "تسليم اليوم", icon: "truck", tone: "", n: size("today") },
+      { k: "dec", label: "تنتظر قرارك", icon: "alert", tone: "f4", n: size("dec") }, { k: "owe", label: "سُلّم ولم يُدفع", icon: "coins", tone: "f5", n: money(v?.owed_sum) },
+      { k: "pay", label: "قبضنا اليوم", icon: "wallet", tone: "f2", n: money(v?.money.today) }]; });
+    const heading = computed(() => {
+      const v = d.value; if (!v) return ["", ""];
+      if (filter.value === "pay") return ["مقبوضات اليوم", [countWord(v.receipts.length, "دفعة واحدة", "دفعتان", "دفعات", "دفعة"), ...Object.entries(v.money.modes).map(([m, a]) => modeName(m) + " " + money(a))].filter((x, i) => i || v.receipts.length).slice(0, 5).join(" · ")];
+      if (filter.value) { const g = groups.value.find((x) => x.key === filter.value); return [g.label, g.rows.length ? works(g.rows.length) : ""]; }
+      return [need.value ? "ما يحتاجك اليوم" : "اليوم", dfw.format(parseDate(v.date)) + (need.value ? " · " + works(need.value) : "")];
+    });
+    const setFilter = (k) => { filter.value = filter.value === k ? "" : k; closeDue(); };
+    const reset = () => { filter.value = ""; pickDay.value = ""; closeDue(); };
+
+    // «موعد جديد» in place: a day agreed with the customer, its effect first, and an undo
+    const due = reactive({ name: "", value: "", error: "" });
+    const dayAfter = (n) => { const x = parseDate(d.value.date); x.setDate(x.getDate() + n); return isoOf(x); };
+    const DAYS = [["غدًا", 1], ["بعد غد", 2], ["بعد أسبوع", 7]];
+    const closeDue = () => { const name = due.name; due.name = ""; return name; };
+    const cancelDue = () => { const name = closeDue(); if (name) nextTick(() => document.querySelector(`[data-row="${CSS.escape(name)}"] .hm-b`)?.focus()); };
+    const openDue = (r) => {
+      if (due.name === r.name) return cancelDue();
+      Object.assign(due, { name: r.name, value: "", error: "" });
+      nextTick(() => { const box = document.querySelector(".hm-pop"); box?.scrollIntoView({ block: "nearest" }); box?.querySelector("button")?.focus({ preventScroll: true }); });
+    };
+    const dueNote = computed(() => {
+      if (!due.value) return null;
+      const v = d.value, off = (v.calendar.off_days || []).includes(parseDate(due.value).getDay()), n = v.load[due.value] || 0, limit = +v.calendar.day_limit || 0;
+      return { day: dfw.format(parseDate(due.value)), warn: off || (limit > 0 && n >= limit), text: [off ? "هذا يوم عطلة في مطبعتك." : "", n ? "في هذا اليوم " + countWord(n, "تسليم آخر", "تسليمان آخران", "تسليمات أخرى", "تسليمًا آخر") + "." : "لا تسليمات أخرى في هذا اليوم."].filter(Boolean).join(" ") };
+    });
+    const saveDue = async (r) => {
+      if (busy.value || !due.value) return;
+      if (due.value < d.value.date) { due.error = "اختر يومًا لم يمضِ."; return; }
+      const old = r.due, next = due.value;
+      busy.value = r.name; due.error = "";
+      try {
+        await call("update_card", { name: r.name, changes: JSON.stringify({ due: next }) }, true);
+        closeDue();
+        toast("موعد «" + r.title + "» أصبح " + dfw.format(parseDate(next)), "success", async () => {
+          try { await call("update_card", { name: r.name, changes: JSON.stringify({ due: old }) }, true); toast("عاد الموعد السابق"); } catch (e) { toast(e.message, "error"); }
+          state.rev++;
+        });
+        state.rev++;
+      } catch (e) { due.error = e.message; } finally { busy.value = ""; }
+    };
+    const deliverJob = async (r) => {
+      if (busy.value) return;
+      if (!(await ask(`تسليم «${r.title}» للعميل؟\nيُصدر بون التسليم والفاتورة، ثم يُسأل عن التحصيل.`, { rows: deliveryRows(r.amount, r.amount - r.left) }))) return;
+      busy.value = r.name;
+      try {
+        const v = d.value, col = v.columns.find((c) => c.id === v.deliver_column);
+        await call("move_card", { name: r.name, column: col.id }, true);
+        toast("سُلّم «" + r.title + "»");
+        afterColumnEnter({ name: r.name, title: r.title, customer: r.customer_id, customer_name: r.customer, grand_total: r.amount, paid: r.amount - r.left, price_pending: r.unpriced }, col, true, v.columns);
+      } catch (e) { toast(e.message, "error"); } finally { busy.value = ""; state.rev++; }
+    };
+    const pay = (r) => (state.sheet = { type: "payment", customer: { name: r.customer_id, customer_name: r.customer }, order: r.name });
+
+    const weekday = new Intl.DateTimeFormat("ar-DZ-u-nu-latn", { weekday: "short" });
+    const week = computed(() => {
+      const items = d.value?.money.week || [], peak = Math.max(1, ...items.map((x) => x.amount));
+      return items.map((x) => ({ ...x, label: weekday.format(parseDate(x.date)).replace(/^ال/, ""), px: Math.max(3, Math.round(x.amount / peak * 54)) }));
+    });
+    const selectedDay = computed(() => week.value.find((w) => w.date === pickDay.value) || week.value.find((w) => w.date === d.value?.date));
     const eventDay = (at) => at.slice(0, 10) === d.value.date ? "اليوم" : date(at.slice(0, 10));
-    return { s, d, load, open, lateWord, filter, groups, shown, empty, today, week, pickDay, selectedDay, modes, modeName, decisions, eventDay, money, date, state, go };
+
+    // a screen left open since yesterday would still call yesterday «today»
+    let at = Date.now();
+    const refresh = async () => { await load(); at = Date.now(); };
+    const wake = () => { if (!document.hidden && !due.name && Date.now() - at > 300000) refresh(); };
+    const click = (e) => { menu.value = false; if (due.name && !e.target.closest?.(".hm-pop")) closeDue(); };
+    const keys = (e) => { if (e.key !== "Escape") return; menu.value = false; if (due.name) cancelDue(); };
+    onMounted(() => { refresh(); document.addEventListener("click", click); document.addEventListener("keydown", keys); document.addEventListener("visibilitychange", wake); });
+    onBeforeUnmount(() => { document.removeEventListener("click", click); document.removeEventListener("keydown", keys); document.removeEventListener("visibilitychange", wake); });
+    watch(() => state.rev, refresh);
+    return { s, d, load, filter, menu, busy, figs, shown, need, heading, setFilter, reset, due, DAYS, dayAfter, dueNote, saveDue, cancelDue, days, week, pickDay, selectedDay, eventDay, modeName, open, visit, money, date, pdfUrl, state, go };
   },
   template: `
-  <div class="r3-page home-today">
-    <header class="r3-ph home-head">
-      <div class="home-title"><h1>ملخّص اليوم</h1><time v-if="d" :datetime="d.date">{{ today }}</time></div>
-      <div class="btn-row home-actions">
-        <button v-if="state.boot.can.payment" type="button" class="cl-btn primary" @click="state.sheet = {type: 'partypay', kind: 'Customer'}"><Icon name="wallet" :size="16"/>استلمت دفعة</button>
-        <button v-if="state.boot.can.finance" type="button" class="cl-btn" data-guide-open="expense" @click="state.sheet = {type: 'expense'}">مصروف</button>
+  <div class="money-page home-page">
+    <header class="fm-band">
+      <Icon name="home" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="عرض الكل وإلغاء التصفية" @click="reset">الرئيسية</button></h1></div>
+      <div class="fm-figs" role="group" aria-label="تصفية ما يحتاجك">
+        <button v-for="f in figs" :key="f.k" type="button" :class="f.tone" :disabled="!d" :aria-pressed="filter === f.k" @click="setFilter(f.k)"><Icon :name="f.icon" :size="22"/><span><small>{{ f.label }}</small><b>{{ d ? f.n : '—' }}</b></span></button>
+      </div>
+      <div class="btn-row fm-acts" role="group" aria-label="إجراءات اليوم">
+        <button v-if="state.boot.can.payment" type="button" class="fm-new" @click="state.sheet = {type: 'partypay', kind: 'Customer'}">استلمت دفعة</button>
+        <div class="cl-pop-host">
+          <button type="button" class="fm-ghost fm-more" aria-label="إجراءات أخرى" title="إجراءات أخرى" :aria-expanded="menu" @click.stop="menu = !menu"><Icon name="more" :size="18"/></button>
+          <div v-if="menu" class="tm-pop money-menu ns-dropdown-menu" @click.stop>
+            <button v-if="state.boot.can.finance" type="button" class="tm-pop-row" data-guide-open="expense" @click="menu = false; state.sheet = {type: 'expense'}">مصروف</button>
+            <button type="button" class="tm-pop-row" @click="visit('/orders')">لوحة الطلبيات</button>
+            <button v-if="state.boot.can.montage" type="button" class="tm-pop-row" @click="visit('/montage')">المونتاج الذكي</button>
+          </div>
+        </div>
       </div>
     </header>
-    <div v-if="s.error" class="alert error home-load" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
-    <div v-else-if="!d" class="home-load skeleton" role="status" aria-label="جارٍ التحميل"></div>
-    <div v-else class="home-grid">
-      <div class="ns-day-focus" :class="{urgent:d.late_count}" role="status">
-        <Icon :name="d.late_count?'clock':'truck'"/>
-        <b>{{d.late_count?'ابدأ بالطلبات المتأخرة':d.due_today.length?'راجع تسليمات اليوم':'لا توجد تسليمات مستحقة اليوم أو متأخرة'}}</b>
-        <span v-if="d.late_count || d.due_today.length">اختر عدد الطلبات أدناه لتصفية القائمة.</span>
-      </div>
-      <nav class="day-overview" aria-label="ملخص اليوم">
-        <button v-for="g in groups" :key="g.key" type="button" :aria-pressed="filter===g.key" @click="filter=filter===g.key?'all':g.key">
-          <Icon :name="g.key==='today'?'truck':'clock'"/><span>{{g.key==='today'?'تسليمات اليوم':'طلبات متأخرة'}}</span>
-          <strong class="num" :class="{bad:g.key==='late' && g.count}">{{g.count}}</strong>
-        </button>
-        <a href="/atelier/orders" @click.prevent="go('/orders')"><Icon name="orders"/>لوحة الطلبات<Icon name="back" :size="16"/></a>
-        <a v-if="state.boot.can.montage" href="/atelier/montage" @click.prevent="go('/montage')"><Icon name="montage"/>المونتاج الذكي<Icon name="back" :size="16"/></a>
-      </nav>
-      <div class="home-column">
-        <section class="home-panel" aria-labelledby="deliveries-title">
-          <header class="home-panel-head">
-            <h2 id="deliveries-title"><Icon name="truck" :size="18"/>التسليمات</h2>
-            <span class="home-count num">{{ shown.reduce((n,g)=>n+g.count,0) }}</span>
-          </header>
-          <div v-if="filter!=='all'" class="home-filters">
-            <span>{{ filter==='late'?'الطلبات المتأخرة':'تسليمات اليوم' }}</span>
-            <button type="button" @click="filter='all'">عرض الكل</button>
+    <div v-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
+    <div v-else-if="!d" class="ws-loading" role="status">جارٍ تحميل اليوم…</div>
+    <div v-if="d" class="hm-grid">
+      <section class="hm-card" aria-labelledby="hm-list">
+        <div class="hm-h"><h2 id="hm-list">{{ heading[0] }}</h2><small>{{ heading[1] }}</small></div>
+        <template v-if="filter === 'pay'">
+          <div v-for="p in d.receipts" :key="p.name" class="hm-r" :class="{go: p.customer_id}" @click="p.customer_id && go('/customers/' + encodeURIComponent(p.customer_id))">
+            <span class="hm-ph" aria-hidden="true"><Icon name="wallet" :size="18"/></span>
+            <div class="hm-nm"><button type="button" class="nm" :disabled="!p.customer_id">{{ p.party }}</button><small>{{ [p.title, modeName(p.mode), p.at].filter(Boolean).join(' · ') }}</small></div>
+            <span class="hm-ts"><span class="hm-t ok">مقبوض</span></span>
+            <span class="hm-m">{{ money(p.amount) }}</span>
+            <a v-if="state.boot.can.receipt_pdf" class="hm-b" target="_blank" rel="noopener" :href="pdfUrl('Payment Entry', p.name)" @click.stop>الوصل</a><span v-else></span>
           </div>
-          <section v-for="g in shown" :key="g.key" class="home-delivery-group" :aria-label="g.label">
-            <h3 v-if="filter === 'all'" :class="{bad: g.key === 'late'}"><span class="home-group-mark"></span>{{ g.label }}</h3>
-            <button v-for="r in g.items" :key="r.name" type="button" class="home-row" @click="open(r.name)">
-              <span class="home-cover" aria-hidden="true"><Icon name="orders" :size="17"/><img v-if="r.cover" :src="r.cover" alt="" loading="lazy" @error="$event.target.hidden = true"></span>
-              <span class="home-row-name"><b>{{ r.title }}</b><small>{{ r.customer }}<template v-if="r.column"> · {{ r.column }}</template></small></span>
-              <span v-if="g.key === 'late'" class="home-tag late">{{ lateWord(r.days) }}</span>
-              <span v-else-if="r.left > 0.005 && r.left < r.amount" class="home-amount num bad">الباقي {{ money(r.left) }}</span>
-              <span v-else-if="r.amount" class="home-amount num">{{ money(r.amount) }}</span>
-              <span class="home-row-action"><span>{{ g.key === 'late' ? 'تغيير الموعد' : 'فتح الطلب' }}</span><Icon name="back" :size="14"/></span>
-            </button>
-            <p v-if="g.items.length < g.count" class="home-delivery-note">يظهر {{ g.items.length }} من {{ g.count }} طلبًا · <a class="home-link" href="/atelier/orders" @click.prevent="go('/orders')">لوحة الطلبات</a></p>
-          </section>
-          <p v-if="!shown.length" class="home-empty" role="status"><Icon name="truck"/>{{ empty }}</p>
-        </section>
-        <section class="home-panel" aria-labelledby="decisions-title">
-          <header class="home-panel-head"><h2 id="decisions-title"><Icon name="alert" :size="18"/>تنتظر إجراءك</h2><span class="home-count num">{{ decisions.length }}</span></header>
-          <button v-for="x in decisions" :key="x.key" type="button" class="home-row" @click="x.run()">
-            <span class="home-cover" :class="x.tone" aria-hidden="true"><Icon :name="x.icon" :size="17"/></span>
-            <span class="home-row-name"><b>{{ x.title }}</b><small v-if="x.sub">{{ x.sub }}</small></span>
-            <span v-if="x.flag" class="home-tag" :class="x.tone">{{ x.flag }}</span>
-            <span class="home-row-action"><span>{{ x.act }}</span><Icon name="back" :size="14"/></span>
-          </button>
-          <p v-if="!decisions.length" class="home-empty"><Icon name="check"/>لا توجد إجراءات معلّقة.</p>
-        </section>
-      </div>
-      <aside class="home-column">
-        <section class="home-panel" aria-labelledby="collections-title">
-          <header class="home-panel-head"><h2 id="collections-title"><Icon name="wallet" :size="18"/>المقبوضات اليوم</h2><a class="home-link" href="/atelier/money" @click.prevent="go('/money')">المال والصناديق<Icon name="back" :size="14"/></a></header>
-          <div class="home-finance">
-            <div class="home-finance-total"><strong class="num">{{ money(d.money.today) }}</strong><span>{{ d.money.today_count ? d.money.today_count + ' دفعات' : 'لا دفعات بعد' }}</span></div>
-            <dl v-if="modes.length" class="home-modes">
-              <div v-for="[method, v] in modes" :key="method"><dt>{{ modeName(method) }}</dt><dd class="num">{{ money(v) }}</dd></div>
-            </dl>
-            <div v-if="week.some(w=>w.amount)" class="home-trend">
-              <h3>المقبوض خلال 7 أيام</h3>
-              <div class="home-chart" role="group" aria-label="المقبوض خلال سبعة أيام">
-                <button v-for="w in week" :key="w.date" type="button" :aria-pressed="selectedDay?.date === w.date" :aria-label="date(w.date) + '، ' + money(w.amount)" @click="pickDay = w.date">
-                  <span class="home-bar-slot" aria-hidden="true"><i :style="{height: w.percent + '%'}"></i></span><span>{{ w.label }}</span>
-                </button>
+          <p v-if="!d.receipts.length" class="hm-none">لا دفعات اليوم بعد.</p>
+        </template>
+        <template v-else>
+          <p v-if="!filter && !need" class="hm-none"><b>لا شيء متأخر ولا معلّق.</b>لا تسليمات اليوم، ولا مبالغ على أعمال مسلّمة.</p>
+          <template v-for="g in shown" :key="g.key">
+            <h3 v-if="!filter" class="hm-g">{{ g.label }} <span>{{ g.count }}</span></h3>
+            <div v-for="r in g.list" :key="r.key" class="hm-r go" :data-row="r.key" :data-group="g.key" @click="due.name || r.open()">
+              <span class="hm-ph" aria-hidden="true"><Icon :name="r.icon" :size="18"/><img v-if="r.cover" :src="r.cover" alt="" loading="lazy" @error="$event.target.hidden = true"></span>
+              <div class="hm-nm"><button type="button" class="nm" :title="r.title">{{ r.title }}</button><small :title="r.sub">{{ r.sub }}</small></div>
+              <span class="hm-ts"><span v-for="t in r.tags" :key="t[0]" class="hm-t" :class="t[1]" :title="t[0]">{{ t[0] }}</span></span>
+              <span class="hm-m"><template v-if="r.amount">{{ money(r.amount) }}<small v-if="r.note">{{ r.note }}</small></template></span>
+              <button type="button" class="hm-b" :disabled="busy === r.key" @click.stop="r.run()">{{ r.act }}</button>
+              <div v-if="r.job && due.name === r.key" class="hm-pop" role="group" aria-label="موعد جديد" @click.stop>
+                <p>كان الموعد قبل {{ days(-r.job.days) }}. اختر يومًا اتفقت عليه مع العميل.</p>
+                <div class="q"><button v-for="[label, n] in DAYS" :key="n" type="button" class="hm-b" :aria-pressed="due.value === dayAfter(n)" @click="due.value = dayAfter(n)">{{ label }}</button></div>
+                <label>تاريخ آخر<input type="date" v-model="due.value" :min="d.date"></label>
+                <div v-if="dueNote" class="fx" :class="{w: dueNote.warn}" aria-live="polite">الموعد الجديد: <b>{{ dueNote.day }}</b>. {{ dueNote.text }}</div>
+                <p v-if="due.error" class="er" role="alert">{{ due.error }}</p>
+                <div class="a"><button type="button" class="hm-b p" :disabled="!due.value || !!busy" @click="saveDue(r.job)">حفظ الموعد</button><button type="button" class="hm-b" @click="cancelDue">إلغاء</button></div>
               </div>
-              <p v-if="selectedDay" class="home-chart-readout" aria-live="polite">{{ date(selectedDay.date) }} <b class="num">{{ money(selectedDay.amount) }}</b></p>
             </div>
-            <dl class="home-balances">
-              <div><dt>في الصناديق</dt><dd class="num">{{ money(d.money.in_funds) }}</dd></div>
-              <div><dt>على العملاء</dt><dd class="num" :class="{bad: d.money.owed > 0}">{{ money(d.money.owed) }}</dd></div>
-              <div><dt>للموردين</dt><dd class="num">{{ money(d.money.payables) }}</dd></div>
-            </dl>
+            <div v-if="g.list.length < g.count" class="hm-all"><button type="button" class="hm-lnk" @click="setFilter(g.key)">عرض الكل ({{ g.count }})</button></div>
+          </template>
+          <p v-if="filter && !shown.length" class="hm-none">لا شيء هنا الآن.</p>
+        </template>
+      </section>
+      <aside class="hm-col">
+        <section class="hm-card" aria-labelledby="hm-money">
+          <div class="hm-h"><h2 id="hm-money">المال</h2><button type="button" class="hm-lnk" @click="go('/money')">افتح المال</button></div>
+          <div class="hm-s">
+            <h3><span>المقبوض في 7 أيام</span><b v-if="selectedDay" aria-live="polite">{{ selectedDay.date === d.date ? 'اليوم' : selectedDay.label }} {{ money(selectedDay.amount) }}</b></h3>
+            <div class="hm-bars" role="group" aria-label="المقبوض خلال سبعة أيام"><button v-for="w in week" :key="w.date" type="button" :aria-pressed="selectedDay?.date === w.date" :aria-label="date(w.date) + '، ' + money(w.amount)" :title="money(w.amount)" @click="pickDay = w.date"><i :style="{height: w.px + 'px'}"></i>{{ w.label }}</button></div>
           </div>
+          <div class="hm-s"><dl>
+            <div class="hm-l"><dt>في الصناديق</dt><dd>{{ money(d.money.in_funds) }}</dd></div>
+            <div class="hm-l"><dt>على العملاء</dt><dd :class="{bad: d.money.owed > 0}">{{ money(d.money.owed) }}</dd></div>
+            <div class="hm-l"><dt>للموردين</dt><dd>{{ money(d.money.payables) }}</dd></div>
+          </dl></div>
         </section>
-        <section v-if="d.events.length" class="home-panel" aria-labelledby="events-title">
-          <header class="home-panel-head"><h2 id="events-title"><Icon name="clock" :size="18"/>آخر النشاط</h2></header>
-          <ol class="home-events">
-            <li v-for="e in d.events" :key="e.at + e.name">
-              <span class="home-event-mark" :class="e.kind"><Icon :name="e.kind === 'pay' ? 'wallet' : 'msg'" :size="15"/></span>
-              <span><b>{{ e.text }}</b><small><time :datetime="e.at.slice(0, 16).replace(' ', 'T')">{{ eventDay(e.at) }} {{ e.at.slice(11, 16) }}</time><template v-if="e.by"> · {{ e.by }}</template></small></span>
-            </li>
-          </ol>
+        <section v-if="d.events.length" class="hm-card" aria-labelledby="hm-events">
+          <div class="hm-h"><h2 id="hm-events">آخر النشاط</h2></div>
+          <ol class="hm-evs"><li v-for="e in d.events" :key="e.at + e.name" class="hm-ev">
+            <button v-if="e.kind === 'card'" type="button" class="nm" @click="open(e.name)">{{ e.text }}</button><template v-else>{{ e.text }}</template>
+            <small><time :datetime="e.at.slice(0, 16).replace(' ', 'T')">{{ eventDay(e.at) }} {{ e.at.slice(11, 16) }}</time><template v-if="e.title"> · {{ e.title }}</template><template v-if="e.by"> · {{ e.by }}</template></small></li></ol>
         </section>
       </aside>
     </div>
