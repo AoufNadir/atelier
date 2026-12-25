@@ -13,6 +13,11 @@ from atelier.tests import test_expense_kinds as kinds
 DRIVE = "abcdefghijklmnopqrstuvwxyz12"
 
 
+def _forget_choices():
+	"""What the owner said about a journal stays in the cache after a rollback, and the next test reuses its number."""
+	frappe.defaults.clear_defaults_cache("__default")
+
+
 class TestCapital(unittest.TestCase):
 	book = kinds.TestExpenseKinds.book
 
@@ -20,12 +25,15 @@ class TestCapital(unittest.TestCase):
 		kinds.TestExpenseKinds.setUp(self)
 		for name in frappe.get_all(founding.TABLE, pluck="name"):
 			frappe.delete_doc(founding.TABLE, name, force=True)
-		# a default stays in the cache after a rollback, and the next test reuses the same journal numbers
+		# set_default leaves the cache alone when the site already holds the same value, so forget it first
+		_forget_choices()
 		frappe.db.set_default("atelier_capital_same_" + self.company, "{}")
 		self.empty = capital.page()["money"]
 		founding.store(founding.read(kinds.workbook()), self.company, True)
 
-	tearDown = kinds.TestExpenseKinds.tearDown
+	def tearDown(self):
+		kinds.TestExpenseKinds.tearDown(self)
+		_forget_choices()
 
 	def money(self):
 		m = capital.page()["money"]
