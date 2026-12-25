@@ -4,6 +4,7 @@ import unittest
 import frappe
 
 from atelier import simple
+from atelier.tests import rollback
 
 
 class TestSupplierBuys(unittest.TestCase):
@@ -17,7 +18,7 @@ class TestSupplierBuys(unittest.TestCase):
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
-		frappe.db.rollback(save_point="sb_t")
+		rollback("sb_t")
 		frappe.local.message_log = []
 
 	def test_suggestions_newest_amount_and_forget(self):

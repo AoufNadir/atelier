@@ -6,6 +6,7 @@ from uuid import uuid4
 import frappe
 
 from atelier import api, materials, purchase_requests, simple
+from atelier.tests import rollback
 
 
 class TestPurchaseRequests(unittest.TestCase):
@@ -21,7 +22,7 @@ class TestPurchaseRequests(unittest.TestCase):
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
-		frappe.db.rollback(save_point="purchase_requests")
+		rollback("purchase_requests")
 		frappe.local.message_log = []
 
 	def test_reviewer_converts_only_after_review_and_retries_do_not_duplicate(self):

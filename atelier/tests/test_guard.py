@@ -7,6 +7,7 @@ import frappe
 from werkzeug.exceptions import HTTPException
 
 from atelier import api, archive_import, guard, materials, printing, production, simple
+from atelier.tests import rollback
 from atelier.tests.test_finance_paths import _customer, _order
 
 ROLES = ("sales", "designer", "printer")
@@ -28,7 +29,7 @@ class TestGuard(unittest.TestCase):
 		production._team = self.team
 		frappe.set_user("Administrator")
 		frappe.local.request, frappe.local.form_dict = self.request, self.form
-		frappe.db.rollback(save_point="guard_test")
+		rollback("guard_test")
 		frappe.local.message_log = []
 
 	def ask(self, role, path, **form):

@@ -7,6 +7,7 @@ import frappe
 from frappe.utils import add_days, nowdate
 
 from atelier import simple
+from atelier.tests import rollback
 from atelier.tests.test_finance_paths import _order
 
 
@@ -21,7 +22,7 @@ class TestTeamFlow(unittest.TestCase):
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
-		frappe.db.rollback(save_point="team")
+		rollback("team")
 
 	def _seen_by_member(self):
 		frappe.set_user("member-t@test.local")

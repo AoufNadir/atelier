@@ -14,6 +14,7 @@ import frappe
 from frappe.utils import flt
 
 from atelier import api, returns, simple
+from atelier.tests import rollback
 
 
 def _customer():
@@ -47,7 +48,7 @@ class TestFinancePaths(unittest.TestCase):
 		frappe.db.savepoint("fin_test")
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="fin_test")
+		rollback("fin_test")
 		frappe.local.message_log = []
 
 	def test_reverse_mistaken_expense_and_stock_count(self):

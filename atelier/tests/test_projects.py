@@ -8,6 +8,7 @@ from erpnext.accounts.utils import get_balance_on
 from frappe.utils import add_days, flt, nowdate
 
 from atelier import api, projects
+from atelier.tests import rollback
 from atelier.tests.test_finance_paths import _deliver
 
 
@@ -21,7 +22,7 @@ class TestProjects(unittest.TestCase):
 		frappe.db.savepoint("proj")
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="proj")
+		rollback("proj")
 
 	def test_past_works(self):
 		old = str(add_days(nowdate(), -60))

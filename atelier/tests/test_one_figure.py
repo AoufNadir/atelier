@@ -7,6 +7,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, flt, nowdate
 
 from atelier import api, assistant, home, materials, opening, payments, profitability, projects, returns, simple
+from atelier.tests import rollback
 from atelier.tests.test_finance_paths import _order
 
 
@@ -22,7 +23,7 @@ class TestOneFigure(IntegrationTestCase):
 
 	def tearDown(self):
 		self.commit.stop()
-		frappe.db.rollback(save_point="one_figure")
+		rollback("one_figure")
 
 	def job(self, qty, rate, advance=0):
 		return simple.quick_order(json.dumps({"customer": self.c, "subject": "رقم واحد", "advance": advance, "mode": "Cash",

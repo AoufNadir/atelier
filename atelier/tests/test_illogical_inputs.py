@@ -7,6 +7,7 @@ import frappe
 from frappe.utils import flt
 
 from atelier import api, simple
+from atelier.tests import rollback
 from atelier.tests.test_finance_paths import _customer, _deliver, _order
 
 
@@ -20,7 +21,7 @@ class TestIllogicalInputs(unittest.TestCase):
 		frappe.db.savepoint("ill")
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="ill")
+		rollback("ill")
 		frappe.local.message_log = []
 
 	def refused(self, fn, *a, **k):
