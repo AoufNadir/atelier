@@ -221,6 +221,13 @@ def pdf(doctype, name, format=None, no_letterhead=1):
 
 	from frappe.utils.print_format import download_pdf
 
+	from atelier.guard import SALES_PAPERS
+	from atelier.simple import app_role, no_worker
+
+	no_worker()
+	if app_role() != "manager" and doctype not in SALES_PAPERS:
+		raise frappe.PermissionError
+
 	try:
 		download_pdf(doctype, name, format=format, no_letterhead=no_letterhead)
 		return

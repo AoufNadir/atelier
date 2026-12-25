@@ -1172,6 +1172,8 @@ def update_card(name, changes, revision=None):
 		if not date:
 			so.db_set("atelier_due_time", None)
 		_log(name, _("غيّر الموعد إلى {0}").format(date) if date else _("أزال موعد التسليم"))
+	if ch.get("customer") and ch["customer"] != so.customer:
+		no_worker()
 	if ch.get("customer") and so.docstatus == 0 and ch["customer"] != so.customer:
 		if frappe.db.exists("Payment Entry", {"atelier_order": name, "docstatus": 1}):
 			frappe.throw(_("لهذا الطلب تسبيق باسم العميل الحالي، فلا يمكن تغيير العميل"))
@@ -2286,6 +2288,7 @@ def customer_credit(name):
 
 @frappe.whitelist(methods=["POST"])
 def add_customer_log(name, kind, text):
+	no_worker()
 	doc = frappe.get_doc("Customer", name)
 	doc.check_permission("read")
 	text = (text or "").strip()
@@ -3403,7 +3406,8 @@ def supplier_fields():
 
 
 def _need_buying():
-	if not api._can("Purchase Invoice"):
+	"""Suppliers and what we owe them: the manager's pages, whatever ERPNext lets a buyer read."""
+	if app_role() != "manager" or not api._can("Purchase Invoice"):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 
 
@@ -3579,8 +3583,7 @@ def supplier_buys(supplier):
 	"""What was bought from this supplier before (purchase orders and supplier invoices), newest first, with the last
 	amount: the purchase windows suggest them so a recurring purchase is not typed again. A new description becomes a
 	suggestion once its order or invoice is saved; one the workshop removed stays hidden."""
-	if not (frappe.has_permission("Purchase Order", "read") or api._can("Purchase Invoice")):
-		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
+	_need_buying()
 	rows = frappe.db.sql("""
 		select i.description, i.amount, d.transaction_date as day, d.creation, null as account from `tabPurchase Order Item` i
 			join `tabPurchase Order` d on d.name = i.parent where d.supplier = %(s)s and d.docstatus = 1 and i.item_code = %(x)s
@@ -3619,6 +3622,7 @@ def create_purchase_order(supplier, description, amount, order=None, schedule_da
 
 def _create_purchase_order(supplier, description, amount, order=None, schedule_date=None, *, original=None):
 	"""A purchase order to a supplier (outside work, paper…). Charged to an order's project when one is given."""
+	_need_buying()
 	if not frappe.has_permission("Purchase Order", "create"):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	if flt(amount) <= 0 or not (description or "").strip():

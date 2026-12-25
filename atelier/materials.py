@@ -549,6 +549,8 @@ def stock_issue(item_code, qty=None, sales_order=None, note=None, printer_test=0
 				or not any(p["id"] == ink_press and not p.get("archived") for p in presses(api._company()))):
 			frappe.throw(_("راجع الماكينة وقارورة الحبر."))
 		note = _("تركيب قارورة")
+	if sales_order:
+		frappe.get_doc("Sales Order", sales_order).check_permission("read")
 	return _stock_issue(item_code, qty, sales_order, note, printer_test, test_length_m, ink_press or test_press, reason=reason, expected_roll=expected_roll)
 
 

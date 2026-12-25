@@ -227,6 +227,9 @@ def _external_item():
 @frappe.whitelist(methods=["POST"])
 def step_order_supplier(task, cost):
 	"""External step: a submitted Purchase Order to its supplier, charged to the order's project."""
+	from atelier.simple import _need_buying
+
+	_need_buying()
 	if not frappe.has_permission("Purchase Order", "create"):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	t = frappe.get_doc("Task", task)

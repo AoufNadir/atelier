@@ -617,6 +617,7 @@ def _customer_identity_errors(name, phone, kind):
 
 @frappe.whitelist(methods=["POST"])
 def save_customer(data):
+	_no_worker()
 	return _save_customer(frappe.parse_json(data))
 
 
@@ -1644,6 +1645,7 @@ def _sync_estimate(so):
 @frappe.whitelist(methods=["POST"])
 def price_order(name, rates):
 	"""Set prices of lines still 'priced later' on a draft order. rates = {row name: rate}."""
+	_no_worker()
 	so = _so_for(name)
 	rates = frappe.parse_json(rates) or {}
 	if so.docstatus == 1:

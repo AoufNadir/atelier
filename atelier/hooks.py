@@ -185,6 +185,11 @@ doc_events = {
 	"Sales Order": {"on_update": "atelier.folders.on_card", "on_update_after_submit": "atelier.folders.on_card"},
 	"File": {"after_insert": "atelier.folders.on_file"},
 }
+# who may reach what outside the app's screens (guard.py)
+auth_hooks = ["atelier.guard.check_request"]
+permission_query_conditions = {"Sales Order": "atelier.guard.order_query"}
+has_permission = {"Sales Order": "atelier.guard.order_permission", "Customer": "atelier.guard.customer_permission",
+	**{dt: "atelier.guard.paper_permission" for dt in ("Quotation", "Delivery Note", "Sales Invoice", "Payment Entry")}}
 # a finished job recorded later keeps its real date (only while atelier.projects sets the flag)
 for _dt in ("Sales Order", "Delivery Note", "Sales Invoice", "Payment Entry"):
 	doc_events.setdefault(_dt, {})["before_validate"] = "atelier.projects.backdate"

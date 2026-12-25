@@ -261,9 +261,8 @@ def run(manifest, images_root, decisions=None, mode="dry-run", report=None, max_
 	return {k: v for k, v in out.items() if k != "rows"}
 
 
-@frappe.whitelist()
 def inventory(report=None):
-	"""Read only: the site's customers and the archive cards already imported (the validator's --site-inventory)."""
+	"""For bench execute only, never over the web: it writes its report to a path. Read only: the site's customers and the archive cards already imported (the validator's --site-inventory)."""
 	out = {"customers": [{"id": c.name, "name": c.customer_name} for c in _customers()],
 		"projects": [{"external_id": p.external_id, "record_id": p.name} for p in frappe.get_all(
 			"Past Work", filters={"external_id": ["is", "set"]}, fields=["name", "external_id"], limit=0)]}
