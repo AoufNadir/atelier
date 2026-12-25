@@ -13457,170 +13457,218 @@ const PurchaseRequestsPage = {
   components: { Icon },
   setup() {
     const reviewer = state.boot.can.review_purchase_requests;
-    const view = ref(reviewer ? "review" : "mine");
-    const tabs = reviewer ? [["review", "بانتظار المراجعة"], ["mine", "طلباتي"], ["history", "السجل"]] : [["mine", "طلباتي"]];
-    const labels = { Pending: "بانتظار المراجعة", "Needs Details": "مطلوب توضيح", Rejected: "مرفوض", Ordered: "أُنشئ أمر شراء" };
+    const home = reviewer ? "review" : "mine_open";
+    const TABS = reviewer ? [["review", "المفتوحة"], ["mine", "طلباتي"], ["history", "السجل"]] : [["mine_open", "المفتوحة"], ["mine_done", "السجل"]];
+    const view = ref(home), only = ref(""), q = ref("");
+    const rows = ref(null), more = ref(false), loading = ref(false), error = ref(""), counts = ref(null);
+    const materials = ref(null), suppliers = ref(null), cur = ref(null), last = ref(undefined);
+    const mode = ref(""), busy = ref(false), fail = ref(""), side = ref(null);
     const blank = () => ({ item: "", qty: "", uom: "", needed_by: "", reason: "",
       request_id: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("") });
-    const form = reactive(blank()), materials = ref(null), materialError = ref("");
-    const units = computed(() => materials.value?.find((m) => m.name === form.item)?.units || []);
-    const unit = computed(() => units.value.length === 1 ? units.value[0] : form.uom);
-    const qty = computed(() => readAmount(form.qty));
-    const rows = ref([]), more = ref(false), loading = ref(false), loadError = ref("");
-    const busy = ref(false), formError = ref(""), reviewError = ref(""), current = ref(null);
-    const resetForm = () => { Object.assign(form, blank()); formError.value = ""; };
-    const suppliers = ref(null);
-    let generation = 0;
+    const form = reactive(blank()), order = reactive({ supplier: "", rate: "" }), note = ref("");
+    let generation = 0, timer, suggested = "";
+
     const load = async (append = false) => {
       const id = ++generation;
-      loading.value = true;
-      loadError.value = "";
-      if (!append) { rows.value = []; more.value = false; }
+      loading.value = true; error.value = "";
       try {
-        const result = await call("purchase_requests", { view: view.value, start: append ? rows.value.length : 0 });
+        const result = await call("purchase_requests", { view: view.value, only: only.value === "low" ? "" : only.value, q: q.value.trim(), start: append ? rows.value.length : 0 });
         if (id === generation) { rows.value = append ? [...rows.value, ...result.rows] : result.rows; more.value = result.more; }
-      } catch (e) { if (id === generation) loadError.value = e.message; }
+      } catch (e) { if (id === generation) error.value = e.message; }
       finally { if (id === generation) loading.value = false; }
     };
-    watch(view, () => { current.value = null; reviewError.value = ""; load(); });
-    const loadMaterials = async () => {
-      materialError.value = "";
-      try {
-        materials.value = await call("purchase_request_form");
-        const item = state.query.get("item");
-        if (!form.item && materials.value.some((m) => m.name === item)) form.item = item;
-      } catch (e) { materialError.value = e.message; }
+    const loadCounts = () => call("purchase_request_counts").then((r) => { counts.value = r; }).catch((e) => { error.value = e.message; });
+    const loadMaterials = () => call("purchase_request_form").then((r) => { materials.value = r; }).catch((e) => { error.value = e.message; });
+    const refresh = () => Promise.all([load(), loadCounts(), loadMaterials()]);
+    onMounted(async () => {
+      await refresh();
+      const item = state.query.get("item");
+      if (item && materials.value?.some((m) => m.name === item)) start(item);
+    });
+    watch([view, only], () => { rows.value = null; load(); });
+    watch(q, () => { clearTimeout(timer); timer = setTimeout(() => load(), 250); });
+    onBeforeUnmount(() => clearTimeout(timer));
+
+    // ------------------------------------------------ materials under their minimum
+    const material = (name) => (materials.value || []).find((m) => m.name === name);
+    const pack = (m) => m.units[m.units.length - 1];
+    const inUnit = (m, value, unit) => +(value / (m.factors[unit] || 1)).toFixed(2);
+    const low = computed(() => (materials.value || []).filter((m) => m.low));
+    const seesStock = computed(() => (materials.value || []).some((m) => m.have !== undefined));
+    const lowShown = computed(() => low.value.filter((m) => m.label.toLowerCase().includes(q.value.trim().toLowerCase())));
+    const unasked = computed(() => low.value.filter((m) => !m.request && !m.coming));
+    const figs = computed(() => {
+      const c = counts.value || {};
+      const list = [reviewer ? { k: "pending", icon: "file", label: "تحتاج قرارك", n: c.pending } : { k: "", icon: "file", label: "طلباتي المفتوحة", n: c.mine_open },
+        { k: "soon", icon: "clock", label: "مطلوبة خلال أسبوع", n: c.soon, cls: "f3" }, { k: "ask", icon: "help", label: "تنتظر توضيحًا", n: c.ask, cls: "f5" }];
+      if (seesStock.value) list.push({ k: "low", icon: "alert", label: "مواد تحت الحد", n: low.value.length, cls: "f4" });
+      return list;
+    });
+
+    // ------------------------------------------------ one side panel: a request, a new request, or what is missing
+    const dirty = () => mode.value === "new" ? !!(form.qty !== suggested || form.reason || form.needed_by) : !!(note.value.trim() || order.supplier || order.rate);
+    const mayLeave = async () => !dirty() || await ask("لم تُرسل ما كتبته. تتركه؟", { ok: "اتركه" });
+    const clear = () => { mode.value = ""; fail.value = ""; note.value = ""; order.supplier = ""; order.rate = ""; suggested = ""; Object.assign(form, blank()); };
+    const show = (row) => {
+      clear(); cur.value = row; last.value = undefined;
+      if (!reviewer || row?.status !== "Pending") return;
+      call("purchase_request_last", { item: row.item }).then((r) => { if (cur.value === row) last.value = r; }).catch(() => { if (cur.value === row) last.value = null; });
+      if (!suppliers.value) call("purchase_request_suppliers").then((r) => { suppliers.value = r; }).catch((e) => { fail.value = e.message; });
     };
-    onMounted(() => { load(); loadMaterials(); });
-    const submit = async () => {
-      if (busy.value || !form.item || !unit.value || !(qty.value > 0)) return;
-      busy.value = true;
-      formError.value = "";
-      try {
-        await call("submit_purchase_request", { ...form, qty: qty.value, uom: unit.value }, true);
-        resetForm();
-        toast("أُرسل طلب الشراء للمراجعة");
-        if (view.value === "mine") await load(); else view.value = "mine";
-      } catch (e) { formError.value = e.message; }
-      finally { busy.value = false; }
+    const pick = async (row) => { if (cur.value?.name !== row?.name || mode.value) { if (await mayLeave()) show(row); } };
+    const openName = async (name) => {
+      if (!await mayLeave()) return;
+      try { show(await call("purchase_request", { name })); } catch (e) { toast(e.message, "error"); }
     };
-    const openOrder = async (row) => {
-      current.value = { row, supplier: "", rate: "" };
-      reviewError.value = "";
-      if (suppliers.value) return;
-      try { suppliers.value = await call("purchase_request_suppliers"); }
-      catch (e) { reviewError.value = e.message; current.value = null; }
+    const start = (item = "") => {
+      clear(); cur.value = null; mode.value = "new"; form.item = item;
+      chosen();
+      const m = material(item);
+      if (m?.low) suggested = form.qty = String(Math.ceil(inUnit(m, Math.max(m.min - m.have - m.coming, 0), form.uom)) || "");
+      nextTick(() => side.value?.querySelector(item ? "[name=qty]" : "[name=item]")?.focus({ preventScroll: true }));
     };
-    const applyReview = async (row, action, fields) => {
+    const ask4 = async (item) => { if (await mayLeave()) start(item); };
+    const chosen = () => { const m = material(form.item); form.uom = m ? pack(m) : ""; fail.value = ""; };
+    const setFig = async (key) => { if (!await mayLeave()) return; show(null); only.value = key && only.value !== key ? key : ""; view.value = home; };
+    const setView = async (key) => { if (!await mayLeave()) return; show(null); only.value = ""; view.value = key; };
+    const reset = async () => { if (!await mayLeave()) return; show(null); q.value = ""; only.value = ""; view.value = home; };
+    const setMode = (m) => { mode.value = m; fail.value = ""; nextTick(() => side.value?.querySelector("textarea")?.focus()); };
+
+    const run = async (work) => {
       if (busy.value) return;
-      reviewError.value = "";
-      busy.value = true;
-      try {
-        const result = await call("review_purchase_request", { name: row.name, action, ...fields }, true);
-        current.value = null;
-        toast(result.purchase_order ? "أُنشئ أمر الشراء " + result.purchase_order : "حُدّث طلب الشراء");
-        await load();
-      } catch (e) { reviewError.value = e.message; }
-      finally { busy.value = false; }
+      busy.value = true; fail.value = "";
+      try { await work(); } catch (e) { fail.value = e.message; } finally { busy.value = false; }
     };
-    const order = () => {
-      const { row, supplier, rate } = current.value;
-      const price = readAmount(rate);
-      if (supplier && price > 0) return applyReview(row, "order", { supplier, rate: price });
+    const after = async (name, text) => {
+      toast(text);
+      const [row] = await Promise.all([call("purchase_request", { name }), refresh()]);
+      show(row);
     };
-    const reviewNote = async (row, action) => {
-      const note = await ask(action === "reject" ? "رفض طلب الشراء" : "طلب توضيح", {
-        input: action === "reject" ? "سبب الرفض" : "ما الذي يحتاج توضيحًا؟", ok: "إرسال",
+    const submit = () => {
+      const qty = readAmount(form.qty);
+      if (!form.item) return (fail.value = "اختر المادة.");
+      if (!(qty > 0)) return (fail.value = "اكتب كمية أكبر من صفر.");
+      return run(async () => {
+        const name = await call("submit_purchase_request", { ...form, qty }, true);
+        only.value = ""; view.value = home; q.value = "";
+        await after(name, "أُرسل طلب الشراء للمراجعة");
       });
-      if (note) await applyReview(row, action, { note });
     };
-    const clarify = async (row) => {
-      const response = await ask("توضيح طلب الشراء", { input: "التوضيح", ok: "إعادة الإرسال" });
-      if (!response || busy.value) return;
-      busy.value = true; reviewError.value = "";
-      try { await call("clarify_purchase_request", { name: row.name, response }, true); await load(); toast("أُعيد إرسال الطلب"); }
-      catch (e) { reviewError.value = e.message; }
-      finally { busy.value = false; }
+    const total = computed(() => { const p = readAmount(order.rate); return p > 0 ? cents(p * cur.value.qty) : null; });
+    const lastRate = computed(() => last.value && cents(last.value.rate * (cur.value?.conversion_factor || 1)));
+    const useLast = () => { order.supplier = last.value.disabled ? "" : last.value.supplier; order.rate = String(lastRate.value); fail.value = ""; };
+    const makeOrder = () => {
+      const rate = readAmount(order.rate);
+      if (!order.supplier) return (fail.value = "اختر المورد.");
+      if (!(rate > 0)) return (fail.value = "اكتب سعرًا أكبر من صفر.");
+      return run(async () => {
+        const { name } = cur.value, r = await call("review_purchase_request", { name, action: "order", supplier: order.supplier, rate }, true);
+        await after(name, "أُنشئ أمر الشراء " + r.purchase_order);
+      });
     };
-    return { form, materials, unit, units, qty, view, tabs, labels, rows, more, loading, loadError, load, busy, formError,
-      materialError, loadMaterials, submit, resetForm, current, suppliers, reviewError, openOrder, order, reviewNote, clarify,
-      num, date, stockUnitLabel, todayISO, readAmount };
+    const send = () => {
+      const text = note.value.trim(), { name } = cur.value, m = mode.value;
+      if (!text) return (fail.value = "اكتب النص قبل الإرسال.");
+      return run(async () => {
+        if (m === "answer") await call("clarify_purchase_request", { name, response: text }, true);
+        else await call("review_purchase_request", { name, action: m, note: text }, true);
+        await after(name, m === "answer" ? "أُعيد إرسال الطلب" : m === "reject" ? "رُفض الطلب" : "أُرسل السؤال");
+      });
+    };
+
+    const isOpen = (r) => r.status === "Pending" || r.status === "Needs Details";
+    const statusOf = (r) => r.status === "Pending" ? { text: "بانتظار المراجعة", tone: "wait" } : r.status === "Needs Details" ? { text: "مطلوب توضيح", tone: "now" }
+      : r.status === "Rejected" ? { text: "مرفوض", tone: "no" } : r.order_cancelled ? { text: "أُلغي أمر الشراء", tone: "late" }
+      : r.received >= 99.99 ? { text: "وصلت", tone: "ok" } : r.received > 0 ? { text: "وصل جزء منها", tone: "now" } : { text: "أُنشئ أمر الشراء", tone: "ok" };
+    const when = (r) => {
+      if (!isOpen(r) || !r.needed_by) return null;
+      const d = daysFromToday(r.needed_by), n = (x) => countWord(x, "يوم", "يومين", "أيام", "يومًا");
+      return d < 0 ? { text: "متأخرة " + countWord(-d, "يومًا", "يومين", "أيام", "يومًا"), tone: "late" } : d === 0 ? { text: "اليوم", tone: "now" } : { text: d === 1 ? "غدًا" : "بعد " + n(d), tone: d <= 2 ? "late" : "no" };
+    };
+    const day = (v) => { const x = String(v || "").slice(0, 10); return x ? date(x, x.slice(0, 4) !== todayISO().slice(0, 4)) : "—"; };
+    const ago = (v) => { const d = -daysFromToday(String(v).slice(0, 10)); return d <= 0 ? "اليوم" : d === 1 ? "أمس" : "منذ " + countWord(d, "يوم", "يومين", "أيام", "يومًا"); };
+    return { state, go, reviewer, TABS, view, only, q, rows, more, loading, error, counts, materials, suppliers, cur, last, mode, busy, fail, side, form, order, note, load, refresh,
+      material, pack, inUnit, low, lowShown, unasked, seesStock, figs, pick, openName, ask4, chosen, setFig, setView, reset, setMode, clear, show, mayLeave, submit, total, lastRate, useLast, makeOrder, send,
+      isOpen, statusOf, when, day, ago, num, money, stockUnitLabel, todayISO, STATUS: { Pending: "بانتظار المراجعة", "Needs Details": "مطلوب توضيح" } };
   },
   template: `
-    <div class="page workspace-page procurement-page">
-      <header class="operations-head"><h1>طلبات الشراء</h1></header>
-      <div class="procurement-grid">
-        <section class="money-card procurement-card" aria-labelledby="pcr-new">
-          <div class="money-card-head"><h2 id="pcr-new">طلب شراء جديد</h2></div>
-          <form class="procurement-body" @submit.prevent="submit">
-            <label class="cl-fgroup"><span>المادة *</span><select class="input" v-model="form.item" required :disabled="!materials || busy" @change="form.uom = ''">
-              <option value="" disabled>{{ materials ? 'اختر المادة' : 'جارٍ تحميل المواد…' }}</option>
-              <option v-for="m in materials" :key="m.name" :value="m.name">{{ $materialLabel(m) }}</option>
-            </select></label>
-            <div v-if="materialError" class="alert error" role="alert">{{ materialError }} <button type="button" class="cl-link" @click="loadMaterials">إعادة المحاولة</button></div>
-            <div class="procurement-fields">
-              <label class="cl-fgroup"><span>الكمية *</span><input class="input" v-model="form.qty" inputmode="decimal" required :disabled="busy"></label>
-              <label v-if="units.length > 1" class="cl-fgroup"><span>الوحدة *</span><select class="input" v-model="form.uom" required :disabled="busy"><option value="" disabled>اختر الوحدة</option>
-                <option v-for="u in units" :key="u" :value="u">{{ stockUnitLabel(u) }}</option>
-              </select></label>
-              <div v-else-if="unit" class="cl-fgroup"><span>الوحدة</span><span class="input procurement-unit">{{ stockUnitLabel(unit) }}</span></div>
-            </div>
-            <label class="cl-fgroup"><span>مطلوبة قبل</span><input class="input" v-model="form.needed_by" type="date" :min="todayISO()" :disabled="busy"></label>
-            <label class="cl-fgroup"><span>السبب أو رقم الطلب</span><textarea class="input" v-model="form.reason" rows="3" maxlength="500" :disabled="busy"></textarea></label>
-            <p>يظهر طلبك للمدير ومسؤول المشتريات. يمكنك متابعة حالته في «طلباتي».</p>
-            <div v-if="formError" class="alert error" role="alert">{{ formError }}</div>
-            <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy || !form.item || !unit || !(qty > 0)">إرسال للمراجعة</button>
-              <button type="button" class="cl-btn" :disabled="busy || !(form.item || form.qty || form.needed_by || form.reason)" @click="resetForm">مسح الحقول</button></div>
-          </form>
-        </section>
-
-        <section class="money-card procurement-card" aria-labelledby="pcr-list">
-          <div class="money-card-head"><h2 id="pcr-list">متابعة طلبات الشراء</h2><button type="button" class="cl-btn sm" :disabled="loading || busy" @click="load()">تحديث</button></div>
-          <div class="procurement-body">
-            <div v-if="tabs.length > 1" class="money-tabs procurement-tabs" role="group" aria-label="قائمة الطلبات">
-              <button v-for="[key, label] in tabs" :key="key" type="button" :aria-pressed="view === key" :disabled="busy" @click="view = key">{{ label }}</button>
-            </div>
-            <div v-if="reviewError || loadError" class="alert error" role="alert">{{ reviewError || loadError }}</div>
-            <p v-if="loading" role="status">جارٍ تحميل الطلبات…</p>
-            <p v-else-if="!rows.length && !loadError">لا توجد طلبات في هذه القائمة.</p>
-            <article v-for="row in rows" :key="row.name" class="procurement-request">
-              <div class="procurement-title">
-                <div><strong>{{ row.item_name }}</strong><p>{{ row.requester }} · {{ date(row.creation) }}</p></div>
-                <span class="procurement-status">{{ row.order_cancelled ? 'أُلغي أمر الشراء' : labels[row.status] }}</span>
-              </div>
-              <dl class="procurement-facts">
-                <div><dt>الكمية المطلوبة</dt><dd>{{ num(row.qty) }} {{ stockUnitLabel(row.uom) }}</dd></div>
-                <div v-if="row.available != null"><dt>المتوفر</dt><dd>{{ num(row.available) }} {{ stockUnitLabel(row.uom) }}</dd></div>
-                <div v-if="row.needed_by"><dt>مطلوبة قبل</dt><dd>{{ date(row.needed_by) }}</dd></div>
-              </dl>
-              <p v-if="row.reason" class="procurement-note">{{ row.reason }}</p>
-              <p v-if="row.review_note" class="procurement-note"><strong>ملاحظة المراجعة</strong> {{ row.review_note }}</p>
-              <p v-if="row.purchase_order">أمر الشراء <bdi>{{ row.purchase_order }}</bdi></p>
-              <template v-if="view === 'review' && row.status === 'Pending'">
-                <div v-if="current?.row.name !== row.name" class="btn-row procurement-actions">
-                  <button type="button" class="cl-btn primary sm" :disabled="busy" @click="openOrder(row)">إنشاء أمر شراء</button>
-                  <button type="button" class="cl-btn sm" :disabled="busy" @click="reviewNote(row, 'clarify')">طلب توضيح</button>
-                  <button type="button" class="cl-btn sm" :disabled="busy" @click="reviewNote(row, 'reject')">رفض</button>
-                </div>
-                <form v-else class="procurement-order" @submit.prevent="order">
-                  <div class="procurement-fields">
-                    <label class="cl-fgroup"><span>المورد *</span><select class="input" v-model="current.supplier" required :disabled="busy || !suppliers">
-                      <option value="" disabled>{{ suppliers ? 'اختر المورد' : 'جارٍ تحميل الموردين…' }}</option>
-                      <option v-for="s in suppliers" :key="s.name" :value="s.name">{{ s.supplier_name }}</option>
-                    </select></label>
-                    <label class="cl-fgroup"><span>سعر الوحدة (دج) *</span><input class="input" data-amount v-model="current.rate" inputmode="text" required :disabled="busy"></label>
-                  </div>
-                  <div class="btn-row"><button type="submit" class="cl-btn primary sm" :disabled="busy || !current.supplier || !(readAmount(current.rate) > 0)">تأكيد أمر الشراء</button>
-                    <button type="button" class="cl-btn sm" :disabled="busy" @click="current = null">تراجع</button></div>
-                </form>
-              </template>
-              <button v-if="view === 'mine' && row.status === 'Needs Details'" type="button" class="cl-btn sm" :disabled="busy" @click="clarify(row)">أضف توضيحًا</button>
-            </article>
-            <button v-if="more" type="button" class="cl-btn sm" :disabled="loading || busy" @click="load(true)">عرض المزيد</button>
-          </div>
-        </section>
+  <div class="money-page prices-page jv pq">
+    <header class="fm-band">
+      <Icon name="file" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="عرض المفتوحة وإلغاء التصفية" @click="reset">طلبات الشراء</button></h1></div>
+      <div class="fm-figs" role="group" aria-label="تصفية طلبات الشراء">
+        <button v-for="f in figs" :key="f.icon" type="button" :class="f.cls" :disabled="!counts" :aria-pressed="!!f.k && only === f.k" @click="setFig(f.k)"><Icon :name="f.icon" :size="22"/><span><small>{{ f.label }}</small><b>{{ f.n == null ? '—' : num(f.n) }}</b></span></button>
       </div>
-    </div>`,
+      <div class="btn-row fm-acts"><button type="button" class="fm-new" :disabled="!materials" @click="ask4('')">طلب شراء</button></div>
+    </header>
+    <div class="fm-bar">
+      <nav class="fm-tabs jv-tabs" aria-label="قائمة الطلبات"><button v-for="[key, label] in TABS" :key="key" type="button" :aria-pressed="!only && view === key" @click="setView(key)">{{ label }} <b v-if="counts">{{ num(counts[key]) }}</b></button></nav>
+      <span class="fm-gap"></span>
+      <label class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في طلبات الشراء</span><input type="search" v-model="q" autocomplete="off" :placeholder="reviewer ? 'مادة أو موظف' : 'مادة'" @keydown.esc.stop="q = ''"></label>
+    </div>
+    <div v-if="error" class="alert error" role="alert">{{ error }} <button type="button" class="cl-btn sm" @click="refresh">إعادة المحاولة</button></div>
+    <div v-if="!rows && !error" class="ws-loading" role="status">جارٍ تحميل الطلبات…</div>
+    <div v-if="rows" class="pl-grid">
+      <section class="pl-card" aria-label="القائمة">
+        <table v-if="only === 'low' && lowShown.length" class="pl-t"><thead><tr><th class="c1">المادة</th><th>المتوفر</th><th>الحد الأدنى</th><th>الطلب</th></tr></thead>
+          <tbody><tr v-for="m in lowShown" :key="m.name"><td><b>{{ $materialLabel(m) }}</b></td><td class="jv-late">{{ num(inUnit(m, m.have, pack(m))) }} {{ stockUnitLabel(pack(m)) }}</td><td>{{ num(inUnit(m, m.min, pack(m))) }} {{ stockUnitLabel(pack(m)) }}</td>
+            <td><span v-if="!m.request && m.coming">في الطريق {{ num(inUnit(m, m.coming, pack(m))) }} {{ stockUnitLabel(pack(m)) }}</span><button v-else-if="!m.request" type="button" class="cl-btn sm" @click="ask4(m.name)">اطلبها</button><button v-else-if="m.request.name" type="button" class="pl-lnk" @click="openName(m.request.name)">{{ STATUS[m.request.status] }}</button><span v-else>طُلبت</span></td></tr></tbody></table>
+        <table v-else-if="only !== 'low' && rows.length" class="pl-t"><thead><tr><th class="c1">المادة</th><th>الكمية</th><th>مطلوبة قبل</th><th>الحالة</th></tr></thead>
+          <tbody><tr v-for="r in rows" :key="r.name" class="r" :class="{on: cur?.name === r.name}" @click="pick(r)">
+            <td><button type="button" class="pl-nm" :title="r.item_name" :aria-pressed="cur?.name === r.name" @click.stop="pick(r)">{{ r.item_name }}</button><small><bdi>{{ r.requester }}</bdi> · {{ day(r.creation) }}</small></td>
+            <td>{{ num(r.qty) }} {{ stockUnitLabel(r.uom) }}<small v-if="isOpen(r) && r.available != null" :class="{'jv-late': r.available <= 0}">المتوفر {{ num(r.available) }}</small></td>
+            <td>{{ day(r.needed_by) }}<small v-if="when(r)" :class="'jv-' + when(r).tone">{{ when(r).text }}</small></td>
+            <td :class="'jv-' + statusOf(r).tone">{{ statusOf(r).text }}</td></tr></tbody></table>
+        <div v-else-if="!loading" class="jv-none"><b>{{ q ? 'لا نتيجة للبحث' : only === 'low' ? 'لا مواد تحت الحد' : 'لا طلبات هنا' }}</b><button v-if="q || only || view !== TABS[0][0]" type="button" class="cl-btn" @click="reset">إلغاء التصفية</button></div>
+        <button v-if="more && only !== 'low'" type="button" class="jv-more" :disabled="loading" @click="load(true)">عرض المزيد</button>
+      </section>
+      <aside ref="side" class="pl-card pl-d" aria-labelledby="pq-side">
+        <template v-if="mode === 'new'">
+          <header><div><h2 id="pq-side">طلب شراء جديد</h2><small>يصل إلى المدير ومسؤول المشتريات</small></div><button type="button" class="pl-lnk" @click="pick(null)">إغلاق</button></header>
+          <section><form class="pq-f" novalidate @submit.prevent="submit">
+            <label>المادة<select class="input" name="item" v-model="form.item" :disabled="busy" @change="chosen"><option value="" disabled>اختر المادة</option><option v-for="m in materials" :key="m.name" :value="m.name">{{ $materialLabel(m) }}</option></select>
+              <small v-if="material(form.item)?.have !== undefined" :class="{'jv-late': material(form.item).low}">المتوفر {{ num(inUnit(material(form.item), material(form.item).have, form.uom)) }} {{ stockUnitLabel(form.uom) }}<template v-if="material(form.item).min">، والحد الأدنى {{ num(inUnit(material(form.item), material(form.item).min, form.uom)) }}</template><template v-if="material(form.item).coming">، وفي الطريق {{ num(inUnit(material(form.item), material(form.item).coming, form.uom)) }}</template></small></label>
+            <div v-if="material(form.item)?.request" class="pl-fx">طُلبت من قبل: {{ num(material(form.item).request.qty) }} {{ stockUnitLabel(material(form.item).request.uom) }}، {{ STATUS[material(form.item).request.status] }}. <button v-if="material(form.item).request.name" type="button" class="pl-lnk" @click="openName(material(form.item).request.name)">افتح الطلب</button></div>
+            <div class="pl-two"><label>الكمية<input class="input" name="qty" v-model="form.qty" inputmode="decimal" dir="ltr" autocomplete="off" :disabled="busy"></label>
+              <label>الوحدة<select class="input" v-model="form.uom" :disabled="busy || !form.item"><option v-if="!form.item" value="">—</option><option v-for="u in material(form.item)?.units || []" :key="u" :value="u">{{ stockUnitLabel(u) }}</option></select></label></div>
+            <label>مطلوبة قبل<input class="input" type="date" v-model="form.needed_by" :min="todayISO()" :disabled="busy"></label>
+            <label>السبب أو رقم الطلب<textarea class="input" v-model="form.reason" rows="2" maxlength="500" :disabled="busy"></textarea></label>
+            <small v-if="fail" class="bad" role="alert">{{ fail }}</small>
+            <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy">إرسال للمراجعة</button><button type="button" class="cl-btn" :disabled="busy" @click="pick(null)">إلغاء</button></div>
+          </form></section>
+        </template>
+        <template v-else-if="cur">
+          <header><div><h2 id="pq-side">{{ cur.item_name }}</h2><small><bdi>{{ cur.requester }}</bdi> · {{ day(cur.creation) }}</small></div><button type="button" class="pl-lnk" @click="pick(null)">إغلاق</button></header>
+          <section><h3>الطلب <small :class="'jv-' + statusOf(cur).tone">{{ statusOf(cur).text }}</small></h3>
+            <div class="pl-l"><span>الكمية</span><span>{{ num(cur.qty) }} {{ stockUnitLabel(cur.uom) }}</span></div>
+            <div v-if="cur.available != null" class="pl-l"><span>المتوفر الآن</span><span>{{ num(cur.available) }} {{ stockUnitLabel(cur.uom) }}</span></div>
+            <div class="pl-l"><span>مطلوبة قبل</span><span>{{ day(cur.needed_by) }}</span></div>
+            <p v-if="cur.reason" class="pq-why">{{ cur.reason }}</p></section>
+          <section v-if="cur.review_note && cur.status !== 'Ordered'"><h3>{{ cur.status === 'Rejected' ? 'سبب الرفض' : cur.status === 'Pending' ? 'سؤال المراجع' : 'المطلوب توضيحه' }}</h3><p class="pq-why">{{ cur.review_note }}</p></section>
+          <section v-if="cur.purchase_order"><h3>أمر الشراء</h3><div class="pl-l"><span>الرقم</span><bdi>{{ cur.purchase_order }}</bdi></div>
+            <template v-if="reviewer"><div class="pl-l"><span>المورد</span><span>{{ cur.supplier_name }}</span></div><div class="pl-l t"><span>المبلغ</span><span>{{ money(cur.total) }}</span></div></template></section>
+          <section v-if="mode"><form class="pq-f" novalidate @submit.prevent="send"><label>{{ mode === 'clarify' ? 'ما الذي يحتاج توضيحًا؟' : mode === 'reject' ? 'سبب الرفض' : 'التوضيح' }}<textarea class="input" v-model="note" rows="3" maxlength="500" :disabled="busy"></textarea></label>
+            <small v-if="fail" class="bad" role="alert">{{ fail }}</small>
+            <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy">{{ mode === 'clarify' ? 'أرسل السؤال' : mode === 'reject' ? 'ارفض الطلب' : 'أعد الإرسال' }}</button><button type="button" class="cl-btn" :disabled="busy" @click="note = ''; setMode('')">تراجع</button></div></form></section>
+          <section v-else-if="reviewer && cur.status === 'Pending'"><h3>أمر الشراء</h3><form class="pq-f" novalidate @submit.prevent="makeOrder">
+            <div v-if="last" class="pl-fx">آخر شراء: {{ last.supplier_name }} بـ {{ money(lastRate) }} لكل {{ stockUnitLabel(cur.uom) }}، {{ ago(last.posting_date) }}. <button type="button" class="pl-lnk" @click="useLast">{{ last.disabled ? 'استعمل السعر' : 'استعملهما' }}</button></div>
+            <small v-else-if="last === null">لا فاتورة شراء سابقة لهذه المادة.</small>
+            <label>المورد<select class="input" name="supplier" v-model="order.supplier" :disabled="busy || !suppliers"><option value="" disabled>{{ suppliers ? 'اختر المورد' : 'جارٍ التحميل…' }}</option><option v-for="x in suppliers" :key="x.name" :value="x.name">{{ x.supplier_name }}</option></select></label>
+            <label>السعر لكل {{ stockUnitLabel(cur.uom) }} (دج)<input class="input" name="rate" data-amount inputmode="text" dir="ltr" autocomplete="off" v-model="order.rate" :disabled="busy"></label>
+            <div class="pl-l t"><span>المجموع</span><span>{{ total == null ? '—' : money(total) }}</span></div>
+            <small v-if="fail" class="bad" role="alert">{{ fail }}</small>
+            <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy">أنشئ أمر الشراء</button><button type="button" class="cl-btn" :disabled="busy" @click="setMode('clarify')">اطلب توضيحًا</button><button type="button" class="cl-btn" :disabled="busy" @click="setMode('reject')">ارفض</button></div></form></section>
+          <div v-else-if="cur.status === 'Needs Details' && cur.mine" class="btn-row jv-a"><button type="button" class="cl-btn primary" @click="setMode('answer')">أضف توضيحًا</button></div>
+          <section v-else-if="isOpen(cur)"><p>{{ cur.status === 'Pending' ? 'وصل طلبك إلى المدير ومسؤول المشتريات.' : 'ننتظر ردّ ' + cur.requester + '.' }}</p></section>
+          <div v-else class="btn-row jv-a"><button v-if="cur.supplier && !cur.order_cancelled && state.boot.role === 'manager'" type="button" class="cl-btn primary" @click="go('/suppliers?s=' + encodeURIComponent(cur.supplier))">ملف المورد</button>
+            <button v-if="material(cur.item)" type="button" class="cl-btn" @click="ask4(cur.item)">اطلبها مرة أخرى</button></div>
+        </template>
+        <template v-else-if="seesStock"><header><div><h2 id="pq-side">مواد تحت الحد ولم تُطلب</h2><small>أقل من الحد الأدنى في المخزون</small></div></header>
+          <div v-if="unasked.length" class="jv-o top"><button v-for="m in unasked.slice(0, 8)" :key="m.name" type="button" @click="ask4(m.name)"><span>{{ $materialLabel(m) }}<small>بقي {{ num(inUnit(m, m.have, pack(m))) }} {{ stockUnitLabel(pack(m)) }}، والحد {{ num(inUnit(m, m.min, pack(m))) }}</small></span><small class="jv-now">اطلبها</small></button></div>
+          <p v-else class="pl-none">{{ low.length ? 'كل المواد الناقصة مطلوبة أو في الطريق.' : 'لا مواد تحت الحد الأدنى.' }}</p></template>
+        <p v-else id="pq-side" class="pl-none">اختر طلبًا لتتابع حالته، أو اضغط «طلب شراء».</p>
+      </aside>
+    </div>
+  </div>`,
 };
 
 const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });

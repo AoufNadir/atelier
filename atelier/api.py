@@ -2153,7 +2153,10 @@ from atelier.offers import (convert_sales_offer, delete_sales_offer, get_sales_o
 
 from atelier.purchase_requests import (  # noqa: E402, F401
 	clarify_purchase_request,
+	purchase_request,
+	purchase_request_counts,
 	purchase_request_form,
+	purchase_request_last,
 	purchase_request_suppliers,
 	purchase_requests,
 	review_purchase_request,

@@ -6416,31 +6416,6 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .sp-pay-ref { display: block; }
 .od-docs .mx-pop { overflow-y: auto; }
 
-/* Internal purchase requests */
-.procurement-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: var(--s4); align-items: start; padding: var(--s4); }
-.procurement-body { display: grid; gap: var(--s3); padding: var(--s4); min-width: 0; }
-.procurement-body p { margin: 0; color: var(--ink-2); }
-.procurement-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
-.procurement-fields select { max-width: 100%; }
-.procurement-unit { display: flex; align-items: center; }
-.procurement-request { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--workspace-line); border-radius: var(--r-card); background: var(--workspace-soft, #f5f8fc); }
-.procurement-title { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: var(--s2); }
-.procurement-status { flex: none; background: var(--primary-weak); color: var(--primary-hover); border-radius: var(--r-sm); padding: 2px 8px; font-size: var(--fs-cap); font-weight: 700; }
-.procurement-facts { display: flex; flex-wrap: wrap; gap: var(--s4); margin: 0; border-block-start: 1px solid var(--workspace-line); padding-block-start: var(--s2); }
-.procurement-facts dt { color: var(--ink-2); font-size: var(--fs-cap); }
-.procurement-facts dd { margin: 0; font-weight: 700; }
-.procurement-note { white-space: pre-wrap; overflow-wrap: anywhere; }
-.procurement-order { display: grid; gap: var(--s3); }
-@media (max-width: 900px) {
-  .procurement-grid { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 420px) {
-  .procurement-grid, .procurement-body, .procurement-request { padding: var(--s2); }
-  .procurement-actions { gap: var(--s1); }
-  .procurement-actions .cl-btn { padding-inline: 6px; }
-}
-
-
 /* The PrintFlow studio keeps its own Cairo styles and canvas inside the frame. */
 .printflow-studio { height: 100dvh; display: flex; flex-direction: column; min-width: 0; background: var(--workspace-bg); }
 .printflow-studio iframe { display: block; flex: 1 1 auto; min-height: 0; width: 100%; border: 0; }
