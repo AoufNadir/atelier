@@ -11612,6 +11612,10 @@ const InkHistory={
 };
 const canCost = () => !!state.boot?.admin;
 const CostSetup = makeCosts({ call, money, toast, ask, go, state, Icon, listPicker: () => ListPicker });
+// مسودة الحاسبة تبقى عند مغادرة الصفحة والعودة إليها داخل الجلسة
+let calcKept = null;
+const calcShape = ({ title, item_code, qty, width, height, waste_percent, lines }) =>
+  JSON.stringify([title, item_code, String(qty), String(width), String(height), String(waste_percent), lines]);
 const CalcPage = {
   emits: ["back"],
   components: { InkHistory, PricingCoach, RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
@@ -11666,7 +11670,11 @@ const CalcPage = {
     const num = (v) => +v || 0;
     const blank = () => ({ id: null, title: "", item_code: "", qty: 1, width: "", height: "", waste_percent: 5, lines: [],
       margins: { ...(s.data?.margins || { Individual: 40, Company: 30 }) } });
-    const c = ref(blank());
+    const kept = calcKept?.company === state.boot.company ? calcKept : null;
+    const c = ref(kept ? kept.draft : blank());
+    let savedShape = kept ? kept.saved : calcShape(c.value);
+    const dirty = () => !!(c.value.title || c.value.item_code || c.value.lines.length) && calcShape(c.value) !== savedShape;
+    onBeforeUnmount(() => { calcKept = { company: state.boot.company, draft: c.value, saved: savedShape }; });
     const reload = async () => {
       await load();
       if (s.data) {
@@ -11764,11 +11772,14 @@ const CalcPage = {
     const save = () => run("save", async () => {
       if (!c.value.title) c.value.title = svc.value?.item_name || "";
       const r = await call("save_calc", { data: payload(), id: c.value.id, revision: c.value.revision }, true);
-      c.value.id = r.id; c.value.revision = r.revision; s.data.saved = [r, ...s.data.saved.filter((x) => x.id !== r.id)].slice(0, 50);
+      c.value.id = r.id; c.value.revision = r.revision; savedShape = calcShape(c.value); s.data.saved = [r, ...s.data.saved.filter((x) => x.id !== r.id)].slice(0, 50);
     }, "حُفظ الحساب");
-    const open = (x, revision) => run("open", async () => { const r = await call("get_calc", revision ? { id: x.id, revision } : { id: x.id }); c.value = { ...blank(), ...r.data, id: revision ? null : r.id, revision: revision ? null : r.revision, margins: { ...r.data.margins } }; list.value = false; });
-    const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟\nيُحذف الحساب وجميع إصداراته المحفوظة، ولا يمس أي طلب.`))) run("drop", async () => { await call("delete_calc", { id: x.id, revision: x.revision }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); }); };
-    const fresh = async () => { if(await ask("بدء حساب جديد؟ ستُفقد التعديلات غير المحفوظة.")){c.value=blank();err.value=null;list.value=false;} };
+    const open = async (x, revision) => {
+      if (dirty() && !(await ask("في الحاسبة تعديلات لم تُحفظ. فتح الحساب المحفوظ يستبدلها."))) return;
+      await run("open", async () => { const r = await call("get_calc", revision ? { id: x.id, revision } : { id: x.id }); c.value = { ...blank(), ...r.data, id: revision ? null : r.id, revision: revision ? null : r.revision, margins: { ...r.data.margins } }; savedShape = calcShape(c.value); list.value = false; });
+    };
+    const drop = async (x) => { if ((await ask(`حذف «${x.title}»؟\nيُحذف الحساب وجميع إصداراته المحفوظة، ولا يمس أي طلب.`))) run("drop", async () => { await call("delete_calc", { id: x.id, revision: x.revision }, true); s.data.saved = s.data.saved.filter((y) => y.id !== x.id); if (c.value.id === x.id) { c.value.id = c.value.revision = null; savedShape = ""; } }); };
+    const fresh = async () => { if(!dirty() || await ask("بدء حساب جديد؟ ستُفقد التعديلات غير المحفوظة.")){c.value=blank();savedShape=calcShape(c.value);err.value=null;list.value=false;} };
     // order / devis
     const sheet = ref(null), customers = ref([]);
     const dialog = useOperationsDialogFocus();
