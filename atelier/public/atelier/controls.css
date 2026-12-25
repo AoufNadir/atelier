@@ -3429,3 +3429,48 @@ html body .stk-win.stk-win.stk-win>.sh-foot{display:flex;gap:8px;justify-content
 #main#main .prices-page .pl-fr .lp{margin-top:4px}
 #main#main#main#main#main#main#main .prices-page .pl-rec-l select.input{grid-column:1/-1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline-end:48px!important}
 .shell .costing .fm-side a{color:#0B6B78;text-decoration:underline}
+/* «المشاريع»: the list beside the chosen job */
+.jv-root{min-width:0}
+#main#main .jv .pl-grid{grid-template-columns:minmax(0,1fr) 340px}
+#main#main .jv .fm-tabs b{font-weight:500;opacity:.75;margin-inline-start:3px}
+#main#main#main#main#main#main#main .jv .fm-search{flex:0 1 230px}
+#main#main#main .jv .jv-so{width:140px;min-width:140px}
+.shell .jv .jv-cp{position:relative;flex:none}
+#main#main#main#main#main#main#main .jv .jv-ct{width:168px;justify-content:space-between;font-weight:500}
+.shell .jv .jv-ct span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shell .jv .jv-cpop{position:absolute;inset-block-start:calc(100% + 4px);inset-inline-end:0;width:280px;padding:8px;z-index:30}
+.shell .jv .jv-cl{max-height:300px;overflow:auto;margin-top:6px}
+.shell .jv .jv-cl button{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:start}
+.shell .jv .jv-cl button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shell .jv .jv-cl small{font-size:12px;color:#53617A}.shell .jv .jv-cl p{margin:8px;font-size:13px;color:#53617A}
+#main#main .jv .jv-t .c1{width:40%}#main#main .jv .jv-t .c2{width:18%}#main#main .jv .jv-t td:nth-child(3){white-space:nowrap}
+#main#main .jv .jv-n{display:flex;gap:10px;align-items:center;min-width:0}#main#main .jv .jv-n>span:last-child{min-width:0;flex:1}
+#main#main .jv .jv-n small{overflow:hidden;text-overflow:ellipsis}
+#main#main .jv .jv-im{position:relative;display:grid;place-items:center;width:44px;height:40px;flex:none;border-radius:8px;overflow:hidden;background:#EDF2F6;color:#7A8CA0}
+#main#main .jv .jv-im img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#main#main#main .jv .jv-late,#main#main#main .jv .pl-d .bad{color:#B42318}#main#main#main .jv .jv-wait{color:#7A4B00}#main#main#main .jv .jv-ok{color:#0F7B53}#main#main#main .jv .jv-now{color:#0B6B78;font-weight:700}
+#main#main .jv .pl-d .jv-cv{all:unset;box-sizing:border-box;position:relative;display:grid;place-items:center;width:100%;height:150px;background:#EDF2F6;color:#7A8CA0}
+#main#main .jv .pl-d button.jv-cv{cursor:pointer}#main#main .jv .pl-d button.jv-cv:focus-visible{outline:2px solid #0B6B78;outline-offset:-2px}
+#main#main .jv .pl-d .jv-cv.none{height:64px}
+#main#main .jv .jv-cv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#main#main .jv .jv-cv span{position:absolute;bottom:8px;inset-inline-end:8px;background:#04304A;color:#fff;border-radius:6px;padding:2px 8px;font-size:12px}
+#main#main .jv .pl-d header small{line-height:1.8}#main#main .jv .pl-d header>div{min-width:0}#main#main .jv .pl-d p{margin:0;font-size:13px;line-height:1.9;overflow-wrap:anywhere}#main#main .jv .pl-d .pl-none{padding:26px 16px}
+#main#main .jv .pl-l span{min-width:0;overflow-wrap:anywhere}#main#main .jv .pl-l span+span{white-space:nowrap}
+#main#main .jv .jv-st{list-style:none;display:flex;gap:4px;margin:0 0 6px;padding:0}#main#main .jv .jv-st li{flex:1;height:4px;border-radius:2px;background:#DCE5EC}#main#main .jv .jv-st .done{background:#7FB9C1}#main#main .jv .jv-st .now{background:#0B6B78}
+#main#main .jv .jv-a{padding:12px 16px;gap:8px;border-bottom:1px solid #EDF1F5}#main#main#main .jv .jv-a .cl-btn{padding-inline:10px;white-space:nowrap}
+#main#main .jv .jv-o>button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:7px 0;font-size:13px}
+#main#main .jv .jv-o>button:hover{color:#0B6B78}#main#main .jv .jv-o>button:focus-visible{outline:2px solid #0B6B78;outline-offset:-2px;border-radius:4px}
+#main#main .jv .jv-o>button>small{white-space:nowrap;flex:none}#main#main .jv .jv-o>button>span{min-width:0;overflow-wrap:anywhere}
+#main#main .jv .jv-o.top>button{padding:9px 16px;border-bottom:1px solid #EDF1F5}#main#main .jv .jv-o.top>button:last-child{border-bottom:0}
+#main#main#main .jv .jv-del{color:#B42318}
+#main#main .jv .jv-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;padding:12px}
+#main#main .jv .jv-gal button{all:unset;box-sizing:border-box;cursor:pointer;min-width:0;border:1px solid #D3DEE8;border-radius:10px;overflow:hidden;padding-bottom:10px}
+#main#main .jv .jv-gal button:is([aria-pressed=true],:hover,:focus-visible){border-color:#0B6B78;box-shadow:0 0 0 1px #0B6B78}
+#main#main .jv .jv-gal .jv-im{width:100%;height:120px;border-radius:0}
+#main#main .jv .jv-gal :is(b,small){display:block;padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#main#main .jv .jv-gal b{padding-top:8px;font-size:13.5px}#main#main .jv .jv-gal small{font-size:12px;color:#53617A}
+#main#main .jv .jv-pay{display:flex;gap:14px;padding:10px 14px;border-bottom:1px solid #E2E8EF}
+#main#main .jv .jv-pay button,#main#main .jv .jv-more{all:unset;cursor:pointer;font-size:13px;color:#53617A}#main#main .jv .jv-pay button[aria-pressed=true]{color:#0B6B78;font-weight:700}
+#main#main .jv :is(.jv-pay button,.jv-more):focus-visible{outline:2px solid #0B6B78;outline-offset:2px;border-radius:4px}
+#main#main .jv .jv-more{box-sizing:border-box;width:100%;padding:12px;text-align:center;color:#0B6B78;font-weight:600}
+#main#main .jv .jv-none{display:grid;justify-items:center;gap:12px;padding:40px 16px;font-size:13.5px}
+@media(max-width:1000px){#main#main .jv .pl-grid{grid-template-columns:minmax(0,1fr)}}

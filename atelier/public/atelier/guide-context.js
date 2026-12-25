@@ -86,7 +86,7 @@ export default {
       setLauncher(ctx?.mount ? ctx : null);
       if (active.value && (!active.value.root.isConnected || (active.value.kind === "window" && active.value.root !== surface))) close(false);
       if (!pending || props.busy) return;
-      const next = pending === "projects-archive" && page?.key === "projects" && find(main, ".pj-gal, .pj-empty")
+      const next = pending === "projects-archive" && page?.key === "projects" && find(main, ".jv-gal, .jv-none")
         ? { ...page, key: pending, name: "أرشيف المشاريع", walk: windows[pending] }
         : surface && (pending === surface.dataset.guideWindow || pending === surface.getAttribute("aria-labelledby"))
           ? windowContext(surface) : pending === page?.key && !surface ? page : null;

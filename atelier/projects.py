@@ -106,7 +106,7 @@ def _past_owed(rows):
 def projects():
 	_staff()
 	from atelier import api, payments
-	from atelier.simple import _deliver_col, _status_of
+	from atelier.simple import _column_for, _deliver_col, _status_of
 
 	cfg = _cfg()
 	statuses = {s["id"]: s for s in cfg.get("statuses") or []}
@@ -127,7 +127,7 @@ def projects():
 			"customer_name": r.customer_name, "state": state, "date": str(r.transaction_date), "due": str(r.delivery_date or ""),
 			"status": first["name"] if first else "", "status_color": first["color"] if first else "",
 				"status_id": first["id"] if first else "", "status_aside": bool(first and first.get("aside")),
-			"column": (columns.get(x.atelier_column) or {}).get("name", ""), "amount": total, "paid": paid,
+			"column": columns[_column_for(frappe._dict(r, atelier_column=x.atelier_column), cfg)].get("name", ""), "amount": total, "paid": paid,
 			"owed": round(max(0.0, total - paid), 2) if done else 0, "price_pending": bool(r.price_pending),
 			"image": x.atelier_cover or "", "color": x.atelier_cover_color or "", "legacy": 0})
 	# an archive card that became an order is shown by its order only
