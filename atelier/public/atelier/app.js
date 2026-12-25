@@ -215,6 +215,8 @@ const digitsOnly = (v) => latinDigits(v).replace(/٫/g, ".").replace(/[\s\u00a0\
 const phoneDigits = (phone) => latinDigits(String(phone || "")).replace(/\D/g, "").replace(/^00/, "");
 const validPhone = (phone) => /^\+?[0-9 ()-]+$/.test(latinDigits(phone.trim())) && /^\d{8,15}$/.test(phoneDigits(phone));
 const validCustomerType = (kind) => kind === "Individual" || kind === "Company";
+// "Company" is the subcontract price list, "Individual" the final client's (see api._price_kind)
+const priceKindOf = (c) => c?.price_kind || (c?.relation === "subcontract" ? "Company" : "Individual");
 const validMode = (mode) => (state.boot.modes || []).some((m) => m.value === mode);
 
 function readAmount(value) {
@@ -276,9 +278,9 @@ document.addEventListener("focusout", (e) => {
 }, true);
 
 let toastTimer;
-function toast(message, kind = "success") {
-  state.toast = { message, kind }; clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (state.toast = null), kind === "error" ? 9000 : 4000);  // errors stay long enough to be read
+function toast(message, kind = "success", undo = null) {
+  state.toast = { message, kind, undo }; clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (state.toast = null), kind === "error" ? 9000 : undo ? 7000 : 4000);  // errors stay long enough to be read
 }
 const route = computed(() => {
   const p = state.path.replace(/^\/atelier/, "").replace(/\/$/, "") || "/";
@@ -1287,22 +1289,6 @@ const PartyPaySheet = {
 
 // ------------------------------------------------------------------ services & prices
 // services & prices: list grouped by work category + side panel (cost from the recipe, margin, minimum price, sales)
-function useCatalogDetails(selected) {
-  const detailOpen = ref(false), catalogBack = ref(null), catalogList = ref(null);
-  const focusItem = () => catalogList.value?.querySelector('[data-item="' + CSS.escape(selected.value || "") + '"]')?.focus();
-  const showDetails = async () => {
-    detailOpen.value = true;
-    await nextTick();
-    if (catalogBack.value?.getClientRects().length) catalogBack.value.focus();
-  };
-  const closeDetails = async () => {
-    detailOpen.value = false;
-    await nextTick();
-    focusItem();
-  };
-  return { detailOpen, catalogBack, catalogList, showDetails, closeDetails, focusItem };
-}
-
 const SheetPricing = {
   props: ["tech","presses","query","stock"],
   setup(props) {
@@ -1435,134 +1421,13 @@ const SheetPricing = {
   </div>`,
 };
 
-const ServicesPage = {
-  emits: ["back"],
-  components: { Icon, SheetPricing, get PricingCoach(){return PricingCoach;} },
-  setup() {
-    const { s, load } = useLoad(() => call("services_overview"));
-    onMounted(load); watch(() => state.rev, load);
-    const q = ref(""), chip = ref("all"), sel = ref(null), busy = ref(null);
-    const stockTab = ref(false), priceMode = ref("roll"), stockQuery = ref("");
-    const printing = computed(() => priceMode.value === "roll");
-    const benchmarks = computed(() => (s.data?.stock_prices?.rows || []).filter(r =>
-      r.printing === printing.value && [r.item_name,r.grade,r.item_code].join(" ").toLowerCase().includes(stockQuery.value.trim().toLowerCase())));
-    const draftPrice = r => {
-      state.sheet = {type:"order", offerMode:true, fill:{montage:{...newLine(), unit:r.uom,
-        material:r.item_code, rate:r.suggested ?? "", text:r.printing ? "طباعة " + r.item_name : r.item_name,
-        category:r.printing ? "طباعة رولو" : "", stock_role:r.printing ? null : "sale"}}};
-    };
-    const target = ref(null);
-    watch(() => s.data, (d) => { if (d) target.value = d.target; }, { immediate: true });
-    const priceOf = (i) => (i.price_company ?? i.price_individual);
-    const under = (i) => i.margin !== null && i.margin < (s.data?.target ?? 30);
-    const CHIPS = [["all", "الكل", () => true], ["under", "تحت الهدف", under], ["norecipe", "بلا وصفة", (i) => i.cost === null && !i.is_stock_item], ["noprice", "بلا سعر", (i) => priceOf(i) == null]];
-    const count = (k) => (s.data?.items || []).filter(CHIPS.find((c) => c[0] === k)[2]).length;
-    const items = computed(() => { const f = CHIPS.find((c) => c[0] === chip.value)[2], t = q.value.trim().toLowerCase();
-      return (s.data?.items || []).filter((i) => f(i) && (!t || i.item_name.toLowerCase().includes(t))); });
-    const details = useCatalogDetails(sel);
-    watch(items, (rows) => {
-      if (rows.some((i) => i.item_code === sel.value)) return;
-      sel.value = rows[0]?.item_code || null;
-      details.detailOpen.value = false;
-    }, { immediate: true });
-    const groups = computed(() => { const m = new Map(); for (const i of items.value) { const k = i.atelier_category || "بلا تصنيف"; if (!m.has(k)) m.set(k, []); m.get(k).push(i); }
-      const order = (state.boot.lists?.categories || []).map((c) => c.name); return [...m.entries()].sort((a, b) => (order.indexOf(a[0]) + 1 || 999) - (order.indexOf(b[0]) + 1 || 999)); });
-    const cur = computed(() => (s.data?.items || []).find((i) => i.item_code === sel.value) || null);
-    const tone = (i) => (i.margin === null ? "na" : i.margin < 0 ? "bad" : i.margin < (s.data?.target ?? 30) ? "w" : "ok");
-    const mgText = (i) => (i.margin !== null ? Math.round(i.margin) + "%" : i.is_stock_item ? "مادة" : i.cost === null ? "بلا وصفة" : "—");
-    const setPrice = async (i, kind, v) => { const key = kind === "Company" ? "price_company" : "price_individual"; const val = readAmount(v) ?? "";
-      if (val !== "" && (Number.isNaN(val) || val < 0)) return toast("سعر غير صحيح", "error"); if ((val === "" ? null : val) === i[key]) return;
-      busy.value = i.item_code + kind; try { i[key] = await call("set_price", { item_code: i.item_code, kind, rate: val }, true);
-        // new orders read prices from boot: keep it in step so the next order suggests the new price
-        const b = (state.boot.items || []).find((x) => x.item_code === i.item_code); if (b) b[key] = i[key]; toast("حُفظ السعر"); await load(); }
-      catch (e) { toast(e.message, "error"); } finally { busy.value = null; } };
-    const setNameFr = async (i, v) => { try { i.name_fr = await call("set_item_name_fr", { item_code: i.item_code, name: v }, true); toast("حُفظ الاسم بالفرنسية"); } catch (e) { toast(e.message, "error"); } };
-    const saveTarget = async () => { try { await call("set_target_margin", { value: target.value }, true); toast("حُفظ الهامش المستهدف"); await load(); } catch (e) { toast(e.message, "error"); } };
-    const monthName = (ym) => new Intl.DateTimeFormat("ar", { month: "long" }).format(new Date(ym + "-01T00:00:00"));
-    const maxMonth = computed(() => Math.max(1, ...(cur.value?.months || [0])));
-    const onKeys = (e) => { if (!["ArrowDown", "ArrowUp"].includes(e.key) || !e.target.matches(".catalog-item")) return;
-      const l = groups.value.flatMap((g) => g[1]); const k = l.findIndex((i) => i.item_code === sel.value); const n = l[k + (e.key === "ArrowDown" ? 1 : -1)]; if (n) { sel.value = n.item_code; details.focusItem(); e.preventDefault(); } };
-    onMounted(() => document.addEventListener("keydown", onKeys)); onBeforeUnmount(() => document.removeEventListener("keydown", onKeys));
-    return { ...details, stockTab, priceMode, printing, stockQuery, benchmarks, draftPrice, s, load, q, chip, sel, busy, target, CHIPS, count, groups, cur, tone, mgText, setPrice, setNameFr, saveTarget, monthName, maxMonth, priceOf, money, num, uom, state, go };
-  },
-  template: `
-  <div class="page sv workspace-page operations-workspace operations-prices">
-    <header class="operations-head">
-      <button type="button" class="cl-btn icon ghost operations-back" aria-label="رجوع" @click="$emit('back')"><Icon name="back" :size="19"/></button>
-      <h1>قائمة الأسعار</h1>
-      <button v-if="s.data?.stock_prices" type="button" class="cl-btn" :aria-pressed="stockTab" @click="stockTab=!stockTab">{{ stockTab ? 'العودة للأسعار المحفوظة' : 'تسعير من المخزون' }}</button>
-      <div v-if="s.data?.can_edit" class="workspace-actions btn-row">
-        <button type="button" class="cl-btn" @click="state.sheet = {type: 'item'}"><Icon name="plus" :size="16"/>خدمة جديدة</button></div>
-    </header>
-    <div class="operations-body">
-      <div v-if="s.error" class="alert error operations-error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
-      <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الأسعار…</div>
-      <PricingCoach v-if="s.data && state.boot.role==='manager'" :items="s.data.items" :selected="sel" :can-edit="s.data.can_edit" @saved="load"/>
-      <section v-if="stockTab && s.data?.stock_prices" class="stock-benchmarks">
-        <div class="btn-row"><button v-for="(label,key) in {roll:'طباعة الرولو',digital:'رقمية',offset:'أوفست',sale:'بيع مباشر'}" :key="key" class="cl-btn" :class="{primary:priceMode===key}" :aria-pressed="priceMode===key" @click="priceMode=key">{{ label }}</button>
-          <input v-model="stockQuery" type="search" class="input" aria-label="بحث في الخامات" placeholder="اسم الخامة أو رمزها"></div>
-        <SheetPricing v-if="priceMode==='digital' || priceMode==='offset'" :tech="priceMode" :stock="s.data.stock_prices.rows" :presses="s.data.stock_prices.presses || []" :query="stockQuery"/>
-        <template v-else>
-        <p>تقدير لكل وحدة · التشغيل {{ s.data.stock_prices.overhead == null ? 'غير محدد' : num(s.data.stock_prices.overhead) + '%' }} · هامش الربح {{ num(s.data.target) }}%</p>
-        <p v-if="printing" class="muted">يُستخدم فرق الجرد التاريخي عند توفر ثلاث دورات موثوقة، وإلا تُستخدم نسبة المخزون. يحلّ استهلاك المونتاج محلّ هذا التقدير عند اعتماده. التشطيب يُضاف كبند مستقل.</p>
-        <table class="issue-items"><thead><tr><th>الخامة</th><th>المتاح</th><th v-if="printing">هدر إضافي</th><th>الخامة للوحدة</th><th v-if="printing">الحبر</th><th>مع التشغيل</th><th>البيع المقترح</th><th></th></tr></thead>
-          <tbody><tr v-for="r in benchmarks" :key="r.item_code">
-            <td><MaterialMark :item="r"/><bdi>{{ r.item_name }}</bdi><small>{{ r.grade }} · {{ uom(r.uom) }}</small></td><td>{{ num(r.available) }}</td>
-            <td v-if="printing">{{ num(r.waste) }}%<small>{{ r.history ? num(r.history.cycles)+" دورات" : "إعداد المخزون" }}</small></td><td>{{ money(r.stock) }}</td><td v-if="printing">{{ money(r.ink || null) }}</td><td>{{ money(r.cost) }}</td>
-            <td><small v-if="r.missing.length">ينقص {{ r.missing.join(' و') }}</small><strong v-else>{{ money(r.suggested) }}</strong></td>
-            <td><button v-if="state.boot.can.order" class="cl-btn sm" @click="draftPrice(r)">عرض سعر</button></td>
-          </tr></tbody></table>
-        <p v-if="!benchmarks.length">لا توجد خامات متاحة تطابق الاختيار.</p>
-        </template>
-      </section>
-      <div v-else-if="s.data" class="sv-grid catalog-grid" :class="{'detail-open': detailOpen && cur}">
-        <section class="mn-card sv-card catalog-list" ref="catalogList" aria-labelledby="price-list-title">
-          <div class="operations-panel-head"><h2 id="price-list-title">الخدمات والمنتجات</h2><span class="muted">{{ groups.reduce((total, group) => total + group[1].length, 0) }} نتيجة</span></div>
-          <div class="catalog-tools"><label class="cl-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الخدمات</span><input type="search" v-model="q" placeholder="ابحث عن خدمة"></label>
-        <select class="input ns-filter" v-model="chip" aria-label="تصفية الخدمات"><option v-for="c in CHIPS" :key="c[0]" :value="c[0]">{{c[1]}} ({{count(c[0])}})</option></select>
-        <label v-if="s.data.can_edit" class="sv-tgt" title="ينبّهك عندما يقل هامش الربح عن هذه النسبة">حد التنبيه<span class="stk-suf"><input class="input" inputmode="decimal" dir="ltr" v-model="target" @change="saveTarget" aria-label="الهامش المستهدف"><em>%</em></span></label></div>
-          <p class="ns-note">اضغط اسم الخدمة لرؤية التفاصيل. يُحفظ السعر عند مغادرة الحقل.</p><table class="cl-table sv-table"><thead><tr><th>الخدمة</th><th class="n">سعر الأفراد</th><th class="n">سعر المؤسسات</th><th class="n">التكلفة</th><th class="n">الهامش</th><th class="n">مبيعات 3 أشهر</th></tr></thead>
-          <tbody><template v-for="(g, gi) in groups" :key="g[0]"><tr v-if="gi > 0" class="stk-gap" aria-hidden="true"><td colspan="6"></td></tr>
-            <tr class="sv-sec"><td colspan="6"><b>{{ g[0] }}</b><span class="m">{{ g[1].length }} {{ g[1].length === 1 ? 'خدمة' : 'خدمات' }}</span></td></tr>
-            <tr v-for="i in g[1]" :key="i.item_code" class="sv-row" :class="{sel: sel === i.item_code}" @click="sel = i.item_code; showDetails()">
-              <td><button type="button" class="catalog-item sv-nm" :data-item="i.item_code" @click.stop="sel = i.item_code; showDetails()">{{ i.item_name }}</button><span class="m sv-sub">{{ uom(i.stock_uom) }} · {{ i.parts.length ? 'وصفة: ' + i.parts.filter(p => !p.estimate).map(p => p.label).join(' + ') : i.is_stock_item ? 'مادة من المخزون' : 'بلا وصفة' }}</span></td>
-              <td class="n" data-caption="سعر الأفراد" @click.stop><input data-amount inputmode="text" v-if="s.data.can_edit" class="input sv-price" :value="i.price_individual ?? ''" :disabled="busy === i.item_code + 'Individual'" placeholder="—" :aria-label="'سعر الأفراد ' + i.item_name" @change="setPrice(i, 'Individual', $event.target.value)"><span v-else>{{ i.price_individual != null ? money(i.price_individual) : '—' }}</span></td>
-              <td class="n" data-caption="سعر المؤسسات" @click.stop><input data-amount inputmode="text" v-if="s.data.can_edit" class="input sv-price" :value="i.price_company ?? ''" :disabled="busy === i.item_code + 'Company'" placeholder="—" :aria-label="'سعر المؤسسات ' + i.item_name" @change="setPrice(i, 'Company', $event.target.value)"><span v-else>{{ i.price_company != null ? money(i.price_company) : '—' }}</span></td>
-              <td class="n" data-caption="التكلفة">{{ i.cost !== null ? money(i.cost) : '—' }}</td>
-              <td class="n" data-caption="الهامش"><span class="sv-mg" :class="tone(i)">{{ mgText(i) }}</span></td>
-              <td class="n" data-caption="مبيعات 3 أشهر"><template v-if="i.sales">{{ i.sales.orders }} {{ i.sales.orders === 1 ? 'طلب' : 'طلبات' }} · <span class="money">{{ money(i.sales.amount) }}</span></template><span v-else class="m">—</span></td></tr>
-          </template>
-          <tr v-if="!groups.length"><td colspan="6" class="muted" style="text-align:center;padding:24px">{{ s.data.items.length ? 'لا خدمات تطابق.' : 'لا خدمات بعد.' }}</td></tr></tbody></table></section>
-        <aside v-if="cur && detailOpen" class="mn-card sv-side catalog-detail" aria-labelledby="price-detail-title">
-          <button ref="catalogBack" type="button" class="cl-btn ghost catalog-back" @click="closeDetails">العودة إلى القائمة</button>
-          <div class="sv-sh"><h2 id="price-detail-title">{{ cur.item_name }}</h2><span class="m">{{ cur.atelier_category || 'بلا تصنيف' }} · يُباع بـ{{ uom(cur.stock_uom) }}</span></div>
-          <label class="sv-fr"><span>الاسم بالفرنسية (للمستندات الفرنسية)</span><input class="input" dir="ltr" :readonly="!s.data.can_edit" :value="cur.name_fr" placeholder="ex. Carte de visite" @change="setNameFr(cur, $event.target.value)"></label>
-          <div class="sv-facts"><div><span>سعر الأفراد</span><b>{{ cur.price_individual != null ? money(cur.price_individual) : '—' }}</b></div><div><span>سعر المؤسسات</span><b>{{ cur.price_company != null ? money(cur.price_company) : '—' }}</b></div>
-            <div><span>التكلفة / {{ uom(cur.stock_uom) }}</span><b>{{ cur.cost !== null ? money(cur.cost) : '—' }}</b></div><div><span>الهامش {{ cur.price_company != null ? '(مؤسسات)' : '(أفراد)' }}</span><b class="sv-mgt" :class="tone(cur)">{{ cur.margin !== null ? Math.round(cur.margin) + '%' : '—' }}</b></div></div>
-          <div class="sv-sec2"><h3>من أين تأتي التكلفة<a :href="'/atelier/settings?tab=prices&recipe=' + encodeURIComponent(cur.item_code)" @click.prevent="go('/settings?tab=prices&recipe=' + encodeURIComponent(cur.item_code))">{{ cur.parts.length ? 'تعديل الوصفة' : 'أضف وصفة' }}</a></h3>
-            <template v-if="cur.parts.length"><div v-for="(p, k) in cur.parts" :key="k" class="sv-r"><span>{{ p.label }} — {{ num(+p.qty.toFixed(3)) }} {{ uom(p.uom) }} × {{ num(+p.unit.toFixed(2)) }}<em v-if="p.real"> (حقيقية)</em></span><span>{{ money(p.amount) }}</span></div>
-              <div class="sv-r t"><span>التكلفة لكل {{ uom(cur.stock_uom) }}</span><span>{{ money(cur.cost) }}</span></div>
-              <div v-if="cur.min_price && priceOf(cur) != null && priceOf(cur) < cur.min_price" class="sv-hint">بهامش {{ num(s.data.target) }}% لا تبع بأقل من <b>{{ money(cur.min_price) }}</b>. السعر الآن أقل بـ {{ money(cur.min_price - priceOf(cur)) }}.</div>
-              <div v-else-if="cur.min_price" class="sv-ok">أدنى سعر بهامش {{ num(s.data.target) }}%: {{ money(cur.min_price) }}</div></template>
-            <p v-else class="m" style="margin:0">{{ cur.is_stock_item ? 'تُباع كمادة: تكلفتها سعر شرائها.' : 'لا وصفة لهذه الخدمة، فلا نعرف تكلفتها. أضف المواد التي تستهلكها لكل وحدة.' }}</p></div>
-          <div class="sv-sec2"><h3>المبيعات (آخر 6 أشهر)</h3>
-            <div class="sv-spark"><div v-for="(v, k) in cur.months" :key="k" class="sv-col"><i :class="{cur: k === cur.months.length - 1}" :style="{height: Math.max(3, v / maxMonth * 100) + '%'}" :title="money(v)"></i><span>{{ monthName(s.data.months[k]) }}</span></div></div>
-            <div v-if="cur.sales" class="sv-r"><span>بيع فعلًا بمتوسط (3 أشهر)</span><b>{{ money(cur.sales.avg) }}</b></div>
-            <div v-if="cur.top" class="sv-r"><span>أكثر عميل</span><span>{{ cur.top.customer }} · {{ cur.top.orders }} {{ cur.top.orders === 1 ? 'طلب' : 'طلبات' }}</span></div>
-            <p v-if="!cur.sales && !cur.top" class="m" style="margin:0">لم تُبع في هذه الفترة.</p></div>
-          <div v-if="s.data.can_edit && cur.min_price && priceOf(cur) != null && priceOf(cur) < cur.min_price" class="btn-row sv-acts"><button v-if="cur.min_price && priceOf(cur) != null && priceOf(cur) < cur.min_price" type="button" class="cl-btn primary" @click="setPrice(cur, cur.price_company != null ? 'Company' : 'Individual', Math.ceil(cur.min_price))">استعمل {{ num(Math.ceil(cur.min_price)) }} {{ cur.price_company != null ? 'لسعر المؤسسات' : 'لسعر الأفراد' }}</button></div>
-        </aside>
-      </div>
-    </div>
-  </div>`,
-};
 // The UI mirrors pricing_math.unit_price for instant feedback. Server verifies list updates.
 function priceFor(cost, margin, units=1) {
   if (!(cost>0 && units>0 && margin!=null && String(margin).trim() && +margin>=0 && +margin<100)) return null;
   return Math.ceil(cost*10000/((100-Number(margin))*units)-1e-8)/100;
 }
 const MarketPanel={
-  props:["seed"],
+  props:["open"],
   data:()=>({google:false,channel:"direct",picture:null,query:"",result:null,error:"",loading:false,comparison:"",quote:"",confirmed:false}),
   computed:{
     url(){return "https://www.google.com/search?q="+encodeURIComponent(this.query.trim()+(this.channel==="social"?" (site:facebook.com OR site:instagram.com OR site:tiktok.com)":""));},
@@ -1594,7 +1459,7 @@ const MarketPanel={
       catch(e){this.error=e.message;}finally{this.loading=false;}
     }
   },
-  template:`<details class="ns-market" name="price-tools"><summary>مقارنة أسعار السوق</summary>
+  template:`<details class="ns-market" :open="open"><summary>مقارنة أسعار السوق</summary>
     <p>اكتب المنتج والكمية والمقاس والمدينة فقط. يُرسل نص البحث عند طلبك وقد يستهلك البحث آلاف التوكنز. الرابط المباشر لا يستهلك توكنز توش برينت.</p>
     <div class="ns-fields">
       <label>مواصفات البحث<input class="input" :disabled="loading" v-model="query" maxlength="180" placeholder="1000 ملصق 4×5 سم مع القص، الجزائر"></label>
@@ -1625,9 +1490,202 @@ const MarketPanel={
   </details>`
 };
 
+const ServicesPage = {
+  emits: ["back"],
+  components: { Icon, SheetPricing, MarketPanel, get PricingCoach(){return PricingCoach;} },
+  setup() {
+    const { s, load } = useLoad(() => call("services_overview"));
+    onMounted(load); watch(() => state.rev, load);
+    const KINDS = [["Individual", "price_individual", "زبون نهائي"], ["Company", "price_company", "مناولة"]];
+    const q = ref(""), filter = ref("all"), cat = ref(""), sel = ref(null), busy = ref(false), menu = ref(false), side = ref(null);
+    // the pricing assistant, a saved calculation (also opened from the calculator) and the market comparison share one place
+    const panel = ref(state.query.get("calculation") ? "coach" : ""), autoChat = ref(false), marketOpened = ref(false);
+    const showCoach = (chat) => { menu.value = stockTab.value = false; if (panel.value === "coach") { panel.value = ""; return; } autoChat.value = chat; panel.value = "coach"; };
+    const showMarket = () => { menu.value = stockTab.value = false; marketOpened.value = true; panel.value = panel.value === "market" ? "" : "market"; };
+    // selling straight from the stock
+    const stockTab = ref(false), priceMode = ref("roll"), stockQuery = ref("");
+    const printing = computed(() => priceMode.value === "roll");
+    const benchmarks = computed(() => (s.data?.stock_prices?.rows || []).filter(r =>
+      r.printing === printing.value && [r.item_name,r.grade,r.item_code].join(" ").toLowerCase().includes(stockQuery.value.trim().toLowerCase())));
+    const draftPrice = r => {
+      state.sheet = {type:"order", offerMode:true, fill:{montage:{...newLine(), unit:r.uom,
+        material:r.item_code, rate:r.suggested ?? "", text:r.printing ? "طباعة " + r.item_name : r.item_name,
+        category:r.printing ? "طباعة رولو" : "", stock_role:r.printing ? null : "sale"}}};
+    };
+    const target = ref(null), limit = computed(() => s.data?.target ?? 30);
+    watch(() => s.data, (d) => { if (d) target.value = d.target; }, { immediate: true });
+    const all = computed(() => s.data?.items || []);
+    const marginOf = (i, v) => (i.cost === null || v === null || v === undefined || !(+v > 0) ? null : Math.round((v - i.cost) / v * 1000) / 10);
+    const low = (i) => KINDS.some(([, key]) => { const m = marginOf(i, i[key]); return m !== null && m < limit.value; });
+    const noPrice = (i) => KINDS.some(([, key]) => i[key] === null || i[key] === undefined);
+    const noCost = (i) => i.cost === null;
+    const TESTS = { all: () => true, low, noPrice, noCost };
+    const figs = computed(() => [["all", "كل الخدمات", "tag"], ["low", "ربح أقل من الحد", "alert"], ["noPrice", "ينقصها سعر", "coins"], ["noCost", "بلا تكلفة", "calc"]]
+      .map(([k, label, icon]) => ({ k, label, icon, n: all.value.filter(TESTS[k]).length })));
+    const items = computed(() => { const w = q.value.trim().toLowerCase();
+      return all.value.filter((i) => TESTS[filter.value](i) && (!cat.value || (i.atelier_category || "بلا تصنيف") === cat.value) && (!w || (i.item_name + " " + (i.name_fr || "")).toLowerCase().includes(w))); });
+    const group = (rows) => { const m = new Map(); for (const i of rows) { const k = i.atelier_category || "بلا تصنيف"; if (!m.has(k)) m.set(k, []); m.get(k).push(i); }
+      const order = (state.boot.lists?.categories || []).map((c) => c.name); return [...m.entries()].sort((a, b) => (order.indexOf(a[0]) + 1 || 999) - (order.indexOf(b[0]) + 1 || 999)); };
+    const groups = computed(() => group(items.value)), cats = computed(() => group(all.value).map((g) => g[0]));
+    const countText = (n) => (n === 1 ? "خدمة واحدة" : n === 2 ? "خدمتان" : n <= 10 ? n + " خدمات" : n + " خدمة");
+    const pct = (v) => "\u2066" + num(Math.abs(v)) + "%\u2069";
+    const profit = (i, v) => { const m = marginOf(i, v);
+      return m === null ? { text: "الربح غير معروف", cls: "" } : { text: (m < 0 ? "خسارة " : "ربح ") + pct(m), low: m < limit.value, cls: m < limit.value ? "bad" : "ok" }; };
+    const todo = computed(() => [
+      ...all.value.filter(low).map((i) => ({ i, why: "سعر أقل من حد الربح", bad: true })),
+      ...all.value.filter((i) => noPrice(i) && !low(i)).map((i) => ({ i, why: KINDS.every(([, key]) => i[key] == null) ? "بلا سعر" : "ينقصها سعر " + (i.price_individual == null ? "الزبون النهائي" : "المناولة") })),
+      ...all.value.filter((i) => noCost(i) && !noPrice(i)).map((i) => ({ i, why: "تكلفتها غير محسوبة" }))]);
+    // editing the two prices of the picked service
+    const cur = computed(() => all.value.find((i) => i.item_code === sel.value) || null);
+    const ed = reactive({ Individual: "", Company: "" });
+    const fill = () => { for (const [k, key] of KINDS) ed[k] = cur.value?.[key] ?? ""; };
+    const typed = (k) => (String(ed[k]).trim() === "" ? null : readAmount(ed[k]));
+    const wrong = (k) => { const v = typed(k); return v !== null && !(v > 0); };
+    const changes = computed(() => (cur.value ? KINDS.filter(([k, key]) => typed(k) !== (cur.value[key] ?? null)) : []));
+    const invalid = computed(() => KINDS.some(([k]) => wrong(k)));
+    watch(sel, fill);
+    watch(() => s.data, (now, before) => { if (!before || !changes.value.length) fill(); });
+    const pick = async (code) => {
+      if (code === sel.value) return;
+      if (changes.value.length && !(await ask("تجاهل السعر الذي لم تحفظه؟"))) return;
+      sel.value = code; await nextTick();
+      if (code) side.value?.querySelector("input:not([readonly])")?.focus({ preventScroll: true });
+    };
+    const reset = async () => { await pick(null); if (sel.value) return; q.value = cat.value = ""; filter.value = "all"; stockTab.value = false; };
+    const setFilter = async (k) => { await pick(null); if (sel.value) return; stockTab.value = false; filter.value = filter.value === k ? "all" : k; };
+    const write = async (item, values) => {
+      for (const [kind, key, value] of values) {
+        const saved = await call("set_price", { item_code: item.item_code, kind, rate: value ?? "" }, true);
+        item[key] = saved;
+        // new orders read prices from boot: keep it in step so the next order suggests the new price
+        const known = (state.boot.items || []).find((x) => x.item_code === item.item_code); if (known) known[key] = saved;
+      }
+    };
+    const save = async () => {
+      if (busy.value || invalid.value || !changes.value.length) return;
+      const item = cur.value, next = changes.value.map(([k, key]) => [k, key, typed(k)]), old = changes.value.map(([k, key]) => [k, key, item[key] ?? null]);
+      busy.value = true;
+      try {
+        await write(item, next); fill();
+        toast("حُفظ السعر", "success", async () => { try { await write(all.value.find((x) => x.item_code === item.item_code) || item, old); if (sel.value === item.item_code) fill(); toast("عاد السعر السابق"); } catch (e) { toast(e.message, "error"); } await load(); });
+      } catch (e) { toast(e.message, "error"); } finally { busy.value = false; await load(); }
+    };
+    const setNameFr = async (i, v) => { try { i.name_fr = await call("set_item_name_fr", { item_code: i.item_code, name: v }, true); toast("حُفظ الاسم بالفرنسية"); } catch (e) { toast(e.message, "error"); } };
+    const saveTarget = async () => { const v = readAmount(target.value);
+      if (!(v >= 0 && v < 100)) { target.value = limit.value; return toast("اكتب نسبة من 0 إلى 99", "error"); }
+      try { await call("set_target_margin", { value: v }, true); toast("حُفظ حد الربح"); await load(); } catch (e) { toast(e.message, "error"); } };
+    const openCost = (i) => go("/settings?tab=prices&recipe=" + encodeURIComponent(i.item_code));
+    const goMenu = (path) => { menu.value = false; go(path); };
+    const monthName = (ym) => new Intl.DateTimeFormat("ar-DZ", { month: "long" }).format(new Date(ym + "-01T00:00:00"));
+    const maxMonth = computed(() => Math.max(1, ...(cur.value?.months || [0])));
+    const closeMenu = () => { menu.value = false; };
+    const onKeys = (e) => {
+      if (e.key === "Escape" && menu.value) { menu.value = false; return; }
+      if (!["ArrowDown", "ArrowUp"].includes(e.key) || !e.target.matches?.(".pl-nm")) return;
+      const names = [...document.querySelectorAll(".pl-nm")], n = names[names.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
+      if (n) { n.focus(); e.preventDefault(); } };
+    onMounted(() => { document.addEventListener("click", closeMenu); document.addEventListener("keydown", onKeys); });
+    onBeforeUnmount(() => { document.removeEventListener("click", closeMenu); document.removeEventListener("keydown", onKeys); });
+    return { s, load, KINDS, q, filter, cat, sel, busy, menu, side, panel, autoChat, marketOpened, showCoach, showMarket, stockTab, priceMode, printing, stockQuery, benchmarks, draftPrice,
+      target, limit, figs, groups, cats, countText, pct, profit, todo, cur, ed, typed, wrong, changes, invalid, fill, pick, reset, setFilter, save, setNameFr, saveTarget, openCost, goMenu, monthName, maxMonth, money, num, uom, state };
+  },
+  template: `
+  <div class="money-page prices-page">
+    <header class="fm-band">
+      <Icon name="tag" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="عرض الكل وإلغاء التصفية" @click="reset">قائمة الأسعار</button></h1></div>
+      <div class="fm-figs" role="group" aria-label="تصفية الخدمات">
+        <button v-for="(f, k) in figs" :key="f.k" type="button" :class="['', 'f3', 'f4', 'f5'][k]" :disabled="!s.data" :aria-pressed="!stockTab && filter === f.k && f.k !== 'all'" @click="setFilter(f.k)"><Icon :name="f.icon" :size="22"/><span><small>{{ f.label }}</small><b>{{ s.data ? f.n : '—' }}</b></span></button>
+      </div>
+      <div class="btn-row fm-acts" role="group" aria-label="إجراءات الأسعار">
+        <button v-if="s.data?.can_edit" type="button" class="fm-new" data-guide-open="item" @click="state.sheet = {type: 'item'}">خدمة جديدة</button>
+        <div v-if="s.data" class="cl-pop-host">
+          <button type="button" class="fm-ghost fm-more" aria-label="إجراءات أخرى" title="إجراءات أخرى" :aria-expanded="menu" @click.stop="menu = !menu"><Icon name="more" :size="18"/></button>
+          <div v-if="menu" class="tm-pop money-menu ns-dropdown-menu" @click.stop>
+            <button v-if="s.data.stock_prices" type="button" class="tm-pop-row" @click="menu = false; panel = ''; stockTab = !stockTab">{{ stockTab ? 'العودة إلى قائمة الأسعار' : 'تسعير من المخزون' }}</button>
+            <button v-if="state.boot.role==='manager'" type="button" class="tm-pop-row" @click="showCoach(false)">التسعير من حساب محفوظ</button>
+            <button v-if="state.boot.role==='manager'" type="button" class="tm-pop-row" @click="showMarket">مقارنة أسعار السوق</button>
+            <button v-if="state.boot.can.prices" type="button" class="tm-pop-row" @click="goMenu('/settings?tab=lists')">التصنيفات</button>
+            <button v-if="state.boot.can.prices" type="button" class="tm-pop-row" @click="goMenu('/settings?tab=import')">استيراد من Excel</button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <div v-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
+    <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الأسعار…</div>
+    <template v-if="s.data">
+    <div class="fm-bar">
+      <template v-if="stockTab">
+        <nav class="fm-tabs" aria-label="طريقة التسعير من المخزون"><button v-for="(label,key) in {roll:'طباعة الرولو',digital:'رقمية',offset:'أوفست',sale:'بيع مباشر'}" :key="key" type="button" :aria-pressed="priceMode===key" @click="priceMode=key">{{ label }}</button></nav>
+        <label class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الخامات</span><input v-model="stockQuery" type="search" placeholder="اسم الخامة أو رمزها"></label>
+        <span class="fm-gap"></span><button type="button" class="cl-btn" @click="stockTab = false">العودة إلى قائمة الأسعار</button>
+      </template>
+      <template v-else>
+        <label class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الخدمات</span><input type="search" v-model="q" placeholder="ابحث عن خدمة" @keydown.esc.stop="q = ''"></label>
+        <select v-model="cat" class="input pl-cat" aria-label="التصنيف"><option value="">كل التصنيفات</option><option v-for="c in cats" :key="c" :value="c">{{ c }}</option></select>
+        <span class="fm-gap"></span>
+        <label v-if="s.data.can_edit" class="pl-limit">نبّهني إن قلّ الربح عن <input class="input" inputmode="decimal" dir="ltr" v-model="target" @change="saveTarget" @keydown.enter="$event.target.blur()" aria-label="حد الربح بالمئة"> %</label>
+        <button v-if="state.boot.role==='manager'" type="button" class="cl-btn" :aria-expanded="panel === 'coach'" @click="showCoach(true)">{{ panel === 'coach' ? 'إخفاء المساعد' : 'اسأل توش برينت' }}</button>
+      </template>
+    </div>
+    <PricingCoach v-if="panel === 'coach' && state.boot.role==='manager'" :items="s.data.items" :selected="sel" :can-edit="s.data.can_edit" :auto-chat="autoChat" @saved="load"/>
+    <div v-if="marketOpened" v-show="panel === 'market'" class="ns-coach"><MarketPanel :open="true"/></div>
+    <section v-if="stockTab && s.data.stock_prices" class="stock-benchmarks">
+      <SheetPricing v-if="priceMode==='digital' || priceMode==='offset'" :tech="priceMode" :stock="s.data.stock_prices.rows" :presses="s.data.stock_prices.presses || []" :query="stockQuery"/>
+      <template v-else>
+      <p>تقدير لكل وحدة · التشغيل {{ s.data.stock_prices.overhead == null ? 'غير محدد' : num(s.data.stock_prices.overhead) + '%' }} · هامش الربح {{ num(s.data.target) }}%</p>
+      <p v-if="printing" class="muted">يُستخدم فرق الجرد التاريخي عند توفر ثلاث دورات موثوقة، وإلا تُستخدم نسبة المخزون. يحلّ استهلاك المونتاج محلّ هذا التقدير عند اعتماده. التشطيب يُضاف كبند مستقل.</p>
+      <table class="issue-items"><thead><tr><th>الخامة</th><th>المتاح</th><th v-if="printing">هدر إضافي</th><th>الخامة للوحدة</th><th v-if="printing">الحبر</th><th>مع التشغيل</th><th>البيع المقترح</th><th></th></tr></thead>
+        <tbody><tr v-for="r in benchmarks" :key="r.item_code">
+          <td><MaterialMark :item="r"/><bdi>{{ r.item_name }}</bdi><small>{{ r.grade }} · {{ uom(r.uom) }}</small></td><td>{{ num(r.available) }}</td>
+          <td v-if="printing">{{ num(r.waste) }}%<small>{{ r.history ? num(r.history.cycles)+" دورات" : "إعداد المخزون" }}</small></td><td>{{ money(r.stock) }}</td><td v-if="printing">{{ money(r.ink || null) }}</td><td>{{ money(r.cost) }}</td>
+          <td><small v-if="r.missing.length">ينقص {{ r.missing.join(' و') }}</small><strong v-else>{{ money(r.suggested) }}</strong></td>
+          <td><button v-if="state.boot.can.order" class="cl-btn sm" @click="draftPrice(r)">عرض سعر</button></td>
+        </tr></tbody></table>
+      <p v-if="!benchmarks.length">لا توجد خامات متاحة تطابق الاختيار.</p>
+      </template>
+    </section>
+    <div v-else class="pl-grid">
+      <section class="pl-card" aria-label="الخدمات والمنتجات">
+        <table class="pl-t"><thead><tr><th class="c1">الخدمة</th><th>زبون نهائي</th><th>مناولة</th><th>التكلفة</th></tr></thead>
+          <tbody><template v-for="g in groups" :key="g[0]"><tr class="g"><td colspan="4">{{ g[0] }} <span>{{ countText(g[1].length) }}</span></td></tr>
+            <tr v-for="i in g[1]" :key="i.item_code" class="r" :class="{on: sel === i.item_code}" @click="pick(i.item_code)">
+              <td><button type="button" class="pl-nm" :title="i.item_name" :aria-pressed="sel === i.item_code" @click.stop="pick(i.item_code)">{{ i.item_name }}</button><small>السعر لكل {{ uom(i.stock_uom) }}</small></td>
+              <td v-for="k in KINDS" :key="k[0]"><span v-if="i[k[1]] == null" class="pl-wait">بلا سعر</span><template v-else><b>{{ money(i[k[1]]) }}</b><small :class="profit(i, i[k[1]]).cls">{{ profit(i, i[k[1]]).text }}{{ profit(i, i[k[1]]).low ? ' · دون الحد' : '' }}</small></template></td>
+              <td><span v-if="i.cost === null" class="pl-wait">غير محسوبة</span><b v-else>{{ money(i.cost) }}</b></td></tr>
+          </template>
+          <tr v-if="!groups.length"><td colspan="4" class="pl-none">{{ s.data.items.length ? 'لا خدمة تطابق البحث أو التصفية.' : 'لا خدمات بعد. أضف أول خدمة من «خدمة جديدة».' }}</td></tr></tbody></table>
+      </section>
+      <aside v-if="cur" ref="side" class="pl-card pl-d" aria-labelledby="price-detail-title">
+        <header><div><h2 id="price-detail-title">{{ cur.item_name }}</h2><small>{{ cur.atelier_category || 'بلا تصنيف' }} · لكل {{ uom(cur.stock_uom) }}</small></div><button type="button" class="pl-lnk" @click="pick(null)">إغلاق</button></header>
+        <section><h3>السعر</h3>
+          <form @submit.prevent="save"><div class="pl-two"><label v-for="k in KINDS" :key="k[0]">{{ k[2] }} (دج)<input data-amount class="input" dir="ltr" inputmode="text" autocomplete="off" :readonly="!s.data.can_edit" v-model="ed[k[0]]" placeholder="بلا سعر" :aria-invalid="wrong(k[0])">
+            <small v-if="wrong(k[0])" class="bad" role="alert">اكتب رقمًا أكبر من صفر</small><small v-else-if="typed(k[0]) === null">يُسعَّر عند الطلب</small><small v-else :class="profit(cur, typed(k[0])).cls">{{ profit(cur, typed(k[0])).text }}</small></label></div>
+          <div v-if="cur.min_price" class="pl-l"><span>أقل سعر بربح {{ pct(limit) }}</span><b>{{ money(cur.min_price) }}</b></div>
+          <div v-if="changes.length && !invalid" class="pl-fx" role="status"><div v-for="k in changes" :key="k[0]">{{ k[2] }}: {{ cur[k[1]] == null ? 'بلا سعر' : money(cur[k[1]]) }} ← <b>{{ typed(k[0]) === null ? 'بلا سعر' : money(typed(k[0])) }}</b></div>للطلبات الجديدة فقط. الطلبات السابقة لا تتغير.</div>
+          <div v-if="s.data.can_edit" class="btn-row pl-sv"><button type="submit" class="cl-btn primary" :disabled="busy || invalid || !changes.length">حفظ السعر</button><button type="button" class="cl-btn" :disabled="busy || !changes.length" @click="fill">إلغاء</button></div></form></section>
+        <section><h3>التكلفة لكل {{ uom(cur.stock_uom) }}<button type="button" class="pl-lnk" @click="openCost(cur)">{{ cur.parts.length ? 'تعديل المكوّنات' : 'أضف المكوّنات' }}</button></h3>
+          <template v-if="cur.parts.length"><div v-for="(p, k) in cur.parts" :key="k" class="pl-l"><span>{{ p.label }}<small>{{ num(+p.qty.toFixed(3)) }} {{ uom(p.uom) }} × {{ num(+p.unit.toFixed(2)) }}{{ p.real ? ' (حقيقية)' : '' }}</small></span><span>{{ money(p.amount) }}</span></div>
+            <div class="pl-l t"><span>المجموع</span><span>{{ money(cur.cost) }}</span></div></template>
+          <small v-else>{{ cur.is_stock_item ? 'تُباع كمادة من المخزون. أضف مكوّناتها ليُحسب ربحها.' : 'لا نعرف ربح هذه الخدمة قبل حساب تكلفتها.' }}</small></section>
+        <section><label class="pl-fr">الاسم بالفرنسية في الوثائق<input class="input" dir="ltr" :readonly="!s.data.can_edit" :value="cur.name_fr" placeholder="ex. Carte de visite" @change="setNameFr(cur, $event.target.value)"></label></section>
+        <section><h3>المبيعات <small>آخر 6 أشهر</small></h3>
+          <template v-if="cur.months.some(v => v > 0)"><div class="pl-bars"><div v-for="(v, k) in cur.months" :key="k"><i :style="{height: Math.max(3, v / maxMonth * 44) + 'px'}" :title="money(v)"></i>{{ monthName(s.data.months[k]) }}</div></div>
+            <div v-if="cur.sales" class="pl-l"><span>متوسط سعر البيع الفعلي (3 أشهر)</span><b>{{ money(cur.sales.avg) }}</b></div>
+            <div v-if="cur.top" class="pl-l"><span>أكثر عميل</span><b>{{ cur.top.customer }}</b></div></template>
+          <small v-else>لم تُبع في هذه الفترة.</small></section>
+      </aside>
+      <aside v-else class="pl-card pl-d" aria-labelledby="price-todo-title">
+        <header><div><h2 id="price-todo-title">راجع هذه أولًا</h2><small>ما قد يُخسرك أو يوقف التسعير</small></div></header>
+        <div v-if="todo.length" class="pl-todos"><button v-for="x in todo" :key="x.i.item_code" type="button" class="pl-todo" @click="pick(x.i.item_code)"><b>{{ x.i.item_name }}</b><small :class="{bad: x.bad}">{{ x.why }}</small></button></div>
+        <p v-else class="pl-none">{{ s.data.items.length ? 'كل الأسعار سليمة.' : 'لا شيء للمراجعة.' }}</p>
+      </aside>
+    </div>
+    </template>
+  </div>`,
+};
 const PricingCoach={
   props:["items","cost","margin","missing","rates","materialsOnly","units","draft","selected","canEdit","autoChat"],
-  components:{MarketPanel,get QuoteChat(){return QuoteChat;}},
+  components:{get QuoteChat(){return QuoteChat;}},
   emits:["use-calc","saved"],
   data:()=>({source:"",data:null,record:null,preview:null,bid:"",busy:false,request:0,error:"",chatOpen:false,started:false,manual:"",selection:"",ai:"",aiBusy:false}),
   computed:{
@@ -1643,7 +1701,7 @@ const PricingCoach={
         const goal=this.items?this.data?.margins[k]:this.margin[k];
         const minimum=this.preview?.tiers[k].unit??priceFor(this.primary,goal);
         const risk=now==null?"missing_price":now<=this.primary?"below_cost":now<minimum?"below_margin":"profitable";
-        return {k,label:i?"مؤسسات":"أفراد",goal,now,minimum,risk,info:{missing_price:"بلا سعر",below_cost:"لا يغطي الربح",below_margin:"دون الهدف",profitable:"يغطي الهامش"}[risk]};
+        return {k,label:i?"المناولة":"الزبون النهائي",goal,now,minimum,risk,info:{missing_price:"بلا سعر",below_cost:"لا يغطي الربح",below_margin:"دون الهدف",profitable:"يغطي الهامش"}[risk]};
       });
     },
     bidCheck(){
@@ -1661,6 +1719,7 @@ const PricingCoach={
   mounted(){
     const id=state.query.get("calculation");
     if(this.autoChat)this.toggle();
+    else if(this.items&&!id)this.$refs.panel.open=true;
     if(this.items&&id){this.source=id;this.$refs.panel.open=true;}
   },
   beforeUnmount(){clearTimeout(this.timer);this.request++;},
@@ -1724,7 +1783,7 @@ const PricingCoach={
     <div class="ns-coach-top"><div><b>{{items?'مساعد التسعير':'مساعد التكلفة'}}</b><small>{{items?'اكتب مواصفات المنتج أو اختر حسابًا محفوظًا.':'ابدأ بوصف الطلب في الدردشة أو أدخل البنود أدناه.'}}</small></div>
       <button class="cl-btn primary" type="button" @click="toggle" :aria-expanded="chatOpen">{{chatOpen?'إخفاء المحادثة':'اسأل توش برينت'}}</button></div>
     <QuoteChat v-if="started" v-show="chatOpen" :pricing="preview" :desk="items?'prices':'calc'" @open="go" @use-calc="$emit('use-calc',$event)"/>
-    <details :name="items?'price-tools':undefined" v-show="items||cost>0" ref="panel" @toggle.self="($event.target.open&&!preview)&&load()"><summary>{{items?'التسعير من حساب محفوظ':'قارن بعرض الزبون'}}</summary>
+    <details v-show="items||cost>0" ref="panel" @toggle.self="($event.target.open&&!preview)&&load()"><summary>{{items?'التسعير من حساب محفوظ':'قارن بعرض الزبون'}}</summary>
       <template v-if="items&&data"><div class="ns-fields">
         <label>الخدمة<select class="input" v-model="selection" @change="choose"><option value="">كل الحسابات</option><option v-for="v in items" :value="v.item_code">{{ $materialLabel(v) }}</option></select></label>
         <label>مصدر التكلفة<select class="input" v-model="source" @change="bid='';manual='';load()"><option value="">اختر حسابًا</option><option v-for="v in options" :value="v.id">{{v.title}} · {{v.qty}} قطعة · {{v.at}}</option><option value="manual">أدخل تكلفة وحدة يدويًا</option></select></label>
@@ -1747,7 +1806,6 @@ const PricingCoach={
         <button type="button" class="cl-btn" :disabled="aiBusy" @click="consult">ما الأولوية؟ · استشارة OpenAI</button><p role="status">{{ai}}</p>
       </template>
     </details>
-    <MarketPanel v-if="items"/>
   </section>`
 };
 const PricesPage = {
@@ -1801,7 +1859,7 @@ const PricesPage = {
     <LoadState :s="s" :rows="4" @retry="load">
       <PricingCoach v-if="state.boot.role==='manager' && s.data" :items="s.data.items" :margin="margin"/>
       <p v-if="embedded" class="muted" style="margin:0 0 14px">{{ t('pr_explain') }}</p>
-      <div v-if="margin !== null && s.data && s.data.can_edit" class="pr-margin"><label for="pr-mg"><b>حد التنبيه في التقارير</b><span class="muted">تُضبط هوامش الأفراد والمؤسسات من حاسبة التكلفة</span></label>
+      <div v-if="margin !== null && s.data && s.data.can_edit" class="pr-margin"><label for="pr-mg"><b>حد التنبيه في التقارير</b><span class="muted">تُضبط هوامش الزبون النهائي والمناولة من حاسبة التكلفة</span></label>
         <div class="stk-suf"><input id="pr-mg" class="input" inputmode="decimal" v-model="margin" @change="saveMargin"><em>%</em></div></div>
       <div v-else class="alert info" style="margin-bottom:var(--s4)"><Icon name="tag" :size="16"/><span>{{ t('pr_explain') }}</span></div>
       <DataTable :rows="s.data.items" :cols="cols" row-key="item_code" :search-keys="['item_name','item_code','atelier_category','stock_uom']" :filters="filters" initial-sort="item_name" :empty="t('pr_none')">
@@ -1870,9 +1928,9 @@ const ItemSheet = {
       <div class="field"><label for="is-cat">التصنيف</label>
         <ListPicker v-model="f.category" :list="state.boot.lists.categories || []" list-key="categories" noun="تصنيف" title="تصنيفات الأعمال" empty-label="بلا تصنيف"/></div>
       <div class="grid-2">
-        <div class="field"><label for="is-pi">سعر الأفراد</label>
+        <div class="field"><label for="is-pi">سعر الزبون النهائي</label>
           <input data-amount inputmode="text" id="is-pi" class="input num" type="text" autocomplete="off" v-model="f.price_individual" :placeholder="t('it_price_ph')"></div>
-        <div class="field"><label for="is-pc">سعر المؤسسات</label>
+        <div class="field"><label for="is-pc">سعر المناولة</label>
           <input data-amount inputmode="text" id="is-pc" class="input num" type="text" autocomplete="off" v-model="f.price_company" :placeholder="t('it_price_ph')"></div>
       </div>
       <span v-if="attempted && errs.price" class="error-text">{{ errs.price }}</span>
@@ -1919,7 +1977,7 @@ const CustomerField = {
       if (!v.trim()) { list.value = []; return; }
       timer = setTimeout(async () => { try { list.value = await call("customers", { q: v.trim() }); searched.value = true; open.value = true; } catch { list.value = []; } }, 200);
     });
-    const pick = (c) => { emit("update:modelValue", { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type }); q.value = c.customer_name; open.value = false; };
+    const pick = (c) => { emit("update:modelValue", { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type, price_kind: priceKindOf(c) }); q.value = c.customer_name; open.value = false; };
     const blur = () => setTimeout(() => { if(!document.activeElement?.closest(".cf")) open.value=false; },150);
     return { q, list, open, searched, pick, blur };
   },
@@ -2423,7 +2481,7 @@ const BoardPanel = {
     };
     onMounted(()=>window.addEventListener('pagehide',flushDraft));
     onBeforeUnmount(()=>{window.removeEventListener('pagehide',flushDraft);flushDraft()});
-    // the customer's type (it picks the price list) and phone come from the server, whatever page opened the form
+    // the customer's relation (it picks the price list), type and phone come from the server, whatever page opened the form
     watch(() => f.customer, async (c) => {
       credit.value = null;
       if (!c) return;
@@ -2431,8 +2489,8 @@ const BoardPanel = {
         const details = await call("customer_credit", { name: c.name });
         if (f.customer !== c) return;
         credit.value = details;
-        if (details.customer_type && c.customer_type !== details.customer_type) {
-          f.customer = { ...c, customer_type: details.customer_type, mobile_no: c.mobile_no || details.mobile_no };
+        if ((details.customer_type && c.customer_type !== details.customer_type) || (details.price_kind && c.price_kind !== details.price_kind)) {
+          f.customer = { ...c, customer_type: details.customer_type || c.customer_type, price_kind: details.price_kind, mobile_no: c.mobile_no || details.mobile_no };
         }
       } catch { /* optional */ }
     }, { immediate: true });
@@ -2440,7 +2498,9 @@ const BoardPanel = {
     const onCustomerInput = () => { newName.value = document.getElementById("qo-customer")?.value?.trim() || ""; };
     // a line is a known service (its price follows the customer's type) or free text
     const customerType = computed(() => f.customer?.customer_type || f.type);
-    const priceOf = (it) => { if (!validCustomerType(customerType.value)) return ""; const v = customerType.value === "Company" ? it.price_company : it.price_individual; return v === null || v === undefined ? "" : v; };
+    // final client or subcontract: the relation picks the price; a customer created here is a final client
+    const priceKind = computed(() => (f.customer ? priceKindOf(f.customer) : validCustomerType(f.type) ? "Individual" : ""));
+    const priceOf = (it) => { if (!priceKind.value) return ""; const v = priceKind.value === "Company" ? it.price_company : it.price_individual; return v === null || v === undefined ? "" : v; };
     // free text; the price list only suggests (unit, price for this customer type, category)
     const lineInput = (l) => {
       l.focus = true;
@@ -2529,9 +2589,9 @@ const BoardPanel = {
     const lineCalc = (l) => { const c = calcOf(l), m = measure(l); if (!(m > 0)) return "";
       const head = c === "area" ? `${nf(+l.width)}×${nf(+l.height)} ${sym(l)} × ${nf(+l.qty)} قطعة = ${nf(m)} ${l.unit}` : c === "length" ? `${nf(+l.length)} ${sym(l)} × ${nf(+l.qty)} قطعة = ${nf(m)} ${l.unit}` : `${nf(m)} ${l.unit}`;
       return lineTotal(l) === null ? head + " · السعر لاحقًا" : `${head} × ${fig(moneyValue(l.rate))} دج`; };
-    const addToList = (l) => { const key = customerType.value === "Company" ? "price_company" : "price_individual";
+    const addToList = (l) => { const key = priceKind.value === "Company" ? "price_company" : "price_individual";
       state.subsheet = { type: "item", sub: 1, prefill: { item_name: l.text.trim(), uom: l.unit, category: l.category, [key]: l.rate } }; };
-    watch(customerType, () => f.lines.forEach((l) => { if (l.auto) { const it = state.boot.items.find((x) => x.item_code === l.item_code); if (it) { l.rate = priceOf(it); l.auto = l.rate !== ""; } } }));
+    watch(priceKind, () => f.lines.forEach((l) => { if (l.auto) { const it = state.boot.items.find((x) => x.item_code === l.item_code); if (it) { l.rate = priceOf(it); l.auto = l.rate !== ""; } } }));
     // Track rows by identity, without storing UI state in the order payload.
     const openRow=ref(null);
     watch(()=>f.lines.slice(),(rows,old)=>{
@@ -2814,7 +2874,7 @@ const BoardPanel = {
       return [{...r,cost,unit,sale,gain,even:priceFor(cost,0,+l.qty),
         pct:sale>0?+(100*gain/sale).toFixed(2):null,goal:unit?cents(unit*l.qty):null}];
     };
-    const costPayload = () => ({ customer_type: customerType.value || null,
+    const costPayload = () => ({ customer_type: priceKind.value || null,
       lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); if(pricedRoll(l))spec.rollQuote={cut:l.includeCut??!!spec.montage.block_count,speed:l.rollSpeed||14}; return spec; }) });
     const costKey = computed(()=>JSON.stringify([costPayload(),filled.value.map(l=>[kindOf(l),outside(l)])],(k,v)=>k==='text'?undefined:compact(k,v)));
     let costTimer, costRequest = 0;
@@ -2966,7 +3026,7 @@ const BoardPanel = {
       if (!props.edit) return;
       try {
         const d = await call("card", { name: props.edit }); ed.value = d;
-        f.customer = { name: d.customer, customer_name: d.customer_name, customer_type: d.client?.type || "Individual", mobile_no: d.client?.mobile || d.client?.phone || "" };
+        f.customer = { name: d.customer, customer_name: d.customer_name, customer_type: d.client?.type || "Individual", price_kind: d.client?.price_kind, mobile_no: d.client?.mobile || d.client?.phone || "" };
         f.subject = d.title === d.name ? "" : d.title || ""; f.due = d.due || ""; f.column = d.column; f.status = [...(d.status || [])]; f.labels = [...(d.labels || [])];
         members.value = [...(d.members || [])]; f.due_time = d.due_time || ""; f.description = plain(d.description || ""); f.checklist = (d.checklist || []).map((c) => ({ ...c }));
         f.lines = (d.lines.length ? d.lines : [{}]).map((l) => { const unit = l.unit || (state.boot.units || [])[0]?.name || "قطعة", count = l.stock_role || unitOfName(unit).calc === "count";
@@ -3309,7 +3369,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { countWord, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { priceKind, countWord, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3386,7 +3446,7 @@ const BoardPanel = {
               <div class="od-cust-detail" style="flex:1;min-width:0">
                 <div class="od-cn"><b>{{ f.customer.customer_name }}</b>
                   <span v-if="f.customer.mobile_no || (!editing && credit?.mobile_no)" class="od-phone"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ f.customer.mobile_no || credit.mobile_no }}</bdi></span></div>
-                <span class="od-cmeta">{{ customerType === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="!worker"> · {{ customerType === 'Company' ? 'أسعار المؤسسات' : 'أسعار الأفراد' }}</template><template v-if="credit && credit.owes > 0.005"> · <b class="bad">عليه {{ fig(credit.owes) }} دج</b></template></span>
+                <span class="od-cmeta">{{ customerType === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="!worker"> · {{ priceKind === 'Company' ? 'سعر المناولة' : 'سعر الزبون النهائي' }}</template><template v-if="credit && credit.owes > 0.005"> · <b class="bad">عليه {{ fig(credit.owes) }} دج</b></template></span>
               </div>
               <button v-if="!editing" type="button" class="cl-link" @click="pickCust = true">تغيير العميل</button></div>
             <div v-else class="f"><label for="qo-customer" :class="{'sr-only': !editing}">العميل</label><CustomerField v-model="f.customer" @input="onCustomerInput"/>
@@ -5750,7 +5810,7 @@ const SimpleCustomers = {
     };
     const exportList = () => { more.value = false; csv("العملاء.csv", ["العميل", "النوع", "الهاتف", "الطلبات", "آخر طلب", "الرصيد"],
       rows.value.map((c) => [c.customer_name, c.customer_type === "Company" ? "مؤسسة" : "فرد", c.mobile_no || "", c.orders || 0, c.last_order || "", (c.balance || 0).toFixed(2)])); };
-    const newOrderFor = (c) => { state.sheet = { type: "order", customer: { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type, mobile_no: c.mobile_no } }; };
+    const newOrderFor = (c) => { state.sheet = { type: "order", customer: { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type, price_kind: priceKindOf(c), mobile_no: c.mobile_no } }; };
     const pay = (credit) => (state.sheet = { type: "partypay", kind: "Customer", party: d.value.name, name: d.value.customer_name, credit: credit === true });
 
     const financeDocKinds = { "Sales Invoice": "sales_invoice", "Delivery Note": "delivery_note", "Payment Entry": "payment" };
@@ -6199,7 +6259,7 @@ const SimpleCustomers = {
                 <h2 ref="profileHeading" tabindex="-1">{{ d.customer_name }}</h2>
                 <div class="c4-sub">
                   <button v-if="d.can_edit" type="button" class="cl-star-btn" :aria-pressed="!!d.vip" :aria-label="d.vip ? 'إلغاء زبون مميز' : 'زبون مميز'" @click="saveExtra({vip: d.vip ? 0 : 1})"><Icon name="star" :size="16"/></button>
-                  <span>{{ d.customer_type === 'Company' ? 'مؤسسة' : 'فرد' }}</span><span v-for="id in d.tags.filter(x => ctags[x])" :key="id">{{ ctags[id].name }}</span>
+                  <span>{{ d.customer_type === 'Company' ? 'مؤسسة' : 'فرد' }}</span><span v-if="d.relation === 'subcontract'">مناولة</span><span v-for="id in d.tags.filter(x => ctags[x])" :key="id">{{ ctags[id].name }}</span>
                 </div>
                 <div v-if="d.mobile_no" class="cl-pop-host">
                   <button type="button" class="c4-phone" :aria-expanded="phOpen" @click.stop="phOpen = !phOpen; pmenu = false; stOpen = false"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ d.mobile_no }}</bdi></button>
@@ -6496,7 +6556,7 @@ const CustomerSheet2 = {
   props: ["opts"], components: { Icon },
   setup(props) {
     const editing = !!props.opts.name;
-    const f = reactive({ name: props.opts.name || null, customer_name: "", customer_type: "", mobile_no: "", email_id: "", address: "", city: "",
+    const f = reactive({ name: props.opts.name || null, customer_name: "", customer_type: "", relation: "final", mobile_no: "", email_id: "", address: "", city: "",
       nif: "", rc: "", nis: "", ai: "", contacts: [], credit_limit: "", tags: [], note: "", tva_exempt: 0, doc_lang: "fr" });
     const dialog = ref(null), heading = ref(null);
     const tags = ref([]), loading = ref(editing), loadError = ref(null), tagsError = ref(null);
@@ -6509,7 +6569,7 @@ const CustomerSheet2 = {
       loading.value = true; loadError.value = null;
       try {
         const d = await call("customer2", { name: f.name });
-        Object.assign(f, { image:d.image, customer_name: d.customer_name, customer_type: d.customer_type, mobile_no: d.mobile_no || "", email_id: d.email_id || "",
+        Object.assign(f, { image:d.image, customer_name: d.customer_name, customer_type: d.customer_type, relation: d.relation || "final", mobile_no: d.mobile_no || "", email_id: d.email_id || "",
           address: d.address || "", city: d.city || "", nif: d.legal.nif || "", rc: d.legal.rc || "", nis: d.legal.nis || "", ai: d.legal.ai || "",
           contacts: d.contacts.map((c) => ({ ...c })), credit_limit: d.credit_limit || "", tags: [...d.tags], note: d.note || "", tva_exempt: d.tva_exempt || 0, doc_lang: d.doc_lang || "fr" });
         tags.value = d.customer_tags;
@@ -6599,6 +6659,10 @@ const CustomerSheet2 = {
                   <button id="c2-type" type="button" :aria-pressed="f.customer_type==='Individual'" @click="f.customer_type='Individual'">فرد</button>
                   <button type="button" :aria-pressed="f.customer_type==='Company'" @click="f.customer_type='Company'">مؤسسة</button></div>
                 <span v-if="fieldError('type')" id="c2-type-error" class="error-text">{{ errs.type }}</span></div>
+              <div class="customer-editor-field"><label for="c2-relation">السعر المطبّق عليه</label>
+                <div role="group" aria-label="السعر المطبّق عليه" class="ns-party-type">
+                  <button id="c2-relation" type="button" :aria-pressed="f.relation==='final'" @click="f.relation='final'">زبون نهائي</button>
+                  <button type="button" :aria-pressed="f.relation==='subcontract'" @click="f.relation='subcontract'">مناولة</button></div></div>
               <div class="customer-editor-field"><label for="c2-name">{{ company ? 'اسم المؤسسة' : 'الاسم' }} <span class="required-indicator" aria-hidden="true">*</span></label>
                 <input id="c2-name" class="input" v-model="f.customer_name" :autocomplete="company ? 'organization' : 'name'" required :aria-invalid="!!fieldError('name')" :aria-describedby="fieldError('name')">
                 <span v-if="fieldError('name')" id="c2-name-error" class="error-text">{{ errs.name }}</span></div>
@@ -8712,7 +8776,7 @@ const SETTINGS_INDEX = [
   ["TVA الضريبة نص أسفل الوثائق مهلة الدفع صلاحية Devis الوصف", "docs", "الوثائق والضريبة"],
   ["حساب دخول كلمة السر صلاحية مدير بائع مصمم طباعة الفريق أسماء", "team", "الفريق والحسابات"],
   ["أعمدة اللوحة عمود التسليم لون حد", "columns", "أعمدة اللوحة"], ["الحالات الوسوم En attente", "statuses", "الحالات والوسوم"],
-  ["التقويم الحد اليومي العطلة الجمعة السبت", "calendar", "التقويم"], ["خدمة سعر الأفراد المؤسسات قائمة الأسعار", "prices", "الخدمات والأسعار"],
+  ["التقويم الحد اليومي العطلة الجمعة السبت", "calendar", "التقويم"], ["خدمة سعر زبون نهائي مناولة قائمة الأسعار", "prices", "الخدمات والأسعار"],
   ["وحدات البيع م² سم² قطعة تصنيفات الأوسام مواعيد التسليم أنواع التكلفة الأدوار", "lists", "القوائم"],
   ["صندوق الصندوق الصناديق طرق الدفع كاش بريدي موب CCP تحويل صك", "funds", "الدفع والصناديق"],
   ["رصيد افتتاحي الرصيد الافتتاحي", "funds", "الرصيد الافتتاحي"],
@@ -8915,11 +8979,11 @@ const SetupPanel = {
       <div class="st2-card sw-main" v-if="step">
         <h2>{{ idx + 1 }}. {{ step.title }} <span v-if="step.done" class="ip-tag new">مكتملة</span></h2>
         <template v-if="step.key === 'services'">
-          <p class="m">ما تبيعه المطبعة وسعره للأفراد والمؤسسات. يكفي ما تبيعه كثيرًا؛ الباقي يُضاف لاحقًا من قائمة الأسعار.</p>
+          <p class="m">ما تبيعه المطبعة وسعره للزبون النهائي وللمناولة. يكفي ما تبيعه كثيرًا؛ الباقي يُضاف لاحقًا من قائمة الأسعار.</p>
           <div class="sw-f"><label>اسم الخدمة<input class="input" v-model="svc.item_name" placeholder="بطاقات زيارة"></label>
             <label>الوحدة<ListPicker v-model="svc.uom" :list="units" list-key="units" noun="وحدة" with-calc/></label>
-            <label>سعر الأفراد<input data-amount inputmode="text" class="input" dir="ltr" v-model="svc.price_individual"></label>
-            <label>سعر المؤسسات<input data-amount inputmode="text" class="input" dir="ltr" v-model="svc.price_company"></label></div>
+            <label>سعر الزبون النهائي<input data-amount inputmode="text" class="input" dir="ltr" v-model="svc.price_individual"></label>
+            <label>سعر المناولة<input data-amount inputmode="text" class="input" dir="ltr" v-model="svc.price_company"></label></div>
           <div class="btn-row" style="margin-top:12px"><button type="button" class="cl-btn" :disabled="busy || !svc.item_name.trim()" @click="addService">إضافة الخدمة</button><span class="m">أضيف الآن: {{ added }}</span></div>
           <p class="alert warn" style="margin-top:12px">عندك قائمة جاهزة؟ «استيراد من Excel» ينقلها دفعة واحدة مع الأسماء الفرنسية.</p>
         </template>
@@ -10163,7 +10227,7 @@ const SettingsPage = {
     const foldSample = computed(() => { const d = "2026-11-08", t = "لافتة واجهة"; return (fold.order === "title_first" ? `${t} — ${d}` : `${d} — ${t}`) + " (00012)"; });
     const testMail = () => run("mailtest", () => call("test_email", { to: mailTo.value || mail.email_id }, true), "أُرسلت رسالة تجريبية — تحقق من صندوق الوارد");
     const META = { wages:["تكاليف التشغيل","الأجور والأجهزة والمصاريف"], profile: ["بيانات المطبعة", "تظهر في رأس كل بون وفاتورة وكشف حساب", saveProfile], docs: ["الوثائق والضريبة", "الضريبة ونص أسفل الوثائق ومهلة الدفع", saveDocs],
-      team: ["الفريق والحسابات", "من يدخل إلى البرنامج وبأي صلاحية"], columns: ["أعمدة اللوحة", "مراحل الطلب كما يراها الفريق في اللوحة"], statuses: ["الحالات والوسوم", "حالات البطاقة ووسومها وألوانها"], calendar: ["التقويم", "الحد اليومي للطلبات وأيام العطلة"], prices: ["الخدمات والأسعار", "سعر الأفراد وسعر المؤسسات لكل خدمة"],
+      team: ["الفريق والحسابات", "من يدخل إلى البرنامج وبأي صلاحية"], columns: ["أعمدة اللوحة", "مراحل الطلب كما يراها الفريق في اللوحة"], statuses: ["الحالات والوسوم", "حالات البطاقة ووسومها وألوانها"], calendar: ["التقويم", "الحد اليومي للطلبات وأيام العطلة"], prices: ["الخدمات والأسعار", "سعر الزبون النهائي وسعر المناولة لكل خدمة"],
       lists: ["القوائم", "وحدات البيع والأوسام ومواعيد التسليم وأنواع التكلفة والأدوار"], funds: ["الدفع والصناديق", "أسماء الصناديق وطرق الدفع"], alerts: ["التنبيهات", "ما يصل إلى جرس كل عضو", saveAlerts],
       openai: ["OpenAI", "مفتاح ونموذج تصنيف طلبات الطباعة"],
       mail: ["البريد", "لإرسال رابط كلمة السر ورسائل الحسابات الجديدة", saveMail], folders: ["المجلدات", "مجلد لكل عميل ولكل بطاقة على هذا الحاسوب", saveFolders], backup: ["النسخ الاحتياطي", "نسخة كاملة من البيانات والملفات"],
@@ -11838,7 +11902,7 @@ const CalcPage = {
         rate = preview.tiers?.[k]?.unit;
         if (!rate || rate !== suggest(k) || draft !== payload()) { rate = null; throw new Error("راجع بيانات التكلفة قبل تحديث السعر."); }
       });
-      const listed = k === "Company" ? "المؤسسات" : "الأفراد";
+      const listed = k === "Company" ? "المناولة" : "الزبون النهائي";
       if (!rate || !(await ask(`تغيير سعر ${listed} في القائمة إلى ${money(rate)} لكل ${unitName.value}؟\nالسعر الحالي: ${current(k) ? money(current(k)) : "غير محدد"}. تستعمله الطلبات الجديدة لكل الكميات.${preview.materialsOnly ? " الحساب يشمل المواد فقط." : ""}`))) return;
       await run("price" + k, async () => {
         if (draft !== payload()) throw new Error("تغيّر الحساب. أعد المحاولة.");
@@ -13653,7 +13717,7 @@ const App = {
     <div v-if="state.subsheet" class="subsheet-layer"><PaymentSheet v-if="state.subsheet.type === 'payment'" :opts="state.subsheet"/><MaterialsSheet v-else-if="state.subsheet.type === 'materials'" :opts="state.subsheet"/><ItemSheet v-else :opts="state.subsheet"/></div>
     <SalesOffers v-if="state.sheet?.type === 'offers'"/>
     <BoardPanel v-if="state.sheet && state.sheet.type==='order'" :key="state.sheet.edit || state.sheet.offerName || (state.sheet.offerMode ? 'new-offer' : 'new')" mode="new" :edit="state.sheet.edit" :offer-mode="state.sheet.offerMode" :offer-name="state.sheet.offerName" :preset="state.sheet.customer" :fill="state.sheet.fill" @close="state.sheet = null; route.name === 'order-new' && go('/')" @saved="state.sheet = null; state.rev++; route.name === 'order-new' && go('/')"/>
-    <div v-if="state.toast" class="toast" :data-kind="state.toast.kind"><div class="toast-card"><div :role="state.toast.kind === 'error' ? 'alert' : 'status'" class="toast-content"><Icon :name="state.toast.kind === 'error' || state.toast.kind === 'warn' ? 'alert' : 'check'" :size="18"/><span>{{ state.toast.message }}</span></div><button type="button" class="cl-btn icon ghost sm" aria-label="إغلاق الإشعار" @click="state.toast = null"><Icon name="x" :size="15"/></button></div></div>
+    <div v-if="state.toast" class="toast" :data-kind="state.toast.kind"><div class="toast-card"><div :role="state.toast.kind === 'error' ? 'alert' : 'status'" class="toast-content"><Icon :name="state.toast.kind === 'error' || state.toast.kind === 'warn' ? 'alert' : 'check'" :size="18"/><span>{{ state.toast.message }}</span></div><button v-if="state.toast.undo" type="button" class="cl-btn sm" @click="state.toast.undo(); state.toast = null">تراجع</button><button type="button" class="cl-btn icon ghost sm" aria-label="إغلاق الإشعار" @click="state.toast = null"><Icon name="x" :size="15"/></button></div></div>
   </div>`,
 };
 

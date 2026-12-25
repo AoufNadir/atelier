@@ -2047,7 +2047,7 @@ def services_overview():
 
 
 def _services_overview(*, include_stock):
-	"""Each sales service: prices, cost per unit from its recipe (real unit cost when known), margin, and its sales."""
+	"""Each sales service: prices, cost per unit from its recipe (real unit cost when known), minimum price, and its sales."""
 	from frappe.utils import add_months, get_first_day, nowdate
 
 	from atelier.api import PRICE_LISTS, _with_prices
@@ -2110,9 +2110,7 @@ def _services_overview(*, include_stock):
 			if i.stock_uom in area and info["ink_per_m2"]:
 				parts.append({"label": _("حبر (تقدير)"), "qty": 1, "uom": i.stock_uom, "unit": info["ink_per_m2"], "real": False, "amount": info["ink_per_m2"], "estimate": True})
 				cost += info["ink_per_m2"]
-		price = i.price_company if i.price_company is not None else i.price_individual
-		margin = round((flt(price) - cost) / flt(price) * 100, 1) if cost is not None and flt(price) > 0 else None
-		out.append({**i, "cost": cost, "parts": parts, "margin": margin,
+		out.append({**i, "cost": cost, "parts": parts,
 			"min_price": _selling_price(cost, target),
 			"sales": sales.get(i.item_code), "months": [months.get(i.item_code, {}).get(k, 0) for k in keys], "top": top.get(i.item_code)})
 	return {"stock_prices": _stock_prices(info) if include_stock else None, "items": out, "target": target, "months": keys, "can_edit": api._can("Item Price", "write"), "lists": {k: api._price_list(k) for k in PRICE_LISTS}}
@@ -2194,7 +2192,7 @@ def workshop_health():
 	under = []
 	services = _services_overview(include_stock=False)["items"]
 	for item in services:
-		for key, label in (("price_company", _("مؤسسات")), ("price_individual", _("أفراد"))):
+		for key, label in (("price_company", _("مناولة")), ("price_individual", _("زبون نهائي"))):
 			if item["cost"] and item.get(key) is not None and flt(item[key]) < item["cost"]:
 				under.append({"name": item["item_name"], "tier": label, "price": item[key], "cost": item["cost"]})
 	return {"month": _manager_month(company), "invoices": invoices, "pending": pending, "rolls": rolls, "unvalued": unvalued, "presses": presses,

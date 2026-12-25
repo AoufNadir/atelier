@@ -19,7 +19,7 @@ KINDS = {
 	"materials": ("المواد", [("الاسم", "name", 1), ("الوحدة", "uom", 0), ("الحد الأدنى", "min_qty", 0),
 		("الكمية الافتتاحية", "qty", 0), ("سعر الشراء للوحدة", "rate", 0)]),
 	"services": ("الخدمات والأسعار", [("الاسم", "name", 1), ("الاسم بالفرنسية", "name_fr", 0), ("التصنيف", "category", 0),
-		("الوحدة", "uom", 0), ("سعر الأفراد", "price_individual", 0), ("سعر المؤسسات", "price_company", 0), ("النوع (خدمة/منتج)", "kind", 0)]),
+		("الوحدة", "uom", 0), ("سعر الزبون النهائي", "price_individual", 0), ("سعر المناولة", "price_company", 0), ("النوع (خدمة/منتج)", "kind", 0)]),
 	"opening": ("الديون الافتتاحية", [("النوع (عميل/مورد)", "party_type", 1), ("الاسم", "name", 1), ("المبلغ", "amount", 1),
 		("التاريخ", "date", 0), ("ملاحظة", "note", 0)]),
 }
@@ -111,7 +111,8 @@ def _rows(kind, content):
 	head_at = next((i for i, r in enumerate(data[:10]) if any(cstr(c).strip() == cols[0][0] for c in r)), None)
 	if head_at is None:
 		frappe.throw(_("لم يُعثر على عمود «{0}». استعمل قالب «{1}» دون تغيير أسماء الأعمدة.").format(cols[0][0], _title))
-	header = [cstr(c).strip() for c in data[head_at]]
+	old = {"سعر الأفراد": "سعر الزبون النهائي", "سعر المؤسسات": "سعر المناولة"}  # templates downloaded before the rename
+	header = [old.get(cstr(c).strip(), cstr(c).strip()) for c in data[head_at]]
 	index = {}
 	for label, key, _req in cols:
 		short = label.split(" (")[0]

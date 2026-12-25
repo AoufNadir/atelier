@@ -90,9 +90,27 @@ def _no_worker():
 	no_worker()
 
 
-# Two selling price lists: individuals and companies. A customer's type picks its list (Customer.default_price_list),
-# so quotations, orders, delivery notes and invoices all carry the right list natively.
+# Two selling price lists: the final client's and the subcontract (مناولة) one. The customer's relation picks the list,
+# never whether they are a person or a company. The keys and the stored list names are kept from before (no migration).
 PRICE_LISTS = {"Individual": "سعر الأفراد", "Company": "سعر المؤسسات"}
+
+
+def _price_kind(customer):
+	"""Which of the two prices this customer pays: "Company" is the subcontract price, "Individual" the final client's."""
+	return "Company" if _relation(frappe.db.get_value("Customer", customer, "customer_group")) == "subcontract" else "Individual"
+
+
+def price_switch_report():
+	"""Read only: customers whose price list changed when the relation replaced the type.
+	bench --site <site> execute atelier.api.price_switch_report"""
+	rows = frappe.get_all("Customer", {"disabled": 0}, ["customer_name", "customer_type", "customer_group"], order_by="customer_name asc")
+	names = {"Individual": "زبون نهائي", "Company": "مناولة"}
+	out = []
+	for r in rows:
+		old, new = "Company" if r.customer_type == "Company" else "Individual", "Company" if _relation(r.customer_group) == "subcontract" else "Individual"
+		if old != new:
+			out.append(f"{r.customer_name}: {names[old]} -> {names[new]}")
+	print("\n".join([f"عدد العملاء الذين يتغيّر سعرهم: {len(out)} من {len(rows)}", *out]))
 
 
 def _price_list(customer_type):
@@ -517,8 +535,11 @@ def customers(q=None, full=0, include_disabled=0):
 	"""Picker search (q) or, with full=1, the customer list page with balances and order counts."""
 	filters = {} if cint(include_disabled) else {"disabled": 0}
 	if q and not cint(full):
-		return _rank_customers(q, frappe.get_list("Customer", filters=filters, order_by="modified desc", limit=5000,
+		found = _rank_customers(q, frappe.get_list("Customer", filters=filters, order_by="modified desc", limit=5000,
 			fields=["name", "customer_name", "mobile_no", "customer_type", "email_id", "customer_group","image"]))
+		for r in found:
+			r.relation = _relation(r.customer_group)
+		return found
 	or_filters = {"customer_name": ["like", f"%{q}%"], "mobile_no": ["like", f"%{q}%"]} if q else None
 	rows = frappe.get_list("Customer", filters=filters, or_filters=or_filters,
 		fields=["name", "customer_name", "mobile_no", "customer_type", "email_id", "customer_group","image"], order_by="modified desc",
@@ -640,9 +661,9 @@ def _save_customer(data, *, historical_import=False):
 		doc = frappe.new_doc("Customer")
 	doc.customer_name = data["customer_name"].strip()
 	doc.customer_type = data["customer_type"]
-	doc.default_price_list = _price_list(doc.customer_type)
 	if doc.is_new() or data.get("relation"):
 		doc.customer_group = _group(data.get("relation"))
+	doc.default_price_list = _price_list("Company" if _relation(doc.customer_group) == "subcontract" else "Individual")
 	# Tax ID belongs to companies; an individual keeps none.
 	doc.tax_id = ((data.get("tax_id") or "").strip() or None) if doc.customer_type == "Company" else None
 	doc.customer_details = (data.get("notes") or "").strip() or None
@@ -900,7 +921,7 @@ def _create_order(data, *, with_montage=False):
 
 	so = frappe.get_doc({
 		"doctype": "Sales Order", "customer": customer, "company": company, "project": project,
-		"selling_price_list": _price_list(frappe.db.get_value("Customer", customer, "customer_type")),
+		"selling_price_list": _price_list(_price_kind(customer)),
 		"transaction_date": nowdate(), "delivery_date": data.get("delivery_date") or None,
 		"atelier_subject": subject, "atelier_stage": STAGES[0],
 		"items": [

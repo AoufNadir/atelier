@@ -85,7 +85,7 @@ def read_order_line(text):
 	# the customer: the longest saved name written in the text
 	folded = _fold(raw)
 	customer = None
-	for c in frappe.get_list("Customer", filters={"disabled": 0}, fields=["name", "customer_name", "mobile_no", "customer_type"], limit=5000):
+	for c in frappe.get_list("Customer", filters={"disabled": 0}, fields=["name", "customer_name", "mobile_no", "customer_type", "customer_group"], limit=5000):
 		n = _fold(c.customer_name)
 		if len(n) >= 3 and (n in folded or ("ل" + n) in folded) and (not customer or len(n) > len(_fold(customer.customer_name))):
 			customer = c

@@ -5,6 +5,7 @@ import unittest
 import frappe
 
 from atelier import setup_wizard
+from atelier.tests import rollback
 
 
 class TestSetupWizard(unittest.TestCase):
@@ -14,7 +15,7 @@ class TestSetupWizard(unittest.TestCase):
 		self.saved = frappe.db.get_default("atelier_setup")
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="sw")
+		rollback("sw")
 		frappe.db.set_default("atelier_setup", self.saved or "{}")
 
 	def test_status_skip_hide(self):

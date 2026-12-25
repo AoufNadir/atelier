@@ -49,7 +49,7 @@ def _state(doc):
 		"can_delete": doc.docstatus == 0 and doc.has_permission("delete"),
 		"can_undo": bool(record.get("previous")), "valid_till": str(doc.valid_till),
 		"customer": {"name": doc.party_name, "customer_name": doc.customer_name,
-			"customer_type": frappe.db.get_value("Customer", doc.party_name, "customer_type")},
+			"customer_type": frappe.db.get_value("Customer", doc.party_name, "customer_type"), "price_kind": api._price_kind(doc.party_name)},
 		"subject": doc.atelier_subject, "description": doc.atelier_description,
 		"lines": [{**row, "montage": montage.public_plan(row.get("montage"))} for row in record["lines"]], "grand_total": doc.grand_total,
 		**cost}
@@ -115,7 +115,7 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 	party = frappe.get_doc("Customer", customer)
 	party.check_permission("read")
 	doc.party_name = party.name
-	doc.selling_price_list = api._price_list(party.customer_type)
+	doc.selling_price_list = api._price_list(api._price_kind(party.name))
 	doc.atelier_subject = (data.get("subject") or "").strip()[:120] or simple._order_subject(cooked)
 	doc.atelier_description = (data.get("description") or "").strip()[:5000]
 	doc.set("items", [])

@@ -1174,7 +1174,7 @@ def update_card(name, changes, revision=None):
 			frappe.throw(_("لهذا الطلب تسبيق باسم العميل الحالي، فلا يمكن تغيير العميل"))
 		old_folder = _folders().current_card_path(name)
 		so.customer = ch["customer"]
-		so.selling_price_list = api._price_list(frappe.db.get_value("Customer", so.customer, "customer_type"))
+		so.selling_price_list = api._price_list(api._price_kind(so.customer))
 		if so.project:  # ERPNext requires the order and its project to share a customer
 			frappe.db.set_value("Project", so.project, "customer", so.customer)
 		so.save()
@@ -1191,7 +1191,7 @@ def _client(customer):
 		from atelier.payments import customer_balance
 
 		owes = customer_balance(customer).total
-	return {"name": customer, "customer_name": c.get("customer_name"), "type": c.get("customer_type"), "phone": c.get("mobile_no"),
+	return {"name": customer, "customer_name": c.get("customer_name"), "type": c.get("customer_type"), "price_kind": api._price_kind(customer), "phone": c.get("mobile_no"),
 		"orders": frappe.db.count("Sales Order", {"customer": customer, "docstatus": ["<", 2]}), "owes": owes,
 		"cash": c.get("customer_name") == "زبون نقدي"}
 
@@ -2220,7 +2220,7 @@ def customer_credit(name):
 	if is_worker():
 		c = frappe.db.get_value("Customer", name, ["customer_type", "mobile_no", "atelier_note"], as_dict=True) or {}
 		return {"limit": 0, "owes": 0, "over": False, "note": c.get("atelier_note"), "tva_exempt": 0,
-			"customer_type": c.get("customer_type"), "mobile_no": c.get("mobile_no")}
+			"customer_type": c.get("customer_type"), "price_kind": api._price_kind(name), "mobile_no": c.get("mobile_no")}
 	limit = flt(frappe.db.get_value("Customer", name, "atelier_credit_limit"))
 	# computed for everyone who takes orders (a seller has no invoice rights, the limit must still apply):
 	# the customer's account balance + what is still to be invoiced on his open orders
@@ -2229,7 +2229,7 @@ def customer_credit(name):
 	owes = customer_balance(name).total
 	c = frappe.db.get_value("Customer", name, ["customer_type", "mobile_no", "atelier_note", "atelier_tva_exempt"], as_dict=True) or {}
 	return {"limit": limit, "owes": owes, "over": bool(limit) and owes > limit, "note": c.get("atelier_note"), "tva_exempt": cint(c.get("atelier_tva_exempt")),
-		"customer_type": c.get("customer_type"), "mobile_no": c.get("mobile_no")}
+		"customer_type": c.get("customer_type"), "price_kind": api._price_kind(name), "mobile_no": c.get("mobile_no")}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -2906,9 +2906,9 @@ def _cost_view(name):
 	so = frappe.get_doc("Sales Order", name)
 	has_print_plan = bool(print_plans(so.items))
 	from atelier.calculator import margins
-	kind = frappe.db.get_value("Customer", so.customer, "customer_type")
+	kind = api._price_kind(so.customer)
 	from atelier.settlements import net_reduction
-	base = {"target": margins().get(kind or "Individual", 40), "production_costs": order_costs(so), "selling_price": None if any(i.atelier_price_pending for i in so.items) else flt(so.net_total)-net_reduction(so.name),
+	base = {"target": margins().get(kind, 40), "production_costs": order_costs(so), "selling_price": None if any(i.atelier_price_pending for i in so.items) else flt(so.net_total)-net_reduction(so.name),
 		"default_qty": sum(flt(i.qty) for i in so.items) or 1}
 	from atelier.labour import view
 	base["work"] = view(so,base["production_costs"])

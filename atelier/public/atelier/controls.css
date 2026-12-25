@@ -3294,3 +3294,59 @@ html body .stk-win.stk-win.stk-win>.sh-foot{display:flex;gap:8px;justify-content
 .shell .calc-page .cc-type .lp-box{height:36px;min-height:36px}
 .shell .calc-page .cl-link{font-size:12px}
 .shell .calc-page .study-panel small,.shell .calc-page .ns-coach small{font-size:12px!important}
+
+/* قائمة الأسعار */
+#main#main .prices-page .pl-grid{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:12px;margin:0 0 20px;align-items:start}
+#main#main .prices-page .pl-card{background:#fff;border:1px solid #D9E1EA;border-radius:10px;overflow:hidden}
+#main#main .prices-page .pl-t{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+#main#main .prices-page .pl-t th{height:40px;font-size:12px;font-weight:600;color:#53617A;text-align:right;padding:0 14px;border-bottom:1px solid #E2E8EF;background:#fff}
+#main#main .prices-page .pl-t td{padding:0 14px;height:54px;border-bottom:1px solid #EDF1F5;vertical-align:middle}
+#main#main .prices-page .pl-t .c1{width:36%}
+#main#main .prices-page .pl-t tr.g td{height:34px;background:#F4F7FA;font-weight:700;font-size:12px;color:#33475B}
+#main#main .prices-page .pl-t tr.g span{font-weight:500;color:#53617A;margin-inline-start:8px}
+#main#main .prices-page .pl-t tr.r{cursor:pointer}#main#main .prices-page .pl-t tr.r:hover td{background:#F8FAFC}
+#main#main .prices-page .pl-t tr.r.on td{background:#E8F3F5}#main#main .prices-page .pl-t tr.r.on td:first-child{box-shadow:inset -3px 0 0 #0B6B78}
+#main#main .prices-page .pl-t button.pl-nm{all:unset;padding:0!important;margin:0!important;min-height:0;height:auto;justify-content:flex-start;text-align:right;cursor:pointer;font-weight:700;color:#0E1730;display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#main#main .prices-page .pl-t button.pl-nm:focus-visible{outline:2px solid #0B6B78;outline-offset:2px;border-radius:4px}
+#main#main .prices-page .pl-t small,#main#main .prices-page .pl-d small{display:block;font-size:12px;color:#53617A}
+#main#main .prices-page .pl-t b{font-size:14px;font-weight:700}
+#main#main#main .prices-page .bad{color:#B42318}#main#main#main .prices-page .ok{color:#0F7B53}
+#main#main .prices-page .pl-wait{display:inline-block;background:#FFF6E0;color:#7A4B00;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600}
+#main#main .prices-page .pl-d header{padding:14px 16px;border-bottom:1px solid #E2E8EF;display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+#main#main .prices-page .pl-d h2{font-size:15px;font-weight:700;margin:0}
+#main#main .prices-page .pl-d section{padding:14px 16px;border-bottom:1px solid #EDF1F5}#main#main .prices-page .pl-d section:last-child{border-bottom:0}
+#main#main .prices-page .pl-d h3{font-size:13px;font-weight:700;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}
+#main#main .prices-page .pl-d h3 button,#main#main .prices-page .pl-lnk{all:unset;cursor:pointer;color:#0B6B78;font-weight:600;font-size:12px}
+#main#main .prices-page .pl-l{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:5px 0}
+#main#main .prices-page .pl-l.t{border-top:1px solid #E2E8EF;margin-top:4px;padding-top:8px;font-weight:700}
+#main#main .prices-page .pl-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#main#main .prices-page .pl-two label{font-size:12px;font-weight:600;color:#33475B;display:block}
+#main#main .prices-page .pl-two input{width:100%;height:36px;border:1px solid #9FB1C4;border-radius:8px;padding:0 10px;font-size:14px;font-weight:700;margin:4px 0;background:#fff;color:#0E1730}
+#main#main .prices-page .pl-two input:focus{outline:2px solid #0B6B78;outline-offset:0;border-color:#0B6B78}
+#main#main .prices-page .pl-two small{min-height:18px}
+#main#main .prices-page .pl-fx{background:#EAF3F8;border-radius:8px;padding:9px 12px;margin-top:10px;font-size:12px;line-height:1.8}
+#main#main .prices-page .pl-todo{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;background:none;border:0;border-bottom:1px solid #EDF1F5;padding:11px 16px;cursor:pointer;text-align:right;font-size:13px}
+#main#main .prices-page .pl-todo:last-child{border-bottom:0}#main#main .prices-page .pl-todo:hover{background:#F8FAFC}
+#main#main .prices-page .pl-none{padding:26px 16px;text-align:center;color:#53617A;font-size:13px}
+#main#main .prices-page .pl-t td small{white-space:nowrap}
+#main#main .prices-page .pl-fr{font-size:12px;font-weight:600;color:#33475B;display:block}
+#main#main .prices-page .pl-fr input{width:100%;height:36px;border:1px solid #9FB1C4;border-radius:8px;padding:0 10px;margin-top:4px}
+#main#main .prices-page .pl-cat{width:auto;min-width:170px;height:36px;min-height:36px;margin:0;font-size:13px}
+#main#main .prices-page .pl-limit{display:flex;align-items:center;gap:7px;font-size:13px;color:#33475B;white-space:nowrap;margin:0}
+#main#main .prices-page .pl-limit input{width:56px;height:36px;min-height:36px;margin:0;text-align:center;font-weight:700}
+#main#main .prices-page .fm-bar .cl-btn{height:36px;min-height:36px;white-space:nowrap}
+#main#main .prices-page .pl-sv{margin-top:12px;display:flex;gap:8px}
+#main#main#main#main#main#main#main .prices-page .pl-sv .cl-btn{--ns-field-size:36px;height:36px!important;min-height:36px!important}
+#main#main .prices-page .pl-two input[aria-invalid=true]{border-color:#B42318}
+#main#main .prices-page .pl-todos{max-height:min(640px,70vh);overflow:auto}
+#main#main .prices-page .pl-todo b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#main#main .prices-page .pl-todo small{flex:none}
+#main#main .prices-page>.ns-coach{margin:0 0 10px}
+@media(max-width:1000px){#main#main .prices-page .pl-grid{grid-template-columns:minmax(0,1fr)}#main#main .prices-page .fm-bar{flex-wrap:wrap}}
+#main#main .prices-page .ns-coach small,#main#main .prices-page .ns-coach .muted{font-size:12px!important}
+#main#main .prices-page .pl-t button.pl-nm{border:0!important;background:none!important;min-height:0!important;height:auto!important}
+#main#main .prices-page .pl-d{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+#main#main .prices-page .stock-benchmarks{border-radius:10px}
+@media(max-width:1000px){#main#main .prices-page .pl-d{position:static;max-height:none}}
+#main#main .prices-page .ns-coach select.input{padding-block:0;line-height:34px}
+#main#main .prices-page .pl-t button.pl-nm{margin-inline-start:-8px!important;max-width:calc(100% + 8px)}
