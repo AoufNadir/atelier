@@ -286,11 +286,11 @@ def home():
 
 
 def _money():
-	from atelier.payments import net_payables
+	from atelier.payments import net_payables, owed, receivables
 
 	company = _company()
 	start, end = get_first_day(nowdate()), get_last_day(nowdate())
-	payables = net_payables()
+	payables, debts = net_payables(), receivables()
 
 	def gl(sql, *args):
 		return flt(frappe.db.sql(sql, args)[0][0])
@@ -314,9 +314,7 @@ def _money():
 			and posting_date between %s and %s and account in ({cash_accounts})""", company, start, end, company),
 		"cash_balance": gl(f"""select sum(debit - credit) from `tabGL Entry` where company=%s and is_cancelled=0
 			and account in ({cash_accounts})""", company, company),
-		"receivable": gl("select sum(outstanding_amount) from `tabSales Invoice` where company=%s and docstatus=1", company),
-		"receivable_overdue": gl("""select sum(outstanding_amount) from `tabSales Invoice` where company=%s and docstatus=1
-			and due_date < %s""", company, nowdate()),
+		"receivable": owed(debts), "receivable_overdue": sum(d.late_amount for d in debts.values()),
 		"payable_due": sum(p.amount for p in payables if p.due_date and str(p.due_date) <= nowdate()),
 		"advances_held": gl("""select sum(unallocated_amount) from `tabPayment Entry` where company=%s and docstatus=1
 			and payment_type='Receive' and party_type='Customer'""", company)
@@ -434,14 +432,13 @@ def search(q):
 	if len(q) < 2:
 		return []
 	like = f"%{q}%"
-	from erpnext.accounts.utils import get_balance_on
+	from atelier.payments import customer_balance
 
 	money = lambda v: f"{flt(v):,.2f} دج"  # noqa: E731  — written as everywhere else in the app
-	company = _company()
 	out = []
 	for c in frappe.get_list("Customer", or_filters={"customer_name": ["like", like], "mobile_no": ["like", like], "name": ["like", like]},
 			fields=["name", "customer_name", "mobile_no", "image"], limit=6):
-		owes = flt(get_balance_on(party_type="Customer", party=c.name, company=company))
+		owes = customer_balance(c.name).total
 		detail = " · ".join(x for x in (c.mobile_no, _("عليه {0}").format(money(owes)) if owes > 0.005 else None) if x)
 		out.append({"type": "customer", "image": c.image, "title": c.customer_name, "detail": detail, "route": f"/customers/{c.name}"})
 	if _can("Sales Order"):
@@ -1484,27 +1481,6 @@ def machines():
 		repairs = frappe.get_list("Asset Repair", fields=["name", "asset_name", "failure_date", "repair_status", "repair_cost"],
 			order_by="failure_date desc", limit=20)
 	return {"assets": assets, "tasks": tasks, "repairs": repairs}
-
-
-@frappe.whitelist()
-def reports():
-	"""Per-order profitability: estimated margin vs. actual result from the ledger, plus cash received."""
-	_require("GL Entry")
-	from atelier.atelier.report.rentabilite_commande import rentabilite_commande as rc
-
-	out = []
-	for so in frappe.get_list(
-		"Sales Order", filters={"docstatus": ["<", 2], "project": ["is", "set"]},
-		fields=["name", "project", "customer_name", "atelier_subject", "atelier_stage", "grand_total", "per_billed", "advance_paid"],
-		order_by="creation desc", limit=100,
-	):
-		est = rc.estimate(so.project)
-		gl = rc.gl_totals(so.project)
-		revenue, cost, internal = sum(gl["Income"].values()), sum(gl["Expense"].values()), rc.internal_cost(so.project)
-		out.append({**so, "est_cost": est["total_cost"], "est_margin": est["margin"], "est_missing": est["missing"],
-			"revenue": revenue, "cost": cost, "internal": internal,
-			"result": revenue - cost - internal if revenue else None})
-	return {"orders": out, "period": _money()["period"]}
 
 
 # ---------------------------------------------------------------- expenses

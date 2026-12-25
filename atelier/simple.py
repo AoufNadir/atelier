@@ -415,17 +415,12 @@ def money():
 		m.title = m.get("title") or _title(m)
 		m.by = frappe.utils.get_fullname(m.owner)
 		m.mode = frappe.db.get_value("Payment Entry", m.voucher_no, "mode_of_payment") if m.voucher_type == "Payment Entry" else None
-	debtors = frappe.db.sql(
-		"""select customer, customer_name, sum(outstanding_amount) amount,
-		max(case when due_date < curdate() then datediff(curdate(), due_date) else 0 end) late
-		from `tabSales Invoice` where docstatus=1 and company=%s and outstanding_amount > 0.005
-		group by customer order by amount desc""", company, as_dict=True)
 	return {
 		"month": str(start), "cash_balance": one("select sum(debit - credit) from `tabGL Entry` where is_cancelled=0 and account in %s", cash),
 		"income": cash_in, "expenses": cash_out, "profit": cash_in - cash_out,
 		"payers": cint(one("""select count(distinct party) from `tabPayment Entry` where docstatus=1 and payment_type='Receive'
 			and party_type='Customer' and posting_date between %s and %s""", start, end)),
-		"moves": moves, "debtors": debtors,
+		"moves": moves,
 	}
 
 
@@ -1193,7 +1188,9 @@ def _client(customer):
 	c = frappe.db.get_value("Customer", customer, ["customer_name", "customer_type", "mobile_no"], as_dict=True) or {}
 	owes = None
 	if api._can("Sales Invoice"):
-		owes = flt(frappe.db.sql("select sum(outstanding_amount) from `tabSales Invoice` where customer=%s and docstatus=1", customer)[0][0])
+		from atelier.payments import customer_balance
+
+		owes = customer_balance(customer).total
 	return {"name": customer, "customer_name": c.get("customer_name"), "type": c.get("customer_type"), "phone": c.get("mobile_no"),
 		"orders": frappe.db.count("Sales Order", {"customer": customer, "docstatus": ["<", 2]}), "owes": owes,
 		"cash": c.get("customer_name") == "زبون نقدي"}
@@ -1587,24 +1584,14 @@ def customers2():
 		l = covers.setdefault(so.customer, [])
 		if len(l) < 3 and so.atelier_cover not in l:
 			l.append(so.atelier_cover)
-	# same rule as the customer page: invoices + open orders not yet invoiced (minus what was paid on them)
-	# the party balance already counts advances paid on those orders (as credit), so the orders add their full
-	# unbilled amount; «unbilled» shown = what is still owed on them, «invoices» = the rest of the balance
-	unbilled, gross = {}, {}
-	open_orders = api._order_rows({"customer": ["in", names], "docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0)
-	left = api._left_to_invoice(open_orders)
-	for o in open_orders:
-		if not o.price_pending:
-			unbilled[o.customer] = unbilled.get(o.customer, 0) + left[o.name]
-			gross[o.customer] = gross.get(o.customer, 0) + flt(o.grand_total) * (1 - flt(o.per_billed) / 100)
+	from atelier.payments import receivables
+
+	debts = receivables(names)
 	for r in rows:
-		r.unbilled = unbilled.get(r.name, 0)
+		d = debts.get(r.name) or frappe._dict()
+		r.unbilled = flt(d.unbilled)
 		if r.balance is not None:
-			r.balance = round(flt(r.balance) + gross.get(r.name, 0), 2)
-			# only the invoices past their date are late, and never more than what the customer still owes
-			# money he left with us counts against what is late first
-			r.credit = max(0, round(flt(r.invoiced_due) + r.unbilled - r.balance, 2))
-			r.overdue_amount = round(min(max(0, flt(r.overdue_amount) - r.credit), max(r.balance, 0)), 2)
+			r.balance, r.credit, r.overdue_amount, r.overdue_days = flt(d.amount), flt(d.credit), flt(d.late_amount), cint(d.late)
 		else:
 			r.overdue_amount = None
 		r.invoices = round(flt(r.balance) - r.unbilled, 2)
@@ -1860,53 +1847,16 @@ def money3(offset=0):
 		group by acc.account_name having amount > 0 order by amount desc limit 8""", (company, start, end), as_dict=True)
 	for c in cats:
 		c.name = _plain_account(c.name)
-	debtors = frappe.db.sql(
-		"""select si.customer, si.customer_name, sum(si.outstanding_amount) amount,
-		max(case when si.due_date < curdate() then datediff(curdate(), si.due_date) else 0 end) late, c.mobile_no,
-		sum(case when si.due_date < curdate() then si.outstanding_amount else 0 end) late_amount
-		from `tabSales Invoice` si left join `tabCustomer` c on c.name=si.customer
-		where si.docstatus=1 and si.company=%s and si.outstanding_amount > 0.005 group by si.customer order by late desc, amount desc""", company, as_dict=True)
-	# same rule as the customer pages: open invoices + priced orders not invoiced yet (minus what was paid on them)
-	for d in debtors:
-		d.invoices, d.unbilled = flt(d.amount), 0
-	byc = {d.customer: d for d in debtors}
-	open_orders = api._order_rows({"docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0)
-	to_invoice = api._left_to_invoice(open_orders)
-	for o in open_orders:
-		left = to_invoice[o.name]
-		if o.price_pending or left <= 0.005:
-			continue
-		d = byc.get(o.customer)
-		if not d:
-			d = byc[o.customer] = frappe._dict(customer=o.customer, customer_name=o.customer_name, amount=0, invoices=0, unbilled=0, late=0, late_amount=0,
-				mobile_no=frappe.db.get_value("Customer", o.customer, "mobile_no"))
-			debtors.append(d)
-		d.unbilled += left
-		d.amount = flt(d.amount) + left
-	# the balance is the one the customer pages show: what he left with us, tied to no job, is taken off
-	parties = [d.customer for d in debtors] or [""]
-	ledger = dict(frappe.db.sql("""select party, sum(debit - credit) from `tabGL Entry` where party_type='Customer' and is_cancelled=0
-		and company=%s and party in %s group by party""", (company, parties)))
-	gross = {}
-	for o in open_orders:
-		if not o.price_pending:
-			gross[o.customer] = gross.get(o.customer, 0) + flt(o.grand_total) * (1 - flt(o.per_billed) / 100)
-	for d in debtors:
-		net = round(flt(ledger.get(d.customer)) + gross.get(d.customer, 0), 2)
-		d.credit = max(0, round(d.amount - net, 2))
-		d.amount = round(d.amount - d.credit, 2)
-		d.invoices = max(0, round(d.invoices - d.credit, 2))
-		d.unbilled = round(d.amount - d.invoices, 2)
-		d.late_amount = max(0, round(flt(d.late_amount) - d.credit, 2))
-		d.late = d.late if d.late_amount > 0.005 else 0
-	debtors = [d for d in debtors if d.amount > 0.005]
+	from atelier.payments import EPS, receivables
+
+	debts = {c: d for c, d in receivables().items() if d.amount > EPS}
+	people = {c.name: c for c in frappe.get_all("Customer", filters={"name": ["in", list(debts) or [""]]}, fields=["name", "customer_name", "mobile_no"])}
+	debtors = []
+	for c, d in debts.items():
+		who = people.get(c) or frappe._dict(customer_name=c)
+		invoices = min(d.amount, max(0, round(d.invoiced + d.opening - d.credit, 2)))
+		debtors.append(frappe._dict(d, customer_name=who.customer_name, mobile_no=who.mobile_no, invoices=invoices, unbilled=round(d.amount - invoices, 2)))
 	debtors.sort(key=lambda d: (-cint(d.late), -flt(d.amount)))
-	ages = frappe.db.sql(
-		"""select sum(case when ifnull(datediff(curdate(), si.due_date), 0) <= 30 then si.outstanding_amount else 0 end) a,
-		sum(case when ifnull(datediff(curdate(), si.due_date), 0) <= 0 then si.outstanding_amount else 0 end) n,
-		sum(case when datediff(curdate(), si.due_date) between 31 and 60 then si.outstanding_amount else 0 end) b,
-		sum(case when datediff(curdate(), si.due_date) > 60 then si.outstanding_amount else 0 end) c
-		from `tabSales Invoice` si where si.docstatus=1 and si.company=%s and si.outstanding_amount > 0.005""", company, as_dict=True)[0]
 	cheques = frappe.db.sql(
 		"""select pe.name, pe.party_name, pe.paid_amount amount, pe.reference_no, pe.reference_date, pe.posting_date, pe.paid_to
 		from `tabPayment Entry` pe where pe.docstatus=1 and pe.company=%s and pe.payment_type='Receive' and pe.mode_of_payment='Cheque'
@@ -1947,7 +1897,7 @@ def money3(offset=0):
 		"funds": [{"name": a.name, "label": a.account_name, "type": a.account_type, "balance": balances[a.name],
 			"last_closing": next((c for c in closings if c["account"] == a.name), None),
 			"cheques": sum(1 for c in cheques if c.paid_to == a.name)} for a in shown],
-		"ages": {"n": flt(ages.n), "a": flt(ages.a), "b": flt(ages.b), "c": flt(ages.c)}, "cheques": cheques, "closings": closings[:10],
+		"cheques": cheques, "closings": closings[:10],
 		"cash_balance": sum(balances.values()),
 		"income": income, "expenses": expenses, "profit": income - expenses, "owner_out": own("debit"), "owner_in": own("credit"), "prev_income": pin, "prev_expenses": pout,
 		"payers": cint(one("""select count(distinct party) from `tabPayment Entry` where docstatus=1 and payment_type='Receive'
@@ -2274,13 +2224,9 @@ def customer_credit(name):
 	limit = flt(frappe.db.get_value("Customer", name, "atelier_credit_limit"))
 	# computed for everyone who takes orders (a seller has no invoice rights, the limit must still apply):
 	# the customer's account balance + what is still to be invoiced on his open orders
-	from erpnext.accounts.utils import get_balance_on
+	from atelier.payments import customer_balance
 
-	owes = flt(get_balance_on(party_type="Customer", party=name, company=api._company()))
-	for o in api._order_rows({"customer": name, "docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0):
-		if not o.price_pending:
-			owes += flt(o.grand_total) * (1 - flt(o.per_billed) / 100)
-	owes = round(owes, 2)
+	owes = customer_balance(name).total
 	c = frappe.db.get_value("Customer", name, ["customer_type", "mobile_no", "atelier_note", "atelier_tva_exempt"], as_dict=True) or {}
 	return {"limit": limit, "owes": owes, "over": bool(limit) and owes > limit, "note": c.get("atelier_note"), "tva_exempt": cint(c.get("atelier_tva_exempt")),
 		"customer_type": c.get("customer_type"), "mobile_no": c.get("mobile_no")}
@@ -2792,25 +2738,11 @@ def reports2(period="month", start=None, end=None):
 			"sales": one("select sum(base_net_total) from `tabSales Invoice` where docstatus=1 and company=%s and posting_date between %s and %s", company, m0, m1),
 			"expenses": one("""select sum(gle.debit - gle.credit) from `tabGL Entry` gle join `tabAccount` acc on acc.name=gle.account
 				where gle.company=%s and gle.is_cancelled=0 and gle.voucher_type<>'Period Closing Voucher' and acc.root_type='Expense' and gle.posting_date between %s and %s""", company, m0, m1)})
-	# profitability of the period's orders (ledger result, as on the old reports page)
-	from atelier.atelier.report.rentabilite_commande import rentabilite_commande as rc
-	profit = []
-	for so in frappe.get_list("Sales Order", filters={"docstatus": ["<", 2], "project": ["is", "set"], "transaction_date": ["between", [a, b]]},
-			fields=["name", "project", "customer_name", "atelier_subject", "grand_total"], order_by="creation desc", limit=200):
-		gl = rc.gl_totals(so.project)
-		revenue, cost = sum(gl["Income"].values()), sum(gl["Expense"].values()) + rc.internal_cost(so.project)
-		if revenue:
-			profit.append({"name": so.name, "title": so.atelier_subject or so.name, "customer": so.customer_name, "revenue": revenue, "cost": cost,
-				"result": revenue - cost, "margin": round((revenue - cost) / revenue * 100) if revenue else None})
+	# profit of the period's orders: the figures of «ربح الطلبات» and of the card, for whoever may see costs
+	from atelier.materials import order_profits
+	profit = [{"name": r["order"], "title": r["title"], "customer": r["customer"], "revenue": r["sale"], "cost": r["cost"] or None,
+		"result": r["profit"], "margin": r["margin"]} for r in order_profits(a, b)] if cost_admin() else []
 	profit.sort(key=lambda r: r["margin"] if r["margin"] is not None else 999)
-	# ageing of what customers owe
-	ageing = {"current": 0, "d30": 0, "d60": 0, "older": 0}
-	debtors = {k: [] for k in ageing}
-	for r in frappe.db.sql("""select name, customer, customer_name, outstanding_amount, datediff(curdate(), due_date) late from `tabSales Invoice`
-			where docstatus=1 and company=%s and outstanding_amount > 0.005 order by due_date asc""", company, as_dict=True):
-		k = "current" if r.late <= 0 else "d30" if r.late <= 30 else "d60" if r.late <= 60 else "older"
-		ageing[k] += flt(r.outstanding_amount)
-		debtors[k].append({"invoice": r.name, "customer": r.customer, "customer_name": r.customer_name, "amount": flt(r.outstanding_amount), "late": max(0, cint(r.late))})
 	# money in by payment method, expenses by account, purchases by supplier, materials used from stock
 	by_mode = frappe.db.sql("""select mode_of_payment mode, count(*) n, sum(base_received_amount) total from `tabPayment Entry`
 		where docstatus=1 and company=%s and payment_type='Receive' and party_type='Customer' and posting_date between %s and %s
@@ -2855,9 +2787,9 @@ def reports2(period="month", start=None, end=None):
 	for t in team.values():
 		t["role"] = roles.get(t["name"])
 	return {"period": {"kind": period, "from": str(a), "to": str(b), "prev_from": str(pa), "prev_to": str(pb)},
-		"now": now, "prev": prev, "months": months, "profit": profit if cost_admin() else [], "ageing": ageing,
+		"now": now, "prev": prev, "months": months, "profit": profit,
 		"top_customers": top_customers, "top_services": top_services, "team": sorted(team.values(), key=lambda t: -t["done"]),
-		"debtors": debtors, "by_mode": by_mode, "expense_types": expense_types, "purchases": purchases, "materials": materials}
+		"by_mode": by_mode, "expense_types": expense_types, "purchases": purchases, "materials": materials}
 
 
 def payment_order_field():
@@ -2980,6 +2912,10 @@ def _cost_view(name):
 		"default_qty": sum(flt(i.qty) for i in so.items) or 1}
 	from atelier.labour import view
 	base["work"] = view(so,base["production_costs"])
+	from atelier.materials import booked_expenses, order_profits
+	# the profit every page shows; the figures below it are the estimate the price was built on
+	base["real"] = next(iter(order_profits(names=[name])), None)
+	base["expenses"] = booked_expenses([so.project]).get(so.project, []) if so.project else []
 	if not estimate:
 		return {**base, "name": None, "qty": base["default_qty"], "waste_percent": 0, "lines": []}
 	doc = frappe.get_doc("Cost Estimate", estimate)
@@ -3884,8 +3820,10 @@ def morning():
 			"due": str(o["due"]), "days": (frappe.utils.getdate(o["due"]) - today).days}
 	due_today = [row(o) for o in open_rows if frappe.utils.getdate(o["due"]) == today]
 	late = sorted((row(o) for o in open_rows if frappe.utils.getdate(o["due"]) < today), key=lambda r: r["days"])
-	owed = frappe.db.sql("""select coalesce(sum(outstanding_amount), 0), coalesce(sum(case when due_date < %s then outstanding_amount else 0 end), 0)
-		from `tabSales Invoice` where docstatus=1 and company=%s and outstanding_amount > 0.005""", (frappe.utils.add_days(today, -30), company))[0]
+	from atelier import payments
+
+	debts = payments.receivables()
+	owed = (payments.owed(debts), sum(d.old_amount for d in debts.values()))
 	boxes = cashbox.boxes()
 	cash = [r[0] for r in frappe.db.sql("select name from `tabAccount` where company=%s and account_type in ('Cash','Bank') and is_group=0", company)] or [""]
 	in_funds = flt(frappe.db.sql("select sum(debit - credit) from `tabGL Entry` where is_cancelled=0 and account in %s", [cash])[0][0])

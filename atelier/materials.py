@@ -1537,21 +1537,55 @@ def pricing_info():
 	return {"target": target_margin(), "ink_per_m2": _ink_per_m2(), "real": reals}
 
 
-@frappe.whitelist()
-def profit_report(period="month", start=None, end=None):
-	"""Each priced order of the period: sale − materials (real unit cost when known) − supplier − other costs − ink (estimate)."""
-	from atelier.simple import _period, material_cost_types, require_cost_admin
-	require_cost_admin()
+def _net_sales(sos):
+	"""What each order really brings, tax left out: its price less the returns and the discounts agreed after it. An order
+	closed before it was all invoiced brings what was invoiced."""
+	from atelier.settlements import net_reduction, pending
 
-	a, b = _period(period, start, end)[:2]
-	target = target_margin()
+	names = [s.name for s in sos] or [""]
+	billed, back = {}, {}
+	for order, is_return, amount in frappe.db.sql("""select coalesce(nullif(i.sales_order,''), prev.sales_order) so, s.is_return, sum(i.base_net_amount)
+		from `tabSales Invoice Item` i join `tabSales Invoice` s on s.name=i.parent
+		left join `tabSales Invoice Item` prev on prev.name=i.sales_invoice_item and prev.parent=s.return_against
+		where s.docstatus=1 and coalesce(nullif(i.sales_order,''), prev.sales_order) in %s group by so, s.is_return""", [names]):
+		(back if is_return else billed)[order] = flt(amount)
+	waiting = pending(names)
+	out = {}
+	for s in sos:
+		sale = billed.get(s.name, 0) if s.status == "Closed" else flt(s.net_total)
+		share = flt(s.net_total) / flt(s.grand_total) if flt(s.grand_total) else 1
+		out[s.name] = round(sale + back.get(s.name, 0) - net_reduction(s.name) - flt(waiting.get(s.name)) * share, 2)
+	return out
+
+
+def booked_expenses(projects):
+	"""{project: [{description, account, amount, name}]}: expenses paid for one order. Stock and supplier invoices are
+	not here, they are counted from their own documents."""
+	from atelier.expenses import _clean
+
+	out = {}
+	for r in frappe.db.sql("""select g.project, g.voucher_no name, a.account_name account, max(coalesce(j.user_remark, '')) description, sum(g.debit-g.credit) amount
+		from `tabGL Entry` g join `tabAccount` a on a.name=g.account left join `tabJournal Entry` j on j.name=g.voucher_no
+		where g.is_cancelled=0 and g.voucher_type in ('Journal Entry', 'Payment Entry') and a.root_type='Expense' and g.project in %s
+		group by g.project, g.voucher_no, a.name having abs(amount) > 0.004 order by g.posting_date""", [list(projects) or [""]], as_dict=True):
+		r.description = _clean(r.description)
+		out.setdefault(r.pop("project"), []).append(r)
+	return out
+
+
+def order_profits(start=None, end=None, names=None):
+	"""What each priced order brings, costs and leaves: the only place this is worked out (the profit report, the card and
+	the export read it). Sale = _net_sales. Cost = materials taken from stock (their estimate until then) + the supplier's
+	invoice (his estimate until then) + ink + work + the expenses paid for the order. No cost yet = no profit, never 100%."""
+	from atelier.simple import material_cost_types
+
 	info = pricing_info()
 	# Posted, line-linked moves use their booked value. Historical moves retain cycle valuation.
 	linked = "se.atelier_sales_line" if frappe.db.has_column("Stock Entry","atelier_sales_line") else "NULL"
 	issued_codes = {}
 	actual_stock = {}
-	sos = frappe.get_all("Sales Order", filters={"docstatus": ["<", 2], "transaction_date": ["between", [a, b]]},
-		fields=["name", "atelier_subject", "customer_name", "net_total", "project", "transaction_date", "atelier_expected_stock"], order_by="transaction_date desc", limit=500)
+	sos = frappe.get_all("Sales Order", filters={"docstatus": ["<", 2], **({"name": ["in", names]} if names is not None else {"transaction_date": ["between", [start, end]]})},
+		fields=["name", "atelier_subject", "customer_name", "net_total", "grand_total", "status", "project", "transaction_date", "atelier_expected_stock"], order_by="transaction_date desc", limit=500)
 	pending = set(frappe.get_all("Sales Order Item", filters={"parent": ["in", [s.name for s in sos] or [""]], "atelier_price_pending": 1}, pluck="parent"))
 	sos = [s for s in sos if s.name not in pending and flt(s.net_total) > 0]
 	projects = {s.project: s.name for s in sos if s.project}
@@ -1612,6 +1646,11 @@ def profit_report(period="month", start=None, end=None):
 		charges, extras = subcontract_costs(order.project, plans)
 		sup[order.name] = sum(r["amount"] for r in charges.values()) + sum(r["amount"] for r in extras if r["scope"] != "other")
 		other[order.name] = other.get(order.name, 0) + sum(r["amount"] for r in extras if r["scope"] == "other")
+	sales = _net_sales(sos)
+	paid = booked_expenses(projects)
+	for project, lines in paid.items():
+		so = projects[project]
+		other[so] = other.get(so, 0) + sum(flt(r.amount) for r in lines)
 	from atelier.labour import period_costs
 	work = period_costs(sos,issued_codes,ink_cost,by_order)
 	rows = []
@@ -1621,18 +1660,28 @@ def profit_report(period="month", start=None, end=None):
 		if s.name in work:
 			parts["work"] = work[s.name]["work"]
 		cost = sum(parts.values())
-		sale = flt(s.net_total)
-		rows.append({"minutes":work.get(s.name,{}).get("minutes",0), "order": s.name, "title": s.atelier_subject or s.name, "customer": s.customer_name, "date": str(s.transaction_date), "sale": sale,
+		sale = sales[s.name]
+		rows.append({"minutes":work.get(s.name,{}).get("minutes",0), "order": s.name, "title": s.atelier_subject or s.name, "customer": s.customer_name, "date": str(s.transaction_date), "sale": sale, "price": flt(s.net_total),
 			"stock_estimate": flt(s.atelier_expected_stock) if s.atelier_expected_stock else None,
 			"stock_variance": round(actual_stock[s.name] - flt(s.atelier_expected_stock), 2)
 				if s.atelier_expected_stock and s.name in actual_stock else None,
 			"stock_actual": round(actual_stock[s.name], 2) if s.name in actual_stock else None,
 			"cost": round(cost, 2), "parts": parts, "m2": round(m2.get(s.name, 0), 3), "profit": round(sale - cost, 2) if cost else None,
-			"margin": round((sale - cost) / sale * 100, 1) if cost else None})
-	costed = [r for r in rows if r["margin"] is not None]
-	rows.sort(key=lambda r: (r["margin"] is None, r["margin"] if r["margin"] is not None else 0))
+			"margin": round((sale - cost) / sale * 100, 1) if cost and sale > 0 else None})
+	return rows
+
+
+@frappe.whitelist()
+def profit_report(period="month", start=None, end=None):
+	from atelier.simple import _period, require_cost_admin
+	require_cost_admin()
+
+	target, info = target_margin(), pricing_info()
+	rows = order_profits(*_period(period, start, end)[:2])
+	costed = [r for r in rows if r["profit"] is not None]
+	rows.sort(key=lambda r: (r["profit"] is None, r["margin"] if r["margin"] is not None else -999))
 	sale_c, cost_c = sum(r["sale"] for r in costed), sum(r["cost"] for r in costed)
-	under = [r for r in costed if r["margin"] < target]
+	under = [r for r in costed if r["margin"] is None or r["margin"] < target]
 	return {"target": target, "ink_per_m2": info["ink_per_m2"], "rows": rows,
 		"sales": round(sum(r["sale"] for r in rows), 2), "orders": len(rows), "costed": len(costed), "sales_costed": round(sale_c, 2),
 		"cost": round(cost_c, 2), "parts": {k: round(sum(r["parts"].get(k,0) for r in costed), 2) for k in ("materials", "supplier", "recipes", "ink", "other","work")},

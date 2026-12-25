@@ -8111,3 +8111,8 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .od .row-more>div button{background:none;border:0;border-radius:6px;padding:8px 10px;text-align:start;font:600 13px/1.6 var(--font);cursor:pointer;color:var(--ink)}
 .od .row-more>div button:hover{background:var(--surface-2)}
 .od .row-more>div button.del{color:var(--danger)}
+/* the order's one profit, at the top of the card's cost */
+.cost-real{display:grid;gap:6px;margin-bottom:12px;padding:12px 14px;border:1px solid #d5e2ea;border-radius:10px;background:#f4f9fc}
+.cost-real h3{margin:0 0 2px;font-size:15px;font-weight:700}
+.cost-real .sub{font-size:13px;padding-inline-start:12px}
+.cost-real .t{border-top:1px solid var(--line);padding-top:8px;font-size:15px}

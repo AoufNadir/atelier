@@ -270,7 +270,7 @@ class TestFinancePaths(unittest.TestCase):
 						self.assertEqual(can["payment"], role == "sales")
 						for action in (lambda: opening.add_opening("Customer", customer, 50),
 								lambda: api.record_expense("", 10, "Cash", "QA"),
-								lambda: simple.pay_supplier("QA", "Cash", 10), api.money, api.reports):
+								lambda: simple.pay_supplier("QA", "Cash", 10), api.money):
 							with self.assertRaises(frappe.PermissionError):
 								action()
 						if role != "sales":

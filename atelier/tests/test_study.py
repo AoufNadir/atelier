@@ -315,9 +315,8 @@ class TestStudy(unittest.TestCase):
 
 	def test_assistant_finance(self):
 		from atelier.assistant import receivables, financials
-		rows=[dict(customer=c,currency="DZD",due_date=day,outstanding_amount=v) for c,day,v in
-			[("A","2026-01-10",500),("B","2026-01-01",40),("B","2026-01-05",60)]]
-		r=receivables(rows,"2026-01-03","DZD")
+		rows=[dict(customer=c,amount=v,late_amount=late) for c,v,late in [("A",500,0),("B",100,40),("C",-70,0)]]
+		r=receivables(rows,"DZD")
 		self.assertIn("600",r["summary"])
 		self.assertTrue(r["lines"][0].startswith("B"))
 		self.assertEqual(financials({"Income":120,"Expense":-155},"a","b","DZD")["flag"],"loss")

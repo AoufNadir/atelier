@@ -235,8 +235,9 @@ def profitability(month):
     invoiced = defaultdict(int)
     for r in lines:
         r.line_before, r.order_before = invoiced["line",r.detail], invoiced["order",r.so]
-        invoiced["line",r.detail] += cents(r.sale)
-        invoiced["order",r.so] += cents(r.sale)
+        if not r.is_return:
+            invoiced["line",r.detail] += cents(r.sale)
+            invoiced["order",r.so] += cents(r.sale)
     lines = [r for r in lines if r.posting_date>=start or historical(r) or r.return_against in old]
     projects = {r.project for r in lines if r.project}
     costs, totals = expenses(company,start,end,projects)
@@ -263,6 +264,8 @@ def profitability(month):
         sale = cents(r.sale)
         charges = []
         def allocate(value, shared=False):
+            if r.is_return:  # what was spent on returned work stays spent
+                return 0
             before = r.order_before if shared else r.line_before
             total = cents(r.order_total if shared else r.line_total)
             return portion(value, before, before+sale, total)

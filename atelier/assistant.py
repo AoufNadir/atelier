@@ -55,29 +55,19 @@ def load_orders(company,today):
 	return production([r for r in rows if not r.atelier_archived],today)
 
 
-def receivables(rows,today,currency):
-	accounts = {}
-	for r in rows:
-		if r["currency"]!=currency:
-			raise ValueError("currency")
-		balance,overdue = accounts.setdefault(r["customer"],[D(0),D(0)])
-		due = r.get("due_date")
-		value = D(str(r["outstanding_amount"]))
-		accounts[r["customer"]] = [balance+value,overdue+(value if due and str(due)<today else 0)]
+def receivables(rows,currency):
+	accounts = {r["customer"]:(D(str(r["amount"])),D(str(r["late_amount"]))) for r in rows if r["amount"]>0.005}
 	ranked = sorted(accounts.items(),key=lambda x:(-x[1][1],-x[1][0],x[0]))
-	return dict(title="فواتير العملاء المفتوحة",summary=f'{len(accounts)} عملاء · المتبقي {fmt(sum(x[0] for x in accounts.values()))} {currency}',
+	return dict(title="ديون العملاء",summary=f'{len(accounts)} عملاء · المتبقي {fmt(sum(x[0] for x in accounts.values()))} {currency}',
 		lines=[f'{name} · {fmt(value)} {currency}'+(f" منها {fmt(late)} متأخرة" if late else "") for name,(value,late) in ranked[:8]],
 		path="/customers",flag="overdue" if ranked and ranked[0][1][1] else "")
 
 
-def load_clients(company,today,currency):
-	import frappe
-	from atelier import api
+def load_clients(currency):
+	from atelier import api, payments
 	api._require("Customer")
 	api._require("Sales Invoice")
-	rows = frappe.get_list("Sales Invoice",filters={"company":company,"docstatus":1,"outstanding_amount":[">",0]},
-		fields=["customer","currency","due_date","outstanding_amount"],limit_page_length=0)
-	return receivables(rows,today,currency)
+	return receivables(payments.receivables().values(),currency)
 
 
 def financials(values,start,end,currency):
@@ -174,7 +164,7 @@ def prioritize(flags,config,usage):
 def briefing(text,keys,company,today,currency,config=None):
 	start,end=period(text,today)
 	loaders={"stock":load_stock,"orders":lambda:load_orders(company,today),
-		"clients":lambda:load_clients(company,today,currency),"finance":lambda:load_finance(company,start,end,currency)}
+		"clients":lambda:load_clients(currency),"finance":lambda:load_finance(company,start,end,currency)}
 	cards=[]
 	for key in keys:
 		try:

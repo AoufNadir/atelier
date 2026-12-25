@@ -108,17 +108,52 @@ def net_payables(supplier=None):
 	return rows
 
 
+def receivables(customers=None):
+	"""What each customer owes: the only place this is worked out, every page reads it from here.
+	amount = the ledger + the part of open priced orders not invoiced yet. It is made of `invoiced` (open invoices),
+	`unbilled` (still owed on those orders) and `opening` (an older debt entered by a journal), less `credit` (money he
+	left with us, tied to no job). The credit counts against what is late first. A negative amount is his money."""
+	company, only = api._company(), " and {0} in %(names)s" if customers is not None else ""
+	args = {"company": company, "names": list(customers or []) or [""]}
+	ledger = dict(frappe.db.sql(f"""select party, sum(debit-credit) from `tabGL Entry` where party_type='Customer' and is_cancelled=0
+		and company=%(company)s {only.format("party")} group by party""", args))
+	invoices = {r.customer: r for r in frappe.db.sql(f"""select customer, sum(outstanding_amount) due,
+		max(greatest(datediff(curdate(), due_date), 0)) late,
+		sum(if(due_date < curdate(), outstanding_amount, 0)) late_amount,
+		sum(if(due_date < curdate() - interval 30 day, outstanding_amount, 0)) old_amount
+		from `tabSales Invoice` where docstatus=1 and company=%(company)s and outstanding_amount > {EPS} {only.format("customer")}
+		group by customer""", args, as_dict=True)}
+	filters = {"docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}
+	if customers is not None:
+		filters["customer"] = ["in", args["names"]]
+	rows = api._order_rows(filters, limit=0)
+	left = api._left_to_invoice(rows) if rows else {}
+	gross, unbilled = {}, {}
+	for o in rows:
+		if not o.price_pending:
+			gross[o.customer] = gross.get(o.customer, 0) + flt(o.grand_total) * (1 - flt(o.per_billed) / 100)
+			unbilled[o.customer] = unbilled.get(o.customer, 0) + left[o.name]
+	out = {}
+	for c in {*ledger, *invoices, *gross}:
+		inv = invoices.get(c) or frappe._dict()
+		amount, docs = round(flt(ledger.get(c)) + gross.get(c, 0), 2), flt(inv.due) + unbilled.get(c, 0)
+		credit = max(0, round(docs - amount, 2))
+		late = max(0, round(flt(inv.late_amount) - credit, 2))
+		out[c] = frappe._dict(customer=c, amount=amount, invoiced=round(flt(inv.due), 2), unbilled=round(unbilled.get(c, 0), 2),
+			opening=max(0, round(amount - docs, 2)), credit=credit, late_amount=late, late=int(inv.late or 0) if late > EPS else 0,
+			old_amount=max(0, round(flt(inv.old_amount) - credit, 2)))
+	return out
+
+
+def owed(rows=None):
+	"""«على العملاء»: what they owe us together. A customer who is ahead of us lowers nobody else's debt."""
+	return round(sum(max(0, r.amount) for r in (receivables() if rows is None else rows).values()), 2)
+
+
 def customer_balance(customer):
-	"""The one figure every page shows: the ledger plus the part of open orders not invoiced yet."""
-	ledger = flt(frappe.db.sql("""select sum(debit-credit) from `tabGL Entry` where party_type='Customer' and party=%s and company=%s
-		and is_cancelled=0""", (customer, api._company()))[0][0])
-	rows = api._order_rows({"customer": customer, "docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0)
-	gross = sum(flt(o.grand_total) * (1 - flt(o.per_billed) / 100) for o in rows if not o.price_pending)
-	running = sum(api._left_to_invoice(rows).values()) if rows else 0
-	invoiced = flt(frappe.db.sql("""select sum(outstanding_amount) from `tabSales Invoice` where customer=%s and company=%s and docstatus=1
-		and outstanding_amount > 0""", (customer, api._company()))[0][0])
-	total = round(ledger + gross, 2)
-	return frappe._dict(total=total, running=round(running, 2), invoiced=round(invoiced, 2), credit=max(0, round(invoiced + running - total, 2)))
+	"""The same figure for one customer."""
+	r = receivables([customer]).get(customer) or frappe._dict()
+	return frappe._dict(total=flt(r.amount), running=flt(r.unbilled), invoiced=flt(r.invoiced), credit=flt(r.credit))
 
 
 def _position(party_type, party):

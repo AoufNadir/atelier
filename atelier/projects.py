@@ -105,7 +105,7 @@ def _past_owed(rows):
 @frappe.whitelist()
 def projects():
 	_staff()
-	from atelier import api
+	from atelier import api, payments
 	from atelier.simple import _deliver_col, _status_of
 
 	cfg = _cfg()
@@ -147,13 +147,16 @@ def projects():
 	for p in out:
 		c = custs.setdefault(p["customer"], {"customer": p["customer"], "name": p["customer_name"], "active": 0, "waiting": 0, "done": 0, "archive": 0, "owed": 0.0, "last": ""})
 		c[p["state"]] += 1
-		c["owed"] = round(c["owed"] + flt(p["owed"]), 2)
 		c["last"] = max(c["last"], p["date"] or "")
+	# a job shows what is left on it; the customer shows his whole debt, as on every other page
+	debts = payments.receivables()
+	for c in custs.values():
+		c["owed"] = max(0, flt((debts.get(c["customer"]) or {}).get("amount")))
 	# the choices of the past-works window come from the board settings (columns and the waiting status), never a fixed list
 	aside = next((x for x in cfg.get("statuses") or [] if x.get("aside")), None)
 	stages = {"columns": [{"id": c["id"], "name": c.get("name") or c["id"], "color": c.get("color") or ""} for c in cfg["columns"]
 		if not c.get("deliver") and not c.get("hidden")], "waiting": aside["name"] if aside else "", "deliver": (columns.get(deliver) or {}).get("name", "")}
-	return {"projects": out, "customers": sorted(custs.values(), key=lambda c: c["last"], reverse=True), "stages": stages,
+	return {"projects": out, "customers": sorted(custs.values(), key=lambda c: c["last"], reverse=True), "stages": stages, "owed": payments.owed(debts),
 		"start": str(program_start())}
 
 

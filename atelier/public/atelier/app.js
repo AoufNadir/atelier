@@ -4351,7 +4351,12 @@ function setWork(d,work){
   work.items.forEach(x=>{x.actual=cents(x.seconds/60);});
   d.work=work;
 }
-function workSummary(d,shared,now){
+// what the order's own profit counts beyond its lines, shared between them so they add up to it
+function profitPool(d,real){
+  return real?.profit==null||!d?.work?null:cents(real.cost-workSummary(d,0,Date.now()).rows.reduce((a,x)=>a+x.cost,0));
+}
+const saleFactor=(real)=>real?.price>0?real.sale/real.price:1;
+function workSummary(d,shared,now,factor=1){
   const w=d?.work;
   if(!w)return {rows:[],cost:0,reserve:0};
   const pool=cents(+w.shared+shared), sales=w.items.reduce((a,x)=>a+(x.sale||0),0);
@@ -4366,8 +4371,9 @@ function workSummary(d,shared,now){
     const share=cents(next-assigned); assigned=next;
     const cost=cents(x.base-x.reserve+fee+share);
     const missing=x.incomplete||(!x.production&&!fee&&!share)||(!x.production&&x.material&&!x.other);
-    const gain=x.sale==null||missing?null:cents(x.sale-cost);
-    return {x,minutes,actual,fee,share,cost,gain,missing};
+    const sale=x.sale==null?null:cents(x.sale*factor);
+    const gain=sale==null||missing?null:cents(sale-cost);
+    return {x,sale,minutes,actual,fee,share,cost,gain,missing};
   });
   return {rows,cost:cents(rows.reduce((s,r)=>s+r.fee,+w.shared)),reserve:cents(rows.reduce((s,r)=>s+r.x.reserve,0))};
 }
@@ -4379,7 +4385,7 @@ const WorkRows={
     <p>تقدير قبل الضرائب، دون احتياطي التسعير. يتوزع المصروف المشترك حسب قيمة البيع.</p>
     <article v-for="r in summary.rows" :key="r.x.row">
       <div class="nw-title"><b>{{r.x.label}}</b><strong :class="{bad:r.gain<0}">{{r.missing?'أكمل التكلفة':r.gain==null?'بانتظار السعر':(r.gain<0?'خسارة ':'ربح ')+money(Math.abs(r.gain))}}</strong></div>
-      <div class="nw-bar"><span>البيع <b>{{money(r.x.sale)}}</b></span><span>التكلفة <b>{{r.missing?'—':money(r.cost)}}</b></span><span v-if="r.x.sale && r.gain!=null">الهامش <b>{{num(+(100*r.gain/r.x.sale).toFixed(2))}}٪</b></span></div>
+      <div class="nw-bar"><span>البيع <b>{{money(r.sale)}}</b></span><span>التكلفة <b>{{r.missing?'—':money(r.cost)}}</b></span><span v-if="r.sale && r.gain!=null">الهامش <b>{{num(+(100*r.gain/r.sale).toFixed(2))}}٪</b></span></div>
       <p v-if="r.share">نصيب البند من المشترك {{money(r.share)}}</p>
       <p v-if="r.x.issued">الخامة محسوبة من حركة الصرف الفعلية</p>
       <p v-if="r.x.reserve">الاحتياطي {{money(r.x.reserve)}} للتسعير فقط</p>
@@ -4400,11 +4406,15 @@ const WorkRows={
     </article>
   </section>`
 };
+// what an order's cost is made of, in the card and in the profit report
+const PROFIT_PARTS = [["materials", "مواد", "#9B87F5"], ["supplier", "مورد خارجي", "#F79009"], ["ink", "حبر (تقدير)", "#2E90FA"], ["recipes", "وصفات", "#12B76A"], ["other", "أخرى", "#98A2B3"], ["work","التصميم والإنتاج غير المصروف","#21658b"]];
 const CostSection = {
   props: ["name","units","selling","version"], emits: ["use-price"], components: { WorkRows, CostLinks, Icon, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const d = ref(null), error = ref(null), busy = ref(false), open = ref(true), target = ref(null);
-    const load = async () => { try { d.value = await call("card_cost", { name: props.name }); target.value = d.value.target; if(d.value.work)setWork(d.value,d.value.work); } catch (e) { error.value = e.message; } };
+    const pool = ref(null);
+    const setPool = () => { pool.value = profitPool(d.value, d.value?.real); };
+    const load = async () => { try { d.value = await call("card_cost", { name: props.name }); target.value = d.value.target; if(d.value.work)setWork(d.value,d.value.work); setPool(); } catch (e) { error.value = e.message; } };
     const add = () => { d.value.lines.push({ cost_type: costTypes.value[0].value, description: "", qty: 1, rate: "" }); open.value = true; };
     const costTypes = computed(() => state.boot.lists.cost_types);
     const typeOptions = (l) => (costTypes.value.some((c) => c.value === l.cost_type) ? costTypes.value : [...costTypes.value, { value: l.cost_type, label: l.cost_type }]);
@@ -4420,6 +4430,8 @@ const CostSection = {
         const w=d.value.work;
         const data={rev:w.rev,shared:w.shared,items:w.items.map(({row,minutes,actual,other,revisions})=>({row,minutes,actual,other,revisions})),...(action?{[action]:row}:{})};
         setWork(d.value,await call("line_time",{name:props.name,data:JSON.stringify(data)},true));
+        d.value.real=(await call("card_cost",{name:props.name})).real;
+        setPool();
         now.value=Date.now();toast("حُفظ وقت العمل وتكلفة البنود");
       }catch(e){error.value=e.message;}finally{busy.value=false;}
     };
@@ -4430,6 +4442,10 @@ const CostSection = {
       + (d.value.production_costs || []).filter((l) => l.amount === null).length);
     const profit = computed(() => (missing.value || props.selling == null ? null : props.selling - total.value));
     const margin = computed(() => (props.selling && profit.value !== null ? Math.round(profit.value / props.selling * 1000)/10 : null));
+    // one profit on the card: the estimate is shown under it only while it says something else
+    const real = computed(() => (d.value?.real?.profit != null ? d.value.real : null));
+    const same = computed(() => real.value !== null && Math.abs(real.value.cost - total.value) < 0.01 && (profit.value === null || Math.abs(real.value.profit - profit.value) < 0.01));
+    const lines = computed(() => pool.value === null ? work.value : workSummary(d.value, pool.value, now.value, saleFactor(real.value)));
     const rate = computed(()=>missing.value || work.value.rows.length>1 ? null : priceFor(total.value+work.value.reserve,target.value,props.units));
     const suggested = computed(()=>rate.value ? cents(rate.value*props.units) : missing.value ? null : priceFor(total.value+work.value.reserve,target.value));
     const save = async () => {
@@ -4440,6 +4456,7 @@ const CostSection = {
         const lines = d.value.lines.map((l) => ({ ...l, rate: readAmount(l.rate) }));
         d.value = await call("save_card_cost", { name: props.name, data: JSON.stringify({ revision:d.value.revision||"", qty: d.value.qty, waste_percent: d.value.waste_percent, lines }) }, true);
         if(previous)d.value.work=previous;
+        setPool();
         toast("حُفظت التكلفة");
       }
       catch (e) { error.value = e.message; } finally { busy.value = false; }
@@ -4456,13 +4473,18 @@ const CostSection = {
       }
     });
     load();
-    return { work,commit,d, error, busy, open, target, add, total, unit, missing, profit, margin, suggested, rate, save, money, typeOptions, emit };
+    return { real, same, lines, PROFIT_PARTS, work,commit,d, error, busy, open, target, add, total, unit, missing, profit, margin, suggested, rate, save, money, typeOptions, emit };
   },
   template: `
   <div class="tm-money tm-cost"><CostLinks :order="name"/>
     <div v-if="error" class="alert error">{{ error }}</div>
     <template v-if="d && open">
-      <WorkRows v-if="d.work" :summary="work" :busy="busy" @commit="commit"/>
+      <section v-if="real" class="cost-real" aria-label="ربح الطلب"><h3>ربح الطلب</h3>
+        <div class="bd-line"><span class="m">البيع<template v-if="real.price - real.sale > 0.005"> بعد المرتجع والتخفيض</template></span><span class="money">{{ money(real.sale) }}</span></div>
+        <div v-for="p in PROFIT_PARTS.filter(x => real.parts[x[0]])" :key="p[0]" class="bd-line"><span class="m">{{ p[1] }}</span><span class="money">{{ money(real.parts[p[0]]) }}</span></div>
+        <div v-for="x in d.expenses" :key="x.name + x.account" class="bd-line sub"><span class="m">منها مصروف مدفوع · {{ x.description || x.account }}</span><span class="money">{{ money(x.amount) }}</span></div>
+        <div class="bd-line t"><b>الربح</b><b class="money" :class="{'bd-late': real.profit < 0}">{{ money(real.profit) }}<template v-if="real.margin !== null"> · {{ real.margin }}%</template></b></div></section>
+      <WorkRows v-if="d.work" :summary="lines" :busy="busy" @commit="commit"/>
       <details v-if="d.work" class="nw-panel"><summary>مصاريف مشتركة للطلب · {{money(d.work.shared)}}</summary>
         <label>المبلغ شامل التشغيل (دج)<input class="input" type="number" min="0" v-model.number="d.work.shared"></label>
         <button type="button" class="cl-btn" :disabled="busy" @click="commit()">حفظ المصاريف والوقت</button></details>
@@ -4484,9 +4506,9 @@ const CostSection = {
       <button type="button" class="cl-btn sm" @click="add">+ إضافة بند</button>
       <template v-if="d.work || d.lines.length || d.production_costs?.length">
         <div v-if="missing" class="m bd-late">أكمل تكلفة كل بند بإضافة وقت التصميم أو المصاريف، وراجع الكميات والأسعار.</div>
-        <div class="bd-line"><span class="m">التكلفة الكلية</span><b class="money">{{ money(total) }}</b></div>
+        <div v-if="!same" class="bd-line"><span class="m">{{ real ? 'التكلفة حسب التقدير' : 'التكلفة الكلية' }}</span><b class="money">{{ money(total) }}</b></div>
         <div v-if="work.rows.length<=1" class="bd-line"><span class="m">تكلفة الوحدة</span><span class="money">{{ money(unit) }}</span></div>
-        <template v-if="profit !== null"><div class="bd-line"><span class="m">الربح المتوقع</span><b class="money" :class="{'bd-late': profit < 0}">{{ money(profit) }}</b></div>
+        <template v-if="profit !== null && !same"><div class="bd-line"><span class="m">{{ real ? 'الربح حسب التقدير' : 'الربح المتوقع' }}</span><b class="money" :class="{'bd-late': profit < 0}">{{ money(profit) }}</b></div>
           <div v-if="margin !== null" class="bd-line"><span class="m">الهامش</span><span class="money">{{ margin }}%</span></div></template>
         <div class="cost-opts"><label><span class="m">الهامش المستهدف %</span><input class="input num" inputmode="decimal" v-model="target"></label>
           <div><span class="m">السعر المقترح</span><b class="money" style="display:block">{{ suggested ? money(suggested) : '—' }}</b></div></div>
@@ -7358,7 +7380,7 @@ const SimpleMoney = {
     const lateTotal = (rows) => cents((rows || []).reduce((n, r) => n + (r.late_amount || 0), 0));
     const lateNote = (r) => (r.late_amount < r.amount - 0.005 ? money(r.late_amount) + " متأخرة " : "متأخر ") + dayWord(r.late);
     const dayWord = (n) => n === 1 ? "يومًا" : n === 2 ? "يومين" : n + (n <= 10 ? " أيام" : " يومًا");
-    const debtNote = (c) => c.late ? lateNote(c) : c.invoices > 0.005 ? "لم يحن أجله" : "لم يُفوتر بعد";
+    const debtNote = (c) => c.late ? lateNote(c) : c.opening > c.amount - 0.005 ? "دين سابق" : c.invoices > 0.005 ? "لم يحن أجله" : "لم يُفوتر بعد";
     const supplierLate = (p) => !!p.due_date && daysFromToday(p.due_date) < 0;
     const supplierNote = (p) => p.late ? lateNote(p) : p.next ? "يستحق " + dueWord(p.next) : "دون موعد";
     const owed = computed(() => totalOf(d.value?.debtors));
@@ -9368,7 +9390,7 @@ const ProjectsPage = {
     const summaryCustomers = computed(() => cust.value ? Number(Boolean(sel.value)) : (s.data?.customers?.length || 0));
     const summaryOwed = computed(() => cust.value
       ? Number(sel.value?.owed) || 0
-      : (s.data?.customers || []).reduce((total, c) => total + (Number(c.owed) || 0), 0));
+      : Number(s.data?.owed) || 0);
     const owedDone = computed(() => mine.value.filter((p) => p.state === "done" && p.owed > 0.005).length);
     const SORTS = {
       new: (a, b) => String(b.date || "").localeCompare(String(a.date || "")),
@@ -10603,9 +10625,10 @@ const ProfitReport = {
     const load = async () => { err.value = null; d.value = null;
       try { d.value = await call("profit_report", props.period === "custom" ? { period: "custom", start: props.from, end: props.to } : { period: props.period }); } catch (e) { err.value = e.message; } };
     watch(() => [props.period, props.from, props.to], load, { immediate: true });
-    const PARTS = [["materials", "مواد", "#9B87F5"], ["supplier", "مورد خارجي", "#F79009"], ["ink", "حبر (تقدير)", "#2E90FA"], ["recipes", "وصفات", "#12B76A"], ["other", "أخرى", "#98A2B3"], ["work","التصميم والإنتاج غير المصروف","#21658b"]];
-    const rows = computed(() => (d.value?.rows || []).filter((r) => filt.value === "all" || (filt.value === "under" ? r.margin !== null && r.margin < d.value.target : filt.value === "loss" ? r.profit !== null && r.profit < 0 : r.margin === null)));
-    const tone = (r) => (r.margin === null ? "" : r.margin < 0 ? "bad" : r.margin < d.value.target ? "warn" : "ok");
+    const PARTS = PROFIT_PARTS;
+    const isUnder = (r) => r.profit !== null && (r.margin === null || r.margin < d.value.target);
+    const rows = computed(() => (d.value?.rows || []).filter((r) => filt.value === "all" || (filt.value === "under" ? isUnder(r) : filt.value === "loss" ? r.profit !== null && r.profit < 0 : r.profit === null)));
+    const tone = (r) => (r.profit === null ? "" : r.profit < 0 ? "bad" : r.margin < d.value.target ? "warn" : "ok");
     const minPrice = (r) => priceFor(r.cost,d.value.target);
     const variance=computed(()=>{const paired=(d.value?.rows||[]).filter(r=>r.stock_estimate>0&&r.stock_actual!=null);const expected=paired.reduce((s,r)=>s+r.stock_estimate,0),actual=paired.reduce((s,r)=>s+r.stock_actual,0);return {n:paired.length,diff:actual-expected,pct:expected?((actual/expected-1)*100).toFixed(1):0};});
     const detail=ref(null),note=ref("");
@@ -10616,9 +10639,7 @@ const ProfitReport = {
         const data=await call("card_cost",{name:r.order});
         if(sel.value!==r||!data.work)return;
         setWork(data,data.work);
-        const extra=data.production_costs.filter(x=>!x.row).reduce((a,x)=>a+(x.amount||0),0);
-        const manual=data.lines.filter(x=>!x.superseded).reduce((a,x)=>a+(x.amount||0),0);
-        detail.value=workSummary(data,extra+manual,Date.now());
+        detail.value=workSummary(data,profitPool(data,r)||0,Date.now(),saleFactor(r));
       }catch(e){if(sel.value===r)note.value=e.message;}
     });
     const byClient=computed(()=>{
@@ -10659,13 +10680,14 @@ const ProfitReport = {
               <tr v-if="!rows.length"><td colspan="7" class="muted" style="text-align:center;padding:20px">لا بونات في هذه التصفية.</td></tr></tbody></table>
           <div class="mr-legend"><span v-for="p in PARTS" :key="p[0]"><i :style="{background: p[2]}"></i>{{ p[1] }}</span></div></section>
         <section v-if="sel" class="mn-card"><div class="mn-card-h"><b>{{ sel.title }}</b><span class="muted">{{ sel.profit !== null && sel.profit < 0 ? 'لماذا خسارة؟' : 'التفصيل' }}</span></div>
-          <WorkRows v-if="detail" :summary="detail" readonly/><p v-if="detail">يشمل تفصيل الرولو الصرف المرتبط بالبند. قد يختلف إجمالي التقرير عند وجود حركات قديمة غير مرتبطة.</p><p v-if="note">{{note}}</p>
-          <div class="mr-br"><div class="r"><span>البيع</span><b>{{ money(sel.sale) }}</b></div>
+          <WorkRows v-if="detail" :summary="detail" readonly/><p v-if="note">{{note}}</p>
+          <div class="mr-br"><div v-if="sel.price - sel.sale > 0.005" class="r"><span>مرتجع وتخفيض</span><span>− {{ money(sel.price - sel.sale) }}</span></div>
+            <div class="r"><span>البيع</span><b>{{ money(sel.sale) }}</b></div>
             <div v-if="sel.stock_estimate != null" class="r"><span>بعد الخامات المتوقعة</span><b>{{ money(sel.sale - sel.stock_estimate) }}</b></div>
             <div v-if="sel.stock_actual != null" class="r"><span>بعد الخامات المصروفة</span><b>{{ money(sel.sale - sel.stock_actual) }}</b></div>
             <small v-if="sel.stock_actual != null || sel.stock_estimate != null" class="muted">قبل الحبر والتشغيل وأي تكاليف أخرى غير مسجّلة في صرف المواد.</small>
             <div v-for="p in PARTS" v-show="sel.parts[p[0]] > 0" :key="p[0]" class="r"><span><i :style="{background: p[2]}"></i>{{ p[1] }}</span><span>{{ money(sel.parts[p[0]]) }}</span></div>
-            <div class="r t"><span>الربح</span><span :class="tone(sel)">{{ sel.profit !== null ? money(sel.profit) + ' (' + sel.margin + '%)' : 'لا تكلفة مسجّلة' }}</span></div>
+            <div class="r t"><span>الربح</span><span :class="tone(sel)">{{ sel.profit !== null ? money(sel.profit) + (sel.margin !== null ? ' (' + sel.margin + '%)' : '') : 'لا تكلفة مسجّلة' }}</span></div>
             <p v-if="sel.cost && sel.margin < d.target" class="muted" style="margin:10px 0 0">لبلوغ هامش {{ d.target }}% كان السعر الأدنى <b>{{ money(minPrice(sel)) }}</b>{{ sel.m2 ? ' (≈ ' + money(minPrice(sel) / sel.m2) + ' / م²)' : '' }}.</p>
             <button type="button" class="cl-link" style="margin-top:8px" @click="go('/?card=' + encodeURIComponent(sel.order))">فتح البطاقة</button></div></section>
       </div>
