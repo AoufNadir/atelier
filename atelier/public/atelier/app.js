@@ -4159,227 +4159,6 @@ const CostLinks={
   <p role="alert" v-if="error">{{error}}</p></details>`
 };
 
-const WorkSettings = {
-  setup(){
-    const deviceName=x=>({PC:"حاسوب المصمم · تقديري",locor:"LOCOR Easyjet 1801","PC Operateur":"Lenovo M710q",SkyCut:"SKY CUT V48",Anneaux:"مكبس الحلقات","هاتف realme C67":"هاتف realme C67 · تقديري"})[x.name]||x.name;
-    const trialMinutes=ref(60);
-    const form=ref(null), busy=ref(false), error=ref("");
-    const edits=reactive(new Map());
-    const begin=x=>edits.set(x,JSON.parse(JSON.stringify(x)));
-    function cancel(g,x){
-      const draft=edits.get(x);
-      if(draft) Object.assign(x,draft);
-      else form.value[g].splice(form.value[g].indexOf(x),1);
-      edits.delete(x);
-    }
-    const index=m=>Number(m.slice(0,4))*12+Number(m.slice(5));
-    const elapsed=x=>x.start?index(form.value.currentMonth)-index(x.start):0;
-    const duration=x=>x.kind==="repair"?1:Math.max(1,x.months||1);
-    const status=x=>!x.start?"دون تاريخ":elapsed(x)<0?"لم يبدأ":elapsed(x)>=duration(x)?"اكتمل":"مضى "+elapsed(x)+" · متبقي "+(duration(x)-elapsed(x))+" شهر";
-    const charge=x=>elapsed(x)>=0&&elapsed(x)<duration(x)?x.amount/duration(x):0;
-    const monthly=(g,x)=>g==="team"?x.amount*x.count:g==="devices"?charge(x)+Number(x.reserve||0)+(x.components||[]).reduce((n,c)=>n+charge(c),0):+x.amount/Math.max(1,x.period||1);
-    const invalidParts=x=>(x.components||[]).some(c=>!c.name.trim()||!c.start||!(c.amount>0)||
-      (c.kind==="part"&&(!Number.isInteger(c.months)||c.months<1||c.months>600)));
-    function addPart(x){
-      (x.components??=[]).push({name:"",amount:0,start:form.value.currentMonth,months:12,kind:"part"});
-    }
-    const total=g=>form.value[g].reduce((a,x)=>a+monthly(g,x),0);
-    let original;
-    const tracker=useSettingsForm("wages",()=>form.value,()=>{
-      form.value=JSON.parse(original);edits.clear();error.value="";
-    },()=>sync(true));
-    async function sync(save){
-      if(save && !totals.value.valid){
-        error.value="راجع توزيع المصاريف. يجب أن يكون مجموع النسب 100٪.";
-        return false;
-      }
-      busy.value=true; error.value="";
-      try {
-        form.value={devices:[],expenses:[],...await call("work_settings",save?{data:JSON.stringify(form.value)}:{},true)};
-        original=JSON.stringify(form.value);
-        edits.clear(); tracker?.clean();
-        if(save) toast("حُفظت التكاليف للطلبات الجديدة");
-        return true;
-      } catch(e){error.value=e.message;return false;} finally{busy.value=false;}
-    }
-    sync(false);
-    const groups={team:"فريق العمل",devices:"الأجهزة"};
-    const departments={design:"تصميم",print:"طباعة",finish:"تشطيب",admin:"مشترك"};
-    function add(g){
-      if(g==="expenses"){
-        form.value.expenses.push({name:"",amount:0,design:0,print:0,finish:0,admin:100});
-        return;
-      }
-      form.value[g].push(g==="team"?{name:"",amount:0,count:1}:
-        {name:"",amount:0,...(g==="devices"?{months:4}:{}),design:100,print:0,finish:0,admin:0});
-      edits.set(form.value[g].at(-1),null);
-    }
-    const sum=x=>Object.keys(departments).reduce((n,k)=>n+(+x[k]||0),0);
-    const labels={design:"التصميم",print:"الطباعة",finish:"التشطيب"};
-    const rule=x=>form.value.expenseRules.find(r=>r.words.some(w=>x.name.toLowerCase().includes(w)));
-    const ratios=x=>{
-      if(x.split)return x.split;
-      const r=rule(x);
-      return r?Object.fromEntries(Object.keys(labels).map((k,i)=>[k,r.ratios[i]])):form.value.adminSplit;
-    };
-    const target=x=>Object.keys(departments).find(k=>x[k]===100)||"mixed";
-    function assign(x,to){
-      if(to==="custom"){
-        x.split={...ratios(x)};
-        to="admin";
-      }else delete x.split;
-      for(const k in departments)x[k]=k===to?100:0;
-    }
-    const valid=r=>Object.values(r).every(n=>Number.isFinite(n)&&n>=0&&n<=100)&&Math.abs(sum(r)-100)<1e-7;
-    const totals=computed(()=>{
-      const f=form.value, t={hours:0,pay:0,design:0,print:0,finish:0,admin:0,deviceShared:0,
-        valid:valid(f.adminSplit),allocated:{design:0,print:0,finish:0}};
-      for(const x of f.team){
-        t.pay+=x.amount*x.count;
-        t.hours+=x.count*f.days*f.hours*f.productivePct/100;
-      }
-      for(const g of ["devices","expenses"])for(const x of f[g]){
-        const amount=monthly(g,x), shared=amount*x.admin/100;
-        const r=g==="devices"?f.adminSplit:ratios(x);
-        if(!valid(r)||!valid(Object.fromEntries(Object.keys(departments).map(k=>[k,x[k]]))))t.valid=false;
-        if(g==="devices")t.deviceShared+=shared;
-        t.admin+=shared;
-        for(const k in labels){
-          t.allocated[k]+=shared*r[k]/100;
-          t[k]+=amount*x[k]/100+shared*r[k]/100;
-        }
-      }
-      return t;
-    });
-    return {deviceName,route,trialMinutes,labels,rule,ratios,target,assign,valid,invalidParts,addPart,status,charge,edits,begin,cancel,monthly,total,form,busy,error,sync,money,groups,departments,add,sum,totals};
-  },
-  template:`<section class="op-layout" :inert="busy">
-    <p v-if="error" role="alert" class="alert error">{{error}}</p>
-    <template v-if="form">
-      <div>
-        <article class="panel38">
-          <div class="tp-tabs" v-if="route.name==='money'"><button class="cl-btn primary" @click="sync(true)">حفظ تكاليف التشغيل</button><button class="cl-btn" @click="sync(false)">تراجع</button></div>
-          <h3>وقت العمل وتسعير التصميم</h3>
-          <p v-if="form.manualHour" class="bad">الحفظ يستبدل تكلفة الساعة اليدوية بالحساب المفصل.</p>
-          <div class="op-base"><label v-for="(title,k) in {days:'أيام العمل شهريًا',hours:'ساعات اليوم',productivePct:'وقت التصميم ٪'}">{{title}}
-            <input class="input" type="number" min="1" step="any" v-model.number="form[k]"></label></div>
-          <small>من كل {{form.hours}} ساعات دوام، يقضي المصمم {{+(form.hours*form.productivePct/100).toFixed(2)}} ساعة في التصميم.</small>
-        </article>
-        <details v-for="(title,g) in groups" class="panel38" :open="true">
-          <summary>{{title}} <span>{{g==='team'?'':money(total(g))+' شهريًا'}}</span></summary>
-          <small v-if="g==='devices'">الاحتياطي ووقت الشريك للتسعير فقط. شهر الحساب {{form.currentMonth}} · شهر البدء يُحسب كاملًا. دون تاريخ يستمر الحساب كالسابق.</small>
-          <div class="grid38" :class="{team38:g==='team'}">
-            <div v-if="form[g].some(x=>!edits.has(x)) || g==='team'" class="head38"><span>{{g==='team'?'الوظيفة':'الاسم'}}</span><span>{{g==='team'?'العدد':g==='devices'?'المدة':'تصميم مباشر'}}</span><span>{{g==='team'?'مرجع الفرد':g==='devices'?'قيمة الجهاز':'مباشر دج'}}</span><span>شهريًا</span><span></span></div>
-            <template v-for="(x,i) in form[g]">
-              <div v-if="!edits.has(x)"><span>{{g==='devices'?deviceName(x):x.name}}<small v-if="g==='devices'" style="display:block">{{status(x)}}{{x.reserve?" · احتياطي "+money(x.reserve):""}}{{x.components?.length?' · صيانة وقطع: '+x.components.length:''}}</small></span><span>{{g==='team'?x.count:g==='devices'?x.months+' شهر':x.design+'٪'}}</span><span>{{money(g==='expenses'?x.amount*x.design/100:x.amount)}}</span><b>{{money(monthly(g,x))}}</b><button class="cl-link" @click="begin(x)">تعديل</button></div>
-              <div v-else class="editor38 op-edit">
-                <div class="op-main" :class="{pair:g==='expenses'}"><label>الاسم<input class="input" v-model="x.name"></label>
-                <label>{{g==='team'?'مرجع الفرد':g==='devices'?'قيمة الجهاز':'شهريًا'}} (دج)<input class="input" type="number" min="0" v-model.number="x.amount"></label>
-                <label v-if="g==='team'">العدد<input class="input" type="number" min="1" v-model.number="x.count"></label>
-                <label v-if="g==='devices'">المدة بالأشهر<input class="input" type="number" min="1" max="600" v-model.number="x.months"></label></div>
-                <template v-if="g==='devices'">
-                  <div class="op-main">
-                    <label>شهر بدء التشغيل<input class="input" type="month" v-model="x.start"></label>
-                    <label>احتياطي أعطال شهري (دج)<input class="input" type="number" min="0" placeholder="0" v-model.number="x.reserve"></label><b>الجهاز {{money(charge(x))}} شهريًا</b>
-                  </div>
-                  <div class="device-parts" v-for="(part,j) in x.components" :key="j">
-                    <label>النوع<select class="input" v-model="part.kind"><option value="part">قطعة غيار</option><option value="repair">إصلاح لمرة واحدة</option></select></label>
-                    <label>الاسم<input class="input" v-model="part.name"></label>
-                    <label>المبلغ (دج)<input class="input" type="number" min="0.01" step="any" v-model.number="part.amount"></label>
-                    <label>شهر البدء<input class="input" type="month" v-model="part.start"></label>
-                    <label v-if="part.kind==='part'">المدة بالأشهر<input class="input" type="number" min="1" max="600" v-model.number="part.months"></label>
-                    <small>{{status(part)}} · {{money(charge(part))}} هذا الشهر</small>
-                    <button type="button" class="cl-link bad" @click="x.components.splice(j,1)">حذف</button>
-                  </div>
-                  <div class="op-actions"><button type="button" class="cl-link" @click="addPart(x)">＋ قطعة أو إصلاح</button>
-                    <small>الاحتياطي للتسعير فقط. لا تُضف الإصلاح نفسه هنا وفي المصاريف الشهرية.</small><b>هذا الشهر {{money(monthly(g,x))}}</b></div>
-                </template>
-                <div v-if="g!=='team'" class="op-shares">
-                  <label v-for="(label,k) in departments">{{label}} ٪<input type="number" min="0" max="100" class="input" v-model.number="x[k]"></label>
-                </div>
-                <div class="op-actions">
-                  <small v-if="g!=='team'" :class="{bad:Math.abs(sum(x)-100)>1e-7}">{{Math.abs(sum(x)-100)>1e-7 ? "المجموع "+(+sum(x).toFixed(2))+"٪ · المطلوب 100٪" : "التوزيع مكتمل · 100٪"}}</small>
-                <button class="cl-btn primary" :disabled="!x.name.trim()||invalidParts(x)||(g!=='team'&&Math.abs(sum(x)-100)>1e-7)" @click="edits.delete(x)">تم</button>
-                <button class="cl-link" @click="cancel(g,x)">إلغاء</button>
-                <button v-if="edits.get(x)&&(g!=='team'||form.team.length>1)" class="cl-link bad" @click="edits.delete(x);form[g].splice(i,1)">حذف</button></div>
-              </div>
-            </template>
-            <template v-if="g==='team'">
-              <div v-if="!edits.has(form)"><span>عامل طباعة</span><span>{{form.workers}}</span><span>{{money(form.operator)}}</span><b>{{money(form.operator*form.workers)}}</b><button class="cl-link" @click="edits.set(form,{operator:form.operator,workers:form.workers})">تعديل</button></div>
-              <div v-else class="editor38"><label>أجر عامل الطباعة<input class="input" type="number" v-model.number="form.operator"></label><label>عمّال الطباعة معًا<input class="input" type="number" v-model.number="form.workers"></label><button class="cl-link" @click="edits.delete(form)">تم</button><button class="cl-link" @click="cancel(g,form)">إلغاء</button></div>
-            </template>
-          </div>
-          <button class="cl-btn" @click="add(g)">+ {{g==='team'?'إضافة مصمم':g==='devices'?'إضافة جهاز':'إضافة مصروف'}}</button>
-        </details>
-        <article class="panel38 expense-panel">
-          <h3>المصاريف الدورية <small>{{money(total('expenses'))}} شهريًا</small></h3>
-          <p>للتسعير فقط · أدخل الكهرباء والإنترنت والاشتراكات بمبلغ الدورة. الربحية تعتمد القيود الفعلية وحصة عقد الإيجار.</p><div class="expense-line expense-head"><span>المصروف</span><span>مبلغ الدورة (دج)</span><span>من يستفيد منه؟</span></div>
-          <div v-for="(x,i) in form.expenses" :key="i" class="expense-row">
-            <div class="expense-line">
-              <input class="input" aria-label="اسم المصروف" v-model="x.name" placeholder="مثال: الكهرباء">
-              <input class="input" aria-label="مبلغ الدورة" type="number" min="0" step="any" v-model.number="x.amount">
-              <select class="input" aria-label="من يستفيد منه؟" :value="x.split?'custom':target(x)" @change="assign(x,$event.target.value)">
-                <option value="admin">مشترك بين الجميع</option>
-                <option v-for="(title,k) in labels" :value="k">{{title}}</option>
-                <option value="custom">تخصيص النسب</option>
-                <option v-if="target(x)==='mixed'" value="mixed" disabled>توزيع سابق</option>
-              </select>
-              <button type="button" class="cl-link bad" :aria-label="'حذف '+x.name" @click="form.expenses.splice(i,1)">حذف</button>
-            </div>
-            <div class="tp-cycle"><label>كل <input class="input" type="number" min="1" max="120" :value="x.period??1" @input="x.period=$event.target.valueAsNumber"> شهر</label><b>{{money(monthly('expenses',x))}} شهريًا</b></div>
-            <div class="op-base" v-if="x.split||target(x)==='mixed'">
-              <label v-for="(title,k) in (x.split?labels:departments)">{{title}} ٪
-                <input v-if="x.split" class="input" type="number" min="0" max="100" step="any" v-model.number="x.split[k]">
-                <input v-else class="input" type="number" min="0" max="100" step="any" v-model.number="x[k]">
-              </label>
-              <small :class="{bad:Math.abs(sum(x.split||x)-100)>1e-7}">المجموع {{+sum(x.split||x).toFixed(4)}}٪</small>
-            </div>
-          </div>
-          <button class="cl-link" type="button" @click="add('expenses')">＋ إضافة مصروف</button>
-          <div class="expense-total"><b>المبلغ المشترك الذي يوزّع تلقائيًا</b><b>{{money(totals.admin)}}</b></div>
-          <small v-if="totals.deviceShared">يشمل {{money(totals.deviceShared)}} من الأجهزة. لا تُضفها مرة أخرى.</small>
-          <div v-if="totals.valid" class="expense-result">
-            <div v-for="(title,k) in labels">{{title}} <b>{{money(totals.allocated[k])}}</b>
-              <div><i :style="{width:(totals.admin?100*totals.allocated[k]/totals.admin:0)+'%'}"></i></div></div>
-          </div>
-          <p class="bad" role="alert" v-else>راجع النسب. يجب أن يكون مجموع كل توزيع 100٪.</p>
-          <details><summary>كيف حُسبت الحصص؟</summary>
-            <small>يُوزّع الجزء المشترك فقط. النسب بالترتيب تصميم، طباعة، تشطيب.</small>
-            <p v-for="x in form.expenses.filter(e=>e.admin)">{{x.name}} · {{x.split?'مخصص':rule(x)?.label||'عام'}} ·
-              <span v-for="(_,k) in labels">{{labels[k]}} {{ratios(x)[k]}}٪　</span></p>
-            <b>الحصة المشتركة للأجهزة والمصاريف غير المعروفة</b>
-            <div class="op-base"><label v-for="(title,k) in labels">{{title}} ٪
-              <input class="input" type="number" min="0" max="100" step="any" v-model.number="form.adminSplit[k]"></label>
-              <b>المجموع {{+sum(form.adminSplit).toFixed(4)}}٪</b></div>
-          </details>
-          <details v-if="totals.valid"><summary>مصاريف الأقسام بعد التوزيع دون الأجور</summary>
-            <div class="expense-result"><span v-for="(title,k) in labels">{{title}} <b>{{money(totals[k])}}</b></span></div>
-          </details>
-        </article>
-      </div>
-      <aside v-if="totals.valid" class="panel38"><template v-if="form.days>0 && form.hours>0"><h3>تكلفة الساعة</h3><div>الطباعة مع الأجر<b>{{money((form.operator*form.workers+totals.print)/(form.days*form.hours))}}</b></div><div>التشطيب دون الأجر<b>{{money(totals.finish/(form.days*form.hours))}}</b></div></template><h3>حساب ساعة التصميم</h3>
-        <section>تكلفة الساعة<strong>{{totals.hours?money((totals.pay+totals.design)/totals.hours):'—'}}</strong></section>
-        <div>وقت التصميم للتسعير<b>{{money(totals.pay)}}</b></div>
-        <div v-for="g in ['devices','expenses']">{{g==='devices'?'استهلاك الأجهزة المباشر':'المصاريف المباشرة'}}<b>{{money(form[g].reduce((n,x)=>n+monthly(g,x)*x.design/100,0))}}</b></div>
-        <div>حصة التصميم من المشترك<b>{{money(totals.allocated.design)}}</b></div>
-        <div>المجموع الشهري<b>{{money(totals.pay+totals.design)}}</b></div>
-        <div>الساعات الإنتاجية<b>{{+totals.hours.toFixed(2)}} ساعة</b></div>
-        <details class="cost-trial"><summary>محاكاة التكلفة</summary>
-          <label><span>المدة بالدقائق</span><input class="input" type="number" min="1" v-model.number="trialMinutes"></label>
-          <template v-if="form.days>0 && form.hours>0 && trialMinutes>0 && Number.isFinite(trialMinutes)">
-            <p>التصميم <b>{{totals.hours ? money((totals.pay+totals.design)*trialMinutes/(60*totals.hours)) : '—'}}</b></p>
-            <p>الطباعة <b>{{money((form.operator*form.workers+totals.print)*trialMinutes/(60*form.days*form.hours))}}</b></p>
-            <p>التشطيب <b>{{money(totals.finish*trialMinutes/(60*form.days*form.hours))}}</b></p>
-            <small>يشمل أجر الطباعة، ويستثني أجر التشطيب والخامات والحبر.</small>
-          </template>
-          <small v-else>أدخل مدة موجبة وتحقق من ساعات العمل.</small>
-        </details>
-
-      </aside>
-    </template>
-  </section>`
-};
-
 const workFee=(minutes,hourly,overhead,other)=>cents(1e-9+minutes*hourly/60*(1+(+overhead||0)/100)+(+other||0));
 function setWork(d,work){
   work.anchor=Date.now();
@@ -8666,417 +8445,6 @@ const SuppliersPage = {
   </div>`,
 };
 
-// ------------------------------------------------------------------ team (/atelier/team)
-const RoleOptions = {
-  setup() { return { state }; },
-  template: `<datalist id="role-list"><option v-for="r in state.boot.lists.roles" :key="r.name" :value="r.name"></option></datalist>`,
-};
-const TeamPage = {
-  props: ["embedded"], components: { Icon, RoleOptions, get ListPicker() { return ListPicker; } },
-  setup() {
-    const rows = ref((state.boot.team_members || []).map((m) => ({ ...m })));
-    const saving = ref(false), err = ref(null);
-    if (!rows.value.length) rows.value.push({ name: "", role: "", user: "" });
-    // logins to link to, picked from a list so an email can never be mistyped
-    const accounts = ref([]);
-    call("team_accounts").then((a) => (accounts.value = a)).catch(() => {});
-    const missing = (r) => r.user && !accounts.value.some((a) => a.name === r.user);
-    watch(() => state.boot.team_members, (v) => { rows.value = (v || []).map((m) => ({ ...m })); if (!rows.value.length) rows.value.push({ name: "", role: "", user: "" }); });
-    const save = async () => {
-      saving.value = true; err.value = null;
-      try {
-        const out = await call("save_team", { members: JSON.stringify(rows.value.filter((r) => r.name.trim())) }, true);
-        state.boot.team_members = out; state.boot.team = out.map((m) => m.name);
-        rows.value = out.map((m) => ({ ...m })); toast("حُفظ الفريق");
-      } catch (e) { err.value = e.message; } finally { saving.value = false; }
-    };
-    const form = useSettingsForm("team", () => rows.value, () => { rows.value = (state.boot.team_members || []).map((m) => ({ ...m })); if (!rows.value.length) rows.value.push({ name: "", role: "", user: "" }); }, async () => { await save(); return !err.value; });
-    return { state, rows, saving, err, save, t, accounts, missing, inSettings: !!form };
-  },
-  template: `
-  <div :class="embedded ? '' : 'page'">
-    <div v-if="!embedded" class="page-head"><div><h1>الفريق</h1><div class="sub">من يعمل في الورشة. تختار منهم أعضاء كل بطاقة.</div></div></div>
-    <div class="card team-card">
-      <div v-for="(r, i) in rows" :key="i" class="team-row">
-        <input class="input" v-model="r.name" :aria-label="'الاسم ' + (i+1)" placeholder="الاسم">
-        <ListPicker v-model="r.role" :list="state.boot.lists.roles || []" list-key="roles" noun="دور" title="أدوار الفريق" placeholder="الدور (مصمم، طابع…)"/>
-        <select class="input" v-model="r.user" :aria-label="'حساب الدخول ' + (i+1)"><option value="">بلا حساب دخول</option>
-          <option v-if="missing(r)" :value="r.user">{{ r.user }} (غير موجود)</option>
-          <option v-for="a in accounts" :key="a.name" :value="a.name">{{ a.full_name }} — {{ a.name }}</option></select>
-        <button type="button" class="cl-btn icon sm ghost danger" :aria-label="'حذف ' + (r.name || 'السطر')" @click="rows.splice(i, 1)"><Icon name="trash" :size="16"/></button>
-      </div>
-      <RoleOptions/>
-      <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-      <div class="row" style="gap:8px"><button type="button" class="cl-link" @click="rows.push({name:'', role:'', user:''})">+ إضافة شخص</button><span class="spacer"></span>
-        <button v-if="!inSettings" type="button" class="cl-btn primary" :disabled="saving" @click="save">{{ saving ? t('of_saving') : 'حفظ' }}</button></div>
-    </div>
-  </div>`,
-};
-
-const BoardSettings = {
-  props: ["embedded", "only"], components: { Icon, TeamPage },
-  setup(props) {
-    const { s, load } = useLoad(() => call("board2"));
-    onMounted(load);
-    const tab = ref(props.only || "columns"), cols = ref([]), labels = ref([]), statuses = ref([]), moves = reactive({}), removed = ref([]), saving = ref(false), err = ref(null);
-    const fill = (v) => { cols.value = v.config.columns.map((c) => ({ ...c })); labels.value = v.config.labels.map((l) => ({ ...l })); statuses.value = (v.config.statuses || []).map((l) => ({ ...l })); removed.value = []; };
-    watch(() => s.data, (v) => { if (v) { fill(v); nextTick(() => boardForm?.clean()); } });
-    const count = (id) => (s.data?.cards || []).filter((c) => c.column === id).length;
-    const lcount = (id) => (s.data?.cards || []).filter((c) => c.labels.includes(id) || (c.status || []).includes(id)).length;
-    const up = (l, i, dir) => { const j = i + dir; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; };
-    const delCol = (i) => { const c = cols.value[i]; if (c.id && count(c.id)) { removed.value.push(c); moves[c.id] = cols.value.find((x) => x.id !== c.id && !x.deliver)?.id; } cols.value.splice(i, 1); };
-    const setDeliver = (c) => cols.value.forEach((x) => (x.deliver = x === c ? (x.deliver ? 0 : 1) : 0));
-    const save = async () => {
-      saving.value = true; err.value = null;
-      try {
-        await call("save_board", { config: JSON.stringify({ columns: cols.value, labels: labels.value, statuses: statuses.value }), moves: JSON.stringify(moves) }, true);
-        toast("حُفظ التخصيص"); await load(); state.rev++;
-      } catch (e) { err.value = e.message; } finally { saving.value = false; }
-    };
-    // calendar: daily limit and off days (getDay numbers), week shown from Saturday
-    const cal = reactive({ day_limit: 5, off_days: [5] });
-    watch(() => s.data?.calendar, (v) => v && Object.assign(cal, { day_limit: v.day_limit, off_days: [...v.off_days] }), { immediate: true });
-    const CAL_DAYS = [6, 0, 1, 2, 3, 4, 5].map((i) => [i, WEEK[i]]);
-    const flipOff = (i) => { cal.off_days = cal.off_days.includes(i) ? cal.off_days.filter((x) => x !== i) : [...cal.off_days, i]; };
-    const saveCal = async () => {
-      saving.value = true; err.value = null;
-      try { const v = await call("save_calendar", { day_limit: cal.day_limit, off_days: JSON.stringify(cal.off_days) }, true); Object.assign(cal, v); toast("حُفظت إعدادات التقويم"); }
-      catch (e) { err.value = e.message; } finally { saving.value = false; }
-    };
-    const inSettings = !!inject("stForms", null);
-    const boardForm = props.only === "calendar"
-      ? useSettingsForm("calendar", () => cal, () => { const v = s.data?.calendar; if (v) Object.assign(cal, { day_limit: v.day_limit, off_days: [...v.off_days] }); }, async () => { await saveCal(); return !err.value; })
-      : props.only ? useSettingsForm("board:" + props.only, () => ({ c: cols.value, l: labels.value, s: statuses.value }), () => s.data && fill(s.data), async () => { await save(); return !err.value; }) : null;
-    watch(() => s.data?.calendar, () => nextTick(() => props.only === "calendar" && boardForm?.clean()));
-    const cOpen = ref(null); const shutC = () => (cOpen.value = null);
-    onMounted(() => document.addEventListener("click", shutC)); onBeforeUnmount(() => document.removeEventListener("click", shutC));
-    return { editingBoard:ref(false),cOpen, inSettings, statuses, s, tab, cols, labels, moves, removed, saving, err, count, lcount, up, delCol, setDeliver, save, BOARD_COLORS, COVER_COLORS, labelStyle, go, cal, CAL_DAYS, flipOff, saveCal };
-  },
-  template: `
-  <div class="page workspace-page board-settings-workspace">
-    <div v-if="!embedded" class="bd-head"><div><h1>تخصيص اللوحة</h1><div class="sub">للمدير فقط. التغييرات تظهر للفريق مباشرة.</div></div>
-      <button type="button" class="cl-btn" @click="go('/')">← العودة إلى الطلبات</button></div>
-    <div v-if="!only || only === 'statuses'" class="cv-tabs" role="tablist" style="margin:12px 0 18px">
-      <button v-for="tb in (only ? [['statuses','الحالات'],['labels','الوسوم']] : [['columns','الأعمدة'],['statuses','الحالات'],['labels','الوسوم'],['calendar','التقويم']])" :key="tb[0]" type="button" role="tab" class="bs-tab" :aria-selected="tab===tb[0]" @click="tab=tb[0]">{{ tb[1] }}</button></div>
-    <template v-if="inSettings && s.data && ['columns','statuses','labels'].includes(tab)">
-      <div class="board-summary"><b>{{tab==='columns'?'ترتيب مراحل الطلب':tab==='statuses'?'حالات الطلب':'وسوم الطلب'}}</b>
-        <button class="cl-btn" type="button" @click="editingBoard=!editingBoard">{{editingBoard?'عرض القائمة':'تعديل القائمة'}}</button>
-      </div>
-    </template>
-    <div v-if="inSettings && !editingBoard && s.data && ['columns','statuses','labels'].includes(tab)" class="board-read" :class="{lanes:tab==='columns'}">
-      <div v-for="(entry,i) in (tab==='columns'?cols:tab==='statuses'?statuses:labels)" :key="i">
-        <span><i :style="{background:entry.color}"></i>{{entry.name||'بدون اسم'}}</span>
-        <span v-if="tab==='columns'">{{entry.deliver?'عمود التسليم':''}}</span>
-        <span v-if="tab==='columns'">{{entry.limit?'الحدّ '+entry.limit:'دون حدّ'}}</span>
-        <b>{{entry.id?(tab==='columns'?count(entry.id):lcount(entry.id))+' بطاقة':'جديد'}}</b>
-      </div>
-    </div>
-    <div v-else-if="!s.data && tab !== 'team'" class="ws-loading">جارٍ التحميل…</div>
-    <div v-else-if="tab === 'columns'" class="bs-list">
-      <div v-for="(c, i) in cols" :key="c.id || i" class="bs-row">
-        <span class="bs-move"><button type="button" class="cl-btn icon ghost sm" :aria-label="'تقديم ' + c.name" @click="up(cols, i, -1)"><Icon name="up" :size="16"/></button><button type="button" class="cl-btn icon ghost sm" :aria-label="'تأخير ' + c.name" @click="up(cols, i, 1)"><Icon name="down" :size="16"/></button></span>
-        <input class="input" v-model="c.name" :aria-label="'اسم العمود ' + (i + 1)" placeholder="اسم العمود">
-        <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: c.color}" :aria-label="'لون ' + c.name" :aria-expanded="cOpen === c" @click.stop="cOpen = cOpen === c ? null : c"></button>
-          <span v-if="cOpen === c" class="bs-cpop" role="group" :aria-label="'لون ' + c.name" @click.stop><button v-for="col in BOARD_COLORS" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="c.color === col" :aria-label="col" @click="c.color = col; cOpen = null"></button></span></span>
-        <label class="bs-deliver"><input type="checkbox" :checked="!!c.deliver" @change="setDeliver(c)">عمود التسليم</label>
-        <label class="bs-limit">حدّ <input type="number" min="0" class="input" v-model.number="c.limit" :aria-label="'أقصى عدد بطاقات في ' + c.name" placeholder="∞"></label>
-        <span class="m">{{ c.id ? count(c.id) + ' بطاقة' : 'جديد' }}</span>
-        <button type="button" class="cl-btn icon ghost sm danger" :aria-label="'حذف ' + c.name" @click="delCol(i)"><Icon name="trash" :size="16"/></button>
-      </div>
-      <div v-for="r in removed" :key="r.id" class="bs-warn"><b>حذف «{{ r.name }}» وفيه {{ count(r.id) }} بطاقة</b> — تُنقل البطاقات إلى:
-        <select class="input" v-model="moves[r.id]" style="width:auto"><option v-for="c in cols.filter(c => c.id && !c.deliver)" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
-      <button type="button" class="bs-addrow" @click="cols.splice(cols.findIndex(c => c.deliver) >= 0 ? cols.findIndex(c => c.deliver) : cols.length, 0, {name: '', color: BOARD_COLORS[cols.length % BOARD_COLORS.length]})">+ إضافة عمود</button>
-      <span class="m">نقل بطاقة إلى «عمود التسليم» يصدر بون التسليم والفاتورة تلقائيًا. عمود واحد فقط يحمل هذه الصفة.</span>
-    </div>
-    <div v-else-if="tab === 'statuses'" class="bs-list">
-
-      <div v-for="(l, i) in statuses" :key="l.id || i" class="bs-row">
-        <span class="bs-prev2"><i :style="{background: l.color}"></i>{{ l.name || 'حالة' }}</span>
-        <input class="input" v-model="l.name" :aria-label="'اسم الحالة ' + (i + 1)" placeholder="اسم الحالة">
-        <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: l.color}" :aria-label="'لون ' + l.name" :aria-expanded="cOpen === l" @click.stop="cOpen = cOpen === l ? null : l"></button>
-          <span v-if="cOpen === l" class="bs-cpop" role="group" :aria-label="'لون ' + l.name" @click.stop><button v-for="col in COVER_COLORS.concat(BOARD_COLORS)" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="l.color === col" :aria-label="col" @click="l.color = col; cOpen = null"></button></span></span>
-        <span class="m">{{ l.id ? lcount(l.id) + ' بطاقة' : 'جديدة' }}</span>
-        <button type="button" class="cl-btn icon ghost sm danger" :aria-label="'حذف ' + l.name" @click="statuses.splice(i, 1)"><Icon name="trash" :size="16"/></button>
-      </div>
-      <button type="button" class="bs-addrow" @click="statuses.push({name: '', color: COVER_COLORS[statuses.length % COVER_COLORS.length]})">+ إضافة حالة</button>
-    </div>
-    <div v-else-if="tab === 'labels'" class="bs-list">
-      <span class="m">الوسوم علامات صغيرة إضافية مثل «عاجل» و«مهم»، ويمكن وضع أكثر من وسم على البطاقة.</span>
-      <div v-for="(l, i) in labels" :key="l.id || i" class="bs-row">
-        <span class="bs-prev2"><i :style="{background: l.color}"></i>{{ l.name || 'وسم' }}</span>
-        <input class="input" v-model="l.name" :aria-label="'اسم الوسم ' + (i + 1)" placeholder="اسم الوسم">
-        <span class="bs-cdot"><button type="button" class="bs-cur" :style="{background: l.color}" :aria-label="'لون ' + l.name" :aria-expanded="cOpen === l" @click.stop="cOpen = cOpen === l ? null : l"></button>
-          <span v-if="cOpen === l" class="bs-cpop" role="group" :aria-label="'لون ' + l.name" @click.stop><button v-for="col in BOARD_COLORS" :key="col" type="button" class="bs-sw" :style="{background: col}" :aria-pressed="l.color === col" :aria-label="col" @click="l.color = col; cOpen = null"></button></span></span>
-        <span class="m">{{ l.id ? lcount(l.id) + ' بطاقة' : 'جديدة' }}</span>
-        <button type="button" class="cl-btn icon ghost sm danger" :aria-label="'حذف ' + l.name" @click="labels.splice(i, 1)"><Icon name="trash" :size="16"/></button>
-      </div>
-      <button type="button" class="bs-addrow" @click="labels.push({name: '', color: BOARD_COLORS[labels.length % BOARD_COLORS.length]})">+ إضافة وسم</button>
-    </div>
-    <TeamPage v-else-if="tab === 'team'" embedded/>
-    <div v-else-if="tab === 'calendar'" class="bs-list bs-cal">
-      <label class="cl-fgroup" style="max-width:420px"><span>الحد اليومي للطلبات</span><div class="unit-wrap"><input class="input num" style="max-width:160px" v-model="cal.day_limit" inputmode="numeric"><span class="u">طلب</span></div>
-        <span class="m">يصبح رقم اليوم برتقاليًا إذا تجاوزه. 0 لإلغاء التنبيه.</span></label>
-      <div class="cl-fgroup"><span>أيام العطلة</span><div class="bs-days"><label v-for="d in CAL_DAYS" :key="d[0]" class="st2-check"><input type="checkbox" :checked="cal.off_days.includes(d[0])" @change="flipOff(d[0])"><span>{{ d[1] }}</span></label></div>
-        <span class="m">تظهر رمادية في التقويم. الأسبوع يبدأ السبت.</span></div>
-      <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-      <div v-if="!inSettings" class="row" style="justify-content:flex-end"><button type="button" class="cl-btn primary" :disabled="saving" @click="saveCal">{{ saving ? 'جارٍ الحفظ…' : 'حفظ' }}</button></div>
-    </div>
-    <template v-if="tab !== 'team' && tab !== 'calendar' && s.data">
-      <div v-if="err" class="alert error" role="alert" style="margin-top:12px">{{ err }}</div>
-      <div v-if="!inSettings" class="row" style="justify-content:flex-end;margin-top:16px"><button type="button" class="cl-btn primary" :disabled="saving" @click="save">{{ saving ? 'جارٍ الحفظ…' : 'حفظ' }}</button></div>
-    </template>
-  </div>`,
-};
-
-// ------------------------------------------------------------------ settings (/atelier/settings), manager only
-// one save bar for all settings: each form says when it differs from what was loaded, and how to save or undo
-function useSettingsForm(id, read, reset, save, own) {
-  const reg = own || inject("stForms", null); if (!reg) return null;
-  const snap = ref(JSON.stringify(read()));
-  const form = reactive({ id, dirty: computed(() => JSON.stringify(read()) !== snap.value),
-    clean: () => { snap.value = JSON.stringify(read()); },
-    save: async () => { const ok = await save(); if (ok !== false) snap.value = JSON.stringify(read()); return ok !== false; },
-    reset: async () => { await reset(); await nextTick(); snap.value = JSON.stringify(read()); } });
-  onMounted(() => reg.set(id, form)); onBeforeUnmount(() => reg.delete(id));
-  return form;
-}
-const SETTINGS_GROUPS = [
-  ["المطبعة", [["profile", "printer", "بيانات المطبعة"], ["docs", "invoice", "الوثائق والضريبة"], ["setup", "check", "معالج التجهيز"]]],
-  ["فريق العمل والطلبات", [["team", "users", "الفريق والحسابات"], ["columns", "grid", "أعمدة اللوحة"], ["statuses", "tag", "الحالات والوسوم"], ["calendar", "calendar", "التقويم"],
-    ["lists", "grid", "القوائم"]]],
-  ["المال", [["wages","wallet","تكاليف التشغيل"], ["funds", "wallet", "الدفع والصناديق"], ["year", "calendar", "السنة المالية والإقفال"]]],
-  ["النظام والبيانات", [["alerts", "bell", "التنبيهات"], ["mail", "invoice", "البريد"], ["openai", "settings", "OpenAI"], ["folders", "file", "المجلدات"], ["import", "file", "استيراد من Excel"], ["backup", "box", "النسخ الاحتياطي"]]],
-];
-// settings search: what people type, and where it lives
-const SETTINGS_INDEX = [
-  ["أجور رواتب ساعات المصمم العمال","wages","تكلفة ساعة العمل"],
-  ["ذكاء اصطناعي مفتاح Open AI API", "openai", "مفتاح OpenAI"],
-  ["اسم المطبعة الشعار logo", "profile", "الشعار والاسم"], ["العنوان المدينة الهاتف البريد email", "profile", "العنوان والاتصال"],
-  ["RC السجل التجاري NIF الرقم الجبائي NIS AI المادة RIB الحساب البنكي", "profile", "البيانات القانونية"],
-  ["TVA الضريبة نص أسفل الوثائق مهلة الدفع صلاحية Devis الوصف", "docs", "الوثائق والضريبة"],
-  ["حساب دخول كلمة السر صلاحية مدير بائع مصمم طباعة الفريق أسماء", "team", "الفريق والحسابات"],
-  ["أعمدة اللوحة عمود التسليم لون حد", "columns", "أعمدة اللوحة"], ["الحالات الوسوم En attente", "statuses", "الحالات والوسوم"],
-  ["التقويم الحد اليومي العطلة الجمعة السبت", "calendar", "التقويم"],
-  ["وحدات البيع م² سم² قطعة تصنيفات الأوسام مواعيد التسليم أنواع التكلفة الأدوار", "lists", "القوائم"],
-  ["صندوق الصندوق الصناديق طرق الدفع كاش بريدي موب CCP تحويل صك", "funds", "الدفع والصناديق"],
-  ["رصيد افتتاحي الرصيد الافتتاحي", "funds", "الرصيد الافتتاحي"],
-  ["معالج تجهيز المطبعة الخطوات", "setup", "تجهيز المطبعة"],
-  ["السنة المالية الإقفال إغلاق السنة الميزانية", "year", "السنة المالية والإقفال"],
-  ["استيراد Excel نقل العملاء الموردين المواد الأسعار ديون سابقة", "import", "استيراد من Excel"], ["التنبيهات الجرس إسناد ذكر المواعيد", "alerts", "التنبيهات"], ["البريد SMTP رسالة تجريبية", "mail", "البريد"],
-  ["المجلدات مجلد العميل البطاقة D:", "folders", "المجلدات"], ["النسخ الاحتياطي نسخة تحميل", "backup", "النسخ الاحتياطي"],
-];
-
-const OpeningGroup = {
-  setup() {
-    const d = ref(null), date = ref(isoIn(0)), busy = ref(false), error = ref(null);
-    const load = async () => { try { d.value = await call("opening_balances"); d.value.rows.forEach((r) => (r.input = "")); error.value = null; } catch (e) { error.value = e.message; } };
-    const run = async (fn, msg) => { busy.value = true; try { await fn(); toast(msg); await load(); } catch (e) { toast(e.message, "error"); } finally { busy.value = false; } };
-    const save = (r) => run(() => call("save_opening", { account: r.account, amount: cents(moneyValue(r.input)), posting_date: date.value }, true), "سُجّل الرصيد الافتتاحي");
-    const cancel = async (r) => { if ((await ask(`إلغاء الرصيد الافتتاحي لـ«${r.label}»؟\nيُلغى قيده، ويعود رصيد «${r.label}» كما كان قبله. يمكنك تسجيله من جديد.`))) run(() => call("cancel_opening", { entry: r.entry }, true), "أُلغي الرصيد الافتتاحي"); };
-    load();
-    return { moneyValue, d, date, busy, error, save, cancel, money };
-  },
-  template: `
-  <div class="st2-grp"><div class="st2-lbl"><b>الرصيد الافتتاحي</b><span>المال الموجود عند بداية العمل. يظهر في الأرصدة ولا يُحسب دخلًا.</span></div>
-    <div class="st2-fields"><p v-if="error" class="muted">{{ error }}</p>
-      <template v-if="d"><label class="st2-line"><span style="min-width:110px">تاريخ البداية</span><input class="input" type="date" v-model="date"></label>
-        <div v-for="r in d.rows" :key="r.account" class="st2-line"><span style="min-width:110px">{{ r.label }}</span>
-          <template v-if="r.entry"><b class="money">{{ money(r.amount) }}</b><span class="muted">{{ r.date }}</span><button type="button" class="cl-btn sm" :disabled="busy" @click="cancel(r)">إلغاء</button></template>
-          <template v-else><input data-amount inputmode="text" class="input" v-model="r.input" :aria-label="'رصيد ' + r.label" placeholder="0"><button type="button" class="cl-btn sm" :disabled="busy || !(moneyValue(r.input) >= 0.005)" @click="save(r)">تسجيل</button></template></div>
-        <span class="muted">يُسجَّل مقابل حساب «{{ d.counter }}» (11).</span></template></div></div>`,
-};
-
-const LIST_DEFS = [
-  { key: "units", title: "الوحدات", hint: "لكل وحدة طريقة حساب: بالعدد (قطعة، صفحة، وجه)، بالطول (متر طولي)، أو بالمساحة (م²). البند يطلب المقاس حسب وحدته.",
-    cols: [["name", "الوحدة"], ["calc", "طريقة الحساب", "select", [["count", "بالعدد"], ["length", "بالطول"], ["area", "بالمساحة"]]], ["scale", "المقياس", "select", [["m", "متر"], ["cm", "سنتيمتر"]]], ["whole", "عدد صحيح", "check"]],
-    blank: { name: "", calc: "count", scale: "m", whole: 0 } },
-  { key: "categories", title: "تصنيفات الأعمال", hint: "تُختار في البند وفي قائمة الأسعار، وتظهر في التقارير: كم ربحت من كل تصنيف.", cols: [["name", "التصنيف"]], blank: { name: "" } },
-  { key: "tags", title: "الأوسام السريعة", hint: "الترتيب يحدد الأولوية على اللوحة. الطلبات السابقة تحتفظ بوسمها.", cols: [["name", "الوسم"]], blank: { name: "", tone: "" } },
-  { key: "due", title: "أزرار موعد التسليم", hint: "تظهر في الطلب الجديد.", cols: [["label", "النص"], ["days", "بعد كم يوم", "number"]], blank: { label: "", days: 1 } },
-  { key: "cost_types", title: "أنواع التكلفة", hint: "«مادة» يعني أن تلف المواد يُضاف إلى هذا النوع.", cols: [["label", "النوع"], ["material", "مادة", "check"]], blank: { label: "", material: 0 } },
-  { key: "stock_sections", title: "أقسام المخزون", hint: "تبويبات صفحة المخزون. لكل قسم طريقة العدّ التي تبدأ بها المادة الجديدة فيه. مواد القسم المحذوف تذهب إلى القسم الأقرب لطريقة عدّها.",
-    cols: [["name", "القسم"], ["way", "طريقة العدّ", "select", [["count", "بالعدد (ورق، قطع)"], ["roll", "لفّة (م²)"], ["bottle", "قارورة"]]], ["color", "اللون", "color"]], blank: { name: "", way: "count", color: "#98A2B3" } },
-  { key: "paper_kinds", title: "أنواع الورق", hint: "تُختار في نافذة المادة. تغيير الاسم من النافذة يحدّث المواد التي تستعمله.", cols: [["name", "النوع"]], blank: { name: "" } },
-  { key: "paper_sizes", title: "مقاسات الورق", hint: "تُختار في نافذة المادة.", cols: [["name", "المقاس"]], blank: { name: "" } },
-  { key: "count_units", title: "وحدات العدّ", hint: "«يُعدّ بـ» في نافذة المادة.", cols: [["name", "الوحدة"]], blank: { name: "" } },
-  { key: "pack_names", title: "وحدات الشراء", hint: "«يُشترى بـ» في نافذة المادة (رزمة، كرتونة…).", cols: [["name", "الوحدة"]], blank: { name: "" } },
-  { key: "roles", title: "أدوار الفريق", hint: "اقتراحات عند إضافة شخص إلى الفريق.", cols: [["name", "الدور"]], blank: { name: "" } },
-];
-const ListEditor = {
-  props: ["def"],
-  setup(props) {
-    const current = () => (props.def.key === "units" ? state.boot.units : state.boot.lists[props.def.key]);
-    const rows = ref(current().map((r) => ({ ...r }))), busy = ref(false);
-    const add = () => rows.value.push({ ...props.def.blank });
-    const shift = (i, by) => { const r = rows.value, j = i + by; if (j >= 0 && j < r.length) [r[i], r[j]] = [r[j], r[i]]; };
-    const save = async () => {
-      busy.value = true;
-      try {
-        const out = await call("save_list", { key: props.def.key, rows: JSON.stringify(rows.value) }, true);
-        if (props.def.key === "units") state.boot.units = out; else state.boot.lists[props.def.key] = out;
-        rows.value = out.map((r) => ({ ...r })); toast("حُفظت القائمة"); return true;
-      } catch (e) { toast(e.message, "error"); return false; } finally { busy.value = false; }
-    };
-    const form = useSettingsForm("list:" + props.def.key, () => rows.value, () => { rows.value = current().map((r) => ({ ...r })); }, () => save());
-    return { rows, busy, add, shift, save, inSettings: !!form };
-  },
-  template: `
-  <div class="st2-grp"><div class="st2-lbl"><b>{{ def.title }}</b><span>{{ def.hint }}</span></div>
-    <div class="st2-fields"><div v-for="(r, i) in rows" :key="i" class="st2-line">
-        <template v-for="c in def.cols" :key="c[0]">
-          <label v-if="c[2] === 'check'" class="row" style="gap:4px;white-space:nowrap"><input type="checkbox" :checked="!!r[c[0]]" @change="r[c[0]] = $event.target.checked ? 1 : 0">{{ c[1] }}</label>
-          <input v-else-if="c[2] === 'color'" type="color" class="input lp-color" v-model="r[c[0]]" :aria-label="c[1]">
-          <select v-else-if="c[2] === 'select'" class="input" v-model="r[c[0]]" :aria-label="c[1]" :disabled="c[0] === 'scale' && r.calc === 'count'"><option v-for="o in c[3]" :key="o[0]" :value="o[0]">{{ o[1] }}</option></select>
-          <input v-else class="input" :type="c[2] === 'number' ? 'number' : 'text'" :min="c[2] === 'number' ? 0 : null" v-model="r[c[0]]" :aria-label="c[1]" :placeholder="c[1]"></template>
-        <button type="button" class="cl-btn sm" :disabled="i === 0" :aria-label="'رفع ' + (i + 1)" @click="shift(i, -1)">↑</button>
-        <button type="button" class="cl-btn sm" :aria-label="'حذف ' + (i + 1)" @click="rows.splice(i, 1)">×</button></div>
-      <div class="row" style="gap:8px"><button type="button" class="cl-btn sm" @click="add">+ إضافة</button><button v-if="!inSettings" type="button" class="cl-btn primary sm" :disabled="busy" @click="save">حفظ</button></div></div></div>`,
-};
-
-// the financial year: checks before closing, the results and the balance sheet, and the closing itself (manager)
-const YearPanel = {
-  components: { Icon },
-  setup() {
-    const d = ref(null), err = ref(null), busy = ref(false), year = ref(new Date().getFullYear()), view = ref("results");
-    const load = async () => { err.value = null; d.value = null; try { d.value = await call("year_status", { year: year.value }); } catch (e) { err.value = e.message; } };
-    onMounted(() => { year.value = new Date().getMonth() === 0 ? year.value - 1 : year.value; load(); });
-    const close = async () => {
-      if (!(await ask(`إقفال سنة ${year.value} نهائيًا؟ لا يمكن بعده إضافة أو تعديل أي قيد بتاريخ ${year.value}.`))) return;
-      busy.value = true; try { d.value = await call("close_year", { year: year.value }, true); toast(`أُقفلت سنة ${year.value}`); } catch (e) { toast(e.message, "error"); } finally { busy.value = false; } };
-    const csv = () => { const rows = view.value === "results" ? d.value.results.lines.map((l) => [l.code + " — " + l.label, l.amount]).concat([["النتيجة الصافية", d.value.results.result]])
-        : d.value.balance.lines.map((l) => [l.label, l.amount]);
-      const text = "\ufeff" + rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n");
-      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = `${view.value === "results" ? "النتائج" : "الميزانية"}-${year.value}.csv`; a.click(); };
-    watch(year, load);
-    return { d, err, busy, year, view, close, csv, money };
-  },
-  template: `
-  <div class="st2-card yp">
-    <div class="yp-head"><div class="seg" role="group" aria-label="السنة"><button v-for="y in (d && d.years) || [year]" :key="y" type="button" :aria-pressed="y === year" @click="year = y">{{ y }}</button></div>
-      <span v-if="d && d.closed" class="mp-tag">مقفلة — {{ d.closed }}</span><span v-else-if="d && !d.ended" class="mp-tag warn">جارية حتى {{ d.to }}</span></div>
-    <p v-if="err" class="alert error">{{ err }}</p>
-    <div v-else-if="!d" class="m">جارٍ التحميل…</div>
-    <template v-else>
-      <div v-if="!d.closed" class="yp-checks">
-        <div v-for="c in d.checks" :key="c.title" class="yp-check" :class="{no: !c.ok}"><i>{{ c.ok ? '✓' : '!' }}</i><span><b>{{ c.title }}</b><small>{{ c.detail }}</small></span></div></div>
-      <div class="mp-kpis" style="grid-template-columns:repeat(3,1fr)"><div class="mp-kpi"><span>الإيرادات</span><b>{{ money(d.results.income) }}</b></div>
-        <div class="mp-kpi"><span>المصاريف</span><b>{{ money(d.results.expense) }}</b></div>
-        <div class="mp-kpi" :class="d.results.result >= 0 ? 'ok' : 'bad'"><span>{{ d.results.result >= 0 ? 'النتيجة (ربح)' : 'النتيجة (خسارة)' }}</span><b>{{ money(d.results.result) }}</b></div></div>
-      <div class="yp-head" style="margin-top:12px"><div class="seg" role="group" aria-label="الجدول"><button type="button" :aria-pressed="view === 'results'" @click="view = 'results'">جدول النتائج</button><button type="button" :aria-pressed="view === 'balance'" @click="view = 'balance'">الميزانية</button></div>
-        <button type="button" class="cl-btn sm" @click="csv">Excel</button></div>
-      <table class="cl-table yp-t"><tbody>
-        <template v-if="view === 'results'"><tr v-for="l in d.results.lines" :key="l.code"><td>{{ l.code }} — {{ l.label }}</td><td class="n">{{ money(l.amount) }}</td></tr>
-          <tr class="yp-tot"><td>النتيجة الصافية</td><td class="n">{{ money(d.results.result) }}</td></tr></template>
-        <template v-else><tr v-for="l in d.balance.lines" :key="l.label"><td>{{ l.root === 'Asset' ? 'أصول' : l.root === 'Liability' ? 'خصوم' : 'أموال خاصة' }} — {{ l.label }}</td><td class="n">{{ money(l.amount) }}</td></tr>
-          <tr class="yp-tot"><td>مجموع الأصول</td><td class="n">{{ money(d.balance.assets) }}</td></tr><tr class="yp-tot"><td>مجموع الخصوم والأموال الخاصة</td><td class="n">{{ money(d.balance.liabilities_equity) }}</td></tr></template>
-      </tbody></table>
-      <template v-if="!d.closed">
-        <p class="alert warn" style="margin-top:12px">الإقفال نهائي: ينقل نتيجة السنة إلى حساب «12 — نتيجة السنة»، ولا يمكن بعده إضافة أو تعديل أي قيد بتاريخ {{ year }}. التصحيح بعدها يكون بقيد في السنة التالية.</p>
-        <div class="btn-row" style="justify-content:flex-end"><button type="button" class="cl-btn danger" :disabled="busy || !d.ended" :title="d.ended ? null : 'تُقفل السنة بعد نهايتها'" @click="close">{{ busy ? 'جارٍ الإقفال…' : 'إقفال سنة ' + year }}</button></div></template>
-    </template>
-  </div>`,
-};
-const IMPORT_KINDS = [["customers", "العملاء", "الاسم، الهاتف، النوع، NIF/RC، لغة المستندات"], ["suppliers", "الموردون", "الاسم، الهاتف، ماذا يورّد، العنوان"],
-  ["materials", "المواد", "الاسم، الوحدة، الكمية الافتتاحية، سعر الشراء"], ["services", "الخدمات والأسعار", "الاسم، الفرنسي، التصنيف، الوحدة، السعران"],
-  ["opening", "الديون الافتتاحية", "عميل أو مورد، المبلغ، التاريخ"]];
-const ImportPanel = {
-  setup() {
-    const kind = ref("customers"), file = ref(null), content = ref(null), res = ref(null), busy = ref(false), err = ref(null), done = ref(null);
-    const reset = () => { file.value = content.value = res.value = err.value = done.value = null; };
-    watch(kind, reset);
-    const pick = (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; reset(); file.value = f.name;
-      const r = new FileReader(); r.onload = async () => { content.value = r.result; busy.value = true;
-        try { res.value = await call("import_check", { kind: kind.value, content: content.value }, true); } catch (x) { err.value = x.message; } finally { busy.value = false; } };
-      r.readAsDataURL(f); };
-    const shown = computed(() => (res.value?.columns || []).slice(0, 5));
-    const rows = computed(() => { const l = res.value?.rows || []; const order = { error: 0, exists: 1, new: 2 }; return [...l].sort((a, b) => order[a.status] - order[b.status]).slice(0, 300); });
-    const cell = (v) => (v === null || v === undefined || v === "" ? "—" : v);
-    const run = async () => { if (!(await ask(`استيراد ${res.value.count.new} سطرًا؟\nتُضاف كسجلات جديدة، والسطور المكررة لا تُستورد.`))) return; busy.value = true;
-      try { done.value = await call("import_run", { kind: kind.value, content: content.value }, true); toast(`استُورد ${done.value.imported} سطرًا`); res.value = null; }
-      catch (x) { toast(x.message, "error"); } finally { busy.value = false; } };
-    const errorsFile = async () => { try { const b64 = await call("import_errors", { kind: kind.value, content: content.value }, true);
-      const a = document.createElement("a"); a.href = "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64," + b64; a.download = "أخطاء-" + (file.value || "import.xlsx"); a.click(); }
-      catch (x) { toast(x.message, "error"); } };
-    const template = computed(() => "/api/method/atelier.api.import_template?kind=" + kind.value);
-    return { IMPORT_KINDS, kind, file, res, busy, err, done, pick, shown, rows, cell, run, errorsFile, template, reset };
-  },
-  template: `
-  <div class="st2-card ip">
-    <div class="ip-kinds"><button v-for="k in IMPORT_KINDS" :key="k[0]" type="button" class="ip-k" :class="{on: kind === k[0]}" @click="kind = k[0]"><b>{{ k[1] }}</b><small>{{ k[2] }}</small></button></div>
-    <p v-if="kind === 'opening'" class="m" style="margin:10px 0 0">العملاء والموردون يُستوردون أولًا، ثم ديونهم السابقة.</p>
-    <label class="ip-drop"><input type="file" accept=".xlsx" hidden @change="pick">
-      <span v-if="busy">جارٍ الفحص…</span><span v-else-if="file">{{ file }} — اختر ملفًا آخر</span><span v-else>اختر ملف Excel (.xlsx) من القالب</span>
-      <a :href="template" @click.stop>تحميل القالب الفارغ</a></label>
-    <p v-if="err" class="alert error">{{ err }}</p>
-    <p v-if="done" class="alert success">استُورد {{ done.imported }} سطرًا بنجاح.</p>
-    <template v-if="res">
-      <div class="ip-sum"><div class="s1"><b>{{ res.count.new }}</b>جديد، سيُضاف</div><div class="s2"><b>{{ res.count.exists }}</b>موجود، سيُتخطّى (لا يُستبدل)</div><div class="s3"><b>{{ res.count.error }}</b>أخطاء، لن تُستورد حتى تُصحَّح</div></div>
-      <div class="ip-tw"><table class="cl-table"><thead><tr><th>السطر</th><th v-for="c in shown" :key="c[1]">{{ c[0] }}</th><th>الحالة</th></tr></thead><tbody>
-        <tr v-for="r in rows" :key="r.line"><td class="n">{{ r.line }}</td><td v-for="c in shown" :key="c[1]"><bdi>{{ cell(r[c[1]]) }}</bdi></td>
-          <td><span class="ip-tag" :class="r.status">{{ r.status === 'new' ? 'جديد' : r.status === 'exists' ? r.exists : r.error }}</span></td></tr></tbody></table></div>
-      <p v-if="res.rows.length > 300" class="m">يُعرض أول 300 سطر من {{ res.rows.length }}.</p>
-      <div class="btn-row" style="margin-top:14px"><button type="button" class="cl-btn primary" :disabled="busy || !res.count.new" @click="run">{{ busy ? 'جارٍ الاستيراد…' : 'استيراد ' + res.count.new + ' سطرًا' }}</button>
-        <button v-if="res.count.error" type="button" class="cl-btn" @click="errorsFile">تحميل الأخطاء (Excel)</button><button type="button" class="cl-btn" @click="reset">إلغاء</button></div>
-      <p class="m" style="margin-top:10px">لا يُكتب شيء قبل «استيراد». التنفيذ كله أو لا شيء.</p>
-    </template>
-  </div>`,
-};
-const SetupPanel = {
-  emits: ["open"], components: { Icon, get ListPicker() { return ListPicker; } },
-  setup(props, { emit }) {
-    const d = ref(null), cur = ref(null), busy = ref(false), svc = reactive({ item_name: "", uom: "قطعة", price_individual: "", price_company: "" }), added = ref(0);
-    const load = async () => { d.value = await call("setup_status"); if (!cur.value) cur.value = (d.value.steps.find((x) => !x.done && !x.skipped) || d.value.steps[0]).key; };
-    onMounted(load);
-    const step = computed(() => d.value?.steps.find((x) => x.key === cur.value));
-    const idx = computed(() => d.value?.steps.findIndex((x) => x.key === cur.value) ?? 0);
-    const moveBy = (n) => { const l = d.value.steps; cur.value = l[Math.min(l.length - 1, Math.max(0, idx.value + n))].key; };
-    const skip = async () => { d.value = await call("setup_skip", { step: cur.value, skip: 1 }, true); moveBy(1); };
-    const hide = async () => { d.value = await call("setup_hide", { hidden: d.value.hidden ? 0 : 1 }, true); state.boot.setup_pending = false; toast(d.value.hidden ? "أُخفي المعالج، ويبقى هنا في الإعدادات" : "سيظهر المعالج عند الدخول"); };
-    const addService = async () => {
-      const individual = readAmount(svc.price_individual), company = readAmount(svc.price_company);
-      if ([individual, company].some((price) => price !== null && !(price >= 0))) return toast("سعر غير صحيح", "error");
-      busy.value = true;
-      try { await call("create_item", { data: JSON.stringify({ ...svc, kind: "service", price_individual: individual, price_company: company }) }, true);
-        added.value++; toast("أُضيفت الخدمة"); Object.assign(svc, { item_name: "", price_individual: "", price_company: "" }); await load(); }
-      catch (e) { toast(e.message, "error"); } finally { busy.value = false; } };
-    const LABEL = { profile: "فتح بيانات المطبعة", docs: "فتح الوثائق والضريبة", funds: "فتح الدفع والصناديق", import: "فتح الاستيراد من Excel", team: "فتح الفريق والحسابات", columns: "فتح أعمدة اللوحة" };
-    const NOTE = { profile: "الاسم والهاتف والعنوان تظهر في رأس كل بون وفاتورة. الشعار اختياري.", docs: "RC وNIF ونص أسفل الوثائق. فعّل TVA إن كانت المطبعة خاضعة لها.",
-      funds: "سجّل ما في كل صندوق اليوم (رصيد افتتاحي) حتى تبدأ الحسابات من الرقم الصحيح.", materials: "اختياري: الورق والحبر وكمياتها الحالية، من Excel (نوع «المواد»).",
-      parties: "استورد العملاء والموردين من Excel، ثم ديونهم السابقة (نوع «الديون الافتتاحية»).", team: "حساب لكل عامل بدوره: البائع يرى المال، المصمم والطابع لا يريانه.",
-      columns: "اللوحة جاهزة بأعمدة افتراضية؛ غيّرها فقط إن كان سير العمل مختلفًا." };
-    return { d, cur, step, idx, moveBy, skip, hide, svc, added, busy, addService, LABEL, NOTE, emit, units: computed(() => state.boot.units || []) };
-  },
-  template: `
-  <div v-if="!d" class="st2-card m">جارٍ التحميل…</div>
-  <div v-else class="sw">
-    <div class="sw-top"><span class="m">{{ d.done }} من {{ d.steps.length }} خطوات</span><div class="sw-bar"><i :style="{width: (d.done / d.steps.length * 100) + '%'}"></i></div>
-      <button type="button" class="cl-btn sm" @click="hide">{{ d.hidden ? 'إظهار المعالج عند الدخول' : 'إخفاء المعالج' }}</button></div>
-    <div class="sw-grid">
-      <div class="st2-card sw-steps">
-        <button v-for="(s, i) in d.steps" :key="s.key" type="button" class="sw-st" :class="{done: s.done, on: s.key === cur}" @click="cur = s.key">
-          <i>{{ s.done ? '✓' : i + 1 }}</i><span><b>{{ s.title }}<em v-if="s.optional">اختياري</em><em v-else-if="s.skipped">مؤجّلة</em></b><small>{{ s.hint }}</small></span></button>
-      </div>
-      <div class="st2-card sw-main" v-if="step">
-        <h2>{{ idx + 1 }}. {{ step.title }} <span v-if="step.done" class="ip-tag new">مكتملة</span></h2>
-        <template v-if="step.key === 'services'">
-          <p class="m">ما تبيعه المطبعة وسعره للزبون النهائي وللمناولة. يكفي ما تبيعه كثيرًا؛ الباقي يُضاف لاحقًا من قائمة الأسعار.</p>
-          <div class="sw-f"><label>اسم الخدمة<input class="input" v-model="svc.item_name" placeholder="بطاقات زيارة"></label>
-            <label>الوحدة<ListPicker v-model="svc.uom" :list="units" list-key="units" noun="وحدة" with-calc/></label>
-            <label>سعر الزبون النهائي<input data-amount inputmode="text" class="input" dir="ltr" v-model="svc.price_individual"></label>
-            <label>سعر المناولة<input data-amount inputmode="text" class="input" dir="ltr" v-model="svc.price_company"></label></div>
-          <div class="btn-row" style="margin-top:12px"><button type="button" class="cl-btn" :disabled="busy || !svc.item_name.trim()" @click="addService">إضافة الخدمة</button><span class="m">أضيف الآن: {{ added }}</span></div>
-          <p class="alert warn" style="margin-top:12px">عندك قائمة جاهزة؟ «استيراد من Excel» ينقلها دفعة واحدة مع الأسماء الفرنسية.</p>
-        </template>
-        <p v-else class="m">{{ NOTE[step.key] }}</p>
-        <div class="btn-row sw-nav"><button type="button" class="cl-btn primary" :disabled="idx === d.steps.length - 1" @click="moveBy(1)">التالي</button>
-          <button v-if="step.tab" type="button" class="cl-btn" @click="emit('open', step.tab)">{{ LABEL[step.tab] }}</button>
-          <button v-else type="button" class="cl-btn" @click="emit('open', 'import')">استيراد من Excel</button>
-          <button v-if="!step.done && !step.skipped" type="button" class="cl-btn" @click="skip">تخطٍّ الآن</button>
-          <span style="flex:1"></span><button type="button" class="cl-btn" :disabled="idx === 0" @click="moveBy(-1)">السابق</button></div>
-      </div>
-    </div>
-  </div>`,
-};
 // ------------------------------------------------------------------ first-login tour: the real screen, one button at a time
 const TOURS = {
   manager: [
@@ -10109,165 +9477,606 @@ const GuidePage = {
     </template>
   </div>`,
 };
-const AISettings = {
-  data:()=>({google:false,configured:false,model:"",models:[],custom:false,replacing:false,verified:false,savedModel:"",busy:true,message:"",error:""}),
-  async mounted(){
-    try{Object.assign(this,await call("ai_status"));await this.refreshModels();Object.assign(this,await call("market_google",{},true));}catch(e){this.error=e.message;}finally{this.busy=false;}
-  },
-  methods:{
-    async refreshModels(){
-      this.replacing=false;this.verified=false;this.savedModel=this.model;
-      this.custom=false;
-      this.models=[];
-      if(!this.configured)return;
-      try{
-        const list=await call("ai_models",{},true);
-        if(Array.isArray(list))this.models=list;
-      }catch{}
-    },
-    async testConnection(){
-      if(this.model!==this.savedModel || (this.replacing && this.$refs.secret.value)){
-        this.error="احفظ التغييرات أولاً لاختبارها.";return;
-      }
-      if(this.busy)return;
-      this.busy=true;this.error="";this.message="";
-      try{
-        this.verified=false;
-        const r=await call("test_ai_connection",{},true);
-        this.verified=!!r.ok;
-        if(r.ok)this.message="نجح اختبار النموذج المحفوظ "+r.model;
-        else this.error=r.message;
-      }catch{this.error="تعذّر اختبار الاتصال الآن.";}
-      finally{this.busy=false;}
-    },
-    async verifyGoogle(){
-      this.error="";this.message="";this.busy=true;
-      try{const r=await call("test_google",{},true);this.message=r.ok?"نجح الوصول للنموذج "+r.model+" · اختبر البحث من التسعير":"تعذر الوصول. رمز "+r.code;}
-      catch(e){this.error=e.message;}finally{this.busy=false;}
-    },
-    async googleKey(clear=false){
-      if(clear && !await ask("حذف مفتاح بحث Google لهذه الشركة؟"))return;
-      const field=this.$refs.googleKey;
-      this.busy=true;this.error="";this.message="";
-      try{
-        const status=await call("market_google",{password:clear?"":field.value.trim()},true);
-        this.google=status.google;this.message=this.google?"مفتاح Google محفوظ":"لا يوجد مفتاح Google محفوظ";
-      }catch(e){this.error=e.message;}finally{field.value="";this.busy=false;}
-    },
-    async save(disable){
-      if(this.busy || (disable && !await ask("حذف المفتاح المحفوظ لهذه الشركة وتعطيل الاستشارة؟")))return;
-      this.busy=true;this.error="";this.message="";
-      const field=this.$refs.secret;
-      try{
-        const result=await call("save_ai_settings",{password:disable || (this.configured && !this.replacing)?"":field.value,model:this.model,disable:disable?1:0},true);
-        Object.assign(this,result);
-        await this.refreshModels();
-        this.message=disable?"عُطلت الاستشارة":"حُفظت الإعدادات محليًا. لم يتم اختبار الاتصال.";
-      }catch(e){this.error=e.message;}finally{field.value="";this.busy=false;}
-    }
-  },
-  template:`<section class="st2-card ai-connect">
-    <div class="st2-grp"><div class="st2-lbl"><b>مفتاح OpenAI</b><span>يُحفظ مشفّرًا على خادم توش برينت لهذه الشركة. التحليل المحلي يعمل دون مفتاح.</span></div>
-    <div class="st2-fields">
-      <div class="ai-key-state" :class="{saved:configured}" role="status">
-        <div><b>{{configured?'✓ مفتاح محفوظ':busy?'جارٍ التحقق…':'لم يُحفظ مفتاح بعد'}}</b>
-        <span v-if="configured">{{verified?'نجح اختبار الاتصال':'المفتاح مشفّر على الخادم'}} · <bdi>{{savedModel}}</bdi></span></div>
+// ------------------------------------------------------------------ settings (/atelier/settings), manager only
+// one save bar for all settings: each form says when it differs from what was loaded, and how to save or undo
+function useSettingsForm(id, read, reset, save, own) {
+  const reg = own || inject("stForms", null); if (!reg) return null;
+  const snap = ref(JSON.stringify(read()));
+  const form = reactive({ id, dirty: computed(() => JSON.stringify(read()) !== snap.value),
+    clean: () => { snap.value = JSON.stringify(read()); },
+    save: async () => { const ok = await save(); if (ok !== false) snap.value = JSON.stringify(read()); return ok !== false; },
+    reset: async () => { await reset(); await nextTick(); snap.value = JSON.stringify(read()); } });
+  onMounted(() => reg.set(id, form)); onBeforeUnmount(() => reg.delete(id));
+  return form;
+}
+const SETTINGS_GROUPS = [
+  ["المطبعة", ["profile", "docs", "setup"]],
+  ["الفريق والعمل", ["team", "columns", "statuses", "calendar", "lists"]],
+  ["المال", ["wages", "funds", "year"]],
+  ["النظام والبيانات", ["alerts", "mail", "openai", "folders", "import", "backup"]],
+];
+const SETTINGS_SECTIONS = {
+  profile: ["بيانات المطبعة", "printer"], docs: ["الوثائق والضريبة", "invoice"], setup: ["معالج التجهيز", "check"],
+  team: ["الفريق والحسابات", "users"], columns: ["أعمدة اللوحة", "grid"], statuses: ["الحالات والوسوم", "tag"], calendar: ["التقويم", "calendar"], lists: ["القوائم", "layers"],
+  wages: ["تكاليف التشغيل", "coins"], funds: ["الدفع والصناديق", "wallet"], year: ["السنة المالية والإقفال", "calendar"],
+  alerts: ["التنبيهات", "bell"], mail: ["البريد", "file"], openai: ["الذكاء الاصطناعي", "gear"], folders: ["المجلدات", "box"],
+  import: ["استيراد من Excel", "file"], backup: ["النسخ الاحتياطي", "layers"],
+};
+const LIST_DEFS = [
+  { key: "units", title: "الوحدات", hint: "البند في الطلب يطلب المقاس حسب وحدته.",
+    cols: [{ k: "name", t: "الوحدة" }, { k: "calc", t: "طريقة الحساب", type: "select", opts: [["count", "بالعدد"], ["length", "بالطول"], ["area", "بالمساحة"]], w: "108px" },
+      { k: "scale", t: "المقياس", type: "select", opts: [["m", "متر"], ["cm", "سنتيمتر"]], w: "100px", off: (r) => r.calc === "count" }, { k: "whole", t: "عدد صحيح", type: "check", w: "74px" }],
+    blank: { name: "", calc: "count", scale: "m", whole: 0 } },
+  { key: "categories", title: "تصنيفات الأعمال", hint: "تظهر في البند والأسعار والتقارير.", cols: [{ k: "name", t: "التصنيف" }], blank: { name: "" } },
+  { key: "tags", title: "الأوسام السريعة", hint: "الترتيب يحدد الأولوية على اللوحة. الطلبات السابقة تحتفظ بوسمها.", cols: [{ k: "name", t: "الوسم" }], blank: { name: "", tone: "" } },
+  { key: "due", title: "أزرار موعد التسليم", hint: "تظهر في الطلب الجديد.", cols: [{ k: "label", t: "النص" }, { k: "days", t: "بعد كم يوم", type: "number", w: "130px" }], blank: { label: "", days: 1 } },
+  { key: "cost_types", title: "أنواع التكلفة", hint: "«مادة» يعني أن تلف المواد يُضاف إلى هذا النوع.", cols: [{ k: "label", t: "النوع" }, { k: "material", t: "مادة", type: "check", w: "84px" }], blank: { label: "", material: 0 } },
+  { key: "stock_sections", title: "أقسام المخزون", hint: "تبويبات صفحة المخزون، وطريقة عدّ المادة الجديدة في كل قسم. مواد القسم المحذوف تذهب إلى أقرب قسم لطريقة عدّها.",
+    cols: [{ k: "name", t: "القسم" }, { k: "way", t: "طريقة العدّ", type: "select", opts: [["count", "بالعدد"], ["roll", "لفّة (م²)"], ["bottle", "قارورة"]], w: "130px" }, { k: "color", t: "اللون", type: "color", w: "64px" }],
+    blank: { name: "", way: "count", color: "#98A2B3" } },
+  { key: "paper_kinds", title: "أنواع الورق", hint: "تُختار في نافذة المادة.", cols: [{ k: "name", t: "النوع" }], blank: { name: "" } },
+  { key: "paper_sizes", title: "مقاسات الورق", hint: "تُختار في نافذة المادة.", cols: [{ k: "name", t: "المقاس" }], blank: { name: "" } },
+  { key: "count_units", title: "وحدات العدّ", hint: "«يُعدّ بـ» في نافذة المادة.", cols: [{ k: "name", t: "الوحدة" }], blank: { name: "" } },
+  { key: "pack_names", title: "وحدات الشراء", hint: "«يُشترى بـ» في نافذة المادة.", cols: [{ k: "name", t: "الوحدة" }], blank: { name: "" } },
+  { key: "roles", title: "أدوار الفريق", hint: "تُختار عند إضافة شخص.", cols: [{ k: "name", t: "الدور" }], blank: { name: "" } },
+];
+// settings search: the fields of each section as they are written on the page (a third entry = other words people type)
+const SETTINGS_FIELDS = {
+  profile: ["الشعار|logo", "اسم المطبعة", "الاسم بالفرنسية", "العنوان", "المدينة", "الهاتف|رقم", "هاتف ثانٍ", "البريد|email", "السجل التجاري RC", "الرقم الجبائي NIF", "NIS", "المادة AI", "الحساب البنكي RIB"],
+  docs: ["الضريبة|TVA", "صلاحية عرض السعر|Devis", "مهلة الدفع|استحقاق", "نص الوثائق|أسفل الفاتورة", "إظهار وصف البطاقة"],
+  setup: ["عند الدخول|إخفاء المعالج"],
+  team: ["الشخص|اسم عامل موظف إضافة شخص", "الدور", "الصلاحية|مدير بائع مصمم طباعة", "بريد الدخول|حساب", "كلمة السر"],
+  columns: ["العمود|عمود التسليم", "الحد"], statuses: ["الحالات|En attente", "الوسوم"],
+  calendar: ["الحد اليومي", "أيام العطلة|الجمعة السبت"], lists: LIST_DEFS.map((l) => l.title),
+  wages: ["وقت العمل|ساعات أيام", "الأجور|رواتب مصمم عامل", "الأجهزة|ماكينة طابعة صيانة قطع", "المصاريف الدورية|كهرباء إنترنت كراء", "توزيع المشترك", "محاكاة التكلفة"],
+  funds: ["الصناديق|كاش نقد بنك", "الرصيد الافتتاحي", "طرق الدفع|بريدي موب CCP تحويل صك"], year: ["قبل الإقفال", "جدول النتائج|الميزانية", "إقفال السنة"],
+  alerts: ["في جرس التطبيق|إسناد ذكر مواعيد"], mail: ["البريد الصادر|كلمة السر", "خادم الإرسال|SMTP Gmail Outlook", "التجربة|رسالة تجريبية"],
+  openai: ["OpenAI|مفتاح API", "النموذج", "بحث Google|Gemini"], folders: ["مجلدات العملاء|D:", "اسم المجلد", "الموجود من قبل"],
+  import: ["ماذا تستورد؟|عملاء موردون مواد أسعار ديون", "الملف|القالب"], backup: ["النسخة|تحميل"],
+};
+const stBlank = (rows, k = "name") => rows.some((r) => !String(r[k] || "").trim());
+const stTwice = (rows, k = "name") => { const l = rows.map((r) => String(r[k] || "").trim()); return l.find((x, i) => x && l.indexOf(x) !== i); };
 
-        <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="replacing=!replacing;$refs.secret.value=''">{{replacing?'إلغاء الاستبدال':'تغيير المفتاح'}}</button>
-      </div>
-      <label v-show="!configured || replacing" class="cl-fgroup">مفتاح API<input ref="secret" class="input" type="password" autocomplete="new-password" spellcheck="false" dir="ltr" :disabled="busy || (configured && !replacing)" :placeholder="configured?'اتركه فارغًا للاحتفاظ بالمفتاح':'sk-…'"></label>
-      <label class="cl-fgroup">اختيار النموذج
-        <select class="input ai-model-select" dir="ltr" :disabled="busy" :value="custom?'manual':model" @change="custom=$event.target.value==='manual'; if(!custom)model=$event.target.value">
-          <option v-if="!models.includes(model)" :value="model">{{model}}</option>
-          <option v-for="id in models" :key="id" :value="id">{{id}}</option>
-          <option value="manual">إدخال اسم آخر يدويًا</option>
-        </select>
-      </label>
-      <input v-if="custom" aria-label="اسم النموذج يدويًا" class="input" dir="ltr" v-model.trim="model" :disabled="busy" maxlength="91">
-      <p v-if="!busy">{{!configured?'تظهر خيارات حسابك بعد حفظ المفتاح.':models.length?'نماذج المحادثة المتاحة لحسابك. اختبر النموذج بعد الحفظ.':'تعذّر تحميل القائمة. يمكنك إدخال الاسم يدويًا.'}}</p>
-      <p>اختبار الاتصال يرسل طلبًا دون بيانات العملاء، وقد تُحتسب رسوم.</p>
-      <div class="btn-row"><button class="cl-btn primary" type="button" :disabled="busy" @click="save(false)">حفظ الإعدادات</button>
-      <button v-if="configured" type="button" class="cl-btn" :disabled="busy" @click="testConnection">اختبار الاتصال</button>
-      </div>
-      <details v-if="configured"><summary>تعطيل المساعد</summary><button type="button" class="cl-btn bad" :disabled="busy" @click="save(true)">حذف المفتاح وتعطيل الاستشارة</button></details>
-      <details><summary>بحث Google داخل التسعير · {{google?'مفتاح محفوظ':'اختياري'}}</summary>
-        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">إنشاء مفتاح Google</a> <button class="cl-btn" type="button" v-if="google" :disabled="busy" @click="verifyGoogle">اختبار المفتاح دون توليد</button><label>مفتاح Gemini API<input ref="googleKey" type="password" autocomplete="new-password" class="input" dir="ltr"></label>
-        <button type="button" class="cl-btn" :disabled="busy" @click="$refs.googleKey.value.trim()&&googleKey()">حفظ مفتاح Google</button>
-        <button type="button" v-if="google" class="cl-btn" :disabled="busy" @click="googleKey(true)">حذف مفتاح Google</button></details>
-      <p v-if="error" role="alert" class="alert error">{{error}}</p><p v-if="message" role="status">{{message}}</p>
-    </div></div></section>`
+// a titled part of a section: its name on the right, its fields beside it
+const StPart = { props: ["t", "h"], template: `<section class="st-g"><div class="st-h"><h3>{{ t }}</h3><p v-if="h">{{ h }}</p></div><div class="pq-f"><slot/></div></section>` };
+// one editable list: add, edit in place, reorder and delete. cols: {k, t: title, type, opts, w: width, ph, off(row)}
+const StTable = {
+  components: { Icon }, props: ["rows", "cols", "add", "blank", "at", "drop", "keep", "order", "opened", "label"],
+  setup(props) {
+    const root = ref(null);
+    const name = (r) => String(r[props.label || props.cols.find((c) => !c.type)?.k] || "") || "السطر";
+    const shift = async (i, by) => { const r = props.rows, j = i + by; if (j < 0 || j >= r.length) return; [r[i], r[j]] = [r[j], r[i]];
+      await nextTick(); root.value.querySelector(`[data-mv="${j}:${by}"]:not(:disabled)`)?.focus(); };
+    const push = async () => { const i = props.at ? props.at() : props.rows.length; props.rows.splice(i, 0, props.blank()); await nextTick();
+      root.value.querySelectorAll("tbody>tr.st-rw")[i]?.querySelector("input:not([type=color]):not([type=checkbox]):not([type=radio])")?.focus(); };
+    const del = (i) => (props.drop ? props.drop(i) : props.rows.splice(i, 1));
+    const set = (r, c, v) => (c.set ? c.set(r, v) : (r[c.k] = v));
+    return { root, name, shift, push, del, set, span: computed(() => props.cols.length + (props.order ? 2 : 1)) };
+  },
+  template: `<div ref="root"><table class="st-t"><thead><tr><th v-if="order" style="width:72px">الترتيب</th><th v-for="c in cols" :key="c.k" :style="c.w ? {width: c.w} : null">{{ c.t }}</th><th style="width:50px"><span class="sr-only">حذف</span></th></tr></thead><tbody>
+    <template v-for="(r, i) in rows" :key="i"><tr class="st-rw">
+      <td v-if="order"><span class="st-mv"><button type="button" :data-mv="i + ':-1'" :disabled="!i" :aria-label="'تقديم ' + name(r)" @click="shift(i, -1)"><Icon name="up" :size="14"/></button><button type="button" :data-mv="i + ':1'" :disabled="i === rows.length - 1" :aria-label="'تأخير ' + name(r)" @click="shift(i, 1)"><Icon name="down" :size="14"/></button></span></td>
+      <td v-for="c in cols" :key="c.k"><slot :name="c.k" :r="r" :i="i">
+        <input v-if="c.type === 'check'" type="checkbox" :checked="!!r[c.k]" :aria-label="c.t" @change="r[c.k] = $event.target.checked ? 1 : 0">
+        <input v-else-if="c.type === 'color'" type="color" class="st-col" v-model="r[c.k]" :aria-label="'لون ' + name(r)">
+        <select v-else-if="c.type === 'select'" class="input" :value="r[c.k]" :aria-label="c.t" :disabled="!!(c.off && c.off(r))" @change="r[c.k] = $event.target.value"><option v-for="o in c.opts" :key="o[0]" :value="o[0]">{{ o[1] }}</option></select>
+        <input v-else-if="c.type === 'number'" class="input" type="number" min="0" step="any" dir="ltr" v-model.number="r[c.k]" :placeholder="c.ph" :aria-label="c.t">
+        <input v-else class="input" v-model="r[c.k]" :placeholder="c.ph || c.t" :aria-label="c.t"></slot></td>
+      <td><button v-if="!(keep && keep(r))" type="button" class="st-x" :aria-label="'حذف ' + name(r)" @click="del(i)"><Icon name="trash" :size="16"/></button></td></tr>
+      <tr v-if="opened && opened(r)" class="ed"><td :colspan="span"><slot name="extra" :r="r" :i="i"/></td></tr></template>
+    <slot name="foot"/>
+    <tr v-if="!rows.length"><td :colspan="span" class="st-no">القائمة فارغة</td></tr></tbody></table>
+    <button v-if="add" type="button" class="pl-lnk st-ad" @click="push">+ {{ add }}</button></div>`,
 };
 
+// people and their logins in one list: a login is a permission given to a person, not a second list to keep in step
+const TEAM_ROLES = [["manager", "مدير"], ["sales", "بائع"], ["designer", "مصمم"], ["printer", "طباعة"]];
+const TeamPage = {
+  props: ["users"], emits: ["password", "saved"], components: { get ListPicker() { return ListPicker; } },
+  setup(props, { emit }) {
+    const rows = ref([]), open = ref(null), fail = inject("stFail");
+    const account = (u) => ({ email: u.name, perm: u.role, on: !!u.enabled, buy: !!u.purchase_reviewer, last: u.last_login, full: u.full_name, saved: true });
+    const build = () => {
+      const left = [...(props.users || [])], out = [];
+      for (const m of state.boot.team_members || []) {
+        const i = left.findIndex((u) => m.user && u.name.toLowerCase() === m.user.toLowerCase());
+        const u = i < 0 ? null : left.splice(i, 1)[0];
+        out.push({ name: m.name, role: m.role || "", member: true, other: u ? "" : m.user || "", ...(u ? account(u) : { email: "", perm: "", on: true, buy: false, last: null, full: "", saved: false }) });
+      }
+      left.forEach((u) => out.push({ name: u.full_name, role: "", member: false, other: "", ...account(u) }));
+      return out.map((r) => ({ ...r, was: r.saved ? JSON.stringify([r.name, r.perm, r.on, r.buy]) : "" }));
+    };
+    const fill = () => { rows.value = build(); open.value = null; };
+    const free = (r) => rows.value.filter((x) => x !== r && x.saved && !x.member);
+    const link = (r, email) => { const x = rows.value.find((y) => y.saved && y.email === email); if (!x) return;
+      const i = rows.value.indexOf(x); Object.assign(r, { email: x.email, perm: x.perm, on: x.on, buy: x.buy, last: x.last, full: x.full, saved: true, other: "", was: x.was }); rows.value.splice(i, 1);
+      open.value = rows.value.findIndex((y) => y.email === email); };
+    const add = async () => { rows.value.push({ name: "", role: "", member: true, other: "", email: "", perm: "", on: true, buy: false, last: null, full: "", saved: false, was: "" }); open.value = rows.value.length - 1;
+      await nextTick(); document.querySelector(".stp tr.ed input")?.focus(); };
+    const drop = (i) => { rows.value.splice(i, 1); open.value = null; };
+    const problem = () => {
+      const l = rows.value, twice = stTwice(l.filter((r) => r.member)), mails = l.filter((r) => r.perm).map((r) => r.email.trim().toLowerCase());
+      if (stBlank(l)) return "لكل شخص اسم";
+      if (twice) return `«${twice}» مكتوب مرتين. اجعل لكل شخص اسمًا مختلفًا`;
+      if (l.some((r) => r.perm && !/^\S+@\S+\.\S+$/.test(r.email.trim()))) return "لكل حساب دخول بريد صحيح";
+      const same = mails.find((x, i) => mails.indexOf(x) !== i);
+      return same ? `البريد ${same} مستعمل لأكثر من شخص` : "";
+    };
+    const save = async () => {
+      const bad = problem(); if (bad) { fail(bad); return false; }
+      let fresh = null;
+      try {
+        for (const r of rows.value) {
+          const now = JSON.stringify([r.name, r.perm, r.on, r.buy]);
+          if (!r.perm || r.was === now) continue;
+          const renamed = !r.saved || JSON.parse(r.was)[0] !== r.name;
+          const out = await call("save_user", { email: r.email.trim(), full_name: renamed ? r.name.trim() : r.full, role: r.perm, enabled: r.on ? 1 : 0, purchase_reviewer: r.buy && r.perm !== "manager" ? 1 : 0 }, true);
+          if (out.link && !fresh) fresh = { name: r.email.trim().toLowerCase(), full_name: r.name.trim() };
+          Object.assign(r, { email: out.name, saved: true, was: now });
+        }
+        const team = await call("save_team", { members: JSON.stringify(rows.value.filter((r) => r.member).map((r) => ({ name: r.name, role: r.role, user: r.perm ? r.email : r.other }))) }, true);
+        state.boot.team_members = team; state.boot.team = team.map((m) => m.name);
+      } catch (e) { fail(e.message); return false; }
+      open.value = null; emit("saved"); if (fresh) emit("password", fresh, true);
+      return true;
+    };
+    const form = useSettingsForm("team", () => rows.value, fill, save);
+    watch(() => props.users, () => { fill(); nextTick(() => form?.clean()); }, { immediate: true });
+    const perm = (r) => (TEAM_ROLES.find((x) => x[0] === r.perm) || [, r.other ? "حساب مرتبط" : "بلا حساب دخول"])[1];
+    return { state, rows, open, free, link, add, drop, perm, ago, TEAM_ROLES, emit };
+  },
+  template: `<div><table class="st-t st-s"><thead><tr><th>الشخص</th><th style="width:22%">الدور</th><th style="width:22%">الصلاحية</th><th style="width:20%">آخر دخول</th></tr></thead><tbody>
+    <template v-for="(r, i) in rows" :key="i"><tr class="r" :class="{on: open === i}" @click="open = open === i ? null : i">
+      <td><button type="button" class="pl-nm" :aria-expanded="open === i" @click.stop="open = open === i ? null : i">{{ r.name || 'شخص جديد' }}</button><small><bdi dir="ltr">{{ r.email || r.other }}</bdi></small></td>
+      <td>{{ r.role }}</td><td>{{ perm(r) }}<small v-if="r.buy && r.perm && r.perm !== 'manager'">مسؤول المشتريات</small><small v-if="!r.member">ليس في الفريق</small></td>
+      <td><span v-if="r.perm && !r.on" class="jv-late">متوقف</span><template v-else>{{ r.last ? ago(r.last) : '—' }}</template></td></tr>
+      <tr v-if="open === i" class="ed"><td colspan="4"><div class="pq-f"><div class="r3">
+        <label>الاسم<input class="input" v-model="r.name"></label>
+        <label v-if="r.member">الدور في الورشة<ListPicker v-model="r.role" :list="state.boot.lists.roles || []" list-key="roles" noun="دور" title="أدوار الفريق" placeholder="اختر"/></label>
+        <label>الصلاحية<select class="input" v-model="r.perm"><option v-if="!r.saved" value="">{{ r.other ? 'حساب مرتبط' : 'بلا حساب دخول' }}</option><option v-for="x in TEAM_ROLES" :key="x[0]" :value="x[0]">{{ x[1] }}</option></select></label></div>
+        <div v-if="r.perm || free(r).length && !r.saved" class="r3"><label v-if="r.perm">بريد الدخول<input class="input" type="email" dir="ltr" v-model="r.email" :disabled="r.saved" autocomplete="off"></label>
+          <label v-if="!r.saved && free(r).length">أو اربط بحساب موجود<select class="input" value="" @change="link(r, $event.target.value)"><option value="">اختر</option><option v-for="x in free(r)" :key="x.email" :value="x.email">{{ x.name }}</option></select></label></div>
+        <div v-if="r.perm" class="st-cs"><label class="st-c"><input type="checkbox" v-model="r.on"><span>الحساب مفعّل</span></label>
+          <label v-if="r.perm !== 'manager'" class="st-c"><input type="checkbox" v-model="r.buy"><span>مسؤول المشتريات</span></label>
+          <label class="st-c"><input type="checkbox" v-model="r.member"><span>من الفريق، تُسند إليه البطاقات</span></label></div>
+        <div class="btn-row"><button v-if="r.saved" type="button" class="cl-btn" @click="emit('password', {name: r.email, full_name: r.name})">كلمة السر</button>
+          <button v-if="!r.saved" type="button" class="pl-lnk bad" @click="drop(i)">حذف من الفريق</button></div></div></td></tr></template>
+    <tr v-if="!rows.length"><td colspan="4" class="st-no">أضف أول شخص في الفريق</td></tr></tbody></table>
+    <button type="button" class="pl-lnk st-ad" @click="add">+ إضافة شخص</button>
+    <div class="st-nt"><b>مدير</b> يرى كل شيء. <b>بائع</b> يعمل على الطلبات والعملاء ويقبض، ولا يرى التكلفة والأرباح. <b>مصمم</b> و<b>طباعة</b> يريان بطاقاتهما فقط، دون أسعار.</div></div>`,
+};
+
+// the board's columns, statuses and labels, and the calendar
+const BoardSettings = {
+  props: ["only"], components: { StPart, StTable, Icon },
+  setup(props) {
+    const { s, load } = useLoad(() => call("board2")), fail = inject("stFail");
+    const cols = ref([]), labels = ref([]), statuses = ref([]), moves = ref({}), gone = ref(null), dest = ref("");
+    const cal = reactive({ day_limit: 5, off_days: [5] });
+    const copy = (l) => (l || []).map((x) => ({ ...x }));
+    const fill = () => { const v = s.data; if (!v) return; cols.value = copy(v.config.columns).map((c) => ({ ...c, limit: c.limit || "" })); labels.value = copy(v.config.labels); statuses.value = copy(v.config.statuses); moves.value = {}; gone.value = null;
+      Object.assign(cal, { day_limit: v.calendar.day_limit, off_days: [...v.calendar.off_days] }); };
+    const read = () => (props.only === "calendar" ? cal : { c: cols.value, l: labels.value, s: statuses.value });
+    const cards = (id) => (s.data?.cards || []).filter((c) => c.column === id).length;
+    // the cards a column will hold after saving: its own, and those of the deleted columns sent to it
+    const count = (id) => cards(id) + Object.entries(moves.value).filter(([, to]) => to === id).reduce((n, [from]) => n + cards(from), 0);
+    const lcount = (id) => (s.data?.cards || []).filter((c) => c.labels.includes(id) || (c.status || []).includes(id)).length;
+    const others = computed(() => cols.value.filter((c) => c.id && !c.deliver && c !== gone.value));
+    const drop = (i) => { const c = cols.value[i]; if (!c.id || !count(c.id)) { cols.value.splice(i, 1); if (gone.value === c) gone.value = null; return; }
+      gone.value = c; if (!others.value.length) { gone.value = null; return fail("أبقِ عمودًا محفوظًا آخر تنتقل إليه البطاقات"); }
+      dest.value = others.value[0].id; nextTick(() => document.querySelector(".stp .st-mvto")?.focus()); };
+    const moveOut = () => { const id = gone.value.id; const next = { ...moves.value }; for (const k in next) if (next[k] === id) next[k] = dest.value; next[id] = dest.value; moves.value = next;
+      cols.value.splice(cols.value.indexOf(gone.value), 1); gone.value = null; };
+    const deliver = (c) => cols.value.forEach((x) => (x.deliver = x === c ? 1 : 0));
+    const flipOff = (i) => { cal.off_days = cal.off_days.includes(i) ? cal.off_days.filter((x) => x !== i) : [...cal.off_days, i].sort(); };
+    const save = async () => {
+      if (gone.value) { fail(`اختر أين تنتقل بطاقات «${gone.value.name}» أولًا`); return false; }
+      const all = props.only === "columns" ? [cols.value] : [statuses.value, labels.value];
+      if (props.only !== "calendar") { const twice = all.map((l) => stTwice(l)).find(Boolean);
+        if (all.some((l) => stBlank(l))) { fail("في القائمة سطر بلا اسم"); return false; }
+        if (twice) { fail(`«${twice}» مكتوب مرتين`); return false; } }
+      try {
+        if (props.only === "calendar") await call("save_calendar", { day_limit: +cal.day_limit || 0, off_days: JSON.stringify(cal.off_days) }, true);
+        else { await call("save_board", { config: JSON.stringify({ columns: cols.value, labels: labels.value, statuses: statuses.value }), moves: JSON.stringify(moves.value) }, true); state.rev++; }
+      } catch (e) { fail(e.message); return false; }
+      await load(); fill(); return true;
+    };
+    const form = useSettingsForm("board:" + props.only, read, fill, save);
+    onMounted(async () => { await load(); fill(); await nextTick(); form?.clean(); });
+    const COLS = [{ k: "color", t: "اللون", type: "color", w: "56px" }, { k: "name", t: "العمود" }, { k: "limit", t: "الحد", type: "number", w: "92px", ph: "دون حد" }, { k: "deliver", t: "التسليم", w: "66px", type: "slot" }, { k: "n", t: "البطاقات", w: "76px", type: "slot" }];
+    const TAGS = [{ k: "color", t: "اللون", type: "color", w: "56px" }, { k: "name", t: "الاسم" }, { k: "n", t: "البطاقات", w: "84px", type: "slot" }];
+    const before = () => { const i = cols.value.findIndex((c) => c.deliver); return i < 0 ? cols.value.length : i; };
+    return { s, load, cols, labels, statuses, cal, gone, dest, others, count, lcount, drop, moveOut, deliver, flipOff, before, COLS, TAGS, num,
+      newCol: () => ({ name: "", color: BOARD_COLORS[cols.value.length % BOARD_COLORS.length], limit: "" }), newStatus: () => ({ name: "", color: COVER_COLORS[statuses.value.length % COVER_COLORS.length] }),
+      newLabel: () => ({ name: "", color: BOARD_COLORS[labels.value.length % BOARD_COLORS.length] }), DAYS: [6, 0, 1, 2, 3, 4, 5].map((i) => [i, WEEK[i]]) };
+  },
+  template: `<div v-if="!s.data" class="st-nt" role="status">{{ s.error || 'جارٍ التحميل…' }} <button v-if="s.error" type="button" class="pl-lnk" @click="load">إعادة المحاولة</button></div>
+    <div v-else-if="only === 'columns'"><StTable :rows="cols" :cols="COLS" add="إضافة عمود" :blank="newCol" :at="before" :drop="drop" order="1">
+        <template #deliver="{r}"><input type="radio" name="st-deliver" :checked="!!r.deliver" :aria-label="'عمود التسليم: ' + r.name" @change="deliver(r)"></template><template #n="{r}">{{ r.id ? num(count(r.id)) : 'جديد' }}</template></StTable>
+      <div v-if="gone" class="st-al" role="alert">«{{ gone.name }}» فيه {{ num(count(gone.id)) }} من البطاقات. انقلها إلى <select class="input st-mvto" v-model="dest" aria-label="العمود الجديد"><option v-for="c in others" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+        <button type="button" class="cl-btn primary" @click="moveOut">نقل وحذف</button><button type="button" class="cl-btn" @click="gone = null">إلغاء</button></div>
+      <div class="st-nt">نقل بطاقة إلى عمود التسليم يصدر بون التسليم والفاتورة تلقائيًا.</div></div>
+    <div v-else-if="only === 'statuses'"><h3 class="st-h3">الحالات</h3><StTable :rows="statuses" :cols="TAGS" add="إضافة حالة" :blank="newStatus" order="1"><template #n="{r}">{{ r.id ? num(lcount(r.id)) : 'جديد' }}</template></StTable>
+      <h3 class="st-h3">الوسوم</h3><StTable :rows="labels" :cols="TAGS" add="إضافة وسم" :blank="newLabel" order="1"><template #n="{r}">{{ r.id ? num(lcount(r.id)) : 'جديد' }}</template></StTable></div>
+    <div v-else><StPart t="الحد اليومي" h="يصبح رقم اليوم برتقاليًا إذا تجاوزه. 0 لإلغاء التنبيه."><div class="r3"><label>طلبات في اليوم<span class="st-u"><input class="input" type="number" min="0" dir="ltr" v-model.number="cal.day_limit"><i>طلب</i></span></label></div></StPart>
+      <StPart t="أيام العطلة" h="تظهر رمادية في التقويم."><div class="st-cs"><label v-for="x in DAYS" :key="x[0]" class="st-c"><input type="checkbox" :checked="cal.off_days.includes(x[0])" @change="flipOff(x[0])"><span>{{ x[1] }}</span></label></div></StPart></div>`,
+};
+
+// every list the workshop fills by itself, one beside its name
+const ListsPanel = {
+  props: ["want"], components: { StTable },
+  setup(props) {
+    const fail = inject("stFail"), cur = ref("units"), rows = reactive({});
+    const saved = (k) => (k === "units" ? state.boot.units : state.boot.lists[k]) || [];
+    const fill = () => LIST_DEFS.forEach((l) => (rows[l.key] = saved(l.key).map((r) => ({ ...r }))));
+    fill();
+    watch(() => props.want, (t) => { const l = LIST_DEFS.find((x) => x.title === t); if (l) cur.value = l.key; }, { immediate: true });
+    const def = computed(() => LIST_DEFS.find((l) => l.key === cur.value));
+    const save = async () => {
+      const changed = LIST_DEFS.filter((l) => JSON.stringify(rows[l.key]) !== JSON.stringify(saved(l.key)));
+      for (const l of changed) { const k = l.cols[0].k, twice = stTwice(rows[l.key], k);
+        if (stBlank(rows[l.key], k) || twice) { cur.value = l.key; fail(twice ? `«${twice}» مكتوب مرتين في «${l.title}»` : `في «${l.title}» سطر بلا اسم`); return false; } }
+      for (const l of changed) try {
+        const out = await call("save_list", { key: l.key, rows: JSON.stringify(rows[l.key]) }, true);
+        if (l.key === "units") state.boot.units = out; else state.boot.lists[l.key] = out;
+        rows[l.key] = out.map((r) => ({ ...r }));
+      } catch (e) { cur.value = l.key; fail(`${l.title}: ${e.message}`); return false; }
+      return true;
+    };
+    useSettingsForm("lists", () => rows, fill, save);
+    return { LIST_DEFS, cur, rows, def, num, blank: () => ({ ...def.value.blank }) };
+  },
+  template: `<div class="st-ls"><nav aria-label="القوائم"><button v-for="l in LIST_DEFS" :key="l.key" type="button" :aria-pressed="cur === l.key" @click="cur = l.key"><span>{{ l.title }}</span><b>{{ num(rows[l.key].length) }}</b></button></nav>
+    <div><h3 class="st-h3">{{ def.title }}</h3><p>{{ def.hint }}</p><StTable :key="cur" :rows="rows[cur]" :cols="def.cols" add="إضافة" :blank="blank" order="1"/></div></div>`,
+};
+
+// running costs: wages, devices and periodic expenses → the cost of one hour of design, printing and finishing
+const WorkSettings = {
+  components: { StPart, StTable }, emits: ["month"],
+  setup(props, { emit }) {
+    const fail = inject("stFail");
+    const deviceName = (x) => ({ PC: "حاسوب المصمم · تقديري", locor: "LOCOR Easyjet 1801", "PC Operateur": "Lenovo M710q", SkyCut: "SKY CUT V48", Anneaux: "مكبس الحلقات", "هاتف realme C67": "هاتف realme C67 · تقديري" })[x.name];
+    const trialMinutes = ref(60), form = ref(null), error = ref(""), open = ref(null);
+    const index = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5));
+    const elapsed = (x) => (x.start ? index(form.value.currentMonth) - index(x.start) : 0);
+    const duration = (x) => (x.kind === "repair" ? 1 : Math.max(1, x.months || 1));
+    const status = (x) => (!x.start ? "دون تاريخ بدء" : elapsed(x) < 0 ? "لم يبدأ" : elapsed(x) >= duration(x) ? "اكتمل" : "مضى " + elapsed(x) + " وبقي " + (duration(x) - elapsed(x)) + " شهر");
+    const charge = (x) => (elapsed(x) >= 0 && elapsed(x) < duration(x) ? x.amount / duration(x) : 0);
+    const monthly = (g, x) => (g === "team" ? x.amount * x.count : g === "devices" ? charge(x) + Number(x.reserve || 0) + (x.components || []).reduce((n, c) => n + charge(c), 0) : +x.amount / Math.max(1, x.period || 1));
+    const badParts = (x) => (x.components || []).some((c) => !c.name.trim() || !c.start || !(c.amount > 0) || (c.kind === "part" && (!Number.isInteger(c.months) || c.months < 1 || c.months > 600)));
+    const addPart = (x) => (x.components ??= []).push({ name: "", amount: 0, start: form.value.currentMonth, months: 12, kind: "part" });
+    const departments = { design: "تصميم", print: "طباعة", finish: "تشطيب", admin: "مشترك" }, labels = { design: "التصميم", print: "الطباعة", finish: "التشطيب" };
+    const sum = (x) => Object.keys(departments).reduce((n, k) => n + (+x[k] || 0), 0);
+    const rule = (x) => form.value.expenseRules.find((r) => r.words.some((w) => x.name.toLowerCase().includes(w)));
+    const ratios = (x) => { if (x.split) return x.split; const r = rule(x); return r ? Object.fromEntries(Object.keys(labels).map((k, i) => [k, r.ratios[i]])) : form.value.adminSplit; };
+    const target = (x) => (x.split ? "custom" : Object.keys(departments).find((k) => x[k] === 100) || "mixed");
+    const assign = (x, to) => { if (to === "custom") { x.split = { ...ratios(x) }; to = "admin"; } else delete x.split; for (const k in departments) x[k] = k === to ? 100 : 0; };
+    const valid = (r) => Object.values(r).every((n) => Number.isFinite(n) && n >= 0 && n <= 100) && Math.abs(sum(r) - 100) < 1e-7;
+    const shares = (x) => Object.fromEntries(Object.keys(departments).map((k) => [k, x[k]]));
+    const totals = computed(() => {
+      const f = form.value, t = { hours: 0, pay: 0, design: 0, print: 0, finish: 0, admin: 0, deviceShared: 0, direct: { devices: 0, expenses: 0 }, valid: valid(f.adminSplit), allocated: { design: 0, print: 0, finish: 0 } };
+      for (const x of f.team) { t.pay += x.amount * x.count; t.hours += x.count * f.days * f.hours * f.productivePct / 100; }
+      for (const g of ["devices", "expenses"]) for (const x of f[g]) {
+        const amount = monthly(g, x), shared = amount * x.admin / 100, r = g === "devices" ? f.adminSplit : ratios(x);
+        if (!valid(r) || !valid(shares(x))) t.valid = false;
+        if (g === "devices") t.deviceShared += shared;
+        t.admin += shared; t.direct[g] += amount * x.design / 100;
+        for (const k in labels) { t.allocated[k] += shared * r[k] / 100; t[k] += amount * x[k] / 100 + shared * r[k] / 100; }
+      }
+      t.clock = f.days * f.hours; t.operators = f.operator * f.workers;
+      t.month = t.pay + t.operators + t.design + t.print + t.finish;
+      return t;
+    });
+    const hour = (v, h) => (h > 0 && Number.isFinite(v / h) ? money(v / h) : "—");
+    const strip = computed(() => { const t = totals.value; return [["ساعة التصميم", hour(t.pay + t.design, t.hours)], ["ساعة الطباعة مع الأجر", hour(t.operators + t.print, t.clock)], ["ساعة التشطيب دون الأجر", hour(t.finish, t.clock)], ["المجموع الشهري", money(t.month)]]; });
+    let original;
+    const take = (v) => { form.value = { devices: [], expenses: [], ...v }; original = JSON.stringify(form.value); open.value = null; };
+    const save = async () => {
+      const f = form.value, all = [...f.team, ...f.devices, ...f.expenses], broken = f.devices.find(badParts);
+      const bad = stBlank(all) ? "في القوائم سطر بلا اسم" : stTwice(all) ? `«${stTwice(all)}» مكتوب مرتين. اجعل لكل بند اسمًا مختلفًا` : broken ? `أكمل قطع «${broken.name}»: الاسم والمبلغ وشهر البدء والمدة` : !totals.value.valid ? "راجع التوزيع. مجموع كل توزيع يجب أن يكون 100٪" : "";
+      if (bad) { fail(bad); return false; }
+      try { take(await call("work_settings", { data: JSON.stringify(f) }, true)); return true; } catch (e) { fail(e.message); return false; }
+    };
+    const tracker = useSettingsForm("wages", () => form.value, () => { form.value = JSON.parse(original); open.value = null; }, save);
+    const load = async () => { error.value = ""; try { take(await call("work_settings", {}, true)); await nextTick(); tracker?.clean(); } catch (e) { error.value = e.message; } };
+    load();
+    const WHO = { k: "who", t: "من يستفيد", type: "slot", w: "118px" }, MONTH = { k: "month", t: "شهريًا", type: "slot", w: "98px" };
+    return { deviceName, trialMinutes, form, error, open, load, status, charge, monthly, addPart, departments, labels, sum, rule, ratios, target, assign, valid, totals, hour, strip, money, num,
+      STAFF: [{ k: "name", t: "الوظيفة" }, { k: "count", t: "العدد", type: "number", w: "80px" }, { k: "amount", t: "أجر الفرد شهريًا (دج)", type: "number", w: "160px" }, MONTH],
+      DEVICES: [{ k: "name", t: "الجهاز" }, { k: "amount", t: "القيمة (دج)", type: "number", w: "104px" }, { k: "months", t: "المدة بالأشهر", type: "number", w: "84px" }, WHO, MONTH, { k: "more", t: "", type: "slot", w: "72px" }],
+      EXPENSES: [{ k: "name", t: "المصروف" }, { k: "amount", t: "المبلغ (دج)", type: "number", w: "112px" }, { k: "period", t: "كل كم شهر", type: "slot", w: "92px" }, WHO, MONTH] };
+  },
+  template: `<div v-if="!form" class="st-nt" role="status">{{ error || 'جارٍ التحميل…' }} <button v-if="error" type="button" class="pl-lnk" @click="load">إعادة المحاولة</button></div>
+  <div v-else>
+    <div class="st-w"><div v-if="!totals.valid" role="alert"><small>توزيع المصاريف</small><b class="jv-late">مجموع كل توزيع يجب أن يكون 100٪</b></div><template v-else><div v-for="x in strip" :key="x[0]"><small>{{ x[0] }}</small><b>{{ x[1] }}</b></div></template></div>
+    <div v-if="form.manualHour" class="st-al">الحفظ يستبدل تكلفة الساعة اليدوية بالحساب المفصّل.</div>
+    <StPart t="وقت العمل" :h="'من كل ' + num(form.hours) + ' ساعات، يصمّم المصمم ' + num(+(form.hours * form.productivePct / 100).toFixed(2)) + '.'"><div class="r3"><label>أيام العمل شهريًا<input class="input" type="number" min="1" step="any" dir="ltr" v-model.number="form.days"></label><label>ساعات اليوم<input class="input" type="number" min="1" step="any" dir="ltr" v-model.number="form.hours"></label>
+      <label>وقت التصميم<span class="st-u"><input class="input" type="number" min="1" max="100" step="any" dir="ltr" v-model.number="form.productivePct"><i>٪</i></span></label></div></StPart>
+    <h3 class="st-h3">الأجور</h3>
+    <StTable :rows="form.team" :cols="STAFF" add="إضافة مصمم" :blank="() => ({name: '', amount: 0, count: 1})" :keep="() => form.team.length < 2">
+      <template #month="{r}">{{ money(monthly('team', r)) }}</template>
+      <template #foot><tr class="st-rw"><td><b>عامل طباعة</b></td><td><input class="input" type="number" min="1" dir="ltr" v-model.number="form.workers" aria-label="عدد عمّال الطباعة"></td><td><input class="input" type="number" min="0" dir="ltr" v-model.number="form.operator" aria-label="أجر عامل الطباعة"></td><td>{{ money(totals.operators) }}</td><td></td></tr></template></StTable>
+    <h3 class="st-h3">الأجهزة</h3>
+    <StTable :rows="form.devices" :cols="DEVICES" add="إضافة جهاز" :blank="() => ({name: '', amount: 0, months: 60, design: 100, print: 0, finish: 0, admin: 0})" :opened="(r) => open === r">
+      <template #name="{r}"><input class="input" v-model="r.name" placeholder="الجهاز" aria-label="الجهاز"><small v-if="deviceName(r)">{{ deviceName(r) }}</small></template>
+      <template #who="{r}"><select class="input" :value="target(r)" aria-label="من يستفيد" @change="assign(r, $event.target.value)"><option v-for="(x, k) in departments" :key="k" :value="k">{{ k === 'admin' ? x : labels[k] }}</option><option v-if="target(r) === 'mixed'" value="mixed" disabled>موزّع</option></select></template>
+      <template #month="{r}">{{ money(monthly('devices', r)) }}</template>
+      <template #more="{r}"><button v-if="open !== r" type="button" class="pl-lnk" :aria-label="'تفاصيل ' + r.name" @click="open = r">تفاصيل</button>
+        <button v-else type="button" class="pl-lnk" @click="open = null">إغلاق</button></template>
+      <template #extra="{r}"><div class="pq-f"><p>{{ status(r) }}. الجهاز وحده {{ money(charge(r)) }} هذا الشهر.</p><div class="r3"><label>شهر بدء التشغيل<input class="input" type="month" dir="ltr" v-model="r.start"></label><label>احتياطي أعطال شهري (دج)<input class="input" type="number" min="0" dir="ltr" placeholder="0" v-model.number="r.reserve"></label></div>
+        <div class="r4"><label v-for="(x, k) in departments" :key="k">{{ x }}<span class="st-u"><input class="input" type="number" min="0" max="100" step="any" dir="ltr" v-model.number="r[k]"><i>٪</i></span></label></div><p v-if="Math.abs(sum(r) - 100) > 1e-7" class="jv-late">المجموع {{ num(+sum(r).toFixed(2)) }}٪ والمطلوب 100٪</p>
+        <div v-for="(c, j) in r.components" :key="j" class="st-part"><label>النوع<select class="input" v-model="c.kind"><option value="part">قطعة غيار</option><option value="repair">إصلاح مرة واحدة</option></select></label><label>الاسم<input class="input" v-model="c.name"></label><label>المبلغ (دج)<input class="input" type="number" min="0.01" step="any" dir="ltr" v-model.number="c.amount"></label>
+          <label>شهر البدء<input class="input" type="month" dir="ltr" v-model="c.start"></label><label v-if="c.kind === 'part'">المدة بالأشهر<input class="input" type="number" min="1" max="600" dir="ltr" v-model.number="c.months"></label><small>{{ status(c) }}، {{ money(charge(c)) }} هذا الشهر <button type="button" class="pl-lnk bad" @click="r.components.splice(j, 1)">حذف</button></small></div>
+        <div class="btn-row"><button type="button" class="pl-lnk" @click="addPart(r)">+ قطعة أو إصلاح</button></div><p>الاحتياطي للتسعير فقط. لا تُضف الإصلاح نفسه هنا وفي المصاريف.</p></div></template></StTable>
+    <h3 class="st-h3">المصاريف الدورية</h3>
+    <StTable :rows="form.expenses" :cols="EXPENSES" add="إضافة مصروف" :blank="() => ({name: '', amount: 0, period: 1, design: 0, print: 0, finish: 0, admin: 100})" :opened="(r) => r.split || target(r) === 'mixed'">
+      <template #period="{r}"><input class="input" type="number" min="1" max="120" dir="ltr" aria-label="كل كم شهر" :value="r.period ?? 1" @input="r.period = $event.target.valueAsNumber"></template>
+      <template #who="{r}"><select class="input" :value="target(r)" aria-label="من يستفيد" @change="assign(r, $event.target.value)"><option value="admin">مشترك</option><option v-for="(x, k) in labels" :key="k" :value="k">{{ x }}</option><option value="custom">مخصّص</option><option v-if="target(r) === 'mixed'" value="mixed" disabled>موزّع</option></select></template>
+      <template #month="{r}">{{ money(monthly('expenses', r)) }}</template>
+      <template #extra="{r}"><div class="pq-f"><div class="r4"><label v-for="(x, k) in (r.split ? labels : departments)" :key="k">{{ x }}<span class="st-u"><input v-if="r.split" class="input" type="number" min="0" max="100" step="any" dir="ltr" v-model.number="r.split[k]"><input v-else class="input" type="number" min="0" max="100" step="any" dir="ltr" v-model.number="r[k]"><i>٪</i></span></label></div>
+        <p v-if="Math.abs(sum(r.split || r) - 100) > 1e-7" class="jv-late">المجموع {{ num(+sum(r.split || r).toFixed(2)) }}٪ والمطلوب 100٪</p></div></template></StTable>
+    <StPart t="توزيع المشترك" h="للأجهزة المشتركة والمصاريف التي لا يعرفها البرنامج. المجموع 100٪."><div class="r3"><label v-for="(x, k) in labels" :key="k">{{ x }}<span class="st-u"><input class="input" type="number" min="0" max="100" step="any" dir="ltr" v-model.number="form.adminSplit[k]"><i>٪</i></span></label></div>
+      <template v-if="totals.valid"><div class="pl-l"><span>المشترك هذا الشهر</span><b>{{ money(totals.admin) }}</b></div><div v-for="(x, k) in labels" :key="k" class="pl-l"><span>حصة {{ x }}</span><span>{{ money(totals.allocated[k]) }}</span></div>
+        <p v-if="totals.deviceShared">منه {{ money(totals.deviceShared) }} من الأجهزة، فلا تُضفها إلى المصاريف.</p></template>
+      <p v-for="(x, i) in form.expenses.filter((e) => e.admin)" :key="i">{{ x.name }}، {{ x.split ? 'نسب خاصة' : rule(x) ? 'نسب ' + rule(x).label : 'النسب العامة' }}: <template v-for="(l, k) in labels">{{ l }} {{ num(ratios(x)[k]) }}٪　</template></p></StPart>
+    <StPart v-if="totals.valid" t="حساب ساعة التصميم"><div class="pl-l"><span>أجور المصممين</span><span>{{ money(totals.pay) }}</span></div><div class="pl-l"><span>الأجهزة المباشرة</span><span>{{ money(totals.direct.devices) }}</span></div><div class="pl-l"><span>المصاريف المباشرة</span><span>{{ money(totals.direct.expenses) }}</span></div>
+      <div class="pl-l"><span>حصة التصميم من المشترك</span><span>{{ money(totals.allocated.design) }}</span></div><div class="pl-l"><span>الساعات الإنتاجية</span><span>{{ num(+totals.hours.toFixed(2)) }} ساعة</span></div><div class="pl-l t"><span>المجموع الشهري للتصميم</span><span>{{ money(totals.pay + totals.design) }}</span></div></StPart>
+    <StPart v-if="totals.valid" t="محاكاة التكلفة" h="تشمل أجر الطباعة، ولا تشمل أجر التشطيب والخامات والحبر."><div class="r3 st-try"><label>المدة بالدقائق<input class="input" type="number" min="1" dir="ltr" v-model.number="trialMinutes"></label></div>
+      <template v-if="trialMinutes > 0"><div class="pl-l"><span>التصميم</span><span>{{ hour((totals.pay + totals.design) * trialMinutes / 60, totals.hours) }}</span></div><div class="pl-l"><span>الطباعة</span><span>{{ hour((totals.operators + totals.print) * trialMinutes / 60, totals.clock) }}</span></div><div class="pl-l"><span>التشطيب</span><span>{{ hour(totals.finish * trialMinutes / 60, totals.clock) }}</span></div></template></StPart>
+  </div>`,
+};
+
+// cash boxes with their opening balance, and the payment methods recorded in them
+const FundsPanel = {
+  props: ["funds", "all", "modes"], emits: ["saved", "reload"], components: { StTable },
+  setup(props, { emit }) {
+    const fail = inject("stFail"), funds = ref([]), modes = ref([]), date = ref(isoIn(0)), opening = ref(null), counter = ref(""), busy = ref(false);
+    let goneFunds = [], goneModes = [], fresh = 0;
+    const openings = async () => { try { const d = await call("opening_balances"); opening.value = Object.fromEntries(d.rows.map((r) => [r.account, r])); counter.value = d.counter; } catch (e) { fail(e.message); } };
+    const fill = () => {
+      funds.value = props.funds.map((f) => ({ id: f.name, was: f.account_name, name: f.account_name, type: f.account_type, amt: "" }));
+      modes.value = props.modes.map((m) => ({ id: m.value, was: JSON.stringify([m.label, m.account]), name: m.label, fund: m.account || "" }));
+      goneFunds = []; goneModes = [];
+    };
+    const dropFund = (i) => { const f = funds.value[i]; const m = modes.value.find((x) => x.fund === f.id); if (m) return fail(`«${f.name}» مرتبط بطريقة الدفع «${m.name}». غيّر صندوقها أولًا`);
+      if (f.was) goneFunds.push(f); funds.value.splice(i, 1); };
+    const dropMode = (i) => { const [m] = modes.value.splice(i, 1); if (m.was) goneModes.push(m); };
+    // choices of a payment method: the boxes above, then any other account it may already use
+    const choices = computed(() => [...funds.value.map((f) => [f.id, f.name || "صندوق جديد"]), ...props.all.filter((a) => modes.value.some((m) => m.fund === a.name) && !funds.value.some((f) => f.id === a.name)).map((a) => [a.name, a.account_name])]);
+    const cancel = async (f) => { const o = opening.value[f.id]; if (!(await ask(`إلغاء الرصيد الافتتاحي لـ«${f.name}»؟\nيُلغى قيده، ويعود الرصيد كما كان قبله. يمكنك تسجيله من جديد.`))) return;
+      busy.value = true; try { await call("cancel_opening", { entry: o.entry }, true); toast("أُلغي الرصيد الافتتاحي"); await openings(); } catch (e) { fail(e.message); } finally { busy.value = false; } };
+    const save = async () => {
+      const l = funds.value, m = modes.value;
+      const badAmt = l.find((f) => f.amt && !(readAmount(f.amt) >= 0.005));
+      const bad = stBlank(l) || stBlank(m) ? "في القائمة سطر بلا اسم" : stTwice(l) || stTwice(m) ? `«${stTwice(l) || stTwice(m)}» مكتوب مرتين` : m.some((x) => !x.fund) ? "اختر صندوق كل طريقة دفع" : badAmt ? `مبلغ «${badAmt.name}» غير صحيح` : !m.length ? "أبقِ طريقة دفع واحدة على الأقل" : "";
+      if (bad) { fail(bad); return false; }
+      // each step is remembered once done, so trying again after an error does not repeat it
+      try {
+        for (const f of l) if (!f.was) { const id = await call("add_fund", { label: f.name.trim(), fund_type: f.type }, true); m.forEach((x) => { if (x.fund === f.id) x.fund = id; }); Object.assign(f, { id, was: f.name }); }
+          else if (f.was !== f.name) { await call("rename_fund", { account: f.id, label: f.name }, true); f.was = f.name; }
+        for (const x of m) { const now = JSON.stringify([x.name, x.fund]); if (!x.was) { x.id = await call("add_mode", { label: x.name.trim(), account: x.fund }, true); x.was = now; }
+          else if (x.was !== now) { await call("set_mode_account", { mode: x.id, account: x.fund, label: x.name }, true); x.was = now; } }
+        while (goneModes.length) { await call("remove_mode", { value: goneModes[0].id }, true); goneModes.shift(); }
+        while (goneFunds.length) { await call("remove_fund", { account: goneFunds[0].id }, true); goneFunds.shift(); }
+        for (const f of l) if (f.amt) { await call("save_opening", { account: f.id, amount: cents(readAmount(f.amt)), posting_date: date.value }, true); f.amt = ""; }
+        state.boot.modes = (await call("boot")).modes;
+      } catch (e) { fail(e.message); await openings(); return false; }
+      await openings(); emit("saved"); return true;
+    };
+    // undo also brings back what a half-finished save already wrote
+    const form = useSettingsForm("funds", () => ({ f: funds.value.map((f) => [f.id, f.name, f.type, f.amt]), m: modes.value.map((x) => [x.id, x.name, x.fund]) }), () => { fill(); emit("reload"); }, save);
+    watch(() => [props.funds, props.modes], () => { fill(); nextTick(() => form?.clean()); }, { immediate: true });
+    openings();
+    const TYPE = [["Cash", "نقد"], ["Bank", "بنك"]];
+    return { funds, modes, date, opening, counter, busy, dropFund, dropMode, choices, cancel, money, newFund: () => ({ id: "new:" + ++fresh, was: "", name: "", type: "Cash", amt: "" }), newMode: () => ({ id: "new:" + ++fresh, was: "", name: "", fund: "" }),
+      FUNDS: [{ k: "name", t: "الصندوق" }, { k: "type", t: "النوع", type: "select", opts: TYPE, w: "96px", off: (r) => !!r.was }, { k: "amt", t: "الرصيد الافتتاحي (دج)", type: "slot", w: "200px" }], MODES: [{ k: "name", t: "الطريقة" }, { k: "fund", t: "تُسجّل في", type: "slot", w: "44%" }] };
+  },
+  template: `<div :inert="busy"><h3 class="st-h3">الصناديق</h3><StTable :rows="funds" :cols="FUNDS" add="إضافة صندوق" :blank="newFund" :drop="dropFund">
+      <template #amt="{r}"><span v-if="opening && opening[r.id]?.entry" class="st-op" :title="opening[r.id].date">{{ money(opening[r.id].amount) }} <button type="button" class="pl-lnk" :aria-label="'إلغاء رصيد ' + r.name" @click="cancel(r)">إلغاء</button></span>
+        <input v-else-if="opening && (opening[r.id] || !r.was)" class="input" data-amount inputmode="text" dir="ltr" v-model="r.amt" placeholder="0" :aria-label="'رصيد ' + r.name"><span v-else>—</span></template></StTable>
+    <div class="pq-f st-in"><div class="r3"><label>تاريخ الرصيد الافتتاحي<input class="input" type="date" dir="ltr" v-model="date"></label></div><p>المال الموجود عند بداية العمل. لا يُحسب دخلًا<template v-if="counter">، ويُسجَّل مقابل «{{ counter }}» (11)</template>.</p></div>
+    <h3 class="st-h3">طرق الدفع</h3><StTable :rows="modes" :cols="MODES" add="إضافة طريقة دفع" :blank="newMode" :drop="dropMode">
+      <template #fund="{r}"><select class="input" v-model="r.fund" :aria-label="'صندوق ' + r.name"><option value="" disabled>اختر</option><option v-for="x in choices" :key="x[0]" :value="x[0]">{{ x[1] }}</option></select></template></StTable></div>`,
+};
+
+// the financial year: checks before closing, the results and the balance sheet, and the closing itself (manager)
+const YearPanel = {
+  components: { StPart },
+  setup() {
+    const d = ref(null), err = ref(null), busy = ref(false), year = ref(new Date().getFullYear()), view = ref("results");
+    const load = async () => { err.value = null; d.value = null; try { d.value = await call("year_status", { year: year.value }); } catch (e) { err.value = e.message; } };
+    onMounted(() => { const y = new Date().getMonth() === 0 ? year.value - 1 : year.value; if (y === year.value) load(); else year.value = y; });
+    watch(year, load);
+    const close = async () => {
+      if (!(await ask(`إقفال سنة ${year.value} نهائيًا؟ لا يمكن بعده إضافة أو تعديل أي قيد بتاريخ ${year.value}.`))) return;
+      busy.value = true; try { d.value = await call("close_year", { year: year.value }, true); toast(`أُقفلت سنة ${year.value}`); } catch (e) { toast(e.message, "error"); } finally { busy.value = false; } };
+    const ROOT = { Asset: "أصول", Liability: "خصوم", Equity: "أموال خاصة" };
+    const lines = computed(() => (view.value === "results" ? [...d.value.results.lines.map((l) => [l.code + " — " + l.label, l.amount]), ["النتيجة الصافية", d.value.results.result, 1]]
+      : [...d.value.balance.lines.map((l) => [(ROOT[l.root] || ROOT.Equity) + " — " + l.label, l.amount]), ["مجموع الأصول", d.value.balance.assets, 1], ["مجموع الخصوم والأموال الخاصة", d.value.balance.liabilities_equity, 1]]));
+    const csv = () => { const text = "\ufeff" + lines.value.map((r) => r.slice(0, 2).map((x) => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\n");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = `${view.value === "results" ? "النتائج" : "الميزانية"}-${year.value}.csv`; a.click(); };
+    return { d, err, busy, year, view, close, csv, money, lines, load };
+  },
+  template: `<div><div v-if="d && d.years.length > 1" class="st-ck st-yr"><nav class="fm-tabs" aria-label="السنة"><button v-for="y in d.years" :key="y" type="button" :aria-pressed="y === year" @click="year = y">{{ y }}</button></nav></div>
+    <p v-if="err" class="st-al" role="alert">{{ err }} <button type="button" class="pl-lnk" @click="load">إعادة المحاولة</button></p><div v-else-if="!d" class="st-nt" role="status">جارٍ التحميل…</div>
+    <template v-else><div class="st-w"><div><small>الإيرادات</small><b>{{ money(d.results.income) }}</b></div><div><small>المصاريف</small><b>{{ money(d.results.expense) }}</b></div><div><small>النتيجة</small><b :class="d.results.result >= 0 ? 'jv-ok' : 'jv-late'">{{ d.results.result >= 0 ? 'ربح' : 'خسارة' }} {{ money(Math.abs(d.results.result)) }}</b></div></div>
+      <template v-if="!d.closed"><h3 class="st-h3">قبل الإقفال</h3><div class="st-ck"><div v-for="c in d.checks" :key="c.title" class="pl-l"><span>{{ c.title }}</span><b class="st-wr" :class="c.ok ? 'jv-ok' : 'jv-wait'">{{ c.detail }}</b></div></div></template>
+      <div class="st-h3"><nav class="fm-tabs" aria-label="الجدول"><button type="button" :aria-pressed="view === 'results'" @click="view = 'results'">جدول النتائج</button><button type="button" :aria-pressed="view === 'balance'" @click="view = 'balance'">الميزانية</button></nav><button type="button" class="cl-btn" @click="csv">Excel</button></div>
+      <div class="st-ck"><div v-for="l in lines" :key="l[0]" class="pl-l" :class="{t: l[2]}"><span>{{ l[0] }}</span><span>{{ money(l[1]) }}</span></div></div>
+      <StPart :t="'إقفال ' + year" :h="d.closed ? '' : 'نهائي: لا قيد بعده بتاريخ ' + year + '. التصحيح يكون بقيد في السنة التالية.'"><p v-if="d.closed" class="jv-ok">مقفلة، القيد <bdi>{{ d.closed }}</bdi></p>
+        <template v-else><div class="btn-row"><button type="button" class="cl-btn" :disabled="busy || !d.ended" @click="close">{{ busy ? 'جارٍ الإقفال…' : 'إقفال سنة ' + year }}</button></div><p v-if="!d.ended">يُتاح بعد <bdi>{{ d.to }}</bdi>.</p></template></StPart></template></div>`,
+};
+
+const IMPORT_KINDS = [["customers", "العملاء", "الاسم، الهاتف، النوع، NIF وRC، لغة المستندات"], ["suppliers", "الموردون", "الاسم، الهاتف، ماذا يورّد، العنوان"],
+  ["materials", "المواد", "الاسم، الوحدة، الكمية الافتتاحية، سعر الشراء"], ["services", "الخدمات والأسعار", "الاسم، الاسم الفرنسي، التصنيف، الوحدة، السعران"],
+  ["opening", "الديون الافتتاحية", "عميل أو مورد، المبلغ، التاريخ"]];
+const ImportPanel = {
+  components: { StPart }, props: ["start"],
+  setup(props) {
+    const kind = ref(IMPORT_KINDS.some((k) => k[0] === props.start) ? props.start : "customers"), file = ref(null), content = ref(null), res = ref(null), busy = ref(false), err = ref(null), done = ref(null);
+    const reset = () => { file.value = content.value = res.value = err.value = done.value = null; };
+    watch(kind, reset);
+    const read = (f) => { if (!f || busy.value) return; reset(); file.value = f.name; if (!/\.xlsx$/i.test(f.name)) { err.value = "اختر ملف Excel بصيغة xlsx"; return; }
+      const r = new FileReader(); r.onload = async () => { content.value = r.result; busy.value = true;
+        try { res.value = await call("import_check", { kind: kind.value, content: content.value }, true); } catch (x) { err.value = x.message; } finally { busy.value = false; } };
+      r.readAsDataURL(f); };
+    const pick = (e) => { const f = e.target.files[0]; e.target.value = ""; read(f); };
+    const shown = computed(() => (res.value?.columns || []).slice(0, 5));
+    const rows = computed(() => { const l = res.value?.rows || []; const order = { error: 0, exists: 1, new: 2 }; return [...l].sort((a, b) => order[a.status] - order[b.status]).slice(0, 300); });
+    const cell = (v) => (v === null || v === undefined || v === "" ? "—" : v);
+    const run = async () => { if (!(await ask(`استيراد ${res.value.count.new} سطرًا؟\nتُضاف كسجلات جديدة، والسطور المكررة لا تُستورد.`))) return; busy.value = true;
+      try { done.value = await call("import_run", { kind: kind.value, content: content.value }, true); toast(`استُورد ${done.value.imported} سطرًا`); res.value = null; }
+      catch (x) { toast(x.message, "error"); } finally { busy.value = false; } };
+    const errorsFile = async () => { try { const b64 = await call("import_errors", { kind: kind.value, content: content.value }, true);
+      const a = document.createElement("a"); a.href = "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64," + b64; a.download = "أخطاء-" + (file.value || "import.xlsx"); a.click(); }
+      catch (x) { toast(x.message, "error"); } };
+    return { IMPORT_KINDS, kind, file, res, busy, err, done, pick, read, shown, rows, cell, run, errorsFile, reset, num, info: computed(() => IMPORT_KINDS.find((k) => k[0] === kind.value)), template: computed(() => "/api/method/atelier.api.import_template?kind=" + kind.value) };
+  },
+  template: `<div><StPart t="ماذا تستورد؟"><div class="st-im" role="group" aria-label="نوع السجلات"><button v-for="k in IMPORT_KINDS" :key="k[0]" type="button" :aria-pressed="kind === k[0]" :disabled="busy" @click="kind = k[0]">{{ k[1] }}</button></div><p>الأعمدة: {{ info[2] }}.</p><p v-if="kind === 'opening'">استورد العملاء والموردين أولًا، ثم ديونهم السابقة.</p></StPart>
+    <StPart t="الملف" h="يظهر كل سطر قبل الحفظ، ولا يُحفظ شيء دون موافقتك."><button type="button" class="st-drop" :disabled="busy" @click="$refs.file.click()" @dragover.prevent @drop.prevent="read($event.dataTransfer.files[0])">{{ busy ? 'جارٍ العمل…' : file ? file + '، اضغط لاختيار ملف آخر' : 'اسحب ملف Excel هنا أو اضغط لاختياره' }}</button><input ref="file" type="file" accept=".xlsx" hidden @change="pick">
+      <div class="btn-row"><a class="cl-btn" :href="template">تحميل القالب الفارغ</a></div></StPart>
+    <p v-if="err" class="st-al" role="alert">{{ err }}</p><div v-if="done" class="st-nt" role="status"><b class="jv-ok">استُورد {{ num(done.imported) }} سطرًا.</b></div>
+    <template v-if="res"><div class="st-w"><div><small>جديد، سيُضاف</small><b class="jv-ok">{{ num(res.count.new) }}</b></div><div><small>موجود، لا يُستبدل</small><b>{{ num(res.count.exists) }}</b></div><div><small>أخطاء، لن تُستورد</small><b :class="{'jv-late': res.count.error}">{{ num(res.count.error) }}</b></div></div>
+      <table class="st-t"><thead><tr><th style="width:64px">السطر</th><th v-for="c in shown" :key="c[1]">{{ c[0] }}</th><th style="width:24%">الحالة</th></tr></thead><tbody><tr v-for="r in rows" :key="r.line"><td>{{ num(r.line) }}</td><td v-for="c in shown" :key="c[1]" class="st-pa"><bdi>{{ cell(r[c[1]]) }}</bdi></td>
+        <td class="st-pa"><span :class="r.status === 'new' ? 'jv-ok' : r.status === 'exists' ? 'jv-wait' : 'jv-late'">{{ r.status === 'new' ? 'جديد' : r.status === 'exists' ? r.exists : r.error }}</span></td></tr></tbody></table>
+      <div class="st-nt"><template v-if="res.rows.length > 300">يُعرض أول 300 سطر من {{ num(res.rows.length) }}. </template>يُنفّذ الاستيراد كله أو لا شيء.</div>
+      <div class="btn-row st-ck"><button type="button" class="cl-btn primary" :disabled="busy || !res.count.new" @click="run">استيراد {{ num(res.count.new) }}</button><button v-if="res.count.error" type="button" class="cl-btn" @click="errorsFile">تحميل الأخطاء</button><button type="button" class="cl-btn" @click="reset">إلغاء</button></div></template></div>`,
+};
+
+// the first steps of a new workshop: each is found done from its own data
+const SetupPanel = {
+  emits: ["open", "saved"], components: { StPart },
+  setup(props, { emit }) {
+    const d = ref(null), err = ref(null), busy = ref(false), fail = inject("stFail");
+    const load = async () => { err.value = null; try { d.value = await call("setup_status"); } catch (e) { err.value = e.message; } };
+    onMounted(load);
+    const run = async (fn) => { busy.value = true; try { d.value = await fn(); emit("saved"); } catch (e) { fail(e.message); } finally { busy.value = false; } };
+    const skip = (x) => run(() => call("setup_skip", { step: x.key, skip: x.skipped ? 0 : 1 }, true));
+    const hide = () => run(async () => { const v = await call("setup_hide", { hidden: d.value.hidden ? 0 : 1 }, true); state.boot.setup_pending = false; toast(v.hidden ? "لن يظهر المعالج عند الدخول" : "سيظهر المعالج عند الدخول"); return v; });
+    const open = (x) => (x.tab ? emit("open", x.tab, { materials: "materials", parties: "customers" }[x.key]) : go("/prices"));
+    return { d, err, busy, load, skip, hide, open };
+  },
+  template: `<div v-if="!d" class="st-nt" role="status">{{ err || 'جارٍ التحميل…' }} <button v-if="err" type="button" class="pl-lnk" @click="load">إعادة المحاولة</button></div>
+  <div v-else :inert="busy"><table class="st-t st-s"><thead><tr><th>الخطوة</th><th style="width:130px">الحالة</th><th style="width:170px"><span class="sr-only">إجراء</span></th></tr></thead><tbody>
+    <tr v-for="x in d.steps" :key="x.key"><td><b>{{ x.title }}</b><small>{{ x.hint }}</small></td><td><span :class="x.done ? 'jv-ok' : x.skipped || x.optional ? '' : 'jv-wait'">{{ x.done ? 'مكتملة' : x.skipped ? 'مؤجّلة' : x.optional ? 'اختيارية' : 'ناقصة' }}</span></td>
+      <td><span class="btn-row"><button type="button" class="pl-lnk" :aria-label="'فتح ' + x.title" @click="open(x)">{{ x.tab ? 'فتح' : 'فتح التسعير' }}</button><button v-if="!x.done" type="button" class="pl-lnk" @click="skip(x)">{{ x.skipped ? 'إلغاء التأجيل' : 'تأجيل' }}</button></span></td></tr></tbody></table>
+    <StPart t="عند الدخول"><label class="st-c"><input type="checkbox" :checked="d.hidden" @change="hide"><span>إخفاء المعالج عند دخول المدير</span></label></StPart></div>`,
+};
+
+const AISettings = {
+  emits: ["saved"], components: { StPart },
+  setup(props, { emit }) {
+    const fail = inject("stFail"), d = reactive({ configured: false, google: false, saved: "", models: [], busy: true, custom: false, note: "", error: "" }), f = reactive({ key: "", model: "", google: "" });
+    const blank = () => { Object.assign(f, { key: "", model: d.saved, google: "" }); d.custom = false; };
+    const status = async () => { Object.assign(d, { configured: false, models: [] }); const s = await call("ai_status", {}, true); d.configured = s.configured; d.saved = s.model; f.model = s.model;
+      if (s.configured) try { const l = await call("ai_models", {}, true); if (Array.isArray(l)) d.models = l; } catch { /* the name can be typed by hand */ } };
+    const load = async () => { d.busy = true; d.error = ""; try { await status(); d.google = (await call("market_google", {}, true)).google; } catch (e) { d.error = e.message; } finally { d.busy = false; } blank(); await nextTick(); form?.clean(); };
+    const save = async () => {
+      d.note = "";
+      try {
+        if (f.key || f.model !== d.saved) {
+          if (!f.key && !d.configured) { fail("اكتب مفتاح OpenAI أولًا"); return false; }
+          await call("save_ai_settings", { password: f.key.trim(), model: f.model.trim(), disable: 0 }, true); f.key = ""; await status(); d.custom = false;
+        }
+        if (f.google) { d.google = (await call("market_google", { password: f.google.trim() }, true)).google; f.google = ""; }
+      } catch (e) { fail(e.message); return false; }
+      emit("saved"); return true;
+    };
+    const form = useSettingsForm("openai", () => f, blank, save);
+    onMounted(load);
+    const run = async (fn) => { d.busy = true; d.note = ""; try { d.note = await fn(); } catch (e) { fail(e.message); } finally { d.busy = false; } };
+    const test = () => run(async () => { const r = await call("test_ai_connection", {}, true); if (!r.ok) throw Error(r.message); return "نجح اختبار النموذج " + r.model; });
+    const testGoogle = () => run(async () => { const r = await call("test_google", {}, true); if (!r.ok) throw Error("تعذّر الوصول إلى Google. رمز " + r.code); return "نجح الوصول إلى النموذج " + r.model; });
+    const remove = async () => { if (await ask("حذف مفتاح OpenAI؟ يتوقف التحليل الذكي، ويبقى التحليل المحلي.")) run(async () => { await call("save_ai_settings", { password: "", model: f.model, disable: 1 }, true); await status(); blank(); form?.clean(); emit("saved"); return "حُذف المفتاح"; }); };
+    const removeGoogle = async () => { if (await ask("حذف مفتاح بحث Google؟ يتوقف بحث Google داخل التسعير.")) run(async () => { d.google = (await call("market_google", { password: "" }, true)).google; return "حُذف مفتاح Google"; }); };
+    const pick = (v) => { d.custom = v === "manual"; if (!d.custom) f.model = v; };
+    return { d, f, form, load, test, testGoogle, remove, removeGoogle, pick };
+  },
+  template: `<div :inert="d.busy"><p v-if="d.error" class="st-al" role="alert">{{ d.error }} <button type="button" class="pl-lnk" @click="load">إعادة المحاولة</button></p><p v-if="d.note" class="st-nt" role="status"><b class="jv-ok">{{ d.note }}</b></p>
+    <StPart t="OpenAI" h="لتصنيف طلبات الطباعة. يُحفظ المفتاح مشفّرًا، والتحليل المحلي يعمل دونه."><div class="r2"><label>مفتاح API<input class="input" type="password" dir="ltr" autocomplete="new-password" spellcheck="false" v-model="f.key" :placeholder="d.configured ? 'محفوظ. اتركه فارغًا لإبقائه' : 'sk-…'"></label>
+      <label>النموذج<select class="input" dir="ltr" :value="d.custom ? 'manual' : f.model" @change="pick($event.target.value)"><option v-if="!d.models.includes(f.model)" :value="f.model">{{ f.model }}</option><option v-for="x in d.models" :key="x" :value="x">{{ x }}</option><option value="manual">اسم آخر</option></select></label></div>
+      <div v-if="d.custom" class="r2"><label>اسم النموذج<input class="input" dir="ltr" maxlength="91" v-model="f.model"></label></div>
+      <div v-if="d.configured" class="btn-row"><button type="button" class="cl-btn" :disabled="form && form.dirty" @click="test">اختبار الاتصال</button><button type="button" class="pl-lnk bad" @click="remove">حذف المفتاح</button></div><p v-if="d.configured">الاختبار يرسل طلبًا دون بيانات العملاء، وقد تُحتسب رسوم.</p></StPart>
+    <StPart t="بحث Google" h="اختياري، داخل التسعير."><div class="r2"><label>مفتاح Gemini<input class="input" type="password" dir="ltr" autocomplete="new-password" v-model="f.google" :placeholder="d.google ? 'محفوظ. اتركه فارغًا لإبقائه' : ''"></label></div>
+      <div class="btn-row"><button v-if="d.google" type="button" class="cl-btn" @click="testGoogle">اختبار المفتاح</button><a class="pl-lnk" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">إنشاء مفتاح Google</a><button v-if="d.google" type="button" class="pl-lnk bad" @click="removeGoogle">حذف المفتاح</button></div></StPart></div>`,
+};
+
+// how the header of a document looks with what is typed now
+const DocStrip = {
+  props: ["p", "docs", "logo", "logoStyle", "sample"], setup: () => ({ money, num }),
+  template: `<div class="st-doc" role="img" aria-label="رأس الفاتورة ومجموعها"><header><div class="st-lg"><img v-if="logo" :src="logo" :style="logoStyle" alt=""><i v-else>الشعار</i></div><div><b>{{ p.name_ar || 'اسم المطبعة' }}</b><span dir="ltr">{{ p.name_fr }}</span></div>
+      <div><span>{{ [p.address, p.city].filter(Boolean).join('، ') }}</span><span dir="ltr">{{ [p.phone, p.phone2, p.email].filter(Boolean).join(' · ') }}</span></div></header>
+    <div class="st-tt"><div v-if="docs.tva"><span>المبلغ دون ضريبة</span><b>{{ money(sample.net) }}</b></div><div v-if="docs.tva"><span>TVA {{ num(docs.tva_rate) }}٪</span><b>{{ money(sample.tax) }}</b></div><div class="t"><span>المجموع</span><b>{{ money(sample.total) }}</b></div></div>
+    <footer><span dir="ltr">{{ [['RC', p.rc], ['NIF', p.nif], ['NIS', p.nis], ['AI', p.ai], ['RIB', p.rib]].filter((x) => x[1]).map((x) => x.join(' ')).join(' · ') }}</span><span>{{ docs.footer }}</span></footer></div>`,
+};
 const SettingsPage = {
-  props: ["start"], components: { WorkSettings, AISettings, Icon, Avatar, BoardSettings, TeamPage, ListEditor, OpeningGroup, YearPanel, ImportPanel, SetupPanel },
+  props: ["start"], components: { Icon, StPart, StTable, DocStrip, WorkSettings, AISettings, BoardSettings, TeamPage, ListsPanel, FundsPanel, YearPanel, ImportPanel, SetupPanel },
   setup(props) {
     const { s, load } = useLoad(() => call("settings"));
     onMounted(load);
     const forms = reactive(new Map()); provide("stForms", forms);
     const dirtyForms = computed(() => [...forms.values()].filter((x) => x.dirty));
+    const err = ref(null); provide("stFail", (m) => (err.value = m));
     const start = props.start || state.query.get("tab");
     const canManageCosts = computed(() => s.data?.can_manage_costs ?? !!state.boot.admin);
-    const visibleGroups = computed(() => SETTINGS_GROUPS.map(([name,pages])=>[name,pages.filter(([id])=>id!=="wages" || canManageCosts.value)]));
-    const groupOf = (id) => visibleGroups.value.find((g) => g[1].some(([key]) => id === key));
-    const tab = ref(start === "board" ? "columns" : groupOf(start) ? start : null);
-    const group = ref(groupOf(tab.value)?.[0] || SETTINGS_GROUPS[0][0]);
-    watch(() => s.data?.can_manage_costs, (allowed, previous) => {
-      if (allowed === false && tab.value === "wages") { tab.value = null; group.value = "المال"; }
-      if (allowed && previous == null && start === "wages" && !tab.value) { group.value = "المال"; tab.value = "wages"; }
+    const allowed = (id) => !!SETTINGS_SECTIONS[id] && (id !== "wages" || canManageCosts.value);
+    const tab = ref(start === "board" ? "columns" : allowed(start) ? start : "profile");
+    watch(() => s.data?.can_manage_costs, (can, previous) => {
+      if (can === false && tab.value === "wages") tab.value = "funds";
+      if (can && previous == null && start === "wages" && tab.value === "profile") tab.value = "wages";
     });
-    const entries = computed(() => visibleGroups.value.find(([name]) => name === group.value)[1]);
-    const sq = ref(""), body = ref(null), heading = ref(null);
-    const norm = (x) => x.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
-    const sres = computed(() => {
-      const terms = norm(sq.value.trim()).split(/\s+/).filter(Boolean);
-      if (!terms.length) return [];
-      const titles = Object.fromEntries(visibleGroups.value.flatMap((g) => g[1].map(([id, , title]) => [id, title])));
-      return SETTINGS_INDEX.filter(([words, id, section]) => titles[id] && terms.every((word) => norm(words + " " + section + " " + titles[id]).includes(word)))
-        .map(([, tab, sec]) => ({ tab, sec, page: titles[tab] }));
-    });
-    const focusSection = async (section, keywords = "") => {
-      await nextTick();
-      const label = section && [...(body.value?.querySelectorAll(".st2-lbl b, h3, b") || [])].find((el) => el.textContent.trim() === section);
-      if (!label) { heading.value?.focus(); return; }
-      const area = label.closest(".st2-grp") || label.parentElement;
-      const folded=area.closest("details");
-      if(folded) folded.open=true;
-      area.scrollIntoView({ block: "center" });
-      area.classList.add("st2-hl");
-      setTimeout(() => area.classList.remove("st2-hl"), 1800);
-      const terms = norm(keywords.trim()).split(/\s+/).filter(Boolean);
-      const match = terms.length && [...area.querySelectorAll("label")].find((el) =>
-        terms.every((word) => norm(el.textContent).includes(word)));
-      const field = match?.querySelector("input:not([type=file]), select, textarea");
-      (field || area.querySelector("input:not([type=file]), select, textarea, button"))?.focus({ preventScroll: true });
-    };
-    // what a workshop still needs before official invoices
+    const group = computed(() => SETTINGS_GROUPS.find((g) => g[1].includes(tab.value)));
+    const sum = computed(() => s.data?.summary);
+    // what a workshop still needs before official invoices, from what is saved
     const READY = [["name_ar", "الاسم"], ["phone", "الهاتف"], ["address", "العنوان"], ["logo", "الشعار"], ["rc", "RC"], ["nif", "NIF"]];
-    const ready = computed(() => { const done = READY.filter((x) => String(p[x[0]] || "").trim()); return { items: READY.map((x) => ({ label: x[1], ok: done.includes(x) })), pct: Math.round(done.length / READY.length * 100), missing: READY.length - done.length }; });
-    const navFlag = (key) => {
-      if (!s.data) return "";
-      if (key === "profile" && ready.value.missing) return "ناقص " + ready.value.missing;
-      if (key === "mail" && !s.data.email?.configured) return "غير مهيّأ";
-      if (key === "backup" && !s.data.backups?.length) return "لا نسخ";
-      return "";
+    const missing = computed(() => (s.data ? READY.filter((x) => !String(s.data.profile[x[0]] || "").trim()).map((x) => x[1]) : []));
+    const logins = computed(() => (s.data?.users || []).filter((u) => u.enabled).length);
+    const people = computed(() => (state.boot.team_members || []).length + (s.data?.users || []).filter((u) => !u.member).length);
+    const backAge = computed(() => { const l = (s.data?.backups || []).filter((b) => b.kind === "data"); return l.length ? Math.min(...l.map((b) => b.days)) : null; });
+    const backText = computed(() => (backAge.value === null ? "لا نسخ" : backAge.value === 0 ? "اليوم" : "قبل " + countWord(backAge.value, "يوم", "يومين", "أيام", "يومًا")));
+    // each section with the value it holds now
+    const VALUE = {
+      profile: (d) => [d.profile.name_ar, d.profile.city].filter(Boolean).join("، ") || "أدخل اسم المطبعة",
+      docs: (d) => (d.docs.tva ? `TVA ${num(d.docs.tva_rate)}٪` : "دون TVA") + (+d.docs.payment_days ? " · مهلة الدفع " + countWord(+d.docs.payment_days, "يوم", "يومان", "أيام", "يومًا") : " · دون مهلة دفع"),
+      setup: (d, x) => `${num(x.setup[0])} من ${num(x.setup[1])} خطوات`,
+      team: () => countWord(people.value, "شخص واحد", "شخصان", "أشخاص", "شخصًا") + " · " + countWord(logins.value, "حساب واحد", "حسابان", "حسابات", "حسابًا"),
+      columns: (d, x) => countWord(x.columns, "عمود واحد", "عمودان", "أعمدة", "عمودًا"),
+      statuses: (d, x) => countWord(x.statuses, "حالة واحدة", "حالتان", "حالات", "حالة") + " · " + countWord(x.labels, "وسم واحد", "وسمان", "وسوم", "وسمًا"),
+      calendar: (d, x) => (x.calendar.day_limit ? `الحد ${num(x.calendar.day_limit)} في اليوم` : "دون حد يومي") + " · العطلة: " + ([6, 0, 1, 2, 3, 4, 5].filter((i) => x.calendar.off_days.includes(i)).map((i) => WEEK[i]).join("، ") || "لا شيء"),
+      lists: () => countWord(LIST_DEFS.length, "", "", "قوائم", "قائمة") + " تعدّلها كما تريد",
+      wages: (d, x) => (x.wages === null ? "" : money(Math.round(x.wages)) + " شهريًا"),
+      funds: (d) => countWord(d.funds.length, "صندوق واحد", "صندوقان", "صناديق", "صندوقًا") + " · " + countWord(d.modes.length, "طريقة دفع", "طريقتا دفع", "طرق دفع", "طريقة دفع"),
+      year: (d, x) => `${x.year} ${x.year_closed ? "مقفلة" : "جارية"}`,
+      alerts: (d) => `${num(["assign", "mention", "due"].filter((k) => d.alerts[k]).length)} من ${num(3)} مفعّلة`,
+      mail: (d) => d.email.email_id || "لإرسال روابط كلمة السر", openai: (d, x) => x.ai || "التحليل المحلي دون مفتاح",
+      folders: (d) => (d.folders.enabled ? d.folders.display_root + "\\" + d.folders.sub : "متوقفة"), import: () => "عملاء، موردون، مواد، أسعار، ديون",
+      backup: () => (backAge.value === null ? "لا نسخ بعد" : "آخر نسخة: " + backText.value),
     };
+    const FLAG = { profile: () => (missing.value.length ? "ناقص " + num(missing.value.length) : ""), mail: (d) => (d.email.configured ? "" : "غير مهيّأ"), backup: () => (backAge.value === null ? "لا نسخ" : backAge.value > 6 ? "قديمة" : "") };
+    const nav = computed(() => group.value[1].map((id) => ({ id, title: SETTINGS_SECTIONS[id][0], icon: SETTINGS_SECTIONS[id][1], locked: !allowed(id),
+      value: !allowed(id) ? "لمدير الحسابات فقط" : s.data ? VALUE[id](s.data, sum.value) : "", flag: s.data && FLAG[id] ? FLAG[id](s.data) : "" })));
+    const figs = computed(() => [
+      { k: "profile", icon: "printer", label: "بيانات المطبعة", v: !s.data ? "—" : missing.value.length ? "ناقص " + num(missing.value.length) : "مكتملة", cls: missing.value.length ? "f4" : "" },
+      { k: "setup", icon: "check", label: "خطوات التجهيز", v: sum.value ? `${num(sum.value.setup[0])} من ${num(sum.value.setup[1])}` : "—", cls: "f3" },
+      { k: "team", icon: "users", label: "حسابات الدخول", v: s.data ? num(logins.value) : "—", cls: "f5" },
+      { k: "backup", icon: "layers", label: "آخر نسخة احتياطية", v: s.data ? backText.value : "—", cls: s.data && !(backAge.value < 7 && backAge.value !== null) ? "f4" : "" }]);
+
     const p = reactive({}), docs = reactive({}), alerts = reactive({});
     watch(() => s.data, (v) => { if (v) { Object.assign(p, v.profile); Object.assign(docs, v.docs); Object.assign(alerts, v.alerts); } });
-    const busy = ref(null), err = ref(null);
+    const busy = ref(null);
     const run = async (key, fn, msg) => { busy.value = key; err.value = null; try { const r = await fn(); if (msg) toast(msg); return r; } catch (e) { err.value = e.message; } finally { busy.value = null; } };
-    const saveProfile = () => run("profile", async () => { Object.assign(p, await call("save_profile", { profile: JSON.stringify(p) }, true)); state.boot.workshop_logo=p.logo||"";state.boot.workshop_name=p.name_ar;state.boot.company_label = p.name_ar || state.boot.company_label; }, "حُفظت بيانات المطبعة");
-    const logoInput = ref(null), logoCamera = ref(null), logoZoom = ref(null);
-    const logoDraft = ref(null);
+    const saveProfile = () => run("profile", async () => { if (!String(p.name_ar || "").trim()) throw Error("اكتب اسم المطبعة"); Object.assign(p, await call("save_profile", { profile: JSON.stringify(p) }, true)); state.boot.workshop_logo = p.logo || ""; state.boot.workshop_name = p.name_ar; state.boot.company_label = p.name_ar || state.boot.company_label; });
+    const logoInput = ref(null), logoCamera = ref(null), logoZoom = ref(null), logoDraft = ref(null);
     const logoSrc = computed(() => {
       if (!p.logo) return "";
       if (logoDraft.value?.url === p.logo) return logoDraft.value.preview;
       return s.data?.profile?.logo === p.logo ? s.data.logo_preview || p.logo : p.logo;
     });
     const logoStyle = computed(() => ({
-      maxWidth: 115.2*(p.logo_size||100)/100+"px", maxHeight: 59.4*(p.logo_size||100)/100+"px",
-      transform: "translate("+(p.logo_x||0)+"px,"+(5+Number(p.logo_y||0))+"px)"
+      maxWidth: 115.2 * (p.logo_size || 100) / 100 + "px", maxHeight: 59.4 * (p.logo_size || 100) / 100 + "px",
+      transform: "translate(" + (p.logo_x || 0) + "px," + (5 + Number(p.logo_y || 0)) + "px)",
     }));
-    const resetLogo = () => Object.assign(p,{logo_size:100,logo_x:0,logo_y:0});
+    const resetLogo = () => Object.assign(p, { logo_size: 100, logo_x: 0, logo_y: 0 });
     const onLogo = (f) => {
       if (!f || busy.value) return;
       return run("logo", async () => {
@@ -10276,52 +10085,22 @@ const SettingsPage = {
         const endpoint = /\.(pdf|ai)$/i.test(f.name) ? "atelier.logo.upload" : "upload_file";
         const res = await fetch("/api/method/" + endpoint, { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.csrf_token } });
         if (!res.ok) throw new Error(serverMessage(await res.json().catch(() => ({}))));
-        const uploaded = (await res.json()).message;
-        const url = uploaded.file_url;
-        const preview = uploaded.preview || await call("logo_preview",{url});
-        logoDraft.value = {url,preview};
-        p.logo = url;
-        resetLogo();
+        const uploaded = (await res.json()).message, url = uploaded.file_url;
+        const preview = uploaded.preview || await call("logo_preview", { url });
+        logoDraft.value = { url, preview }; p.logo = url; resetLogo();
         if (uploaded.vector === false) toast("حُفظت معاينة عالية الدقة لأن الشعار يحتوي على عناصر مركبة.");
-      }, "رُفع الشعار — اضغط «حفظ»");
+      });
     };
-    const saveDocs = () => run("docs", async () => { Object.assign(docs, await call("save_doc_settings", { docs: JSON.stringify(docs) }, true)); state.boot.tva_rate = docs.tva ? +docs.tva_rate || 0 : 0; }, "حُفظت إعدادات الوثائق");
-    const saveAlerts = () => run("alerts", async () => Object.assign(alerts, await call("save_alerts", { alerts: JSON.stringify(alerts) }, true)), "حُفظت التنبيهات");
-    // accounts
-    const nu = reactive({ email: "", full_name: "", role: "sales" }), link = ref(null);
+    const saveDocs = () => run("docs", async () => { Object.assign(docs, await call("save_doc_settings", { docs: JSON.stringify(docs) }, true)); state.boot.tva_rate = docs.tva ? +docs.tva_rate || 0 : 0; });
+    const saveAlerts = () => run("alerts", async () => Object.assign(alerts, await call("save_alerts", { alerts: JSON.stringify(alerts) }, true)));
     // password window: set it now (tell it to the employee) or send a link to choose it
     const pw = ref(null);
-    const openPw = (email, name, fresh = false) => { pw.value = { email, name: name || email, mode: "set", password: "", show: false, url: null, done: false, fresh }; };
-    const setPw = () => run("pw", async () => { await call("set_user_password", { email: pw.value.email, password: pw.value.password }, true); pw.value.done = true; }, "حُفظت كلمة السر");
-    const makeLink = () => run("pw", async () => { pw.value.url = await call("reset_link", { email: pw.value.email }, true); });
+    const openPw = (u, fresh = false) => { pw.value = { email: u.name, name: u.full_name || u.name, mode: "set", password: "", show: false, url: null, done: false, fresh, error: "" }; };
+    const pwRun = async (fn) => { busy.value = "pw"; pw.value.error = ""; try { await fn(); } catch (e) { pw.value.error = e.message; } finally { busy.value = null; } };
+    const setPw = () => pwRun(async () => { await call("set_user_password", { email: pw.value.email, password: pw.value.password }, true); pw.value.done = true; toast("حُفظت كلمة السر"); });
+    const makeLink = () => pwRun(async () => { pw.value.url = await call("reset_link", { email: pw.value.email }, true); });
     const pwWa = computed(() => pw.value?.url ? "https://wa.me/?text=" + encodeURIComponent(`حسابك في توش برينت (${pw.value.email}): اختر كلمة سرك من هذا الرابط\n${pw.value.url}`) : null);
-    const saveUser = (u) => run("user", async () => {
-      const r = await call("save_user", u ? { email: u.name, full_name: u.full_name, role: u.role, enabled: u.enabled, purchase_reviewer: u.purchase_reviewer ? 1 : 0 } : { ...nu }, true);
-      if (!u) { openPw(r.name || nu.email, nu.full_name, true); nu.email = ""; nu.full_name = ""; }
-      await load();
-      changing.value=null;
-    }, u ? "حُفظ الحساب" : "أُنشئ الحساب");
-    const addToTeam = (u) => run("team", async () => {
-      const team = await call("add_to_team", { email: u.name }, true);
-      state.boot.team_members = team; state.boot.team = team.map((m) => m.name); await load();
-    }, "أُضيف إلى الفريق");
-    const resetLink = (u) => openPw(u.name, u.full_name);
     const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast("نُسخ الرابط"); } catch { /* user can select it */ } };
-    // funds
-    const changing=ref(null);
-    watch(tab,()=>{ changing.value=null; });
-    const finishFund=async fn=>{
-      await fn();
-      if(!err.value) changing.value=null;
-    };
-    const renameFund = (f) => run("fund", async () => {await call("rename_fund", { account: f.name, label: f.account_name }, true);await load();}, "حُفظ الاسم");
-    const newFund = reactive({ label: "", type: "Cash" }), newMode = reactive({ label: "", account: null });
-    const refreshModes = async () => { await load(); state.boot.modes = (await call("boot")).modes; };
-    const addFund = () => run("fund", async () => { await call("add_fund", { label: newFund.label, fund_type: newFund.type }, true); newFund.label = ""; await load(); }, "أُضيف الصندوق");
-    const removeFund = async (x) => { if ((await ask(`حذف «${x.account_name}»؟\nيختفي من قائمة الصناديق. الحركات السابقة تبقى في السجل.`))) run("fund", async () => { await call("remove_fund", { account: x.name }, true); await load(); changing.value=null; }, "حُذف الصندوق"); };
-    const addMode = () => run("mode", async () => { await call("add_mode", { label: newMode.label, account: newMode.account }, true); newMode.label = ""; newMode.account = null; await refreshModes(); }, "أُضيفت الطريقة");
-    const removeMode = async (m) => { if ((await ask(`حذف «${m.label}»؟ تبقى الدفعات السابقة كما هي.`))) run("mode", async () => { await call("remove_mode", { value: m.value }, true); await refreshModes(); changing.value=null; }, "حُذفت الطريقة"); };
-    const setMode = (m) => run("mode", async () => { await call("set_mode_account", { mode: m.value, account: m.account, label: m.label }, true); await refreshModes(); }, "حُفظ");
     const backup = () => run("backup", async () => { s.data.backups = await call("backup_now", {}, true); }, "أُنشئت نسخة احتياطية");
     const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.round(b / 1024) + " KB");
     const sample = computed(() => { const net = 18000, tax = docs.tva ? net * (+docs.tva_rate || 0) / 100 : 0; return { net, tax, total: net + tax }; });
@@ -10331,22 +10110,13 @@ const SettingsPage = {
     const mail = reactive({ email_id: "", smtp_server: "", smtp_port: 587, security: "tls", login_id: "", password: "" }), mailTo = ref("");
     watch(() => s.data, (v) => { if (v && v.email) Object.assign(mail, { ...v.email, password: "" }); }, { immediate: true });
     const MAIL_PRESETS = [["Gmail", "smtp.gmail.com", 587, "tls"], ["Outlook", "smtp.office365.com", 587, "tls"], ["Yahoo", "smtp.mail.yahoo.com", 465, "ssl"]];
-    const saveMail = () => run("mail", async () => { Object.assign(mail, { ...(await call("save_email", { cfg: JSON.stringify(mail) }, true)), password: "" }); }, "حُفظ البريد");
+    const saveMail = () => run("mail", async () => { Object.assign(mail, { ...(await call("save_email", { cfg: JSON.stringify(mail) }, true)), password: "" }); });
+    const testMail = () => run("mailtest", () => call("test_email", { to: mailTo.value || mail.email_id }, true), "أُرسلت رسالة تجريبية. تحقق من صندوق الوارد");
     const fold = reactive({ enabled: 0, display_root: "D:\\نسق", sub: "العملاء", order: "date_first", available: false }), foldDone = ref(null);
     watch(() => s.data, (v) => { if (v && v.folders) Object.assign(fold, v.folders); }, { immediate: true });
-    const saveFolders = () => run("folders", async () => { Object.assign(fold, await call("save_folders", { data: JSON.stringify(fold) }, true)); }, "حُفظت إعدادات المجلدات");
+    const saveFolders = () => run("folders", async () => { Object.assign(fold, await call("save_folders", { data: JSON.stringify(fold) }, true)); });
     const syncFolders = () => run("foldsync", async () => { foldDone.value = await call("sync_folders", {}, true); });
-    const foldSample = computed(() => { const d = "2026-11-08", t = "لافتة واجهة"; return (fold.order === "title_first" ? `${t} — ${d}` : `${d} — ${t}`) + " (00012)"; });
-    const testMail = () => run("mailtest", () => call("test_email", { to: mailTo.value || mail.email_id }, true), "أُرسلت رسالة تجريبية — تحقق من صندوق الوارد");
-    const META = { wages:["تكاليف التشغيل","الأجور والأجهزة والمصاريف"], profile: ["بيانات المطبعة", "تظهر في رأس كل بون وفاتورة وكشف حساب", saveProfile], docs: ["الوثائق والضريبة", "الضريبة ونص أسفل الوثائق ومهلة الدفع", saveDocs],
-      team: ["الفريق والحسابات", "من يدخل إلى البرنامج وبأي صلاحية"], columns: ["أعمدة اللوحة", "مراحل الطلب كما يراها الفريق في اللوحة"], statuses: ["الحالات والوسوم", "حالات البطاقة ووسومها وألوانها"], calendar: ["التقويم", "الحد اليومي للطلبات وأيام العطلة"],
-      lists: ["القوائم", "وحدات البيع والأوسام ومواعيد التسليم وأنواع التكلفة والأدوار"], funds: ["الدفع والصناديق", "أسماء الصناديق وطرق الدفع"], alerts: ["التنبيهات", "ما يصل إلى جرس كل عضو", saveAlerts],
-      openai: ["OpenAI", "مفتاح ونموذج تصنيف طلبات الطباعة"],
-      mail: ["البريد", "لإرسال رابط كلمة السر ورسائل الحسابات الجديدة", saveMail], folders: ["المجلدات", "مجلد لكل عميل ولكل بطاقة على هذا الحاسوب", saveFolders], backup: ["النسخ الاحتياطي", "نسخة كاملة من البيانات والملفات"],
-      year: ["السنة المالية والإقفال", "النتائج والميزانية وإقفال السنة"],
-      setup: ["تجهيز المطبعة", "الخطوات الأساسية لبدء العمل. كل خطوة تُكتشف تلقائيًا من بياناتك"],
-      import: ["استيراد من Excel", "نقل العملاء والموردين والمواد والأسعار والديون السابقة دفعة واحدة"] };
-    const meta = computed(() => { const m = META[tab.value] || META.profile; return { title: m[0], desc: m[1], save: m[2] }; });
+    const foldPath = computed(() => { const d = "2026-11-08", t = "لافتة واجهة"; return [...String(fold.display_root || "").split("\\"), fold.sub, "مخبزة السعادة", (fold.order === "title_first" ? `${t} — ${d}` : `${d} — ${t}`) + " (00012)"].filter(Boolean); });
     // own forms (profile, documents, alerts, mail, folders): clean once the settings load
     const loaded = (v) => JSON.parse(JSON.stringify(v));
     let base = {};
@@ -10358,317 +10128,179 @@ const SettingsPage = {
       return true;
     }, forms));
     watch(() => s.data, () => nextTick(() => { own.forEach(([id, obj]) => (base[id] = loaded(obj))); ownForms.forEach((x) => x?.clean()); }));
-    const saving2 = ref(false);
-    const saveAll = async () => { saving2.value = true; try { for (const x of dirtyForms.value) { if (!(await x.save())) return false; } return true; } finally { saving2.value = false; } };
-    const undoAll = async () => { for (const x of dirtyForms.value) await x.reset(); };
-    const leaveTo = ref(null), stayButton = ref(null);
+
+    const saving = ref(false), leaveTo = ref(null), stayButton = ref(null), body = ref(null), heading = ref(null);
+    // a changed field is tinted until it is saved or undone: it remembers the value it had when first touched
+    const FIELDS = ".st-form .input:not([type=password]):not(button)";
+    const valOf = (el) => el.value;
+    const untint = () => body.value?.querySelectorAll(FIELDS).forEach((el) => { delete el.dataset.orig; el.classList.remove("st-ch"); });
+    const onFocus = (e) => { const el = e.target; if (el.matches?.(FIELDS) && el.dataset.orig === undefined) el.dataset.orig = valOf(el); };
+    const onEdit = (e) => { const el = e.target; if (!el.matches?.(FIELDS) || el.closest(".st-try")) return; err.value = null; el.classList.toggle("st-ch", valOf(el) !== (el.dataset.orig ?? "")); };
+    watch(() => dirtyForms.value.length, (n) => { if (!n) nextTick(untint); });
+    const saveAll = async () => {
+      saving.value = true; err.value = null;
+      try { for (const x of dirtyForms.value) if (!(await x.save())) return false; toast(`حُفظت «${SETTINGS_SECTIONS[tab.value][0]}»`); load(); return true; }
+      finally { saving.value = false; }
+    };
+    const undoAll = async () => { err.value = null; for (const x of dirtyForms.value) await x.reset(); };
     watch(leaveTo, async (next) => { if (next) { await nextTick(); stayButton.value?.focus(); } });
     const guard = (proceed) => {
-      if (!dirtyForms.value.length && !saving2.value && !busy.value) return false;
-      if (dirtyForms.value.length && !saving2.value && !busy.value) leaveTo.value = proceed;
+      if (!dirtyForms.value.length && !saving.value && !busy.value) return false;
+      if (dirtyForms.value.length && !saving.value && !busy.value) leaveTo.value = proceed;
       return true;
     };
     const navigate = (proceed) => { if (!guard(proceed)) proceed(); };
-    const openTab = (id, section, keywords) => {
-      const show = () => {
-        tab.value = id; group.value = groupOf(id)[0]; sq.value = "";
-        focusSection(section, keywords);
-      };
-      if (tab.value === id) show(); else navigate(show);
-    };
-    const openGroup = (name) => navigate(() => { group.value = name; tab.value = null; sq.value = ""; focusSection(); });
-    const goSearch = (result) => openTab(result.tab, result.sec, sq.value);
     const leave = async (how) => {
-      const proceed = leaveTo.value;
-      leaveTo.value = null;
+      const proceed = leaveTo.value; leaveTo.value = null;
       if (how === "save" && !(await saveAll())) return;
       if (how === "drop") await undoAll();
       proceed?.();
     };
-    // changed-field highlight: each field remembers its saved value; a field that differs is tinted until saved or undone
-    const valOf = (el) => (el.type === "checkbox" || el.type === "radio" ? String(el.checked) : el.value);
-    const FIELDS = ".st2-body input:not([type=search]):not([type=file]):not([type=password]), .st2-body select, .st2-body textarea";
-    const markOrig = () => nextTick(() => document.querySelectorAll(FIELDS).forEach((el) => { el.dataset.orig = valOf(el); el.classList.remove("st2-changed"); }));
-    const onEdit = (e) => { const el = e.target; if (!el.matches?.(FIELDS) || el.closest(".cost-trial")) return;
-      el.classList.toggle("st2-changed", el.dataset.orig === undefined ? !!valOf(el) && valOf(el) !== "false" : valOf(el) !== el.dataset.orig); };
-    watch(() => dirtyForms.value.length, (n) => { if (!n) markOrig(); });
-    watch([tab, () => s.data], () => setTimeout(markOrig, 350));
-    onMounted(() => setTimeout(markOrig, 900));
+    const want = ref(""), importKind = ref("");
+    const focusField = async (label) => {
+      for (let i = 0; i < 25; i++) {  // a section may still be loading its data
+        await nextTick();
+        const el = [...(body.value?.querySelectorAll("h3, label, th, .fm-tabs button") || [])].find((x) => x.textContent.trim().startsWith(label));
+        if (el) { const area = el.closest("label") || el.closest(".st-g") || el; area.scrollIntoView({ block: "center" }); area.classList.add("st-hl"); setTimeout(() => area.classList.remove("st-hl"), 1800);
+          area.querySelector?.("input:not([type=file]):not([hidden]), select, button")?.focus({ preventScroll: true }); return; }
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    };
+    const openTab = (id, label) => {
+      const show = () => { tab.value = id; q.value = ""; err.value = null; want.value = label || "";
+        if (label) focusField(label); else nextTick(() => { window.scrollTo(0, 0); heading.value?.focus({ preventScroll: true }); }); };
+      if (tab.value === id) show(); else navigate(show);
+    };
+    const openGroup = (g) => { if (g !== group.value) openTab(g[1].find(allowed)); };
+    const openStep = (id, kind) => { importKind.value = kind || ""; openTab(id); };
+    const q = ref("");
+    const norm = (x) => x.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
+    const hits = computed(() => {
+      const words = norm(q.value.trim()).split(/\s+/).filter(Boolean); if (!words.length) return [];
+      const out = [];
+      for (const [, ids] of SETTINGS_GROUPS) for (const id of ids) if (allowed(id)) { const title = SETTINGS_SECTIONS[id][0];
+        for (const f of ["", ...SETTINGS_FIELDS[id]]) { const [name, more = ""] = f.split("|"), text = norm([name, more, title].join(" "));
+          if (words.every((w) => text.includes(w))) out.push({ id, field: name, text: name || title, sub: name ? title : group.value[1].includes(id) ? "قسم" : SETTINGS_GROUPS.find((g) => g[1].includes(id))[0], rank: words.every((w) => norm(name || title).includes(w)) ? 0 : words.every((w) => norm(name + " " + more).includes(w)) ? 1 : 2 }); } }
+      return out.sort((a, b) => a.rank - b.rank).slice(0, 9);
+    });
     const onUnload = (e) => { if (dirtyForms.value.length) { e.preventDefault(); e.returnValue = ""; } };
     onMounted(() => { guardNavigation = guard; window.addEventListener("beforeunload", onUnload); });
-    onBeforeUnmount(() => {
-      if (guardNavigation === guard) guardNavigation = null;
-      window.removeEventListener("beforeunload", onUnload);
-    });
-    return { canManageCosts, changing,finishFund,keepDialogFocus, onEdit, dirtyForms, saveAll, undoAll, saving2, leaveTo, stayButton, openTab, openGroup, leave, sq, sres, goSearch, ready, group, entries, body, heading, settingsMeta: META, navFlag, fold, foldDone, saveFolders, syncFolders, foldSample, mail, mailTo, MAIL_PRESETS, testMail, invoiceFr, preview, previewClose, meta, SETTINGS_GROUPS: visibleGroups, s, load, tab, p, docs, alerts, busy, err, saveProfile, logoInput, logoCamera, logoZoom, logoSrc, logoStyle, resetLogo, onLogo, saveDocs, saveAlerts, nu, link, saveUser, resetLink, pw, setPw, makeLink, pwWa, copy,
-      LIST_DEFS, addToTeam, renameFund, setMode, newFund, newMode, addFund, removeFund, addMode, removeMode, backup, size, sample, fig, ago, state, go };
+    onBeforeUnmount(() => { if (guardNavigation === guard) guardNavigation = null; window.removeEventListener("beforeunload", onUnload); });
+    return { s, load, state, tab, group, nav, figs, missing, q, hits, openTab, openGroup, openStep, want, importKind, err, dirtyForms, saving, saveAll, undoAll, leaveTo, leave, stayButton, body, heading, onEdit, onFocus, keepDialogFocus,
+      title: computed(() => SETTINGS_SECTIONS[tab.value][0]), SETTINGS_GROUPS, SETTINGS_SECTIONS, p, docs, alerts, busy, logoInput, logoCamera, logoZoom, logoSrc, logoStyle, resetLogo, onLogo, sample, invoiceFr, preview, previewClose, fig,
+      openPw, pw, setPw, makeLink, pwWa, copy, mail, mailTo, MAIL_PRESETS, testMail, fold, foldDone, syncFolders, foldPath, backup, size, num, backAge, backText, KIND: { data: "البيانات", files: "الملفات", private: "الملفات الخاصة" } };
   },
   template: `
-  <div class="st2 workspace-page reference-page settings-reference">
-    <header class="reference-head">
-      <div><h1>إعدادات المطبعة</h1></div>
-      <div class="reference-searchbox">
-        <label class="cl-search reference-search"><Icon name="search" :size="17"/><input type="search" v-model="sq" placeholder="ابحث عن إعداد، مثل الهاتف أو الصندوق" aria-label="ابحث في الإعدادات" @keydown.enter.prevent="sres[0] && goSearch(sres[0])" @keydown.esc="sq = ''"></label>
-        <div v-if="sq.trim()" class="reference-results">
-          <button v-for="x in sres" :key="x.tab + x.sec" type="button" class="reference-row" @click="goSearch(x)">
-            <span><b>{{ x.sec }}</b><small v-if="x.page !== x.sec">{{ x.page }}</small></span><Icon name="next" :size="16"/>
-          </button>
-          <p v-if="!sres.length" role="status">لا توجد نتائج.</p>
-        </div>
-      </div>
+  <div class="money-page prices-page jv pq bxp stp">
+    <header class="fm-band">
+      <Icon name="gear" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="العودة إلى أول قسم" @click="openTab('profile')">الإعدادات</button></h1></div>
+      <div class="fm-figs" role="group" aria-label="حالة الإعدادات"><button v-for="f in figs" :key="f.k" type="button" :class="f.cls" :aria-pressed="tab === f.k" @click="openTab(f.k)"><Icon :name="f.icon" :size="22"/><span><small>{{ f.label }}</small><b>{{ f.v }}</b></span></button></div>
+      <div class="btn-row fm-acts"><button type="button" class="fm-new" :disabled="!!busy || !s.data" @click="backup">{{ busy === 'backup' ? 'جارٍ النسخ…' : 'نسخة احتياطية الآن' }}</button></div>
     </header>
-    <div class="reference-layout">
-      <aside class="reference-nav">
-        <nav aria-label="أقسام الإعدادات">
-          <template v-for="[name, pages] in SETTINGS_GROUPS" :key="name">
-            <button type="button" :aria-pressed="group === name" @click="openGroup(name)">{{ name }}</button>
-            <div v-if="tab && group === name" class="settings-links">
-              <button v-for="[id, icon, title] in pages" :key="id" type="button" :aria-current="tab === id ? 'page' : null" @click="openTab(id)">{{ title }}</button>
-            </div>
-          </template>
-        </nav>
-      </aside>
-      <section class="reference-content settings-content" aria-label="محتوى الإعدادات">
-        <div v-if="!tab" class="reference-card settings-index" :class="{'finance-index': group === 'المال' && entries.length === 3}">
-          <h2 ref="heading" tabindex="-1" class="sr-only">{{ group }}</h2>
-          <button v-for="[id, icon, title] in entries" :key="id" type="button" class="reference-row" :class="{'cost-entry':id==='wages'}" @click="openTab(id)">
-            <span class="reference-icon"><Icon :name="icon" :size="18"/></span>
-            <span><b>{{ title }}</b><small>{{ settingsMeta[id][1] }}</small></span>
-            <small v-if="navFlag(id)" class="reference-flag">{{ navFlag(id) }}</small>
-            <Icon name="next" :size="16"/>
-          </button>
-          <div v-if="group==='المال' && !canManageCosts && state.boot.role==='manager'" class="reference-row cost-locked">
-            <span class="reference-icon"><Icon name="wallet"/></span>
-            <span><b>تكاليف التشغيل</b><small>لمدير الحسابات أو مسؤول النظام مع صلاحية قراءة القيود</small></span>
-          </div>
+    <div class="fm-bar"><nav class="fm-tabs" aria-label="مجموعات الإعدادات"><button v-for="g in SETTINGS_GROUPS" :key="g[0]" type="button" :aria-pressed="g === group" @click="openGroup(g)">{{ g[0] }}</button></nav><span class="fm-gap"></span>
+      <label class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الإعدادات</span><input type="search" v-model="q" autocomplete="off" placeholder="ابحث عن أي إعداد" @keydown.enter.prevent="hits[0] && openTab(hits[0].id, hits[0].field)" @keydown.esc.stop="q = ''"></label></div>
+    <div class="pl-grid">
+      <nav class="pl-card st-n" aria-label="الأقسام">
+        <template v-if="q.trim()"><button v-for="x in hits" :key="x.id + x.field" type="button" @click="openTab(x.id, x.field)"><Icon :name="SETTINGS_SECTIONS[x.id][1]"/><span><b>{{ x.text }}</b><small>{{ x.sub }}</small></span></button>
+          <div v-if="!hits.length" class="jv-none" role="status"><b>لا نتيجة للبحث</b><button type="button" class="cl-btn" @click="q = ''">مسح البحث</button></div></template>
+        <button v-else v-for="x in nav" :key="x.id" type="button" :disabled="x.locked" :aria-current="tab === x.id ? 'page' : null" @click="openTab(x.id)"><Icon :name="x.icon"/><span><b>{{ x.title }}</b><small :title="x.value">{{ x.value }}</small></span><em v-if="x.flag">{{ x.flag }}</em></button>
+      </nav>
+      <section class="pl-card st-f" aria-labelledby="st-title">
+        <header class="settings-detail-title"><h2 id="st-title" ref="heading" tabindex="-1">{{ title }}</h2><button v-if="tab === 'profile' || tab === 'docs'" type="button" class="pl-lnk" :disabled="!s.data" @click="preview = true">معاينة الفاتورة كاملة</button></header>
+        <div v-if="!s.data" class="st-nt" role="status">{{ s.error || 'جارٍ التحميل…' }} <button v-if="s.error" type="button" class="pl-lnk" @click="load">إعادة المحاولة</button></div>
+        <div v-else ref="body" class="st-form" :key="tab" :data-guide-settings="tab" :inert="saving" @focusin="onFocus" @input="onEdit" @change="onEdit">
+          <template v-if="tab === 'profile'">
+            <div v-if="missing.length" class="st-al">ينقص الفاتورة الرسمية: {{ missing.join('، ') }}</div>
+            <StPart t="الشعار" h="صورة أو PDF أو AI متوافق مع PDF، صفحة واحدة. الأفضل بخلفية شفافة."><div class="st-logo" @paste="onLogo($event.clipboardData.files[0])" @dragover.prevent @drop.prevent="onLogo($event.dataTransfer.files[0])">
+              <input hidden ref="logoInput" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,.pdf,.ai" @change="onLogo($event.target.files[0]);$event.target.value=''"><input hidden ref="logoCamera" type="file" accept="image/*" capture="environment" @change="onLogo($event.target.files[0]);$event.target.value=''">
+              <div><button type="button" class="st-drop" :disabled="!!busy" @click="logoInput.click()"><img v-if="logoSrc" :src="logoSrc" alt="شعار المطبعة"><template v-else>{{ busy === 'logo' ? 'جارٍ الرفع…' : 'اسحب الشعار هنا أو اضغط لاختياره' }}</template></button>
+                <div class="btn-row"><button type="button" class="pl-lnk" :disabled="!!busy" @click="logoCamera.click()">الكاميرا</button><button v-if="p.logo" type="button" class="pl-lnk" @click="logoZoom.showModal()">تكبير</button><button v-if="p.logo" type="button" class="pl-lnk bad" @click="p.logo='';resetLogo()">إزالة الشعار</button></div></div>
+              <div v-if="p.logo"><label class="st-r">الحجم<input type="range" min="50" max="140" v-model.number="p.logo_size"></label><label class="st-r">أفقي<input type="range" min="-24" max="24" v-model.number="p.logo_x"></label><label class="st-r">عمودي<input type="range" min="-12" max="12" v-model.number="p.logo_y"></label><button type="button" class="pl-lnk" @click="resetLogo">استعادة الضبط</button></div>
+              <dialog ref="logoZoom" class="ns-zoom"><img v-if="logoSrc" :src="logoSrc" alt="معاينة الشعار"><button type="button" class="cl-btn" @click="logoZoom.close()">إغلاق</button></dialog></div></StPart>
+            <StPart t="الاسم"><div class="r2"><label>اسم المطبعة<input class="input" v-model="p.name_ar"></label><label>الاسم بالفرنسية<input class="input" v-model="p.name_fr" dir="ltr"></label></div></StPart>
+            <StPart t="العنوان والاتصال"><div class="r2"><label>العنوان<input class="input" v-model="p.address"></label><label>المدينة<input class="input" v-model="p.city"></label></div>
+              <div class="r3"><label>الهاتف<input class="input" v-model="p.phone" dir="ltr" inputmode="tel"></label><label>هاتف ثانٍ<input class="input" v-model="p.phone2" dir="ltr" inputmode="tel"></label><label>البريد<input class="input" v-model="p.email" dir="ltr" type="email"></label></div></StPart>
+            <StPart t="البيانات القانونية" h="مطلوبة على الفواتير الرسمية."><div class="r2"><label>السجل التجاري RC<input class="input" v-model="p.rc" dir="ltr"></label><label>الرقم الجبائي NIF<input class="input" v-model="p.nif" dir="ltr"></label></div>
+              <div class="r3"><label>NIS<input class="input" v-model="p.nis" dir="ltr"></label><label>المادة AI<input class="input" v-model="p.ai" dir="ltr"></label><label>الحساب البنكي RIB<input class="input" v-model="p.rib" dir="ltr"></label></div></StPart>
+            <StPart t="على الفاتورة" h="يتغير مع ما تكتبه."><DocStrip :p="p" :docs="docs" :logo="logoSrc" :logo-style="logoStyle" :sample="sample"/></StPart></template>
+          <template v-else-if="tab === 'docs'">
+            <StPart t="الضريبة" h="على الطلبات والفواتير الجديدة فقط. إعفاء عميل يكون من بطاقته."><label class="st-c"><input type="checkbox" :checked="!!docs.tva" @change="docs.tva = $event.target.checked ? 1 : 0"><span>إضافة TVA إلى المبيعات</span></label>
+              <div v-if="docs.tva" class="r3"><label>النسبة<span class="st-u"><input class="input" dir="ltr" v-model="docs.tva_rate" inputmode="decimal"><i>٪</i></span></label></div></StPart>
+            <StPart t="المهل"><div class="r3"><label>صلاحية عرض السعر<span class="st-u"><input class="input" dir="ltr" v-model="docs.quote_days" inputmode="numeric"><i>يوم</i></span></label><label>مهلة الدفع<span class="st-u"><input class="input" dir="ltr" v-model="docs.payment_days" inputmode="numeric"><i>يوم</i></span></label></div></StPart>
+            <StPart t="نص الوثائق" h="يُطبع أسفل كل بون وفاتورة."><label>النص<input class="input" v-model="docs.footer"></label><label class="st-c"><input type="checkbox" :checked="!!docs.show_description" @change="docs.show_description = $event.target.checked ? 1 : 0"><span>إظهار وصف البطاقة في البون والعرض</span></label><p>الطابع الجبائي على الدفع نقدًا غير مفعّل بعد.</p></StPart>
+            <StPart t="على الفاتورة" h="يتغير مع ما تكتبه."><DocStrip :p="p" :docs="docs" :logo="logoSrc" :logo-style="logoStyle" :sample="sample"/></StPart></template>
+          <SetupPanel v-else-if="tab === 'setup'" @open="openStep" @saved="load"/>
+          <TeamPage v-else-if="tab === 'team'" :users="s.data.users" @password="openPw"/>
+          <BoardSettings v-else-if="tab === 'columns' || tab === 'statuses' || tab === 'calendar'" :only="tab"/>
+          <ListsPanel v-else-if="tab === 'lists'" :want="want"/>
+          <WorkSettings v-else-if="tab === 'wages'"/>
+          <FundsPanel v-else-if="tab === 'funds'" :funds="s.data.funds" :all="s.data.all_funds" :modes="s.data.modes" @reload="load"/>
+          <YearPanel v-else-if="tab === 'year'"/>
+          <StPart v-else-if="tab === 'alerts'" t="في جرس التطبيق" h="لكل عضو له حساب. لا يُرسل بريد."><label v-for="x in [['assign', 'عند إسناد بطاقة لشخص'], ['mention', 'عند ذكر شخص بـ «@» في تعليق'], ['due', 'المواعيد القريبة والمتأخرة']]" :key="x[0]" class="st-c"><input type="checkbox" :checked="!!alerts[x[0]]" @change="alerts[x[0]] = $event.target.checked ? 1 : 0"><span>{{ x[1] }}</span></label></StPart>
+          <template v-else-if="tab === 'mail'">
+            <StPart t="البريد الصادر" h="تُرسل منه روابط كلمة السر والحسابات الجديدة. تُحفظ كلمة السر مشفّرة."><div class="r2"><label>البريد<input class="input" v-model="mail.email_id" type="email" dir="ltr" autocomplete="off"></label><label>كلمة السر<input class="input" v-model="mail.password" type="password" dir="ltr" autocomplete="new-password" :placeholder="s.data.email.has_password ? 'محفوظة. اتركها فارغة لإبقائها' : ''"></label></div><p>لبريد Gmail استعمل كلمة مرور التطبيقات من حساب Google.</p></StPart>
+            <StPart t="خادم الإرسال" h="اختر خدمتك لتُملأ الحقول."><div class="btn-row"><button v-for="x in MAIL_PRESETS" :key="x[0]" type="button" class="cl-btn" @click="mail.smtp_server = x[1]; mail.smtp_port = x[2]; mail.security = x[3]">{{ x[0] }}</button></div>
+              <div class="r3"><label>العنوان<input class="input" v-model="mail.smtp_server" dir="ltr"></label><label>المنفذ<input class="input" v-model="mail.smtp_port" dir="ltr" inputmode="numeric"></label><label>الحماية<select class="input" v-model="mail.security"><option value="tls">TLS</option><option value="ssl">SSL</option><option value="none">بدون</option></select></label></div>
+              <div class="r2"><label>اسم الدخول، إن كان مختلفًا<input class="input" v-model="mail.login_id" dir="ltr" autocomplete="off"></label></div></StPart>
+            <StPart t="التجربة"><div class="r2 st-try"><label>إلى<input class="input" v-model="mailTo" type="email" dir="ltr" :placeholder="mail.email_id"></label></div><div class="btn-row"><button type="button" class="cl-btn" :disabled="!s.data.email.configured || !!busy || !!dirtyForms.length" @click="testMail">{{ busy === 'mailtest' ? 'جارٍ الإرسال…' : 'إرسال رسالة تجريبية' }}</button></div><p v-if="!s.data.email.configured">تُتاح بعد حفظ البريد.</p></StPart></template>
+          <AISettings v-else-if="tab === 'openai'" @saved="load"/>
+          <template v-else-if="tab === 'folders'">
+            <div v-if="!fold.available" class="st-al">القرص غير متصل بالبرنامج على هذا الحاسوب، فلن تُنشأ المجلدات حتى يتصل.</div>
+            <StPart t="مجلدات العملاء" h="مجلد لكل عميل، وداخله مجلد لكل بطاقة فيه ملفاتها. لا يُحذف أي مجلد."><label class="st-c"><input type="checkbox" :checked="!!fold.enabled" @change="fold.enabled = $event.target.checked ? 1 : 0"><span>إنشاء المجلدات تلقائيًا</span></label>
+              <div class="r2"><label>المجلد الرئيسي<input class="input" v-model="fold.display_root" dir="ltr"></label><label>مجلد العملاء داخله<input class="input" v-model="fold.sub"></label></div><p>المجلد الرئيسي يحدده تشغيل البرنامج على الحاسوب. غيّره هنا فقط إذا نُقل المجلد.</p></StPart>
+            <StPart t="اسم المجلد"><div class="r2"><label>الترتيب<select class="input" v-model="fold.order"><option value="date_first">التاريخ ثم المشروع</option><option value="title_first">المشروع ثم التاريخ</option></select></label></div><p dir="ltr" class="st-pa"><template v-for="(x, i) in foldPath" :key="i"><template v-if="i">\\</template><bdi>{{ x }}</bdi></template></p></StPart>
+            <StPart t="الموجود من قبل" h="ينشئ مجلدات العملاء والبطاقات الحالية وينسخ ملفاتها. يمكن تكراره."><div class="btn-row"><button type="button" class="cl-btn" :disabled="!s.data.folders.enabled || !fold.available || !!busy || !!dirtyForms.length" @click="syncFolders">{{ busy === 'foldsync' ? 'جارٍ الإنشاء…' : 'إنشاء المجلدات الآن' }}</button></div><p v-if="foldDone" role="status">أُنشئ {{ num(foldDone.customers) }} عميل و{{ num(foldDone.cards) }} بطاقة، ونُسخ {{ num(foldDone.files) }} ملف.</p></StPart></template>
+          <ImportPanel v-else-if="tab === 'import'" :start="importKind"/>
+          <template v-else-if="tab === 'backup'"><div v-if="backAge === null || backAge > 6" class="st-al">{{ backAge === null ? 'لا نسخ بعد' : 'آخر نسخة ' + backText }}. أنشئ نسخة جديدة واحفظها خارج الجهاز.</div>
+            <table class="st-t st-s"><thead><tr><th>النسخة</th><th style="width:24%">المحتوى</th><th style="width:16%">الحجم</th><th style="width:16%"><span class="sr-only">تحميل</span></th></tr></thead><tbody><tr v-for="b in s.data.backups" :key="b.file"><td><bdi dir="ltr" :title="b.file">{{ b.at }}</bdi></td><td>{{ KIND[b.kind] }}</td><td><bdi dir="ltr">{{ size(b.size) }}</bdi></td><td><a class="pl-lnk" :href="b.url">تحميل</a></td></tr><tr v-if="!s.data.backups.length"><td colspan="4" class="st-no">لا نسخ بعد</td></tr></tbody></table>
+            <div class="st-nt">النسخة كاملة: البيانات والملفات. احفظ واحدة خارج الجهاز من حين لآخر.</div></template>
         </div>
-        <template v-else>
-          <header class="reference-card settings-detail-head">
-            <div v-if="dirtyForms.length" class="settings-actions" role="status">
-              <button type="button" class="cl-btn sm" :disabled="saving2" @click="undoAll">تراجع</button>
-              <button type="button" class="cl-btn primary sm" :disabled="saving2" @click="saveAll">{{ saving2 ? 'جارٍ الحفظ…' : 'حفظ التعديلات' }}</button>
-            </div>
-            <button type="button" class="cl-link reference-back" @click="openGroup(group)">العودة إلى {{ group }}</button>
-            <div class="settings-detail-title"><div><h2 ref="heading" tabindex="-1">{{ meta.title }}</h2><p>{{ meta.desc }}</p></div>
-              <button v-if="tab === 'profile' || tab === 'docs'" type="button" class="cl-btn" @click="preview = true"><Icon name="file" :size="16"/>معاينة الفاتورة</button>
-            </div>
-          </header>
-          <div v-if="!s.data && !s.error" class="ws-loading" role="status">جارٍ التحميل…</div>
-          <div v-else-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
-          <div v-else ref="body" class="st2-body" :data-guide-settings="tab" :inert="saving2" @input="onEdit" @change="onEdit">
-        <div v-if="err" class="alert error" role="alert">{{ err }}</div>
-
-        <div v-if="tab === 'profile'" class="st2-ready"><b>جاهزية المطبعة</b><span class="st2-rbar"><i :style="{width: ready.pct + '%'}"></i></span><b>{{ ready.pct }}%</b>
-          <span v-for="x in ready.items" :key="x.label" :class="x.ok ? 'ok' : 'no'">{{ x.ok ? '✓ ' : '' }}{{ x.label }}</span></div>
-        <div v-if="tab === 'profile'" class="st2-card">
-          <div class="st2-grp"><div class="st2-lbl"><b>الشعار والاسم</b><span>PNG أو SVG بخلفية شفافة. الاسم بالفرنسية اختياري ويظهر تحت الاسم العربي.</span></div>
-            <div class="st2-fields">
-              <div class="ns-picture shop-logo" tabindex="0" @paste="onLogo($event.clipboardData.files[0])" @dragover.prevent @drop.prevent="onLogo($event.dataTransfer.files[0])">
-                <input hidden ref="logoInput" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,.pdf,.ai" @change="onLogo($event.target.files[0]);$event.target.value=''">
-                <input hidden ref="logoCamera" type="file" accept="image/*" capture="environment" @change="onLogo($event.target.files[0]);$event.target.value=''">
-                <button class="ns-face" type="button" :disabled="!!busy" aria-label="اختيار شعار المطبعة" @click="logoInput.click()"><img v-if="logoSrc" :src="logoSrc" :style="logoStyle" alt="الشعار"><span v-else>＋</span></button>
-                <div><b>شعار المطبعة</b><div>اسحب الشعار هنا أو الصقه</div>
-                  <small>صورة أو PDF أو AI متوافق مع PDF · صفحة واحدة</small>
-                  <div><button class="cl-link" type="button" :disabled="!!busy" @click="logoInput.click()">اختيار ملف</button>
-                  <button class="cl-link" type="button" :disabled="!!busy" @click="logoCamera.click()">الكاميرا</button>
-                  <button class="cl-link" type="button" v-if="p.logo" @click="logoZoom.showModal()">تكبير</button>
-                  <button class="cl-link" type="button" v-if="p.logo" :disabled="!!busy" @click="p.logo='';resetLogo()">إزالة</button></div>
-                </div>
-                <div v-if="p.logo" class="shop-sliders">
-                  <label>الحجم<input type="range" min="50" max="140" v-model.number="p.logo_size"><bdi>{{p.logo_size}}%</bdi></label>
-                  <label>أفقي<input type="range" min="-24" max="24" v-model.number="p.logo_x"><bdi>{{p.logo_x}}</bdi></label>
-                  <label>عمودي<input type="range" min="-12" max="12" v-model.number="p.logo_y"><bdi>{{p.logo_y}}</bdi></label>
-                  <button class="cl-link" type="button" @click="resetLogo">استعادة الضبط</button>
-                </div>
-                <dialog ref="logoZoom" class="ns-zoom"><img v-if="logoSrc" :src="logoSrc" alt="معاينة الشعار"><button type="button" class="cl-btn" @click="logoZoom.close()">إغلاق</button></dialog>
-              </div>
-              <div class="st2-row"><label class="cl-fgroup"><span>اسم المطبعة</span><input class="input" v-model="p.name_ar"></label><label class="cl-fgroup"><span>الاسم بالفرنسية</span><input class="input" v-model="p.name_fr" dir="ltr"></label></div></div></div>
-          <details class="fold38"><summary>العنوان والاتصال <span>{{p.city}}　{{p.phone}}</span></summary>
-          <div class="st2-grp"><div class="st2-lbl"><b>العنوان والاتصال</b><span>يُطبع في رأس الوثائق ويظهر في رسائل التذكير.</span></div>
-            <div class="st2-fields"><div class="st2-row"><label class="cl-fgroup grow2"><span>العنوان</span><input class="input" v-model="p.address"></label><label class="cl-fgroup"><span>المدينة</span><input class="input" v-model="p.city"></label></div>
-              <div class="st2-row"><label class="cl-fgroup"><span>الهاتف</span><input class="input" v-model="p.phone" dir="ltr" inputmode="tel"></label><label class="cl-fgroup"><span>هاتف ثانٍ</span><input class="input" v-model="p.phone2" dir="ltr" inputmode="tel"></label>
-                <label class="cl-fgroup"><span>البريد</span><input class="input" v-model="p.email" dir="ltr" type="email"></label></div></div></div>
-          </details>
-          <details class="fold38"><summary>البيانات القانونية <span>RC · NIF · RIB</span></summary>
-          <div class="st2-grp"><div class="st2-lbl"><b>البيانات القانونية</b><span>مطلوبة على الفواتير وفق التشريع الجزائري.</span></div>
-            <div class="st2-fields"><div class="st2-row"><label class="cl-fgroup"><span>السجل التجاري RC</span><input class="input" v-model="p.rc" dir="ltr"></label><label class="cl-fgroup"><span>الرقم الجبائي NIF</span><input class="input" v-model="p.nif" dir="ltr"></label></div>
-              <div class="st2-row"><label class="cl-fgroup"><span>NIS</span><input class="input" v-model="p.nis" dir="ltr"></label><label class="cl-fgroup"><span>المادة AI</span><input class="input" v-model="p.ai" dir="ltr"></label></div>
-              <div class="st2-row"><label class="cl-fgroup"><span>رقم الحساب البنكي RIB</span><input class="input" v-model="p.rib" dir="ltr"></label></div></div></div>
-          </details>
-        </div>
-
-        <div v-else-if="tab === 'docs'" class="st2-card">
-          <div class="st2-grp"><div class="st2-lbl"><b>الضريبة على القيمة المضافة</b><span>تُضاف على الطلبات والفواتير الجديدة فقط. يمكن إعفاء عميل من نافذة تعديله.</span></div>
-            <div class="st2-fields vat-fields"><label class="st2-check"><input type="checkbox" :checked="!!docs.tva" @change="docs.tva = $event.target.checked ? 1 : 0"><span>إضافة TVA إلى مبيعات المطبعة</span></label>
-              <label v-if="docs.tva" class="cl-fgroup" style="max-width:180px"><span>النسبة</span><div class="unit-wrap"><input class="input num" v-model="docs.tva_rate" inputmode="decimal"><span class="u">%</span></div></label></div></div>
-
-          <div class="st2-grp"><div class="st2-lbl"><b>أسفل الوثائق والدفع</b><span>النص يُطبع أسفل كل بون وفاتورة. المهلة تحدّد تاريخ استحقاق الفاتورة.</span></div>
-            <div class="st2-fields doc-fields"><label class="cl-fgroup"><span>نص أسفل الوثائق</span><input class="input" v-model="docs.footer"></label>
-              <label class="st2-check"><input type="checkbox" :checked="!!docs.show_description" @change="docs.show_description = $event.target.checked ? 1 : 0"><span>إظهار وصف البطاقة في البون والعرض</span></label>
-              <label class="cl-fgroup" style="max-width:220px"><span>صلاحية عرض السعر</span><div class="unit-wrap"><input class="input num" v-model="docs.quote_days" inputmode="numeric"><span class="u">يوم</span></div></label>
-              <label class="cl-fgroup" style="max-width:220px"><span>مهلة الدفع</span><div class="unit-wrap"><input class="input num" v-model="docs.payment_days" inputmode="numeric"><span class="u">يوم</span></div></label>
-              <span class="muted">الطابع الجبائي على الدفع نقدًا غير مفعّل بعد في هذه النسخة.</span></div></div>
-        </div>
-
-        <template v-else-if="tab === 'team'">
-          <div class="st2-card">
-            <div class="st2-grp"><div class="st2-lbl"><b>حسابات الدخول</b><span>«مدير» يرى كل شيء. «بائع» يعمل على الطلبات والعملاء ويقبض الدفعات، ولا يرى التكلفة والأرباح. «مصمم» و«طباعة» يريان البطاقات المسندة إليهما فقط بلا أسعار، فاربط كلًّا منهما باسمه في الفريق. لا تُكتب كلمة السر هنا: يُعطى الموظف رابطًا ليختارها.</span></div>
-              <div class="st2-fields">
-                <table class="cl-table st2-table"><thead><tr><th>الاسم</th><th>الصلاحية</th><th>الحالة</th><th></th></tr></thead><tbody>
-                  <tr v-for="u in s.data.users" :key="u.name" style="cursor:default"><td><span class="cl-name">{{ u.full_name }}</span><span class="muted" style="display:block" dir="ltr">{{ u.name }}</span>
-                      <span class="muted" style="display:block">{{ u.member ? 'في الفريق باسم «' + u.member + '»' : 'غير مربوط باسم في الفريق' }}<template v-if="u.last_login"> · آخر دخول {{ ago(u.last_login) }}</template>
-                        <button v-if="!u.member" type="button" class="cl-link" style="margin-inline-start:6px" :disabled="!!busy" @click="addToTeam(u)">إضافة إلى الفريق</button></span></td>
-                    <template v-if="changing?.name!==u.name">
-                      <td>{{({manager:'مدير',sales:'بائع',designer:'مصمم',printer:'طباعة'})[u.role]||u.role}}</td>
-                      <td>{{u.enabled?'مفعّل':'متوقف'}}<small v-if="u.purchase_reviewer&&u.role!=='manager'"> · مسؤول المشتريات</small></td>
-                      <td><button type="button" class="cl-link" :disabled="!!busy||!!changing" @click="changing={...u}">تعديل</button></td>
-                    </template>
-                    <template v-else>
-                    <td><select class="input" style="width:auto" v-model="changing.role" :aria-label="'صلاحية ' + u.full_name"><option value="manager">مدير</option><option value="sales">بائع</option><option value="designer">مصمم</option><option value="printer">طباعة</option></select></td>
-                    <td><label class="st2-check"><input type="checkbox" :checked="!!changing.enabled" @change="changing.enabled = $event.target.checked ? 1 : 0"><span>مفعّل</span></label><label v-if="changing.role !== 'manager'" class="st2-check"><input type="checkbox" v-model="changing.purchase_reviewer" :aria-label="'مسؤول المشتريات: ' + u.full_name"><span>مسؤول المشتريات</span></label></td>
-                    <td class="n"><button type="button" class="cl-btn sm" :disabled="!!busy" @click="saveUser(changing)">حفظ</button> <button class="cl-link" :disabled="!!busy" @click="changing=null">إلغاء</button> <button type="button" class="cl-btn sm" :disabled="!!busy" @click="resetLink(u)">كلمة السر</button></td></template></tr>
-                  <tr v-if="!s.data.users.length"><td colspan="4" class="cl-empty">لا حسابات بعد.</td></tr></tbody></table>
-                <details class="new-account"><summary>إضافة حساب</summary><form class="st2-row st2-newu" @submit.prevent="saveUser()"><label class="cl-fgroup"><span>الاسم</span><input class="input" v-model="nu.full_name"></label>
-                  <label class="cl-fgroup grow2"><span>البريد</span><input class="input" v-model="nu.email" type="email" dir="ltr"></label>
-                  <label class="cl-fgroup" style="flex:0 0 130px"><span>الصلاحية</span><select class="input" v-model="nu.role"><option value="manager">مدير</option><option value="sales">بائع</option><option value="designer">مصمم</option><option value="printer">طباعة</option></select></label>
-                  <button type="submit" class="cl-btn primary" style="align-self:flex-end" :disabled="!nu.email || !!busy"><Icon name="plus" :size="15"/>إنشاء حساب</button></form></details>
-                <div v-if="pw" class="overlay" role="dialog" aria-modal="true" aria-labelledby="pw-h" @click.self="pw = null" @keydown.esc="pw = null">
-                  <div class="pw-dlg form2 aligned-form dialog-surface settings-password">
-                    <header class="sh-head"><span class="pay-icon"><Icon name="gear" :size="19"/></span>
-                      <div><h2 id="pw-h">{{ pw.fresh ? 'أُنشئ الحساب — ' : '' }}كلمة السر: {{ pw.name }}</h2><small class="pw-mail"><bdi>{{ pw.email }}</bdi></small></div>
-                      <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="!!busy" @click="pw = null"><Icon name="x" :size="18"/></button>
-                    </header>
-                    <div class="dialog-message">
-                      <div class="field"><span class="label">الطريقة</span><div class="pay-methods" role="group" aria-label="الطريقة">
-                        <button type="button" :aria-pressed="pw.mode === 'set'" @click="pw.mode = 'set'">أكتبها الآن</button>
-                        <button type="button" :aria-pressed="pw.mode === 'link'" @click="pw.mode = 'link'">رابط للموظف</button>
-                      </div></div>
-                      <template v-if="pw.mode === 'set'">
-                        <template v-if="!pw.done">
-                          <div class="field"><label for="pw-value">كلمة السر الجديدة</label>
-                            <div class="dialog-inline-control"><input id="pw-value" class="input" :type="pw.show ? 'text' : 'password'" v-model="pw.password" dir="ltr" autocomplete="new-password" aria-describedby="pw-hint" @keydown.enter.prevent="pw.password.length >= 8 && setPw()">
-                              <button type="button" class="cl-btn" @click="pw.show = !pw.show">{{ pw.show ? 'إخفاء' : 'إظهار' }}</button></div>
-                            <span class="muted" id="pw-hint">8 أحرف على الأقل، حروف وأرقام</span>
-                          </div>
-                          <p class="muted pw-note">أعطها للموظف شفهيًا. تُغلق جلساته المفتوحة.</p>
-                        </template>
-                        <p v-else class="alert success">حُفظت. يدخل {{ pw.name }} ببريده <bdi>{{ pw.email }}</bdi> وكلمة السر التي كتبتها.</p>
-                      </template>
-                      <template v-else>
-                        <p class="muted pw-note">يفتح الموظف الرابط على حاسوبه ويختار كلمة سره. الرابط لمرة واحدة.</p>
-                        <div v-if="pw.url" class="field"><label for="pw-reset-url">الرابط</label><input id="pw-reset-url" class="input" :value="pw.url" readonly dir="ltr" @focus="$event.target.select()"></div>
-                      </template>
-                    </div>
-                    <footer class="sh-foot btn-row">
-                      <template v-if="pw.mode === 'set' && !pw.done">
-                        <button type="button" class="cl-btn primary" :disabled="!!busy || pw.password.length < 8" @click="setPw">حفظ كلمة السر</button>
-                      </template>
-                      <template v-else-if="pw.mode === 'link'">
-                        <button v-if="!pw.url" type="button" class="cl-btn primary" :disabled="!!busy" @click="makeLink">إنشاء الرابط</button>
-                        <template v-else><button type="button" class="cl-btn primary" @click="copy(pw.url)">نسخ الرابط</button><a class="cl-btn" :href="pwWa" target="_blank" rel="noopener">إرسال عبر واتساب</a></template>
-                      </template>
-                      <button type="button" class="cl-btn" :class="{primary: pw.mode === 'set' && pw.done}" :disabled="!!busy" @click="pw = null">{{ pw.mode === 'set' && pw.done ? 'تم' : 'إغلاق' }}</button>
-                    </footer>
-                  </div>
-                </div>
-              </div></div>
-            <details class="fold38"><summary>أسماء الفريق <span>ربط الموظفين بحسابات الدخول</span></summary><div class="st2-grp"><div class="st2-lbl"><b>أسماء الفريق</b><span>الأسماء التي تُسند إليها البطاقات. اربط كل اسم ببريد حسابه ليعمل «مهامي» والتنبيهات.</span></div>
-              <div class="st2-fields"><TeamPage :embedded="true"/></div></div></details>
-          </div>
-        </template>
-
-        <div v-else-if="tab === 'columns' || tab === 'statuses' || tab === 'calendar'" class="st2-card st2-embed"><BoardSettings :embedded="true" :only="tab" :key="tab"/></div>
-        <WorkSettings v-else-if="tab === 'wages' && canManageCosts"/>
-        <div v-else-if="tab === 'lists'" class="lists38"><details class="panel38 list38" v-for="l in LIST_DEFS" :key="l.key"><summary>{{l.title}}</summary><ListEditor :def="l"/></details></div>
-
-        <div v-else-if="tab === 'funds'" class="funds38" :inert="!!busy">
-          <article class="panel38" v-for="f in [true,false]" :key="String(f)">
-            <h3>{{f?'الصناديق':'طرق الدفع'}}<button class="cl-btn" :disabled="!!changing" @click="changing={create:true,f}">＋ {{f?'صندوق':'طريقة دفع'}}</button></h3>
-            <div class="grid38">
-              <div class="head38"><span>{{f?'اسم الصندوق':'طريقة الدفع'}}</span><span>{{f?'النوع':'تُسجّل في'}}</span><span></span></div>
-              <template v-for="x in (f?s.data.funds:s.data.modes)" :key="f?x.name:x.value">
-                <div v-if="changing?.sourceKey!==(f?'fund:'+x.name:'mode:'+x.value)"><b>{{f?x.account_name:x.label}}</b><span>{{f?(x.account_type==='Bank'?'بنك':'نقد'):(s.data.all_funds.find(y=>y.name===x.account)?.account_name||'غير محدد')}}</span>
-                  <button class="cl-link" :disabled="!!changing" @click="changing={...x,sourceKey:f?'fund:'+x.name:'mode:'+x.value}">تعديل</button></div>
-                <div v-else class="editor38">
-                  <input v-if="f" class="input" v-model="changing.account_name" aria-label="اسم الصندوق">
-                  <template v-else><input class="input" v-model="changing.label" aria-label="اسم الطريقة"><select class="input" v-model="changing.account" :aria-label="'صندوق ' + changing.label"><option :value="null" disabled>غير محدد</option><option v-for="x in s.data.all_funds" :key="x.name" :value="x.name">{{ x.account_name }}</option></select></template>
-                  <button class="cl-btn primary" :disabled="f?!changing.account_name.trim():!changing.label.trim()||!changing.account" @click="finishFund(()=>f?renameFund(changing):setMode(changing))">حفظ</button>
-                  <button class="cl-link" @click="changing=null">إلغاء</button>
-                  <button class="cl-link bad" @click="f?removeFund(x):removeMode(x)">حذف</button>
-                </div>
-              </template>
-              <div v-if="changing?.create&&changing.f===f" class="editor38">
-                <template v-if="f"><select class="input" style="width:auto" v-model="newFund.type" aria-label="نوع الصندوق الجديد"><option value="Cash">نقد</option><option value="Bank">بنك</option></select><input class="input" v-model="newFund.label" aria-label="اسم الصندوق الجديد" placeholder="صندوق جديد"><button type="button" class="cl-btn sm" :disabled="!!busy || !newFund.label.trim()" @click="finishFund(addFund)">+ إضافة</button></template>
-                <template v-else><input class="input" v-model="newMode.label" aria-label="اسم طريقة الدفع الجديدة" placeholder="طريقة جديدة"><select class="input" v-model="newMode.account" aria-label="صندوق الطريقة الجديدة"><option :value="null" disabled>الصندوق</option><option v-for="x in s.data.funds" :key="x.name" :value="x.name">{{ x.account_name }}</option></select><button type="button" class="cl-btn sm" :disabled="!!busy || !newMode.label.trim() || !newMode.account" @click="finishFund(addMode)">+ إضافة</button></template>
-                <button class="cl-link" @click="changing=null;newFund.label='';newFund.type='Cash';newMode.label='';newMode.account=null">إلغاء</button>
-              </div>
-            </div>
-          </article>
-          <details class="panel38"><summary>الأرصدة الافتتاحية <span>رصيد كل صندوق عند بدء استخدام توش برينت</span></summary>
-            <OpeningGroup :key="s.data.funds.length"/></details>
-        </div>
-        <div v-else-if="tab === 'alerts'" class="st2-card">
-          <div class="st2-grp"><div class="st2-lbl"><b>التنبيهات داخل التطبيق</b><span>تظهر في الجرس لكل عضو مربوط بحساب. لا يُرسل بريد.</span></div>
-            <div class="st2-fields">
-              <label class="st2-check"><input type="checkbox" :checked="!!alerts.assign" @change="alerts.assign = $event.target.checked ? 1 : 0"><span>عند إسناد بطاقة لشخص</span></label>
-              <label class="st2-check"><input type="checkbox" :checked="!!alerts.mention" @change="alerts.mention = $event.target.checked ? 1 : 0"><span>عند ذكر شخص بـ «@» في تعليق</span></label>
-              <label class="st2-check"><input type="checkbox" :checked="!!alerts.due" @change="alerts.due = $event.target.checked ? 1 : 0"><span>المواعيد القريبة والمتأخرة</span></label></div></div>
-        </div>
-
-        <AISettings v-else-if="tab === 'openai'"/>
-        <div v-else-if="tab === 'mail'" class="st2-card">
-          <div class="st2-grp"><div class="st2-lbl"><b>البريد الصادر</b><span>بريد المطبعة الذي تُرسل منه رسائل «نسيت كلمة السر» وروابط الحسابات الجديدة. كلمة السر تُحفظ مشفّرة، ولا تظهر بعد الحفظ.</span></div>
-            <div class="st2-fields">
-              <div class="row" style="gap:6px;flex-wrap:wrap"><span class="muted">إعداد سريع:</span><button v-for="x in MAIL_PRESETS" :key="x[0]" type="button" class="cl-btn sm" @click="mail.smtp_server = x[1]; mail.smtp_port = x[2]; mail.security = x[3]">{{ x[0] }}</button></div>
-              <div class="st2-row"><label class="cl-fgroup grow2"><span>البريد</span><input class="input" v-model="mail.email_id" type="email" dir="ltr" autocomplete="off"></label>
-                <label class="cl-fgroup"><span>اسم الدخول (إن كان مختلفًا)</span><input class="input" v-model="mail.login_id" dir="ltr" autocomplete="off"></label></div>
-              <div class="st2-row smtp-line"><label class="cl-fgroup grow2"><span>خادم الإرسال SMTP</span><input class="input" v-model="mail.smtp_server" dir="ltr" placeholder="smtp.gmail.com"></label>
-                <label class="cl-fgroup"><span>المنفذ</span><input class="input num" v-model="mail.smtp_port" inputmode="numeric"></label>
-                <label class="cl-fgroup"><span>الحماية</span><select class="input" v-model="mail.security"><option value="tls">TLS</option><option value="ssl">SSL</option><option value="none">بدون</option></select></label></div>
-              <label class="cl-fgroup"><span>كلمة السر {{ s.data.email.has_password ? '(محفوظة — اتركها فارغة لإبقائها)' : '' }}</span><input class="input" v-model="mail.password" type="password" dir="ltr" autocomplete="new-password"></label>
-              <span class="muted">لبريد Gmail استخدم كلمة مرور التطبيقات من حساب Google.</span></div></div>
-          <div class="st2-grp test-line"><div class="st2-lbl"><b>تجربة الإرسال</b><span>بعد الحفظ، أرسل رسالة تجريبية للتأكد.</span></div>
-            <div class="st2-fields"><div class="st2-row test-target"><label class="cl-fgroup grow2"><span>إلى</span><input class="input" v-model="mailTo" type="email" dir="ltr" :placeholder="mail.email_id"></label>
-              <button type="button" class="cl-btn" style="align-self:flex-end" :disabled="!s.data.email.configured || !!busy" @click="testMail">إرسال رسالة تجريبية</button></div>
-              <span v-if="!s.data.email.configured" class="muted">البريد غير مضبوط بعد.</span></div></div>
-        </div>
-
-        <div v-else-if="tab === 'folders'" class="st2-card">
-          <div class="st2-grp"><div class="st2-lbl"><b>مجلدات العملاء</b><span>عند إنشاء عميل يُنشأ له مجلد باسمه، وداخله مجلد لكل بطاقة. الملفات المرفوعة على البطاقة تُنسخ إليه. لا يُحذف أي مجلد أبدًا.</span></div>
-            <div class="st2-fields">
-              <label class="st2-check"><input type="checkbox" :checked="!!fold.enabled" @change="fold.enabled = $event.target.checked ? 1 : 0"><span>تفعيل المجلدات</span></label>
-              <div v-if="!fold.available" class="st2-warn">القرص غير متصل بالبرنامج على هذا الحاسوب، فلن تُنشأ المجلدات حتى يتصل.</div>
-              <div class="st2-row"><label class="cl-fgroup grow2"><span>المجلد الرئيسي</span><input class="input" v-model="fold.display_root" dir="ltr"></label>
-                <label class="cl-fgroup"><span>مجلد العملاء داخله</span><input class="input" v-model="fold.sub"></label></div>
-              <span class="muted">المجلد الرئيسي يحدده تشغيل البرنامج على الحاسوب (D:\\نسق افتراضيًا). غيّر هذا الحقل فقط إذا نُقل المجلد.</span></div></div>
-          <details class="fold38"><summary>اسم مجلد البطاقة <span>{{foldSample}}</span></summary>
-          <div class="st2-grp"><div class="st2-lbl"><b>اسم مجلد البطاقة</b><span>التاريخ أولًا يرتّب المشاريع من الأقدم إلى الأحدث.</span></div>
-            <div class="st2-fields">
-              <label class="st2-check"><input type="radio" name="fold-order" value="date_first" v-model="fold.order"><span>التاريخ — المشروع</span></label>
-              <label class="st2-check"><input type="radio" name="fold-order" value="title_first" v-model="fold.order"><span>المشروع — التاريخ</span></label>
-              <span class="muted" dir="ltr" style="text-align:right">{{ fold.display_root }}\\{{ fold.sub }}\\مخبزة السعادة\\{{ foldSample }}</span></div></div>
-          </details>
-          <details class="fold38"><summary>العملاء والبطاقات الموجودة <span>إنشاء المجلدات</span></summary>
-          <div class="st2-grp"><div class="st2-lbl"><b>العملاء والبطاقات الموجودة</b><span>احفظ الإعدادات أولًا، ثم أنشئ المجلدات لما هو موجود مع نسخ ملفاته. يمكن تكرارها بأمان.</span></div>
-            <div class="st2-fields"><button type="button" class="cl-btn" style="align-self:flex-start" :disabled="!fold.enabled || !fold.available || !!busy" @click="syncFolders">{{ busy === 'foldsync' ? 'جارٍ الإنشاء…' : 'إنشاء المجلدات الآن' }}</button>
-              <span v-if="foldDone" class="muted">تمّ: {{ foldDone.customers }} عميل، {{ foldDone.cards }} بطاقة، {{ foldDone.files }} ملف منسوخ.</span></div></div>
-          </details>
-        </div>
-
-        <YearPanel v-else-if="tab === 'year'"/>
-        <ImportPanel v-else-if="tab === 'import'"/>
-        <SetupPanel v-else-if="tab === 'setup'" @open="openTab"/>
-        <div v-else-if="tab === 'backup'" class="st2-card">
-          <div class="st2-grp"><div class="st2-lbl"><b>النسخ الاحتياطي</b><span>نسخة كاملة من البيانات والملفات. احفظ نسخة خارج الجهاز من حين لآخر.</span></div>
-            <div class="st2-fields"><button type="button" class="cl-btn primary" style="align-self:flex-start" :disabled="busy === 'backup'" @click="backup">{{ busy === 'backup' ? 'جارٍ إنشاء النسخة…' : 'إنشاء نسخة الآن' }}</button>
-              <div v-for="b in s.data.backups" :key="b.file" class="st2-line"><span class="ellipsis" style="flex:1" dir="ltr">{{ b.file }}</span><span class="muted">{{ size(b.size) }}</span><a class="cl-btn sm" :href="b.url">تحميل</a></div>
-              <span v-if="!s.data.backups.length" class="muted">لا نسخ بعد.</span></div></div>
-        </div>
-      </div>
-        </template>
+        <footer v-if="leaveTo || dirtyForms.length || err" class="st-foot" :class="{bad: err}">
+          <template v-if="leaveTo"><span role="alert">في «{{ title }}» تعديلات لم تُحفظ.</span><div class="btn-row"><button type="button" class="cl-btn primary" @click="leave('save')">حفظ وانتقال</button><button type="button" class="cl-btn" @click="leave('drop')">تجاهلها</button><button type="button" class="cl-btn" ref="stayButton" @click="leaveTo = null">البقاء هنا</button></div></template>
+          <template v-else><span :role="err ? 'alert' : 'status'">{{ err || 'تعديلات لم تُحفظ' }}</span><div class="btn-row"><template v-if="dirtyForms.length"><button type="button" class="cl-btn primary" :disabled="saving" @click="saveAll">{{ saving ? 'جارٍ الحفظ…' : 'حفظ التعديلات' }}</button><button type="button" class="cl-btn" :disabled="saving" @click="undoAll">تراجع</button></template><button v-else type="button" class="cl-btn" @click="err = null">إغلاق</button></div></template>
+        </footer>
       </section>
     </div>
-
+    <div v-if="pw" class="overlay" role="dialog" aria-modal="true" aria-labelledby="pw-h" @click.self="!busy && (pw = null)" @keydown.esc="!busy && (pw = null)" @keydown.tab="keepDialogFocus">
+      <div class="pw-dlg form2 aligned-form dialog-surface settings-password">
+        <header class="sh-head"><span class="pay-icon"><Icon name="gear" :size="19"/></span>
+          <div><h2 id="pw-h">{{ pw.fresh ? 'أُنشئ الحساب — ' : '' }}كلمة السر: {{ pw.name }}</h2><small class="pw-mail"><bdi>{{ pw.email }}</bdi></small></div>
+          <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" :disabled="!!busy" @click="pw = null"><Icon name="x" :size="18"/></button>
+        </header>
+        <div class="dialog-message">
+          <div class="field"><span class="label">الطريقة</span><div class="pay-methods" role="group" aria-label="الطريقة">
+            <button type="button" :aria-pressed="pw.mode === 'set'" @click="pw.mode = 'set'">أكتبها الآن</button>
+            <button type="button" :aria-pressed="pw.mode === 'link'" @click="pw.mode = 'link'">رابط للموظف</button>
+          </div></div>
+          <template v-if="pw.mode === 'set'">
+            <template v-if="!pw.done">
+              <div class="field"><label for="pw-value">كلمة السر الجديدة</label>
+                <div class="dialog-inline-control"><input id="pw-value" class="input" :type="pw.show ? 'text' : 'password'" v-model="pw.password" dir="ltr" autocomplete="new-password" aria-describedby="pw-hint" @keydown.enter.prevent="pw.password.length >= 8 && setPw()">
+                  <button type="button" class="cl-btn" @click="pw.show = !pw.show">{{ pw.show ? 'إخفاء' : 'إظهار' }}</button></div>
+                <span class="muted" id="pw-hint">8 أحرف على الأقل، حروف وأرقام</span>
+              </div>
+              <p class="muted pw-note">أعطها للموظف شفهيًا. تُغلق جلساته المفتوحة.</p>
+            </template>
+            <p v-else class="alert success">حُفظت. يدخل {{ pw.name }} ببريده <bdi>{{ pw.email }}</bdi> وكلمة السر التي كتبتها.</p>
+          </template>
+          <template v-else>
+            <p class="muted pw-note">يفتح الموظف الرابط على حاسوبه ويختار كلمة سره. الرابط لمرة واحدة.</p>
+            <div v-if="pw.url" class="field"><label for="pw-reset-url">الرابط</label><input id="pw-reset-url" class="input" :value="pw.url" readonly dir="ltr" @focus="$event.target.select()"></div>
+          </template>
+          <p v-if="pw.error" class="alert error" role="alert">{{ pw.error }}</p>
+        </div>
+        <footer class="sh-foot btn-row">
+          <template v-if="pw.mode === 'set' && !pw.done">
+            <button type="button" class="cl-btn primary" :disabled="!!busy || pw.password.length < 8" @click="setPw">حفظ كلمة السر</button>
+          </template>
+          <template v-else-if="pw.mode === 'link'">
+            <button v-if="!pw.url" type="button" class="cl-btn primary" :disabled="!!busy" @click="makeLink">إنشاء الرابط</button>
+            <template v-else><button type="button" class="cl-btn primary" @click="copy(pw.url)">نسخ الرابط</button><a class="cl-btn" :href="pwWa" target="_blank" rel="noopener">إرسال عبر واتساب</a></template>
+          </template>
+          <button type="button" class="cl-btn" :class="{primary: pw.mode === 'set' && pw.done}" :disabled="!!busy" @click="pw = null">{{ pw.mode === 'set' && pw.done ? 'تم' : 'إغلاق' }}</button>
+        </footer>
+      </div>
+    </div>
     <Teleport to="body">
     <div v-if="preview" class="overlay tm-overlay settings-overlay" @keydown.tab="keepDialogFocus" @click.self="preview = false" @keydown.esc.stop="preview = false">
       <div class="st2-preview dialog-surface" role="dialog" aria-modal="true" aria-label="معاينة الفاتورة" data-guide-window="invoice-preview">
@@ -10688,17 +10320,6 @@ const SettingsPage = {
           <tr><td colspan="3">{{invoiceFr?'Total facture':'إجمالي الفاتورة'}}</td><td>{{fig(sample.total)}} {{invoiceFr?'DA':'دج'}}</td></tr></tbody></table>
           <footer>{{invoiceFr && docs.footer?.includes('لثقتكم')?'Merci de votre confiance':docs.footer}} <bdi v-if="p.rib">RIB {{p.rib}}</bdi></footer>
         </article>
-      </div>
-    </div>
-    </Teleport>
-    <Teleport to="body">
-    <div v-if="leaveTo" class="overlay tm3-confirm tb-confirm settings-overlay" @keydown.tab="keepDialogFocus" role="alertdialog" aria-modal="true" aria-labelledby="st-leave-h" @click.self="leaveTo = null" @keydown.esc.stop="leaveTo = null">
-      <div class="tm3-cbox form2 aligned-form dialog-surface">
-        <header class="sh-head"><span class="pay-icon"><Icon name="alert" :size="19"/></span><h2 id="st-leave-h">تغييرات غير محفوظة</h2>
-          <button type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="leaveTo = null"><Icon name="x" :size="18"/></button></header>
-        <div class="dialog-message"><p>لم تحفظ تعديلاتك في هذا القسم. ماذا تريد قبل الانتقال؟</p></div>
-        <footer class="sh-foot btn-row"><button type="button" class="cl-btn primary" @click="leave('save')">حفظ والانتقال</button>
-          <button type="button" class="cl-btn danger" @click="leave('drop')">تجاهل</button><button type="button" ref="stayButton" class="cl-btn" @click="leaveTo = null">البقاء</button></footer>
       </div>
     </div>
     </Teleport>
@@ -13779,7 +13400,7 @@ const PurchaseRequestsPage = {
 
 const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });
 const App = {
-  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CapitalSheet, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, CostSetup, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CapitalSheet, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, CostSetup, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const allowed = n => (!n.need || state.boot.can[n.need]) && (!n.manager || state.boot.role === "manager");
@@ -13811,7 +13432,9 @@ const App = {
       if (!state.boot) return;
       // pages that moved: older links keep working
       if (route.value.name === "machines") swap(state.boot.admin && state.boot.can.finance ? "/settings?tab=wages" : "/orders");
+      if (route.value.name === "box" && !state.boot.can.box && state.boot.role === "manager") swap("/money");  // a seller's page: the manager confirms the boxes in «المال»
       if (route.value.name === "team" && state.boot.can.prices) swap("/settings?tab=team");
+      if (route.value.name === "board-settings" && state.boot.can.prices) swap("/settings?tab=columns");
       if (route.value.name === "settings" && state.query.get("tab") === "prices") swap("/prices" + (state.query.get("recipe") ? "?recipe=" + encodeURIComponent(state.query.get("recipe")) : ""));
       if (route.value.name === "today" && state.boot.role !== "manager") swap("/orders");
       if (route.value.name !== "home" || state.query.get("card")) return;
@@ -13888,7 +13511,6 @@ const App = {
         <CalcPage v-else-if="route.name==='calc'" @back="back"/>
         <ReportsPage2 v-else-if="route.name==='reports'" @back="back"/>
         <ServicesPage v-else-if="route.name==='prices'" @back="back"/>
-        <BoardSettings v-else-if="route.name==='board-settings'"/>
         <SettingsPage v-else-if="route.name==='settings'" :key="state.query.get('tab') || ''"/>
         <ProjectsPage v-else-if="route.name==='projects'" :key="state.query.get('c') || ''"/>
         <GuidePage v-else-if="route.name==='help'" :key="state.query.get('s') || state.query.get('from') || ''"/>

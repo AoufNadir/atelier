@@ -6,11 +6,12 @@ but the person using it never handles them: moving a card to «سُلّم» deli
 
 import re
 import json
+import time
 
 import frappe
 from frappe.rate_limiter import rate_limit
 from frappe import _
-from frappe.utils import add_days, cint, flt, get_first_day, get_last_day, nowdate
+from frappe.utils import add_days, add_to_date, cint, flt, get_first_day, get_last_day, getdate, now_datetime, nowdate
 
 from atelier import production
 
@@ -2355,7 +2356,25 @@ def settings():
 		"profile": profile, "logo_preview": preview_url(profile.get("logo")), "docs": doc_settings(), "alerts": alert_settings(),
 		"users": users, "funds": [a for a in accs if a.name in used or a.name in defaults], "all_funds": accs, "modes": modes,
 		"backups": _backups(), "email": email_settings(), "folders": _folders().settings(),
+		"summary": _settings_summary(company),
 	}
+
+
+def _settings_summary(company):
+	"""The current value of each section, shown beside its name in the settings list."""
+	from atelier import labour, setup_wizard, study_settings, yearend
+	cfg, done = get_config(), setup_wizard._done()
+	year = getdate(nowdate()).year
+	fy = frappe.db.get_value("Fiscal Year", {"year_start_date": ["<=", nowdate()], "year_end_date": [">=", nowdate()]}, "name")
+	out = {"columns": len(cfg["columns"]), "statuses": len(cfg.get("statuses") or []), "labels": len(cfg.get("labels") or []),
+		"calendar": calendar_settings(), "setup": [sum(1 for v in done.values() if v), len(done)],
+		"year": year, "year_closed": bool(fy and yearend._closed(frappe._dict(name=fy), company)), "wages": None, "ai": None}
+	if can_manage_operating_costs():
+		w = labour.rates()
+		out["wages"] = flt(sum(x["amount"] * x["count"] for x in w["team"]) + w["operator"] * w["workers"] + sum(w["shares"].values()), 2)
+		ai = study_settings.credentials()
+		out["ai"] = ai.get("model") if ai.get("key") else None
+	return out
 
 
 @frappe.whitelist(methods=["POST"])
@@ -2650,7 +2669,13 @@ def _backups():
 	if not os.path.isdir(path):
 		return []
 	files = sorted((f for f in os.listdir(path) if f.endswith((".sql.gz", ".tar"))), reverse=True)[:12]
-	return [{"file": f, "size": os.path.getsize(os.path.join(path, f)), "url": "/backups/" + f} for f in files]
+	now, out = now_datetime(), []
+	for f in files:
+		stat = os.stat(os.path.join(path, f))
+		age = max(0, time.time() - stat.st_mtime)  # the machine clock may be in another time zone than the site
+		out.append({"file": f, "size": stat.st_size, "url": "/backups/" + f, "at": str(add_to_date(now, seconds=-int(age)))[:16],
+			"days": int(age // 86400), "kind": "data" if f.endswith(".sql.gz") else "private" if "private" in f else "files"})
+	return out
 
 
 @frappe.whitelist(methods=["POST"])
@@ -2991,8 +3016,15 @@ def add_fund(label, fund_type):
 		frappe.db.set_default("atelier_funds", json.dumps(api._stored_list("atelier_funds") + [existing.name], ensure_ascii=False))
 		return existing.name
 	default = frappe.db.get_value("Company", company, "default_cash_account" if fund_type == "Cash" else "default_bank_account")
-	account = frappe.get_doc({"doctype": "Account", "company": company, "account_name": label, "account_type": fund_type,
+	# a renamed fund keeps its first id, so its old name may be free while the id is not
+	abbr, free, n = frappe.get_cached_value("Company", company, "abbr"), label, 1
+	while frappe.db.exists("Account", f"{free} - {abbr}"):
+		n += 1
+		free = f"{label} {n}"
+	account = frappe.get_doc({"doctype": "Account", "company": company, "account_name": free, "account_type": fund_type,
 		"parent_account": frappe.db.get_value("Account", default, "parent_account"), "is_group": 0}).insert(ignore_permissions=True)
+	if free != label:
+		frappe.db.set_value("Account", account.name, "account_name", label)
 	frappe.db.set_default("atelier_funds", json.dumps(api._stored_list("atelier_funds") + [account.name], ensure_ascii=False))
 	return account.name
 
