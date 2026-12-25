@@ -13,11 +13,12 @@ from atelier.tests.test_finance_paths import _order
 class TestStageStatus(unittest.TestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
-		self.saved = frappe.db.get_default("atelier_board")
+		frappe.db.savepoint("stage")
 
 	def tearDown(self):
-		frappe.db.set_default("atelier_board", self.saved or "")
-		frappe.db.commit()
+		# the order made here must not stay: it would count as a debt in the tests that run next
+		frappe.db.rollback(save_point="stage")
+		frappe.defaults.clear_defaults_cache("__default")
 
 	def test_rename_keeps_ids_and_custom_names(self):
 		frappe.db.set_default("atelier_board", json.dumps({"columns": [], "labels": [], "statuses": [

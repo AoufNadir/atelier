@@ -23,6 +23,7 @@ class TestOneFigure(IntegrationTestCase):
 	def tearDown(self):
 		self.commit.stop()
 		frappe.db.rollback(save_point="one_figure")
+		frappe.defaults.clear_defaults_cache("__default")  # TVA switched on in one test stays in the cache after a rollback
 
 	def job(self, qty, rate, advance=0):
 		return simple.quick_order(json.dumps({"customer": self.c, "subject": "رقم واحد", "advance": advance, "mode": "Cash",

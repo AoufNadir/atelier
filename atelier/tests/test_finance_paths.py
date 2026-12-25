@@ -359,9 +359,16 @@ class TestFinancePaths(unittest.TestCase):
 		so = _order(3000, qty=3)
 		inv = _deliver(so)
 		r = returns.create_return(so, json.dumps({frappe.get_doc("Sales Invoice", inv).items[0].name: 1}))
-		html = frappe.get_print("Sales Invoice", r["credit_note"], print_format="الورشة — عربي — Sales Invoice")
-		self.assertIn("فاتورة دائنة", html)
-		self.assertIn(inv, html)
+		# French unless Arabic is asked for; both name the document and the invoice it corrects
+		self.addCleanup(frappe.form_dict.pop, "lang", None)
+		for lang, title in ((None, "Avoir"), ("fr", "Avoir"), ("ar", "فاتورة دائنة")):
+			frappe.form_dict.pop("lang", None)
+			if lang:
+				frappe.form_dict.lang = lang
+			with self.subTest(lang=lang):
+				html = frappe.get_print("Sales Invoice", r["credit_note"], print_format="الورشة — عربي — Sales Invoice")
+				self.assertIn(title, html)
+				self.assertIn(inv, html)
 
 	def test_return_of_a_paid_part_settles_the_other_invoice(self):
 		so = self._two_lines(advance=400)
