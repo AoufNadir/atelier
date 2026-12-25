@@ -3,19 +3,22 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from "./vendor/vue.esm-browser.prod.js";
 
 const MONTHS = ["جانفي", "فيفري", "مارس", "أفريل", "ماي", "جوان", "جويلية", "أوت", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+const WAGES = "k2";
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const newId = (k) => k + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
 const monthName = (day) => { const [y, m] = String(day).split("-").map(Number); return MONTHS[m - 1] + " " + y; };
 const monthCount = (n) => (n === 1 ? "شهر واحد" : n === 2 ? "شهرين" : n <= 10 ? n + " أشهر" : n + " شهرًا");
 
-export function makeCosts({ call, money, toast, ask, go, state, Icon, listPicker }) {
+export function makeCosts({ PricingTabs, call, money, toast, ask, go, state, Icon, listPicker }) {
   const dz = (v) => money(Math.round(+v || 0));
   return {
-    components: { Icon, get ListPicker() { return listPicker(); } },
+    components: { Icon, PricingTabs, get ListPicker() { return listPicker(); } },
     setup() {
       const s = reactive({ data: null, error: null });
       const draft = ref(null), preview = ref(null), busy = ref(false), err = ref(""), q = ref(""), buy = reactive({ name: "", amount: "", journal: "" });
-      const tab = computed(() => (state.query.get("tab") === "costs" ? "costs" : "places"));
+      const menu = ref(false), closeMenu = () => { menu.value = false; };
+      onMounted(() => document.addEventListener("click", closeMenu));
+      onBeforeUnmount(() => document.removeEventListener("click", closeMenu));
       const doc = computed(() => s.data?.doc);
       const calc = computed(() => (draft.value && preview.value) || s.data?.calc);
       const saved = computed(() => s.data?.calc);
@@ -38,16 +41,16 @@ export function makeCosts({ call, money, toast, ask, go, state, Icon, listPicker
         if (draft.value?.v.id === row.id) return;
         if (await leave()) open(kind, row);
       };
-      const addNew = async () => {
+      const addNew = async (kind) => {
+        menu.value = false;
         if (!(await leave())) return;
         const d = new Date();
-        if (tab.value === "places") open("place", { id: newId("p"), name: "", price: "", bought: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), perDay: 4, fund: null, buys: [] }, true);
-        else open("cost", { id: newId("c"), name: "", cat: doc.value.cats[0]?.id || "", amount: "", every: 3, freq: "m", account: "", to: "all" }, true);
+        if (kind === "place") open("place", { id: newId("p"), name: "", price: "", bought: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), perDay: 4, fund: null, buys: [] }, true);
+        else open("cost", { id: newId("c"), name: "", cat: (kind === "wage" ? wageCat.value?.id : doc.value.cats.find((c) => c.id !== WAGES)?.id) || doc.value.cats[0]?.id || "", amount: "", every: 3, freq: "m", account: "", to: "all" }, true);
       };
-      const showTab = async (name) => {
-        if (!(await leave())) return;
-        go(name === "calc" ? "/calc" : "/calc?tab=" + name);
-      };
+      // the wages category made with the page; the workshop may rename or delete it
+      const wageCat = computed(() => doc.value?.cats.find((c) => c.id === WAGES));
+      const showPart = (id) => document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" });
       // the document as it would be once the draft is applied
       const applied = (forPreview) => {
         const out = clone(doc.value), d = draft.value;
@@ -153,6 +156,14 @@ export function makeCosts({ call, money, toast, ask, go, state, Icon, listPicker
       const hit = (x) => !q.value.trim() || x.name.toLowerCase().includes(q.value.trim().toLowerCase());
       const places = computed(() => (doc.value?.places || []).filter(hit));
       const groups = computed(() => (doc.value?.cats || []).map((c) => ({ ...c, items: doc.value.costs.filter((x) => x.cat === c.id && hit(x)), total: saved.value.cats[c.id] || 0 })).filter((g) => g.items.length));
+      const parts = computed(() => {
+        const wages = groups.value.filter((g) => g.id === WAGES), rest = groups.value.filter((g) => g.id !== WAGES);
+        const sum = (l) => l.reduce((a, g) => a + g.total, 0);
+        return [wages.length && { key: "wages", title: wages[0].name, groups: wages, total: sum(wages) },
+          rest.length && { key: "rest", title: "المصاريف", groups: rest, total: sum(rest) }].filter(Boolean);
+      });
+      // hour costs that saving this expense would change
+      const moved = computed(() => (draft.value?.kind === "cost" && preview.value ? doc.value.places.map((p) => ({ id: p.id, name: p.name, from: saved.value.places[p.id].rate, to: preview.value.places[p.id]?.rate ?? 0 })).filter((x) => Math.round(x.from) !== Math.round(x.to)) : []));
       const whom = (c) => {
         if (c.to === "all") return "كل الأماكن";
         const t = doc.value.places.filter((p) => c.to.includes(p.id));
@@ -166,9 +177,10 @@ export function makeCosts({ call, money, toast, ask, go, state, Icon, listPicker
       const figures = computed(() => {
         const c = saved.value;
         return [
-          { key: "total", label: "تكلفة الشهر", value: c ? dz(c.total) : "—", tab: "costs", icon: "wallet" },
-          { key: "places", label: "أماكن العمل", value: doc.value ? doc.value.places.length : "—", tab: "places", icon: "printer" },
-          { key: "fund", label: "في صناديق الأعطال", value: c ? dz(c.balance) : "—", tab: "places", icon: "box" },
+          { key: "total", label: "تكلفة الشهر", value: c ? dz(c.total) : "—", to: "ce-costs", icon: "wallet" },
+          { key: "places", label: "أماكن العمل", value: doc.value ? doc.value.places.length : "—", to: "ce-places", icon: "printer" },
+          ...(wageCat.value ? [{ key: "wages", label: wageCat.value.name + " في الشهر", value: c ? dz(c.cats[WAGES] || 0) : "—", to: "ce-costs", icon: "users" }] : []),
+          { key: "fund", label: "في صناديق الأعطال", value: c ? dz(c.balance) : "—", to: "ce-places", icon: "box" },
         ];
       });
       const rows = computed(() => {
@@ -197,25 +209,21 @@ export function makeCosts({ call, money, toast, ask, go, state, Icon, listPicker
         v.to = v.to.includes(id) ? v.to.filter((x) => x !== id) : [...v.to, id];
       };
 
-      return { state, s, doc, calc, saved, tab, draft, busy, err, q, buy, load, select, addNew, showTab, close, leave, save, remove, importOld, rules, rulesChanged, saveRules, catList,
+      return { state, s, doc, calc, saved, menu, wageCat, showPart, parts, moved, draft, busy, err, q, buy, load, select, addNew, close, leave, save, remove, importOld, rules, rulesChanged, saveRules, catList,
         pickSpend, spendChoices, addBuy, fromAsset, places, groups, whom, when, figures, rows, lost, mine, monthly, bought, setBought, years, toggleTo, MONTHS, monthName, dz, go };
     },
     template: `
   <div class="money-page costing">
     <header class="fm-band">
-      <Icon name="calc" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="أماكن العمل" @click="showTab('places')">حاسبة التكلفة</button></h1></div>
+      <Icon name="tag" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="عرض الكل" @click="q = ''; leave()">التسعير</button></h1></div>
       <div class="fm-figs" role="group" aria-label="أرقام التكلفة">
-        <button v-for="f in figures" :key="f.key" type="button" @click="showTab(f.tab)"><Icon :name="f.icon" :size="22"/><span><small>{{ f.label }}</small><b>{{ f.value }}</b></span></button>
+        <button v-for="f in figures" :key="f.key" type="button" @click="showPart(f.to)"><Icon :name="f.icon" :size="22"/><span><small>{{ f.label }}</small><b>{{ f.value }}</b></span></button>
       </div>
-      <div class="btn-row fm-acts"><button type="button" class="fm-new" :disabled="!s.data || busy" @click="addNew">{{ tab === 'places' ? '+ ماكينة' : '+ مصروف' }}</button></div>
+      <div class="btn-row fm-acts"><div class="cl-pop-host"><button type="button" class="fm-new" :disabled="!s.data || busy" :aria-expanded="menu" @click.stop="menu = !menu">إضافة</button>
+        <div v-if="menu" class="tm-pop money-menu ns-dropdown-menu"><button type="button" class="tm-pop-row" @click="addNew('place')">ماكينة أو مكان عمل</button><button v-if="wageCat" type="button" class="tm-pop-row" @click="addNew('wage')">أجر</button><button type="button" class="tm-pop-row" @click="addNew('cost')">مصروف</button></div></div></div>
     </header>
     <div class="fm-bar">
-      <nav class="fm-tabs" aria-label="أقسام حاسبة التكلفة">
-        <button type="button" aria-pressed="false" @click="showTab('calc')">الحساب</button>
-        <button type="button" aria-pressed="false" @click="showTab('saved')">المحفوظة</button>
-        <button type="button" :aria-pressed="tab === 'places'" @click="showTab('places')">أماكن العمل</button>
-        <button type="button" :aria-pressed="tab === 'costs'" @click="showTab('costs')">المصاريف والأجور</button>
-      </nav>
+      <PricingTabs current="costs" :before="leave"/>
       <span class="fm-gap"></span>
       <label class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث</span><input type="search" v-model="q" placeholder="بحث" @keydown.esc.stop="q = ''"></label>
     </div>
@@ -224,22 +232,24 @@ export function makeCosts({ call, money, toast, ask, go, state, Icon, listPicker
       <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ التحميل…</div>
       <div v-else class="fm-split">
         <div>
-          <div v-if="s.data.canImport" class="alert ce-import">عندك تكاليف في «إعدادات العمل». <button type="button" class="cl-btn sm" :disabled="busy" @click="importOld">انقلها إلى هنا</button></div>
-          <section v-if="tab === 'places'" class="fm-card"><header><h2>أماكن العمل</h2></header>
+          <div v-if="s.data.canImport" class="alert ce-import">عندك تكاليف في الإعدادات ← «تكاليف التشغيل». <button type="button" class="cl-btn sm" :disabled="busy" @click="importOld">انقلها إلى هنا</button></div>
+          <section id="ce-places" class="fm-card"><header><h2>الماكينات وأماكن العمل</h2></header>
             <button v-for="p in places" :key="p.id" type="button" class="ce-row" :class="{on: draft?.v.id === p.id}" :aria-pressed="draft?.v.id === p.id" @click="select('place', p)">
               <span><b>{{ p.name }}</b><small :class="{bad: saved.places[p.id].balance < 0}">{{ saved.places[p.id].balance < 0 ? 'الصندوق ناقص' : 'في الصندوق' }} {{ dz(Math.abs(saved.places[p.id].balance)) }}</small></span>
               <span class="m">{{ dz(saved.places[p.id].total) }} في الشهر · {{ saved.places[p.id].hours }} ساعة</span>
               <span class="v">{{ dz(saved.places[p.id].rate) }}<small>للساعة</small></span></button>
             <p v-if="!places.length" class="ce-hint">{{ q ? 'لا نتيجة.' : 'أضف أول ماكينة أو مكان عمل: اسمه، وثمنه، وساعاته.' }}</p>
           </section>
-          <section v-else class="fm-card"><header><h2>المصاريف والأجور</h2></header>
-            <template v-for="g in groups" :key="g.id">
-              <div class="ce-grp"><span>{{ g.name }}</span><span>{{ dz(g.total) }}</span></div>
+          <div id="ce-costs">
+          <section v-for="p in parts" :key="p.key" class="fm-card"><header><h2>{{ p.title }}</h2><span class="ce-sum">{{ dz(p.total) }} في الشهر</span></header>
+            <template v-for="g in p.groups" :key="g.id">
+              <div v-if="p.key === 'rest'" class="ce-grp"><span>{{ g.name }}</span><span>{{ dz(g.total) }}</span></div>
               <button v-for="c in g.items" :key="c.id" type="button" class="ce-row" :class="{on: draft?.v.id === c.id}" :aria-pressed="draft?.v.id === c.id" @click="select('cost', c)">
                 <span><b>{{ c.name }}</b><small>{{ when(c) }}</small></span><span class="m">{{ whom(c) }}</span><span class="v">{{ dz(saved.costs[c.id]) }}<small>في الشهر</small></span></button>
             </template>
-            <p v-if="!groups.length" class="ce-hint">{{ q ? 'لا نتيجة.' : 'أضف الكراء والكهرباء والإنترنت والأجور.' }}</p>
           </section>
+          <section v-if="!parts.length" class="fm-card"><header><h2>الأجور والمصاريف</h2></header><p class="ce-hint">{{ q ? 'لا نتيجة.' : 'أضف الكراء والكهرباء والإنترنت والأجور.' }}</p></section>
+          </div>
         </div>
         <aside class="fm-side" @keydown.esc="leave">
           <section v-if="draft && draft.kind === 'place'" class="fm-card ce-pane">
@@ -286,6 +296,8 @@ export function makeCosts({ call, money, toast, ask, go, state, Icon, listPicker
                 <button type="button" :class="{on: draft.v.to !== 'all'}" :aria-pressed="draft.v.to !== 'all'" :disabled="!doc.places.length" @click="draft.v.to === 'all' && (draft.v.to = [])">أماكن أختارها</button></span></div>
               <div v-if="draft.v.to !== 'all'" class="ce-chips"><button v-for="p in doc.places" :key="p.id" type="button" class="ce-chip" :class="{on: draft.v.to.includes(p.id)}" :aria-pressed="draft.v.to.includes(p.id)" @click="toggleTo(p.id)">{{ p.name }}</button></div>
               <div class="ce-effect"><span>يضيف إلى الشهر<small>يتوزع حسب ساعات الأماكن</small></span><b>{{ dz(monthly) }}</b></div>
+              <template v-if="moved.length"><p class="ce-ttl">ثمن الساعة بعد الحفظ</p>
+                <div v-for="x in moved" :key="x.id" class="ce-ln"><span>{{ x.name }}</span><span>{{ dz(x.from) }} ← <b>{{ dz(x.to) }}</b></span></div></template>
               <span v-if="err" class="ce-err" role="alert">{{ err }}</span>
               <div class="ce-foot btn-row"><button type="submit" class="cl-btn primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn" @click="close">إلغاء</button><span class="spacer"></span><button v-if="!draft.isNew" type="button" class="cl-btn danger" :disabled="busy" @click="remove">حذف</button></div>
             </form>
@@ -304,7 +316,7 @@ export function makeCosts({ call, money, toast, ask, go, state, Icon, listPicker
                 <button v-if="rulesChanged" type="button" class="cl-btn primary" :disabled="busy" @click="saveRules">حفظ</button>
               </div>
             </details>
-            <p class="ce-hint">اختر سطرًا لتعديله. هذه الأرقام لا تغيّر أسعار الطلبات الحالية بعد.</p>
+            <p class="ce-hint">اختر سطرًا لتعديله. هذه الأرقام يستعملها «حساب عمل». أما الطلبات فما زالت تحسب من <a href="/atelier/settings?tab=wages" @click.prevent="go('/settings?tab=wages')">تكاليف التشغيل</a>، فغيّر الأجر أو المصروف في المكانين.</p>
           </template>
         </aside>
       </div>

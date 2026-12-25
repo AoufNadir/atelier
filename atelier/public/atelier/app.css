@@ -1305,7 +1305,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
 .ol2-sug { position: absolute; top: calc(100% + 4px); inset-inline: 0; z-index: 20; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 32px rgba(16,24,40,.14); padding: 6px; display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow-y: auto; }
 .ol2-sug > .m { padding: 2px 6px; font-size: 12px; font-weight: 700; }
 
-.pr-cat { min-height: 32px; height: 32px; font-size: 13px; max-width: 170px; }
 
 /* ==== customer page, simpler: header, one account box, jobs table ==== */
 .cp-head { gap: 12px; }
@@ -2273,8 +2272,6 @@ body.show-hints .hint { display: revert !important; font-size: 12px; color: var(
 .lb-price.low { background: var(--warning-weak); border: 1px solid var(--warning-line); color: #7A2E0E; } .lb-price.low b { color: var(--ink); }
 .lb-price.low button { font: inherit; font-size: 12px; border: 1px solid var(--amber); background: #fff; color: var(--warning); border-radius: 6px; padding: 1px 8px; cursor: pointer; margin-inline-start: auto; }
 .lb-price.ok { color: var(--success); padding: 2px 0; }
-.pr-margin { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
-.pr-margin label { display: flex; flex-direction: column; } .pr-margin label .muted { font-size: 12px; } .pr-margin .stk-suf { width: 110px; }
 .mr-pf { grid-template-columns: minmax(0, 1fr) 360px; }
 .mr-scroll { overflow-x: auto; } .mr-scroll .mn-card-h { flex-wrap: wrap; }
 .mr-pf .mr-stack { width: 110px; }
@@ -2386,9 +2383,8 @@ button.cs-big { cursor: pointer; } button.cs-big:hover { background: #FAFAFF; }
 .od-tagbar { display: flex; align-items: center; gap: 8px; }
 
 .od-tagedit { display: grid; gap: 8px; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
-.lb-c .lp-box, .pr-cat .lp-box { height: 36px; min-width: 0; }
+.lb-c .lp-box { height: 36px; min-width: 0; }
 .lb-c .lp-pop { min-width: 240px; }
-.pr-cat { min-width: 160px; }
 /* calmer list rows: neutral background, colour as a small square, dark text */
 .lp-pill { display: flex; align-items: center; gap: 8px; background: transparent; color: var(--ink); font-weight: 500; }
 .lp-pill:not([style]) { background: transparent; }

@@ -26,7 +26,7 @@ const SHOTS = [
   ...["suppliers", "suppliers?s=" + encodeURIComponent("مطبعة أوفست خارجية (تجريبي)")].flatMap((p, i) => [
     ...D.map((w) => [`d${w}-20${"ab"[i]}-supplier`, `/atelier/${p}`, { width: w, height: 900 }]),
   ]),
-  ...["money", "stock", "machines", "reports", "calc"].flatMap((p, i) => [
+  ...["money", "stock", "calc?tab=costs", "reports", "calc"].flatMap((p, i) => [
     ...D.map((w) => [`d${w}-${6 + i}-${p}`, `/atelier/${p}`, { width: w, height: 900 }]),
   ]),
   ["d1440-10-expense", "/atelier/money?action=expense", { width: 1440, height: 900 }, null, false],

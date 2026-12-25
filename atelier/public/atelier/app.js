@@ -1490,9 +1490,20 @@ const MarketPanel={
   </details>`
 };
 
+// One page «التسعير» in three tabs, each with its own address. `before` may refuse to leave (unsaved values).
+const PRICING_TABS = [["prices", "/prices", "الأسعار"], ["job", "/calc", "حساب عمل"], ["costs", "/calc?tab=costs", "التكاليف"]];
+const PricingTabs = {
+  props: ["current", "before"],
+  setup(props) {
+    const tabs = computed(() => PRICING_TABS.filter(([k]) => k !== "costs" || canCost()));
+    const open = async (key, path) => { if (key === props.current || (props.before && (await props.before()) === false)) return; go(path); };
+    return { tabs, open };
+  },
+  template: `<nav class="fm-tabs" aria-label="أقسام التسعير"><button v-for="[k, path, label] in tabs" :key="k" type="button" :aria-pressed="k === current" @click="open(k, path)">{{ label }}</button></nav>`,
+};
 const ServicesPage = {
   emits: ["back"],
-  components: { Icon, SheetPricing, MarketPanel, get PricingCoach(){return PricingCoach;} },
+  components: { Icon, PricingTabs, SheetPricing, MarketPanel, get PricingCoach(){return PricingCoach;}, get ListPicker(){return ListPicker;} },
   setup() {
     const { s, load } = useLoad(() => call("services_overview"));
     onMounted(load); watch(() => state.rev, load);
@@ -1545,10 +1556,40 @@ const ServicesPage = {
     const invalid = computed(() => KINDS.some(([k]) => wrong(k)));
     watch(sel, fill);
     watch(() => s.data, (now, before) => { if (!before || !changes.value.length) fill(); });
+    // what one unit of the service uses (its recipe), edited in place
+    const rec = ref(null), recMats = ref([]), recErr = ref(""); let recStart = "";
+    const recDirty = () => !!rec.value && JSON.stringify(rec.value) !== recStart;
+    const addPart = () => rec.value.push({ item_code: "", qty: "" });
+    const matUnit = (code) => { const m = recMats.value.find((x) => x.item_code === code); return m ? uom(m.stock_uom) : ""; };
+    const openCost = async (i) => {
+      recErr.value = "";
+      try {
+        const d = await call("recipes"), own = d.services.find((x) => x.item_code === i.item_code);
+        if (sel.value !== i.item_code) return;
+        recMats.value = d.materials; rec.value = (own?.recipe || []).map((x) => ({ item_code: x.item_code, qty: x.qty }));
+        if (!rec.value.length) addPart();
+        recStart = JSON.stringify(rec.value);
+      } catch (e) { toast(e.message, "error"); }
+    };
+    const saveCost = async () => {
+      const rows = rec.value.filter((x) => x.item_code || String(x.qty).trim()).map((x) => ({ item_code: x.item_code, qty: readAmount(x.qty) }));
+      if (rows.some((x) => !x.item_code || !(x.qty > 0))) { recErr.value = "اختر المادة واكتب كمية أكبر من صفر في كل سطر."; return; }
+      if (new Set(rows.map((x) => x.item_code)).size !== rows.length) { recErr.value = "المادة مكررة. اجمع كميتها في سطر واحد."; return; }
+      busy.value = true;
+      try { await call("save_recipe", { item_code: cur.value.item_code, rows: JSON.stringify(rows) }, true); rec.value = null; toast("حُفظت المواد"); await load(); }
+      catch (e) { recErr.value = e.message; } finally { busy.value = false; }
+    };
+    const setCategory = async (i, v) => {
+      if (v === (i.atelier_category || "")) return;
+      try { i.atelier_category = await call("set_item_category", { item_code: i.item_code, category: v }, true) || null;
+        const known = (state.boot.items || []).find((x) => x.item_code === i.item_code); if (known) known.atelier_category = i.atelier_category; toast("حُفظ التصنيف"); }
+      catch (e) { toast(e.message, "error"); }
+    };
+    const mayLeave = async () => !(changes.value.length || recDirty()) || !!(await ask("تجاهل ما لم تحفظه في هذه الخدمة؟"));
     const pick = async (code) => {
       if (code === sel.value) return;
-      if (changes.value.length && !(await ask("تجاهل السعر الذي لم تحفظه؟"))) return;
-      sel.value = code; await nextTick();
+      if (!(await mayLeave())) return;
+      rec.value = null; sel.value = code; await nextTick();
       if (code) side.value?.querySelector("input:not([readonly])")?.focus({ preventScroll: true });
     };
     const reset = async () => { await pick(null); if (sel.value) return; q.value = cat.value = ""; filter.value = "all"; stockTab.value = false; };
@@ -1574,7 +1615,8 @@ const ServicesPage = {
     const saveTarget = async () => { const v = readAmount(target.value);
       if (!(v >= 0 && v < 100)) { target.value = limit.value; return toast("اكتب نسبة من 0 إلى 99", "error"); }
       try { await call("set_target_margin", { value: v }, true); toast("حُفظ حد الربح"); await load(); } catch (e) { toast(e.message, "error"); } };
-    const openCost = (i) => go("/settings?tab=prices&recipe=" + encodeURIComponent(i.item_code));
+    // «?recipe=» opens a service on its materials (from the calculator and older settings links)
+    onMounted(() => { const stop = watch(() => s.data, async (d) => { if (!d) return; await nextTick(); stop(); const i = d.items.find((x) => x.item_code === state.query.get("recipe")); if (i) { sel.value = i.item_code; if (s.data.can_edit && !i.is_stock_item) openCost(i); } }); });
     const goMenu = (path) => { menu.value = false; go(path); };
     const monthName = (ym) => new Intl.DateTimeFormat("ar-DZ", { month: "long" }).format(new Date(ym + "-01T00:00:00"));
     const maxMonth = computed(() => Math.max(1, ...(cur.value?.months || [0])));
@@ -1587,12 +1629,12 @@ const ServicesPage = {
     onMounted(() => { document.addEventListener("click", closeMenu); document.addEventListener("keydown", onKeys); });
     onBeforeUnmount(() => { document.removeEventListener("click", closeMenu); document.removeEventListener("keydown", onKeys); });
     return { s, load, KINDS, q, filter, cat, sel, busy, menu, side, panel, autoChat, marketOpened, showCoach, showMarket, stockTab, priceMode, printing, stockQuery, benchmarks, draftPrice,
-      target, limit, figs, groups, cats, countText, pct, profit, todo, cur, ed, typed, wrong, changes, invalid, fill, pick, reset, setFilter, save, setNameFr, saveTarget, openCost, goMenu, monthName, maxMonth, money, num, uom, state };
+      target, limit, figs, groups, cats, countText, pct, profit, todo, cur, ed, typed, wrong, changes, invalid, fill, pick, reset, setFilter, save, setNameFr, saveTarget, rec, recMats, recErr, addPart, matUnit, openCost, saveCost, setCategory, mayLeave, go, goMenu, monthName, maxMonth, money, num, uom, state };
   },
   template: `
   <div class="money-page prices-page">
     <header class="fm-band">
-      <Icon name="tag" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="عرض الكل وإلغاء التصفية" @click="reset">قائمة الأسعار</button></h1></div>
+      <Icon name="tag" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="عرض الكل وإلغاء التصفية" @click="reset">التسعير</button></h1></div>
       <div class="fm-figs" role="group" aria-label="تصفية الخدمات">
         <button v-for="(f, k) in figs" :key="f.k" type="button" :class="['', 'f3', 'f4', 'f5'][k]" :disabled="!s.data" :aria-pressed="!stockTab && filter === f.k && f.k !== 'all'" @click="setFilter(f.k)"><Icon :name="f.icon" :size="22"/><span><small>{{ f.label }}</small><b>{{ s.data ? f.n : '—' }}</b></span></button>
       </div>
@@ -1602,6 +1644,7 @@ const ServicesPage = {
           <button type="button" class="fm-ghost fm-more" aria-label="إجراءات أخرى" title="إجراءات أخرى" :aria-expanded="menu" @click.stop="menu = !menu"><Icon name="more" :size="18"/></button>
           <div v-if="menu" class="tm-pop money-menu ns-dropdown-menu" @click.stop>
             <button v-if="s.data.stock_prices" type="button" class="tm-pop-row" @click="menu = false; panel = ''; stockTab = !stockTab">{{ stockTab ? 'العودة إلى قائمة الأسعار' : 'تسعير من المخزون' }}</button>
+            <button v-if="state.boot.role==='manager'" type="button" class="tm-pop-row" @click="showCoach(true)">{{ panel === 'coach' ? 'إخفاء المساعد' : 'اسأل توش برينت' }}</button>
             <button v-if="state.boot.role==='manager'" type="button" class="tm-pop-row" @click="showCoach(false)">التسعير من حساب محفوظ</button>
             <button v-if="state.boot.role==='manager'" type="button" class="tm-pop-row" @click="showMarket">مقارنة أسعار السوق</button>
             <button v-if="state.boot.can.prices" type="button" class="tm-pop-row" @click="goMenu('/settings?tab=lists')">التصنيفات</button>
@@ -1610,23 +1653,23 @@ const ServicesPage = {
         </div>
       </div>
     </header>
-    <div v-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
-    <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الأسعار…</div>
-    <template v-if="s.data">
     <div class="fm-bar">
+      <PricingTabs v-if="!stockTab" current="prices" :before="mayLeave"/>
       <template v-if="stockTab">
         <nav class="fm-tabs" aria-label="طريقة التسعير من المخزون"><button v-for="(label,key) in {roll:'طباعة الرولو',digital:'رقمية',offset:'أوفست',sale:'بيع مباشر'}" :key="key" type="button" :aria-pressed="priceMode===key" @click="priceMode=key">{{ label }}</button></nav>
         <label class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الخامات</span><input v-model="stockQuery" type="search" placeholder="اسم الخامة أو رمزها"></label>
         <span class="fm-gap"></span><button type="button" class="cl-btn" @click="stockTab = false">العودة إلى قائمة الأسعار</button>
       </template>
-      <template v-else>
+      <template v-else-if="s.data">
+        <span class="fm-gap"></span>
         <label class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الخدمات</span><input type="search" v-model="q" placeholder="ابحث عن خدمة" @keydown.esc.stop="q = ''"></label>
         <select v-model="cat" class="input pl-cat" aria-label="التصنيف"><option value="">كل التصنيفات</option><option v-for="c in cats" :key="c" :value="c">{{ c }}</option></select>
-        <span class="fm-gap"></span>
         <label v-if="s.data.can_edit" class="pl-limit">نبّهني إن قلّ الربح عن <input class="input" inputmode="decimal" dir="ltr" v-model="target" @change="saveTarget" @keydown.enter="$event.target.blur()" aria-label="حد الربح بالمئة"> %</label>
-        <button v-if="state.boot.role==='manager'" type="button" class="cl-btn" :aria-expanded="panel === 'coach'" @click="showCoach(true)">{{ panel === 'coach' ? 'إخفاء المساعد' : 'اسأل توش برينت' }}</button>
       </template>
     </div>
+    <div v-if="s.error" class="alert error" role="alert">{{ s.error }} <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
+    <div v-else-if="!s.data" class="ws-loading" role="status">جارٍ تحميل الأسعار…</div>
+    <template v-if="s.data">
     <PricingCoach v-if="panel === 'coach' && state.boot.role==='manager'" :items="s.data.items" :selected="sel" :can-edit="s.data.can_edit" :auto-chat="autoChat" @saved="load"/>
     <div v-if="marketOpened" v-show="panel === 'market'" class="ns-coach"><MarketPanel :open="true"/></div>
     <section v-if="stockTab && s.data.stock_prices" class="stock-benchmarks">
@@ -1663,11 +1706,19 @@ const ServicesPage = {
           <div v-if="cur.min_price" class="pl-l"><span>أقل سعر بربح {{ pct(limit) }}</span><b>{{ money(cur.min_price) }}</b></div>
           <div v-if="changes.length && !invalid" class="pl-fx" role="status"><div v-for="k in changes" :key="k[0]">{{ k[2] }}: {{ cur[k[1]] == null ? 'بلا سعر' : money(cur[k[1]]) }} ← <b>{{ typed(k[0]) === null ? 'بلا سعر' : money(typed(k[0])) }}</b></div>للطلبات الجديدة فقط. الطلبات السابقة لا تتغير.</div>
           <div v-if="s.data.can_edit" class="btn-row pl-sv"><button type="submit" class="cl-btn primary" :disabled="busy || invalid || !changes.length">حفظ السعر</button><button type="button" class="cl-btn" :disabled="busy || !changes.length" @click="fill">إلغاء</button></div></form></section>
-        <section><h3>التكلفة لكل {{ uom(cur.stock_uom) }}<button type="button" class="pl-lnk" @click="openCost(cur)">{{ cur.parts.length ? 'تعديل المكوّنات' : 'أضف المكوّنات' }}</button></h3>
-          <template v-if="cur.parts.length"><div v-for="(p, k) in cur.parts" :key="k" class="pl-l"><span>{{ p.label }}<small>{{ num(+p.qty.toFixed(3)) }} {{ uom(p.uom) }} × {{ num(+p.unit.toFixed(2)) }}{{ p.real ? ' (حقيقية)' : '' }}</small></span><span>{{ money(p.amount) }}</span></div>
-            <div class="pl-l t"><span>المجموع</span><span>{{ money(cur.cost) }}</span></div></template>
-          <small v-else>{{ cur.is_stock_item ? 'تُباع كمادة من المخزون. أضف مكوّناتها ليُحسب ربحها.' : 'لا نعرف ربح هذه الخدمة قبل حساب تكلفتها.' }}</small></section>
-        <section><label class="pl-fr">الاسم بالفرنسية في الوثائق<input class="input" dir="ltr" :readonly="!s.data.can_edit" :value="cur.name_fr" placeholder="ex. Carte de visite" @change="setNameFr(cur, $event.target.value)"></label></section>
+        <section><h3>التكلفة لكل {{ uom(cur.stock_uom) }}<button v-if="s.data.can_edit && !cur.is_stock_item && !rec" type="button" class="pl-lnk" @click="openCost(cur)">{{ cur.parts.length ? 'تعديل المواد' : 'إضافة المواد' }}</button></h3>
+          <form v-if="rec" class="pl-rec" @submit.prevent="saveCost">
+            <div v-for="(x, k) in rec" :key="k" class="pl-rec-l"><select class="input" v-model="x.item_code" aria-label="المادة"><option value="" disabled>اختر المادة</option><option v-for="m in recMats" :key="m.item_code" :value="m.item_code">{{ $materialLabel(m) }}</option></select>
+              <input class="input" dir="ltr" inputmode="decimal" autocomplete="off" v-model="x.qty" aria-label="الكمية" placeholder="الكمية"><small>{{ matUnit(x.item_code) }}</small><button type="button" class="pl-x" :aria-label="'حذف السطر ' + (k + 1)" @click="rec.splice(k, 1)"><Icon name="x" :size="14"/></button></div>
+            <small v-if="recErr" class="bad" role="alert">{{ recErr }}</small><small v-else>ما تستهلكه وحدة واحدة. سعر المادة من المخزون.</small>
+            <div class="btn-row pl-sv"><button type="submit" class="cl-btn primary" :disabled="busy">حفظ المواد</button><button type="button" class="cl-btn" :disabled="!recMats.length" @click="addPart">+ مادة</button><button type="button" class="cl-btn" @click="rec = null">إلغاء</button></div></form>
+          <template v-else>
+            <template v-if="cur.parts.length"><div v-for="(p, k) in cur.parts" :key="k" class="pl-l"><span>{{ p.label }}<small>{{ num(+p.qty.toFixed(3)) }} {{ uom(p.uom) }} × {{ num(+p.unit.toFixed(2)) }}{{ p.real ? ' (حقيقية)' : '' }}</small></span><span>{{ money(p.amount) }}</span></div>
+              <div class="pl-l t"><span>المجموع</span><span>{{ money(cur.cost) }}</span></div></template>
+            <small v-else>{{ cur.is_stock_item ? 'تُباع كمادة من المخزون.' : 'لا نعرف ربح هذه الخدمة قبل حساب تكلفتها.' }}</small>
+            <div v-if="!cur.is_stock_item" class="btn-row pl-sv"><button type="button" class="cl-btn" @click="mayLeave().then((ok) => ok && go('/calc?service=' + encodeURIComponent(cur.item_code)))">احسب عملًا بهذه الخدمة</button></div></template></section>
+        <section class="pl-two"><div v-if="s.data.can_edit" class="pl-fr">التصنيف<ListPicker :model-value="cur.atelier_category || ''" :list="state.boot.lists.categories || []" list-key="categories" noun="تصنيف" title="تصنيفات الأعمال" empty-label="بلا تصنيف" @update:model-value="(v) => setCategory(cur, v)"/></div>
+          <label class="pl-fr">الاسم بالفرنسية<input class="input" dir="ltr" :readonly="!s.data.can_edit" :value="cur.name_fr" placeholder="ex. Carte de visite" @change="setNameFr(cur, $event.target.value)"></label></section>
         <section><h3>المبيعات <small>آخر 6 أشهر</small></h3>
           <template v-if="cur.months.some(v => v > 0)"><div class="pl-bars"><div v-for="(v, k) in cur.months" :key="k"><i :style="{height: Math.max(3, v / maxMonth * 44) + 'px'}" :title="money(v)"></i>{{ monthName(s.data.months[k]) }}</div></div>
             <div v-if="cur.sales" class="pl-l"><span>متوسط سعر البيع الفعلي (3 أشهر)</span><b>{{ money(cur.sales.avg) }}</b></div>
@@ -1808,82 +1859,6 @@ const PricingCoach={
     </details>
   </section>`
 };
-const PricesPage = {
-  props: ["embedded"], components: { PricingCoach, Icon, LoadState, DataTable, get RecipesCard() { return RecipesCard; }, get ListPicker() { return ListPicker; } },
-  setup() {
-    const { s, load } = useLoad(() => call("prices"));
-    onMounted(load);
-    const saving = reactive({}), failed = reactive({});
-    const cols = [
-      { k: "item_name", label: "العمل", sort: true },
-      { k: "atelier_category", label: "التصنيف", sort: true },
-      { k: "stock_uom", label: "الوحدة", sort: true },
-      { k: "price_individual", label: t("pr_individual_prices"), type: "money", sort: true },
-      { k: "price_company", label: t("pr_company_prices"), type: "money", sort: true, main: true },
-    ];
-    const filters = [
-      ["noCompany", "pr_f_no_company", (i) => i.price_company === null || i.price_company === undefined],
-      ["noIndividual", "pr_f_no_individual", (i) => i.price_individual === null || i.price_individual === undefined],
-    ];
-    // Saved on leaving the field; empty = no price for that type (orders show "priced later").
-    async function save(row, key, kind, ev) {
-      const raw = ev.target.value.trim(), old = row[key];
-      const value = readAmount(raw);
-      if (value !== null && (Number.isNaN(value) || value < 0)) { failed[row.item_code + key] = t("pr_err_value"); return; }
-      if (value === old || (value === null && (old === null || old === undefined))) return;
-      saving[row.item_code + key] = true; delete failed[row.item_code + key];
-      try {
-        row[key] = await call("set_price", { item_code: row.item_code, kind, rate: value === null ? "" : value }, true);
-        const b = state.boot.items.find((i) => i.item_code === row.item_code); if (b) b[key] = row[key];
-        toast(t("pr_saved"));
-      } catch (e) { failed[row.item_code + key] = e.message; ev.target.value = old ?? ""; }
-      delete saving[row.item_code + key];
-    }
-    watch(() => state.rev, load);
-    const setCategory = async (row, ev) => {
-      const v = ev.target.value; if (v === (row.atelier_category || "")) return;
-      try { row.atelier_category = await call("set_item_category", { item_code: row.item_code, category: v }, true) || null;
-        const b = state.boot.items.find((i) => i.item_code === row.item_code); if (b) b.atelier_category = row.atelier_category; toast("حُفظ التصنيف"); }
-      catch (e) { toast(e.message, "error"); }
-    };
-    // target margin: used by the price hint under order lines and by the profit report
-    const margin = ref(null);
-    onMounted(async () => { try { margin.value = (await call("pricing_info")).target; } catch { /* manager only */ } });
-    const saveMargin = async () => { try { margin.value = await call("set_target_margin", { value: margin.value }, true); toast("حُفظ هامش الربح المستهدف"); } catch (e) { toast(e.message, "error"); } };
-    return { margin, saveMargin, s, load, cols, filters, save, saving, failed, t, money, uom, state, setCategory };
-  },
-  template: `
-  <div class="page">
-    <div v-if="!embedded" class="page-head"><div><h1>{{ t('nav_prices') }}</h1><div class="sub">{{ t('pr_sub') }}</div></div>
-      <button v-if="s.data && s.data.can_edit" type="button" class="cl-btn primary" @click="state.sheet={type:'item'}"><Icon name="plus" :size="18"/>{{ t('pr_new_service') }}</button></div>
-    <LoadState :s="s" :rows="4" @retry="load">
-      <PricingCoach v-if="state.boot.role==='manager' && s.data" :items="s.data.items" :margin="margin"/>
-      <p v-if="embedded" class="muted" style="margin:0 0 14px">{{ t('pr_explain') }}</p>
-      <div v-if="margin !== null && s.data && s.data.can_edit" class="pr-margin"><label for="pr-mg"><b>حد التنبيه في التقارير</b><span class="muted">تُضبط هوامش الزبون النهائي والمناولة من حاسبة التكلفة</span></label>
-        <div class="stk-suf"><input id="pr-mg" class="input" inputmode="decimal" v-model="margin" @change="saveMargin"><em>%</em></div></div>
-      <div v-else class="alert info" style="margin-bottom:var(--s4)"><Icon name="tag" :size="16"/><span>{{ t('pr_explain') }}</span></div>
-      <DataTable :rows="s.data.items" :cols="cols" row-key="item_code" :search-keys="['item_name','item_code','atelier_category','stock_uom']" :filters="filters" initial-sort="item_name" :empty="t('pr_none')">
-        <template #cell="{row, col}">
-          <span v-if="col.k==='item_name'" class="title-cell"><span class="medium clamp2">{{ row.item_name }}</span></span>
-          <ListPicker v-else-if="col.k==='atelier_category' && s.data.can_edit" class="pr-cat" :model-value="row.atelier_category || ''" :list="state.boot.lists.categories || []" list-key="categories" noun="تصنيف" title="تصنيفات الأعمال" empty-label="—" @update:model-value="(v) => setCategory(row, {target: {value: v}})"/>
-          <span v-else-if="col.k==='atelier_category'" class="muted">{{ row.atelier_category || '—' }}</span>
-          <span v-else-if="col.k==='stock_uom'" class="muted">{{ uom(row.stock_uom) }}</span>
-          <span v-else class="price-cell">
-            <input data-amount inputmode="text" v-if="s.data.can_edit" class="input num" type="text" autocomplete="off" :value="row[col.k] ?? ''"
-              :placeholder="t('price_pending')" :aria-label="col.label + ' — ' + row.item_name" :class="{invalid: failed[row.item_code+col.k]}"
-              @change="save(row, col.k, col.k==='price_company' ? 'Company' : 'Individual', $event)" @keydown.enter="$event.target.blur()">
-            <span v-else-if="row[col.k]!==null && row[col.k]!==undefined" class="money">{{ money(row[col.k]) }}</span>
-            <span v-else class="badge b-warning"><Icon name="tag" :size="13"/>{{ t('price_pending') }}</span>
-            <span v-if="saving[row.item_code+col.k]" class="cap">{{ t('of_saving') }}</span>
-            <span v-else-if="failed[row.item_code+col.k]" class="error-text">{{ failed[row.item_code+col.k] }}</span>
-          </span>
-        </template>
-      </DataTable>
-    </LoadState>
-    <RecipesCard v-if="state.boot.can.stock !== false" style="margin-top:12px"/>
-  </div>`,
-};
-
 // ------------------------------------------------------------------ new service / product
 const unitGroups = () => { const g = {}; (state.boot.units || []).forEach((u) => (g[u.group] ||= []).push(u.name)); return Object.entries(g); };
 const ItemSheet = {
@@ -3842,7 +3817,7 @@ const BoardPanel = {
           <section class="od-card order-team"><div class="od-ch"><Icon name="users" :size="18"/><b>المسؤول عن الطلب</b></div><div class="od-pad">
             <template v-if="editing"><button v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="members.includes(p)" @click="flipMember(p)"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="members.includes(p)" class="tm-tick">✓</span></button></template>
             <button v-else v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="f.assignee === p" @click="f.assignee = f.assignee === p ? '' : p"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="f.assignee === p" class="tm-tick">✓</span></button>
-            <a v-if="!state.boot.team.length" href="/atelier/team" class="m" @click.prevent="go('/team')">أضف أسماء الفريق أولًا</a></div></section>
+            <a v-if="!state.boot.team.length" href="/atelier/settings?tab=team" class="m" @click.prevent="go('/settings?tab=team')">أضف أسماء الفريق أولًا</a></div></section>
           <section v-if="boardStatuses.length || boardLabels.length || canTag" class="od-card order-status" :class="{'od-miss': miss.status && !f.status.length && !editing}"><div class="od-ch"><Icon name="tag" :size="18"/><b>{{ editing ? 'حالة العمل والوسوم' : 'مكانه في اللوحة' }}</b>
               <em v-if="miss.status && !f.status.length && !editing" class="od-misstxt od-r">اختر حالة واحدة على الأقل</em></div><p class="alert warn" v-if="editing && boardCols.some(c=>c.id===f.column && c.deliver) && f.status.some(id=>id!=='l-done')">تم التسليم. راجع حالة العمل السابقة المحددة أدناه.</p><div class="od-pad">
             <div v-if="startColumns.length && !editing" class="cl-fgroup" :class="{'od-miss': miss.column && !f.column}"><span>يبدأ في مرحلة <b class="od-req">*</b></span><ListPicker id="qo-column" v-model="f.column" :list="startColumns" value-key="id" noun="عمود" placeholder="اختر العمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
@@ -4290,7 +4265,7 @@ const WorkSettings = {
             <input class="input" type="number" min="1" step="any" v-model.number="form[k]"></label></div>
           <small>من كل {{form.hours}} ساعات دوام، يقضي المصمم {{+(form.hours*form.productivePct/100).toFixed(2)}} ساعة في التصميم.</small>
         </article>
-        <details v-for="(title,g) in groups" class="panel38" :open="g===(route.name==='machines'?'devices':'team')">
+        <details v-for="(title,g) in groups" class="panel38" :open="true">
           <summary>{{title}} <span>{{g==='team'?'':money(total(g))+' شهريًا'}}</span></summary>
           <small v-if="g==='devices'">الاحتياطي ووقت الشريك للتسعير فقط. شهر الحساب {{form.currentMonth}} · شهر البدء يُحسب كاملًا. دون تاريخ يستمر الحساب كالسابق.</small>
           <div class="grid38" :class="{team38:g==='team'}">
@@ -5433,7 +5408,6 @@ const Board = {
         <div v-show="more" class="cl-pop cl-menu ns-dropdown-menu" @click.stop>
           <button v-if="state.boot.can.order && s.data && !s.data.worker" type="button" @click="more = false; state.sheet = {type: 'offers'}"><Icon name="file" :size="16"/>عروض الأسعار</button>
           <div class="more-follow" @click="more = false"><FollowClients v-if="s.data?.manager && state.boot.role==='manager'"/></div>
-          <button v-if="state.boot.can.finance && state.boot.role==='manager'" type="button" @click="more = false; go('/calc?chat=1')"><Icon name="help" :size="16"/>دردشة الدوفي</button>
           <hr>
           <button v-if="view==='board'" type="button" @click="more = false; expandAll=!expandAll"><Icon name="grid" :size="16"/>{{expandAll?'إخفاء الأعمدة الفارغة':'إظهار الأعمدة الفارغة'}}</button>
           <button v-if="s.data?.manager && view==='board'" type="button" @click="more = false; startCol()"><Icon name="plus" :size="16"/>إضافة عمود</button>
@@ -7667,7 +7641,7 @@ const SimpleMoney = {
             <button type="button" class="tm-pop-row" @click="menuAction(readBook)">تحديث التأسيس من ملف Excel</button>
             <button type="button" class="tm-pop-row" @click="menuAction(readPhotos)">إرفاق صور بونات التأسيس</button>
             <button type="button" class="tm-pop-row" @click="menuAction(partnerAccess)">دخول الشريك للاطلاع</button>
-            <button v-if="state.boot.admin" type="button" class="tm-pop-row" @click="menuAction(() => go('/machines'))">تكلفة ساعة العمل</button></template>
+            <button v-if="state.boot.admin" type="button" class="tm-pop-row" @click="menuAction(() => go('/calc?tab=costs'))">تكلفة ساعة العمل</button></template>
             <button type="button" class="tm-pop-row money-export" :disabled="!moves.length" @click="menuAction(exportMoves)">تصدير الحركات إلى Excel</button>
           </div>
         </div>
@@ -8763,7 +8737,7 @@ function useSettingsForm(id, read, reset, save, own) {
 const SETTINGS_GROUPS = [
   ["المطبعة", [["profile", "printer", "بيانات المطبعة"], ["docs", "invoice", "الوثائق والضريبة"], ["setup", "check", "معالج التجهيز"]]],
   ["فريق العمل والطلبات", [["team", "users", "الفريق والحسابات"], ["columns", "grid", "أعمدة اللوحة"], ["statuses", "tag", "الحالات والوسوم"], ["calendar", "calendar", "التقويم"],
-    ["prices", "tag", "الخدمات والأسعار"], ["lists", "grid", "القوائم"]]],
+    ["lists", "grid", "القوائم"]]],
   ["المال", [["wages","wallet","تكاليف التشغيل"], ["funds", "wallet", "الدفع والصناديق"], ["year", "calendar", "السنة المالية والإقفال"]]],
   ["النظام والبيانات", [["alerts", "bell", "التنبيهات"], ["mail", "invoice", "البريد"], ["openai", "settings", "OpenAI"], ["folders", "file", "المجلدات"], ["import", "file", "استيراد من Excel"], ["backup", "box", "النسخ الاحتياطي"]]],
 ];
@@ -8776,7 +8750,7 @@ const SETTINGS_INDEX = [
   ["TVA الضريبة نص أسفل الوثائق مهلة الدفع صلاحية Devis الوصف", "docs", "الوثائق والضريبة"],
   ["حساب دخول كلمة السر صلاحية مدير بائع مصمم طباعة الفريق أسماء", "team", "الفريق والحسابات"],
   ["أعمدة اللوحة عمود التسليم لون حد", "columns", "أعمدة اللوحة"], ["الحالات الوسوم En attente", "statuses", "الحالات والوسوم"],
-  ["التقويم الحد اليومي العطلة الجمعة السبت", "calendar", "التقويم"], ["خدمة سعر زبون نهائي مناولة قائمة الأسعار", "prices", "الخدمات والأسعار"],
+  ["التقويم الحد اليومي العطلة الجمعة السبت", "calendar", "التقويم"],
   ["وحدات البيع م² سم² قطعة تصنيفات الأوسام مواعيد التسليم أنواع التكلفة الأدوار", "lists", "القوائم"],
   ["صندوق الصندوق الصناديق طرق الدفع كاش بريدي موب CCP تحويل صك", "funds", "الدفع والصناديق"],
   ["رصيد افتتاحي الرصيد الافتتاحي", "funds", "الرصيد الافتتاحي"],
@@ -9788,7 +9762,7 @@ const GUIDE_GROUPS = [
 const GUIDE_DESTINATIONS = {
   "/": "الرئيسية", "/today": "الرئيسية", "/orders": "الطلبات", "/orders/new": "طلبًا جديدًا", "/projects": "المشاريع",
   "/customers": "العملاء", "/suppliers": "الموردين", "/money": "المال", "/box": "صندوقي", "/stock": "المخزون",
-  "/prices": "قائمة الأسعار", "/calc": "حاسبة التكلفة", "/reports": "التقارير", "/settings": "الإعدادات",
+  "/prices": "التسعير", "/calc": "التسعير", "/reports": "التقارير", "/settings": "الإعدادات",
   "/team": "الفريق", "/board-settings": "أعمدة اللوحة",
 };
 const GuidePage = {
@@ -10087,7 +10061,7 @@ const AISettings = {
 };
 
 const SettingsPage = {
-  props: ["start"], components: { WorkSettings, AISettings, Icon, Avatar, BoardSettings, PricesPage, TeamPage, ListEditor, OpeningGroup, YearPanel, ImportPanel, SetupPanel },
+  props: ["start"], components: { WorkSettings, AISettings, Icon, Avatar, BoardSettings, TeamPage, ListEditor, OpeningGroup, YearPanel, ImportPanel, SetupPanel },
   setup(props) {
     const { s, load } = useLoad(() => call("settings"));
     onMounted(load);
@@ -10227,7 +10201,7 @@ const SettingsPage = {
     const foldSample = computed(() => { const d = "2026-11-08", t = "لافتة واجهة"; return (fold.order === "title_first" ? `${t} — ${d}` : `${d} — ${t}`) + " (00012)"; });
     const testMail = () => run("mailtest", () => call("test_email", { to: mailTo.value || mail.email_id }, true), "أُرسلت رسالة تجريبية — تحقق من صندوق الوارد");
     const META = { wages:["تكاليف التشغيل","الأجور والأجهزة والمصاريف"], profile: ["بيانات المطبعة", "تظهر في رأس كل بون وفاتورة وكشف حساب", saveProfile], docs: ["الوثائق والضريبة", "الضريبة ونص أسفل الوثائق ومهلة الدفع", saveDocs],
-      team: ["الفريق والحسابات", "من يدخل إلى البرنامج وبأي صلاحية"], columns: ["أعمدة اللوحة", "مراحل الطلب كما يراها الفريق في اللوحة"], statuses: ["الحالات والوسوم", "حالات البطاقة ووسومها وألوانها"], calendar: ["التقويم", "الحد اليومي للطلبات وأيام العطلة"], prices: ["الخدمات والأسعار", "سعر الزبون النهائي وسعر المناولة لكل خدمة"],
+      team: ["الفريق والحسابات", "من يدخل إلى البرنامج وبأي صلاحية"], columns: ["أعمدة اللوحة", "مراحل الطلب كما يراها الفريق في اللوحة"], statuses: ["الحالات والوسوم", "حالات البطاقة ووسومها وألوانها"], calendar: ["التقويم", "الحد اليومي للطلبات وأيام العطلة"],
       lists: ["القوائم", "وحدات البيع والأوسام ومواعيد التسليم وأنواع التكلفة والأدوار"], funds: ["الدفع والصناديق", "أسماء الصناديق وطرق الدفع"], alerts: ["التنبيهات", "ما يصل إلى جرس كل عضو", saveAlerts],
       openai: ["OpenAI", "مفتاح ونموذج تصنيف طلبات الطباعة"],
       mail: ["البريد", "لإرسال رابط كلمة السر ورسائل الحسابات الجديدة", saveMail], folders: ["المجلدات", "مجلد لكل عميل ولكل بطاقة على هذا الحاسوب", saveFolders], backup: ["النسخ الاحتياطي", "نسخة كاملة من البيانات والملفات"],
@@ -10339,7 +10313,6 @@ const SettingsPage = {
             <button type="button" class="cl-link reference-back" @click="openGroup(group)">العودة إلى {{ group }}</button>
             <div class="settings-detail-title"><div><h2 ref="heading" tabindex="-1">{{ meta.title }}</h2><p>{{ meta.desc }}</p></div>
               <button v-if="tab === 'profile' || tab === 'docs'" type="button" class="cl-btn" @click="preview = true"><Icon name="file" :size="16"/>معاينة الفاتورة</button>
-              <button v-if="tab === 'prices' && state.boot.can.prices" type="button" class="cl-btn primary" @click="state.sheet = {type: 'item'}"><Icon name="plus" :size="16"/>خدمة جديدة</button>
             </div>
           </header>
           <div v-if="!s.data && !s.error" class="ws-loading" role="status">جارٍ التحميل…</div>
@@ -10468,7 +10441,6 @@ const SettingsPage = {
 
         <div v-else-if="tab === 'columns' || tab === 'statuses' || tab === 'calendar'" class="st2-card st2-embed"><BoardSettings :embedded="true" :only="tab" :key="tab"/></div>
         <WorkSettings v-else-if="tab === 'wages' && canManageCosts"/>
-        <div v-else-if="tab === 'prices'" class="st2-card st2-embed"><PricesPage :embedded="true"/></div>
         <div v-else-if="tab === 'lists'" class="lists38"><details class="panel38 list38" v-for="l in LIST_DEFS" :key="l.key"><summary>{{l.title}}</summary><ListEditor :def="l"/></details></div>
 
         <div v-else-if="tab === 'funds'" class="funds38" :inert="!!busy">
@@ -11212,12 +11184,9 @@ const NAV = [
 const SECTION_NAV = [
   { key: "stock", path: "/stock", icon: "box", label: "nav_stock", match: ["stock"], need: "stock" },
   { key: "purchase-requests", path: "/purchase-requests", icon: "file", label: "nav_purchase_requests", match: ["purchase-requests"], need: "purchase_requests" },
-  { key: "machines", path: "/machines", icon: "gear", label: "nav_machines", match: ["machines"], manager:true, need:"finance" },
-  { key: "prices", path: "/prices", icon: "tag", label: "nav_prices", match: ["prices"], need: "prices" },
+  { key: "prices", path: "/prices", icon: "tag", label: "nav_prices", match: ["prices", "calc"], need: "finance" },
   { key: "montage", path: "/montage", icon: "montage", label: "nav_montage", match: ["montage"], need: "montage" },
-  { key: "calc", path: "/calc", icon: "calc", label: "nav_calc", match: ["calc"], need: "finance" },
   { key: "reports", path: "/reports", icon: "chart", label: "nav_reports", match: ["reports"], need: "finance" },
-  { key: "team", path: "/team", icon: "users", label: "nav_team", match: ["team"], manager:true, need:"prices" },
 ];
 
 // Delivery never waits for this: the sheet opens after it, and can be left for later from the card.
@@ -11610,33 +11579,6 @@ const MaterialsSheet = {
     </div>
   </form></div>`,
 };
-const RecipesCard = {
-  setup() {
-    const d = ref(null), code = ref(""), rows = ref([]), busy = ref(false), err = ref(null);
-    const load = async () => { try { d.value = await call("recipes"); const want = state.query.get("recipe");
-        if (want && d.value.services.some((x) => x.item_code === want)) { code.value = want; nextTick(() => document.querySelector(".rc-card, .recipes")?.scrollIntoView({ block: "start" })); } } catch (e) { err.value = e.message; } };
-    const service = computed(() => d.value?.services.find((s) => s.item_code === code.value));
-    watch(code, () => { rows.value = (service.value?.recipe || []).map((r) => ({ ...r })); });
-    const add = () => rows.value.push({ item_code: "", qty: "" });
-    const save = async () => {
-      busy.value = true; err.value = null;
-      try { const out = await call("save_recipe", { item_code: code.value, rows: JSON.stringify(rows.value) }, true); service.value.recipe = out; rows.value = out.map((r) => ({ ...r })); toast("حُفظت الوصفة"); }
-      catch (e) { err.value = e.message; } finally { busy.value = false; }
-    };
-    load();
-    return { d, code, rows, busy, err, service, add, save, uom };
-  },
-  template: `
-  <section v-if="d" class="mn-card rc-card"><div class="mn-card-h"><b>وصفات الخدمات</b><span class="muted">ما تستهلكه الوحدة الواحدة، لتُقترح الكميات عند التسليم</span></div>
-    <div style="display:flex;flex-direction:column;gap:8px;padding:12px 16px">
-      <div v-if="err" class="alert error">{{ err }}</div>
-      <p v-if="!d.services.length" class="muted" style="margin:0">أضف خدمة أولًا من الخدمات والأسعار.</p>
-      <template v-else><select class="input" v-model="code" aria-label="الخدمة"><option value="" disabled>اختر خدمة</option><option v-for="s in d.services" :key="s.item_code" :value="s.item_code">{{ s.item_name }}{{ s.recipe.length ? ' ✓' : '' }}</option></select>
-        <template v-if="service"><span class="muted">لكل 1 {{ uom(service.stock_uom) }} من «{{ service.item_name }}»:</span>
-          <div v-for="(r, i) in rows" :key="i" class="row" style="gap:6px"><select class="input" v-model="r.item_code" aria-label="المادة"><option value="" disabled>اختر مادة</option><option v-for="m in d.materials" :key="m.item_code" :value="m.item_code">{{ $materialLabel(m) }} ({{ uom(m.stock_uom) }})</option></select>
-            <input class="input num" style="max-width:110px" inputmode="decimal" v-model="r.qty" aria-label="الكمية" placeholder="الكمية"><button type="button" class="cl-btn sm" :aria-label="'حذف ' + (i + 1)" @click="rows.splice(i, 1)">×</button></div>
-          <div class="row" style="gap:8px"><button type="button" class="cl-btn sm" :disabled="!d.materials.length" @click="add">+ مادة</button><button type="button" class="cl-btn primary sm" :disabled="busy" @click="save">حفظ الوصفة</button></div></template></template></div></section>`,
-};
 // Cost calculator: price a job before the order exists. Same cost rules as the card's cost section.
 const {makeStudy} = await import(`./study.js${guideVersion}`);
 const {makeQuoteChat,QuoteMontage} = await import(`./quote_chat.js${guideVersion}`);
@@ -11698,14 +11640,14 @@ const InkHistory={
   </details>`
 };
 const canCost = () => !!state.boot?.admin;
-const CostSetup = makeCosts({ call, money, toast, ask, go, state, Icon, listPicker: () => ListPicker });
+const CostSetup = makeCosts({ PricingTabs, call, money, toast, ask, go, state, Icon, listPicker: () => ListPicker });
 // مسودة الحاسبة تبقى عند مغادرة الصفحة والعودة إليها داخل الجلسة
 let calcKept = null;
 const calcShape = ({ title, item_code, qty, width, height, waste_percent, lines, client }) =>
   JSON.stringify([client || "Individual", title, item_code, String(qty), String(width), String(height), String(waste_percent), lines]);
 const CalcPage = {
   emits: ["back"],
-  components: { InkHistory, PricingCoach, RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
+  components: { PricingTabs, InkHistory, PricingCoach, RollStudy: makeStudy(call), Icon, get ListPicker() { return ListPicker; } },
   setup() {
     const showStudy = ref(false);
     let linkedEstimate=null, linkedSnapshot="";
@@ -11769,6 +11711,14 @@ const CalcPage = {
         if (!dirty() && !c.value.id) c.value.margins = { ...s.data.margins };
         const id=state.query.get("calculation");
         if(id && s.data.saved.some(v=>v.id===id))await open({id});
+        const code=state.query.get("service");
+        if(code){
+          // used once: coming back to this tab must not replace the draft again
+          history.replaceState({},"",BASE+"/calc");state.query=new URLSearchParams();
+          if(s.data.services.some(v=>v.item_code===code) && (!dirty() || await ask("في الحاسبة تعديلات لم تُحفظ. البدء بهذه الخدمة يستبدلها."))){
+            list.value=false;c.value=blank();c.value.item_code=code;pickService();
+          }
+        }
       }
     };
     onMounted(reload);
@@ -11836,7 +11786,7 @@ const CalcPage = {
     const kindOf = (l) => (l.source === "place" ? "time" : isMatLine(l) ? "mat" : l.cost_type === "Sous-traitance" ? "out" : "other");
     const groups = computed(() => [
       { key: "mat", title: "المواد", hint: "الكمية للعمل كله، والتلف يُضاف تلقائيًا", add: "+ مادة", empty: "لا مواد بعد." },
-      { key: "time", title: "وقت الماكينة", hint: "دقائق العمل كله. ثمن الساعة من «أماكن العمل»، وفيه الكراء والأجور", add: "+ ماكينة", empty: "لا وقت ماكينة." },
+      { key: "time", title: "وقت الماكينة", hint: "دقائق العمل كله. ثمن الساعة من «التكاليف»، وفيه الكراء والأجور", add: "+ ماكينة", empty: "لا وقت ماكينة." },
       { key: "out", title: "عند ورشة خارجية", hint: "ما يُنجَز لك عند غيرك: العمل واسم الورشة، ثم الكمية والثمن الذي تدفعه", add: "+ عمل خارجي", empty: "لا عمل خارجي." },
       { key: "other", title: "مصاريف هذا العمل", hint: "نقل، تركيب، تصميم لهذا الطلب وحده. الكراء والأجور الشهرية ليست هنا", add: "+ مصروف", empty: "لا مصاريف أخرى." },
     ].map((g) => ({ ...g, lines: c.value.lines.filter((l) => kindOf(l) === g.key) }))
@@ -11955,7 +11905,7 @@ const CalcPage = {
   template: `
   <div class="money-page calc-page">
     <header class="fm-band">
-      <Icon name="calc" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="العودة إلى الحساب" @click="list = false">حاسبة التكلفة</button></h1></div>
+      <Icon name="tag" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="العودة إلى الحساب" @click="list = false">التسعير</button></h1></div>
       <div class="fm-figs" role="group" aria-label="أرقام الحساب">
         <button type="button" @click="focusOn('lines')"><Icon name="layers" :size="22"/><span><small>{{ missing ? 'مجموع جزئي' : 'التكلفة' }}</small><b>{{ total ? money(total) : '—' }}</b></span></button>
         <button type="button" class="f2" @click="focusOn('margin')"><Icon name="money" :size="22"/><span><small>سعر البيع</small><b>{{ sale ? money(sale) : '—' }}</b></span></button>
@@ -11968,7 +11918,6 @@ const CalcPage = {
           <div v-if="menu" class="tm-pop money-menu ns-dropdown-menu">
             <button type="button" class="tm-pop-row" :disabled="!!busy" @click="fresh">حساب جديد</button>
             <button v-if="state.boot.role==='manager'" type="button" class="tm-pop-row" :disabled="!sale || !!busy" @click="sendPricing">حفظ وفتح التسعير</button>
-            <button v-if="svc && s.data?.can_price" type="button" class="tm-pop-row" :disabled="!sale || !!busy" @click="savePrice(client)">حفظ كسعر الخدمة</button>
             <button type="button" class="tm-pop-row" :disabled="!!busy" @click="saveMargins">اجعل الهوامش افتراضية</button>
             <button type="button" class="tm-pop-row" :disabled="!s.data" @click="toggleStudy">{{ showStudy ? 'إخفاء دراسة الرولو' : 'دراسة الرولو' }}</button>
             <button v-if="state.boot.role==='manager'" type="button" class="tm-pop-row" :disabled="!s.data" @click="showInk = !showInk; list = false">{{ showInk ? 'إخفاء معايرة الحبر' : 'معايرة حبر الملصقات' }}</button>
@@ -11977,14 +11926,10 @@ const CalcPage = {
       </div>
     </header>
     <div class="fm-bar">
-      <nav class="fm-tabs" aria-label="أقسام حاسبة التكلفة">
-        <button type="button" :aria-pressed="!list" @click="list = false">الحساب</button>
-        <button type="button" :aria-pressed="list" :disabled="!s.data" @click="list = true">المحفوظة {{ s.data?.saved.length || '' }}</button>
-        <button v-if="canCost()" type="button" aria-pressed="false" @click="go('/calc?tab=places')">أماكن العمل</button>
-        <button v-if="canCost()" type="button" aria-pressed="false" @click="go('/calc?tab=costs')">المصاريف والأجور</button>
-      </nav>
+      <PricingTabs current="job"/>
       <span class="fm-gap"></span>
       <label v-if="list" class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الحسابات</span><input type="search" v-model="q" placeholder="اسم الحساب" @keydown.esc.stop="q = ''"></label>
+      <button type="button" class="cl-btn" :disabled="!s.data" @click="list = !list">{{ list ? 'العودة إلى الحساب' : 'الحسابات المحفوظة ' + (s.data?.saved.length || '') }}</button>
       <button v-if="state.boot.role==='manager' && s.data" type="button" class="cl-btn" :aria-expanded="showCoach" @click="coachStarted = true; showCoach = !showCoach">{{ showCoach ? 'إخفاء المساعد' : 'اسأل توش برينت' }}</button>
     </div>
     <div class="money-body">
@@ -12017,7 +11962,7 @@ const CalcPage = {
             <label v-if="area" class="cc-f">المساحة<input class="input" :value="+units.toFixed(2) + ' م²'" readonly></label></div>
           <p v-if="c.estimate_qty" class="cc-none" :class="{bad: +c.qty!==+c.estimate_qty}">تقدير لـ {{c.estimate_qty}} قطعة. غيّر الكمية في المحادثة ثم انقل التقدير مجددًا.</p>
           <p v-if="svc?.area && !area" class="cc-none">هذه الخدمة تُسعَّر بالمتر المربع: أدخل العرض والارتفاع.</p>
-          <p v-if="svc && !svc.recipe.length" class="cc-none">لا وصفة مواد لهذه الخدمة. أضف المواد هنا، أو سجّل وصفتها في <a href="/atelier/settings?tab=prices" @click.prevent="go('/settings?tab=prices')">الإعدادات ← الخدمات والأسعار</a>.</p>
+          <p v-if="svc && !svc.recipe.length" class="cc-none">لا وصفة مواد لهذه الخدمة. أضف المواد هنا، أو سجّلها للخدمة نفسها في <a :href="'/atelier/prices?recipe=' + encodeURIComponent(svc.item_code)" @click.prevent="go('/prices?recipe=' + encodeURIComponent(svc.item_code))">الأسعار</a>.</p>
         </section>
         <div id="cc-lines"><span id="calc-lines-title" class="sr-only">بنود التكلفة</span>
         <section v-for="g in groups" :key="g.key" class="cc-card" :aria-label="g.title">
@@ -12043,7 +11988,7 @@ const CalcPage = {
             <small v-if="g.key === 'time' && placeNow(l) !== null">ثمن الساعة الآن {{ money(placeNow(l)) }}. <button type="button" class="cl-link" @click="l.rate = placeNow(l)">استعمله</button></small>
             <small v-if="g.key === 'mat'"><template v-if="l.source === 'recipe' && l.per != null">وصفة · {{ l.per }} لكل {{ unitName }} · </template><template v-if="l.source === 'montage'">مونتاج · </template>{{ rateLabel(l) }}</small>
           </div>
-          <p v-if="!g.lines.length" class="cc-none">{{ g.key === 'time' && !s.data.places?.length ? 'أضف ماكينتك أولًا في «أماكن العمل».' : g.empty }}</p>
+          <p v-if="!g.lines.length" class="cc-none">{{ g.key === 'time' && !s.data.places?.length ? 'أضف ماكينتك أولًا في تبويب «التكاليف».' : g.empty }}</p>
         </section>
         </div>
         <p v-if="staleMontage" class="calc-warn">تغيّر المقاس أو عدد القطع. أعد حساب المونتاج لتحديث التكلفة.</p>
@@ -12060,7 +12005,8 @@ const CalcPage = {
           <div v-if="hasOutside() || outTotal" class="cc-r"><span>عند ورشة خارجية</span><span class="money">{{ money(outTotal) }}</span></div>
           <div class="cc-r"><span>مصاريف العمل</span><span class="money">{{ money(total - matTotal - timeTotal - outTotal) }}</span></div>
           <div class="cc-r sum"><span>التكلفة</span><span class="money">{{ money(total) }}</span></div>
-          <p v-if="svc && current(client)" class="cc-none">السعر المسجّل {{ money(current(client)) }}<template v-if="curMargin(client) !== null"> · <b :class="curMargin(client) < num(c.margins[client]) ? 'bad' : 'good'">ربحه {{ curMargin(client) }}%</b></template></p>
+          <div v-if="svc && (current(client) || sale)" class="cc-list"><span><small>في قائمة الأسعار الآن</small><b>{{ current(client) ? money(current(client)) : 'بلا سعر' }}</b><small v-if="curMargin(client) !== null" :class="curMargin(client) < num(c.margins[client]) ? 'bad' : 'good'">ربحه {{ curMargin(client) }}%</small></span>
+            <button v-if="s.data.can_price && sale && suggest(client) !== current(client)" type="button" class="cl-btn" :disabled="!!busy" @click="savePrice(client)">اعتمد {{ money(suggest(client)) }}</button></div>
           <label class="cc-f">الزبون يعرض (للطلب كله)<input id="cc-bid" data-amount inputmode="text" class="input num" v-model="bid" placeholder="اختياري"></label>
           <p v-if="offer" class="cc-r" :class="offer.profit > 0 ? 'good' : 'bad'" role="status"><span>{{ offer.profit > 0 ? 'ربح' : 'خسارة' }} {{ money(Math.abs(offer.profit)) }}</span><span>هامش {{ offer.margin }}%</span></p>
           <div class="cc-act"><button type="button" class="cl-btn" :disabled="!sale || !!busy" @click="startOrder('order')">إنشاء طلب</button>
@@ -13647,7 +13593,7 @@ const PurchaseRequestsPage = {
 
 const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });
 const App = {
-  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CapitalSheet, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, CostSetup, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, PricesPage, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
+  components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CapitalSheet, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, CostSetup, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, TeamPage, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, BoardSettings, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {
     const bootErr = ref(null);
     const allowed = n => (!n.need || state.boot.can[n.need]) && (!n.manager || state.boot.role === "manager");
@@ -13672,12 +13618,15 @@ const App = {
       if (state.query.get("action") === "expense" && state.boot?.can.expense) state.sheet = { type: "expense" };
       if ("serviceWorker" in navigator) navigator.serviceWorker.register("/atelier-sw.js", { scope: "/atelier" }).catch(() => {});
     });
-    const isActive = (n) => n.match.includes(state.montageContext ? "montage" : route.value.name);
+    const isActive = (n) => n.match.includes(state.montageContext ? "montage" : route.value.name) && !(n.key === "prices" && state.query.get("chat"));
     // Open each role's workspace from the entry route. Older links with ?card still open the board.
     const swap = (path) => { history.replaceState({}, "", BASE + path); state.path = location.pathname; state.query = new URLSearchParams(location.search); };
     const routeEntry = () => {
       if (!state.boot) return;
-      if (route.value.name === "machines" && (!state.boot.admin || !state.boot.can.finance)) swap("/orders");
+      // pages that moved: older links keep working
+      if (route.value.name === "machines") swap(state.boot.admin && state.boot.can.finance ? "/settings?tab=wages" : "/orders");
+      if (route.value.name === "team" && state.boot.can.prices) swap("/settings?tab=team");
+      if (route.value.name === "settings" && state.query.get("tab") === "prices") swap("/prices" + (state.query.get("recipe") ? "?recipe=" + encodeURIComponent(state.query.get("recipe")) : ""));
       if (route.value.name === "today" && state.boot.role !== "manager") swap("/orders");
       if (route.value.name !== "home" || state.query.get("card")) return;
       if (state.boot.role === "manager") swap("/today");
@@ -13737,7 +13686,7 @@ const App = {
         <Board v-else-if="['home', 'orders', 'order-new'].includes(route.name)" :key="route.name === 'order-new' ? state.path : 'board'" :start-new="route.name === 'order-new'"/>
         <Board v-else-if="route.name==='order'" :key="'order-' + route.id" :open-card="route.id"/>
         <SimpleCustomers v-else-if="route.name==='customers' || route.name==='customer'" :key="state.path + state.query" :open-id="route.id"/>
-        <div v-else-if="['money', 'reports', 'suppliers', 'supplier', 'calc', 'prices'].includes(route.name) && !state.boot.can.finance" class="noaccess"><h1>هذه الصفحة للمدير</h1><p class="muted">{{ ({money: 'المال والصناديق', reports: 'التقارير', suppliers: 'الموردون وديونهم', supplier: 'ملف المورد وديونه', calc: 'حاسبة التكلفة', prices: 'قائمة الأسعار والتكاليف والهوامش'})[route.name] }} للمدير فقط.</p><button type="button" class="cl-btn primary" @click="go('/')">العودة إلى الطلبات</button></div>
+        <div v-else-if="['money', 'reports', 'suppliers', 'supplier', 'calc', 'prices'].includes(route.name) && !state.boot.can.finance" class="noaccess"><h1>هذه الصفحة للمدير</h1><p class="muted">{{ ({money: 'المال والصناديق', reports: 'التقارير', suppliers: 'الموردون وديونهم', supplier: 'ملف المورد وديونه', calc: 'التسعير وحساب التكلفة', prices: 'التسعير والتكاليف والهوامش'})[route.name] }} للمدير فقط.</p><button type="button" class="cl-btn primary" @click="go('/')">العودة إلى الطلبات</button></div>
         <div v-else-if="['settings', 'team', 'board-settings'].includes(route.name) && !state.boot.can.prices" class="noaccess"><h1>هذه الصفحة للمدير</h1><p class="muted">إعدادات المطبعة والفريق للمدير فقط.</p><button type="button" class="cl-btn primary" @click="go('/')">العودة إلى الطلبات</button></div>
         <SimpleMoney v-else-if="route.name==='money'"/>
         <BoxPage v-else-if="route.name==='box'"/>
@@ -13753,8 +13702,6 @@ const App = {
         <CalcPage v-else-if="route.name==='calc'" @back="back"/>
         <ReportsPage2 v-else-if="route.name==='reports'" @back="back"/>
         <ServicesPage v-else-if="route.name==='prices'" @back="back"/>
-        <SettingsPage v-else-if="route.name==='machines' && state.boot.admin && state.boot.can.finance" key="machines" start="wages"/>
-        <SettingsPage v-else-if="route.name==='team'" key="team" start="team"/>
         <BoardSettings v-else-if="route.name==='board-settings'"/>
         <SettingsPage v-else-if="route.name==='settings'" :key="state.query.get('tab') || ''"/>
         <ProjectsPage v-else-if="route.name==='projects'" :key="state.query.get('c') || ''"/>
@@ -13763,7 +13710,7 @@ const App = {
     </div>
 
     <TourLayer/>
-    <ContextGuide :route-name="route.name" :boot="state.boot" :request="state.contextGuide" :busy="!!state.tour"/>
+    <ContextGuide :route-name="route.name === 'calc' && ['places', 'costs'].includes(state.query.get('tab')) ? 'costs' : route.name" :boot="state.boot" :request="state.contextGuide" :busy="!!state.tour"/>
     <AskLayer/>
     <PaymentSheet v-if="state.sheet && state.sheet.type==='payment'" :key="state.sheet.edit || 'new-payment'" :opts="state.sheet"/>
     <ExpenseSheet v-if="state.sheet && state.sheet.type==='expense'" :opts="state.sheet"/>
