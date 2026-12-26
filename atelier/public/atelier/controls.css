@@ -1582,10 +1582,11 @@ html body .unit-wrap:has(>.amount-max)>.u{position:absolute;top:50%;transform:tr
 .od-ov .od.od .lb-list{gap:0}
 .od-ov .od.od .lb-top{align-items:center!important}
 .od-ov .od.od .lb-top>*{align-self:center;margin-block:0!important}
-.od-ov .od.od .order-team .od-pad:has(>.od-person){display:flex!important;flex-direction:row!important;flex-wrap:wrap;gap:6px}
-.od-ov .od.od .order-team .od-person{width:auto!important;flex:0 0 auto!important;padding:3px 10px 3px 4px;padding-inline:4px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;gap:6px;min-height:36px}
+.od-ov .od.od .order-team .od-pad:has(>.od-person){display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;gap:6px!important}
+.od-ov .od.od .order-team .od-person{width:auto!important;max-width:100%;flex:0 0 auto!important;padding:3px 10px 3px 4px;padding-inline:4px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;gap:6px;min-height:36px}
 .od-ov .od.od .order-team .od-person[aria-pressed=true]{border-color:var(--primary);background:var(--primary-weak)}
 .od-ov .od.od .order-team .od-person .tm-tick{display:none}
+.od-ov .od.od .order-team .od-person .od-pname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* One control height, near-square corners */
 #main#main .orders-workspace,.od-ov .od.od,.shell .sidebar{--ns-field-size:36px;--ns-field-radius:2px;--r:2px;--r-sm:2px;--r-lg:3px;--r-pill:2px}
 #main#main#main .orders-workspace :is(button,input:not([type=checkbox]):not([type=radio]),select,textarea,summary,.cl-search,.vtabs,.cl-pop,.tm-pop,.ns-dropdown-trigger,.tc4-st,.ticket-paid,.tb-af,.bd-n),
