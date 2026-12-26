@@ -4,6 +4,7 @@ from unittest.mock import patch
 import frappe
 
 from atelier import api, materials, montage, simple, studio, studio_production
+from atelier.tests import rollback
 
 
 class TestRollGrid(unittest.TestCase):
@@ -259,7 +260,7 @@ class TestStudioConsumption(unittest.TestCase):
 			materials.stock_count(code, 500, 10)
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="studio_test")
+		rollback("studio_test")
 		frappe.local.message_log = []
 
 	def flat(self, kind="digital"):

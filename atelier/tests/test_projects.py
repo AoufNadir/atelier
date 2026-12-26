@@ -7,7 +7,8 @@ import frappe
 from erpnext.accounts.utils import get_balance_on
 from frappe.utils import add_days, flt, nowdate
 
-from atelier import api, projects
+from atelier import api, projects, simple
+from atelier.tests import rollback
 from atelier.tests.test_finance_paths import _deliver
 
 
@@ -21,7 +22,7 @@ class TestProjects(unittest.TestCase):
 		frappe.db.savepoint("proj")
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="proj")
+		rollback("proj")
 
 	def test_past_works(self):
 		old = str(add_days(nowdate(), -60))
@@ -82,6 +83,17 @@ class TestProjects(unittest.TestCase):
 		self.assertEqual(frappe.db.get_value("Sales Order", so2, "customer"), cid)
 		self.assertIn(frappe.db.get_value("Sales Order", so2, "atelier_column"), [c["id"] for c in cols])
 		self.assertEqual(frappe.db.count("Customer", {"customer_name": "عميل موجود للأعمال السابقة"}), 1)
+
+	def test_an_order_without_a_column_shows_the_one_the_board_puts_it_in(self):
+		res = projects.save_past_works(json.dumps([{"customer": "عميل بلا عمود", "phone": "0555123456", "customer_type": "Individual",
+			"title": "بلا عمود", "amount": 1000, "state": "active"}], ensure_ascii=False))
+		name = res["rows"][0]["id"]
+		frappe.db.set_value("Sales Order", name, "atelier_column", None)
+		cfg = simple.get_config()
+		names = {c["id"]: c["name"] for c in cfg["columns"]}
+		row = next(p for p in projects.projects()["projects"] if p["id"] == name)
+		self.assertTrue(row["column"])
+		self.assertEqual(row["column"], names[simple.card(name)["column"]])
 
 	def test_done_project_by_date(self):
 		frappe.db.set_default("atelier_start_date", str(add_days(nowdate(), -20)))

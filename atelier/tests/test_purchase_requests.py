@@ -6,6 +6,7 @@ from uuid import uuid4
 import frappe
 
 from atelier import api, materials, purchase_requests, simple
+from atelier.tests import rollback
 
 
 class TestPurchaseRequests(unittest.TestCase):
@@ -21,7 +22,7 @@ class TestPurchaseRequests(unittest.TestCase):
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
-		frappe.db.rollback(save_point="purchase_requests")
+		rollback("purchase_requests")
 		frappe.local.message_log = []
 
 	def test_reviewer_converts_only_after_review_and_retries_do_not_duplicate(self):
@@ -73,6 +74,65 @@ class TestPurchaseRequests(unittest.TestCase):
 		], paid=0, purchase_order=po.name)
 		self.assertEqual(materials._on_hand(self.item, materials.store_for(api._company())), 50)
 		self.assertEqual(frappe.db.get_value("Purchase Order Item", po.items[0].name, "received_qty"), 1)
+
+	def test_figures_count_their_lists_and_show_only_what_the_account_may_see(self):
+		from frappe.utils import add_days, nowdate
+
+		low = materials.add_material("PR Low ZZ", "قطعة", min_qty=5)
+		frappe.set_user(self.designer)
+		before = api.purchase_request_counts()
+		self.assertNotIn("pending", before)
+		one = api.submit_purchase_request(self.item, 2, "لفّة", str(uuid4()), needed_by=add_days(nowdate(), 3), reason="100%_عاجل")
+		api.submit_purchase_request(low, 5, "قطعة", str(uuid4()), needed_by=add_days(nowdate(), 30))
+		after = api.purchase_request_counts()
+		self.assertEqual((after["mine_open"] - before["mine_open"], after["soon"] - before["soon"]), (2, 1))
+		rows = api.purchase_requests(view="mine_open")["rows"]
+		self.assertEqual(rows[0].name, one)  # the nearest date first
+		self.assertNotIn("available", rows[0])  # a designer does not read the stock
+		self.assertEqual([r.name for r in api.purchase_requests(view="mine_open", q="100%_")["rows"]], [one])
+		self.assertEqual(api.purchase_requests(view="mine_open", q="100_%")["rows"], [])
+		form = next(m for m in api.purchase_request_form() if m["name"] == low)
+		self.assertNotIn("have", form)
+		self.assertEqual(form["request"]["qty"], 5)
+		with self.assertRaises(frappe.PermissionError):
+			api.purchase_request_last(self.item)
+		with self.assertRaises(frappe.ValidationError):
+			api.purchase_requests(view="mine", only="nope")
+
+		frappe.set_user(self.printer)
+		with self.assertRaises(frappe.PermissionError):
+			api.purchase_request(one)
+		self.assertIsNone(next(m for m in api.purchase_request_form() if m["name"] == low)["request"]["name"])
+
+		frappe.set_user(self.reviewer)
+		counts = api.purchase_request_counts()
+		for key, view, only in (("pending", "review", "pending"), ("soon", "review", "soon"), ("ask", "review", "ask"), ("review", "review", None), ("history", "history", None), ("mine", "mine", None)):
+			rows, start = [], 0
+			while True:
+				page = api.purchase_requests(view=view, only=only, start=start)
+				rows += page["rows"]
+				start += 30
+				if not page["more"]:
+					break
+			self.assertEqual(len(rows), counts[key], key)
+		form = next(m for m in api.purchase_request_form() if m["name"] == low)
+		self.assertEqual((form["low"], form["have"], form["min"]), (True, 0, 5))
+
+	def test_last_purchase_and_arrival(self):
+		self.assertIsNone(api.purchase_request_last(self.item))
+		request = api.submit_purchase_request(self.item, 2, "لفّة", str(uuid4()))
+		po = frappe.get_doc("Purchase Order", api.review_purchase_request(request, "order", supplier=self.supplier, rate=1200)["purchase_order"])
+		coming = lambda: next(m for m in api.purchase_request_form() if m["name"] == self.item)["coming"]
+		self.assertEqual(coming(), 100)
+		row = api.purchase_request(request)
+		self.assertEqual((row.received, row.supplier, row.total), (0, self.supplier, 2400))
+		materials.purchase_bill(self.supplier, [{"item_code": self.item, "qty": 2, "uom": "لفّة", "rate": 1200, "po_detail": po.items[0].name}],
+			paid=0, purchase_order=po.name)
+		last = api.purchase_request_last(self.item)
+		self.assertEqual(last.supplier, self.supplier)
+		self.assertAlmostEqual(last.rate * 50, 1200, 2)  # kept per stock unit, shown per pack
+		self.assertEqual(api.purchase_request(request).received, 100)
+		self.assertEqual(coming(), 0)
 
 	def test_manager_can_reject_and_remove_delegation(self):
 		frappe.set_user(self.printer)

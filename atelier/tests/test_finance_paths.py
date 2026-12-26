@@ -14,6 +14,7 @@ import frappe
 from frappe.utils import flt
 
 from atelier import api, returns, simple
+from atelier.tests import rollback
 
 
 def _customer():
@@ -47,7 +48,7 @@ class TestFinancePaths(unittest.TestCase):
 		frappe.db.savepoint("fin_test")
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="fin_test")
+		rollback("fin_test")
 		frappe.local.message_log = []
 
 	def test_reverse_mistaken_expense_and_stock_count(self):
@@ -359,7 +360,7 @@ class TestFinancePaths(unittest.TestCase):
 		so = _order(3000, qty=3)
 		inv = _deliver(so)
 		r = returns.create_return(so, json.dumps({frappe.get_doc("Sales Invoice", inv).items[0].name: 1}))
-		# French unless Arabic is asked for; both name the document and the invoice it corrects
+		# documents open in French unless Arabic is asked for; both name the document and the invoice it corrects
 		self.addCleanup(frappe.form_dict.pop, "lang", None)
 		for lang, title in ((None, "Avoir"), ("fr", "Avoir"), ("ar", "فاتورة دائنة")):
 			frappe.form_dict.pop("lang", None)
@@ -443,6 +444,59 @@ class TestFinancePaths(unittest.TestCase):
 		diff_acc = cashbox.cash_diff_account(api._company())
 		je = frappe.get_all("Journal Entry", filters={"user_remark": ["like", "%Seller H%"], "docstatus": 1}, pluck="name")
 		self.assertTrue(frappe.db.exists("GL Entry", {"voucher_no": je[0], "account": diff_acc, "debit": 50}))
+
+	def test_seller_follows_his_handovers_from_count_to_answer(self):
+		from atelier import cashbox
+		from atelier.simple import save_user
+
+		for who in ("seller-i", "seller-j"):
+			save_user(f"{who}@test.local", who, "sales")
+		so = _order(900)
+		seller = lambda: frappe.set_user("seller-i@test.local")
+		try:
+			seller()
+			self.assertEqual(cashbox.my_box()["hand"], 0)
+			first = api.record_payment(_customer(), 500, "Cash", so)
+			box = cashbox.my_box()
+			self.assertEqual((box["hand"], box["other"], box["today_total"], box["pending"]), (500, 0, 500, None))
+			self.assertEqual((box["moves"][0].voucher_no, box["moves"][0].order, box["moves"][0].amount), (first, so, 500))
+			self.assertEqual(cashbox.my_box_order(so)["left"], 400)
+			with self.assertRaises(frappe.ValidationError):
+				cashbox.hand_over(500, expected=300)  # the box changed while counting
+			h = cashbox.hand_over(480, "فكة", expected=500)
+			box = cashbox.my_box()
+			self.assertEqual((box["hand"], box["moves"], box["today_total"], box["pending"]["counted"]), (0, [], 500, 480))
+			self.assertEqual([m.voucher_no for m in cashbox.my_handover(h["id"])], [first])
+
+			frappe.set_user("seller-j@test.local")
+			for refused in (cashbox.my_handover, cashbox.withdraw_handover):
+				with self.assertRaises(frappe.PermissionError):
+					refused(h["id"])
+			with self.assertRaises(frappe.PermissionError):
+				cashbox.confirm_handover(h["id"])
+
+			seller()
+			cashbox.withdraw_handover(h["id"])
+			self.assertEqual((cashbox.my_box()["hand"], cashbox.my_box()["handovers"]), (500, []))
+			h = cashbox.hand_over(480, expected=500)
+			frappe.set_user("Administrator")
+			cashbox.reject_handover(h["id"], "أعد العدّ")
+			seller()
+			box = cashbox.my_box()
+			self.assertEqual((box["hand"], box["month_diff"], box["handovers"][0]["status"], box["handovers"][0]["note"]), (500, 0, "rejected", "أعد العدّ"))
+			with self.assertRaises(frappe.ValidationError):
+				cashbox.withdraw_handover(h["id"])  # already answered
+
+			h = cashbox.hand_over(490, expected=500)
+			frappe.set_user("Administrator")
+			cashbox.confirm_handover(h["id"])
+			with self.assertRaises(frappe.ValidationError):
+				cashbox.confirm_handover(h["id"])
+			seller()
+			box = cashbox.my_box()
+			self.assertEqual((box["hand"], box["other"], box["moves"], box["month_diff"], box["handovers"][0]["status"]), (0, 0, [], -10, "done"))
+		finally:
+			frappe.set_user("Administrator")
 
 	def test_credit_note_has_its_own_series(self):
 		so = _order(1000)

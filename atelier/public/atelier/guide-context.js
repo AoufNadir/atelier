@@ -50,9 +50,9 @@ function settingsContext(main) {
   return {
     root: main, mount, name: mount.querySelector("h2").textContent, key: area.dataset.guideSettings, kind: "page",
     walk: [
-      { sel: "[data-guide-settings] .st2-grp, [data-guide-settings]", title: "راجع إعدادات هذا القسم", text },
-      { sel: ".st2-savebar, .settings-detail-head", title: "راجع الأثر قبل الحفظ",
-        text: "تحقق من الحقول التي غيّرتها. عند الانتقال من قسم فيه تغييرات اختر الحفظ أو التراجع أو البقاء للمراجعة." },
+      { sel: "[data-guide-settings] .st-g, [data-guide-settings]", title: "راجع إعدادات هذا القسم", text },
+      { sel: ".st-foot, .settings-detail-title", title: "راجع الأثر قبل الحفظ",
+        text: "الحقل الذي غيّرته يتلوّن، ويظهر «حفظ التعديلات» و«تراجع» أسفل القسم. إن انتقلت قبل الحفظ يسألك البرنامج: حفظ وانتقال، أو تجاهلها، أو البقاء هنا." },
     ],
   };
 }
@@ -86,7 +86,7 @@ export default {
       setLauncher(ctx?.mount ? ctx : null);
       if (active.value && (!active.value.root.isConnected || (active.value.kind === "window" && active.value.root !== surface))) close(false);
       if (!pending || props.busy) return;
-      const next = pending === "projects-archive" && page?.key === "projects" && find(main, ".pj-gal, .pj-empty")
+      const next = pending === "projects-archive" && page?.key === "projects" && find(main, ".jv-gal, .jv-none")
         ? { ...page, key: pending, name: "أرشيف المشاريع", walk: windows[pending] }
         : surface && (pending === surface.dataset.guideWindow || pending === surface.getAttribute("aria-labelledby"))
           ? windowContext(surface) : pending === page?.key && !surface ? page : null;

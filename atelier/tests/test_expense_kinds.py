@@ -7,6 +7,7 @@ import frappe
 from frappe.utils import add_days, flt, nowdate
 
 from atelier import api, expense_export, expenses, founding, partnership, simple
+from atelier.tests import rollback
 from atelier.tests.test_finance_paths import _order
 
 
@@ -29,7 +30,7 @@ class TestExpenseKinds(unittest.TestCase):
 		self.advance = next(a["name"] for a in self.window["advances"] if a["common"])
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="exp_kinds")
+		rollback("exp_kinds")
 		frappe.local.message_log = []
 
 	def book(self, amount, source="cash", account=None, date=None, **more):

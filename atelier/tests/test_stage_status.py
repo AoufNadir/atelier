@@ -7,6 +7,7 @@ import frappe
 
 from atelier import simple
 from atelier.patches import stage_status_names
+from atelier.tests import rollback
 from atelier.tests.test_finance_paths import _order
 
 
@@ -17,8 +18,7 @@ class TestStageStatus(unittest.TestCase):
 
 	def tearDown(self):
 		# the order made here must not stay: it would count as a debt in the tests that run next
-		frappe.db.rollback(save_point="stage")
-		frappe.defaults.clear_defaults_cache("__default")
+		rollback("stage")
 
 	def test_rename_keeps_ids_and_custom_names(self):
 		frappe.db.set_default("atelier_board", json.dumps({"columns": [], "labels": [], "statuses": [

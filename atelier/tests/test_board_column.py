@@ -6,6 +6,7 @@ import unittest
 import frappe
 
 from atelier import simple
+from atelier.tests import rollback
 
 
 class TestBoardColumn(unittest.TestCase):
@@ -15,7 +16,7 @@ class TestBoardColumn(unittest.TestCase):
 		self.before = frappe.db.get_default("atelier_board")
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="bcol")
+		rollback("bcol")
 		frappe.db.set_default("atelier_board", self.before)
 
 	def test_add_rename_delete(self):

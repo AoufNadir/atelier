@@ -8,6 +8,7 @@ import frappe
 from frappe.utils import flt
 
 from atelier import api, books_check, materials, opening, returns, simple
+from atelier.tests import rollback
 from atelier.tests.test_finance_paths import _customer, _deliver, _order
 
 
@@ -17,7 +18,7 @@ class TestBooksAfterScenarios(unittest.TestCase):
 		frappe.db.savepoint("books")
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="books")
+		rollback("books")
 		frappe.local.message_log = []
 
 	def test_all_paths_then_the_books_agree(self):

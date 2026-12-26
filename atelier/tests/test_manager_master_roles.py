@@ -4,6 +4,7 @@ import unittest
 import frappe
 
 from atelier import simple
+from atelier.tests import rollback
 
 
 class TestManagerMasterRoles(unittest.TestCase):
@@ -17,7 +18,7 @@ class TestManagerMasterRoles(unittest.TestCase):
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
-		frappe.db.rollback(save_point="mmr_t")
+		rollback("mmr_t")
 		frappe.local.message_log = []
 
 	def test_manager_has_the_roles_and_can_create_a_supplier(self):

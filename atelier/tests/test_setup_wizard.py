@@ -6,19 +6,17 @@ from uuid import uuid4
 import frappe
 
 from atelier import setup_wizard
+from atelier.tests import rollback
 
 
 class TestSetupWizard(unittest.TestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		frappe.db.savepoint("sw")
-		# a saved default stays in the cache after a rollback, so forget it before and after
-		frappe.defaults.clear_defaults_cache("__default")
 		frappe.db.set_default("atelier_setup", "{}")
 
 	def tearDown(self):
-		frappe.db.rollback(save_point="sw")
-		frappe.defaults.clear_defaults_cache("__default")
+		rollback("sw")
 
 	def step(self, key):
 		return next(s for s in setup_wizard.setup_status()["steps"] if s["key"] == key)
