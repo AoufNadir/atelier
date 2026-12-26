@@ -132,6 +132,7 @@ def _order_lines(d, order=None):
 			line.update(_stock_line(row, api._amount(row.get("qty"))))
 		else:
 			line.update(_measure(row, line["qty"]))
+			line["atelier_way"] = str(row.get("way") or "").strip()[:60] or None
 		if row.get("material") and not row.get("stock_role"):  # optional: which stock material this line will use, and how many fit on a sheet
 			if not frappe.db.has_column("Sales Order Item", "atelier_material"):
 				line_fields()
@@ -176,6 +177,7 @@ LINE_FIELDS = [
 	{"fieldname": "atelier_category", "label": "التصنيف", "fieldtype": "Data", "insert_after": "atelier_size"},
 	{"fieldname": "atelier_material", "label": "المادة", "fieldtype": "Data", "insert_after": "atelier_category"},
 	{"fieldname": "atelier_per_sheet", "label": "في كل ورقة", "fieldtype": "Float", "insert_after": "atelier_material"},
+	{"fieldname": "atelier_way", "label": "طريقة الطباعة", "fieldtype": "Data", "insert_after": "atelier_per_sheet"},
 ]
 MONTAGE_FIELD = {"fieldname": "atelier_montage", "label": "مونتاج اللفّات", "fieldtype": "Long Text",
 	"insert_after": "atelier_per_sheet", "module": "Atelier", "hidden": 1, "no_copy": 1, "read_only": 1}
@@ -1298,8 +1300,8 @@ def _card_lines(so):
 	for i in so.items:
 		text = frappe.utils.strip_html(i.description or "").strip()
 		meta = services.get(i.name,{})
-		out.append({"row": i.name, "service":meta.get("service"), "outside":meta.get("outside"),
-			"item_code": i.item_code, "item_name": i.item_name, "text": text or i.item_name,
+		out.append({"row": i.name, "service":meta.get("service"), "outside":meta.get("outside"), "minutes":flt(meta.get("minutes")),
+			"way": i.get("atelier_way") or "", "item_code": i.item_code, "item_name": i.item_name, "text": text or i.item_name,
 			"unit": i.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(i.uom, i.uom) or "", "width": flt(i.get("atelier_width")), "height": flt(i.get("atelier_height")),
 			"length": flt(i.get("atelier_length")), "pieces": flt(i.get("atelier_pieces")) or 1, "qty": flt(i.qty),
 			"rate": None if cint(i.get("atelier_price_pending")) else flt(i.rate), "amount": flt(i.amount),
@@ -1327,7 +1329,7 @@ def update_lines(name, lines, revision=None):
 	if not rows:
 		frappe.throw(_("أبقِ بندًا واحدًا على الأقل"))
 	numeric = {"atelier_width", "atelier_height", "atelier_length", "atelier_pieces", "atelier_per_sheet"}
-	keys = LINE_KEYS if frappe.db.has_column("Sales Order Item", "atelier_montage") else LINE_KEYS[:-1]
+	keys = [k for k in LINE_KEYS if frappe.db.has_column("Sales Order Item", k)]
 	extra = lambda r: {k: (flt(r.get(k)) if k in numeric else r.get(k)) for k in keys}
 	if so.docstatus == 0:
 		so.set("items", [])
@@ -3149,8 +3151,10 @@ DEFAULT_UNITS = [
 	{"name": "ورقة", "calc": "count", "whole": 1}, {"name": "علبة", "calc": "count", "whole": 1}, {"name": "خدمة", "calc": "count", "whole": 1},
 	{"name": "م²", "calc": "area", "scale": "m", "whole": 0}, {"name": "سم²", "calc": "area", "scale": "cm", "whole": 0},
 	{"name": "متر طولي", "calc": "length", "scale": "m", "whole": 0}, {"name": "سم طولي", "calc": "length", "scale": "cm", "whole": 0},
-	{"name": "ساعة", "calc": "count", "whole": 0},
+	{"name": "ساعة", "calc": "count", "whole": 0, "kind": "design", "hour": 1},
+	{"name": "تصميم كامل", "calc": "count", "whole": 1, "kind": "design"},
 ]
+UNIT_KINDS = ("design", "print", "other")
 CALC_GROUP = {"count": "بالعدد", "length": "بالطول", "area": "بالمساحة"}
 
 
@@ -3166,7 +3170,27 @@ def _unit_calc(u):
 	else:
 		calc = "count"
 	scale = u.get("scale") if u.get("scale") in ("m", "cm") else ("cm" if "سم" in n else "m")
-	return {**u, "calc": calc, "scale": scale if calc != "count" else None, "group": CALC_GROUP[calc]}
+	# an hour unit is counted like any other; the order window asks for hours and minutes instead of a quantity
+	hour = calc == "count" and (cint(u["hour"]) if u.get("hour") is not None else "ساعة" in n)
+	# what the line is about: the unit says it, so the window needs no second list
+	kind = u.get("kind") if u.get("kind") in UNIT_KINDS else (
+		"design" if hour or "تصميم" in n else "other" if n in ("خدمة", "توصيل", "تركيب") else "print")
+	return {**u, "calc": calc, "scale": scale if calc != "count" else None, "group": CALC_GROUP[calc], "kind": kind, "hour": 1 if hour else 0}
+
+
+def add_design_units():
+	"""Once per site: a list saved before units had a kind gets the design units it lacks. Nothing is renamed or
+	removed, and a unit the workshop deletes afterwards does not come back."""
+	if frappe.db.get_default("atelier_unit_kinds"):
+		return
+	rows = units()
+	for unit in DEFAULT_UNITS:
+		if unit.get("kind") != "design" or any(u["kind"] == "design" and u["hour"] == cint(unit.get("hour")) for u in rows):
+			continue
+		if not any(u["name"] == unit["name"] for u in rows):
+			rows.append(_unit_calc(unit))
+	frappe.db.set_default("atelier_units", json.dumps(rows, ensure_ascii=False))
+	frappe.db.set_default("atelier_unit_kinds", "1")
 
 
 DEFAULT_LISTS = {
@@ -3184,10 +3208,18 @@ DEFAULT_LISTS = {
 	"paper_sizes": [{"name": n} for n in ("A4", "A3", "A3+", "SRA3", "32×45", "50×70", "70×100")],
 	"count_units": [{"name": n} for n in ("ورقة", "قطعة", "علبة", "متر طولي", "لتر")],
 	"pack_names": [{"name": n} for n in ("رزمة", "علبة", "كرتونة", "حزمة")],
+	# how a job is printed: the layout it needs, the usual machine and the unit it is usually sold by
+	"print_methods": [{"name": "رقمي على ورق", "engine": "sheet", "press": "", "unit": "قطعة"},
+		{"name": "أوفست", "engine": "sheet", "press": "", "unit": "قطعة"},
+		{"name": "رولو · Grand Format", "engine": "roll", "press": "roll", "unit": "م²"},
+		{"name": "ملصقات رولو بالقطعة", "engine": "roll", "press": "roll", "unit": "قطعة"},
+		{"name": "كتيّب", "engine": "book", "press": "", "unit": "قطعة"},
+		{"name": "أكواب وقمصان", "engine": "none", "press": "", "unit": "قطعة"}],
 }
+PRINT_ENGINES = {"sheet": ("digital", "offset"), "book": ("digital", "offset"), "roll": ("roll",), "none": ()}
 # lists edited from a picker, and the material setting that carries their value (a rename follows the materials)
 PICKER_LISTS = {"stock_sections": "section", "paper_kinds": "kind", "paper_sizes": "size", "categories": None, "cost_types": None, "units": None,
-	"count_units": None, "pack_names": "pack", "roles": None}
+	"count_units": None, "pack_names": "pack", "roles": None, "print_methods": None}
 
 
 def custom_list(key):
@@ -3195,6 +3227,15 @@ def custom_list(key):
 		return json.loads(frappe.db.get_default("atelier_list_" + key) or "null") or DEFAULT_LISTS[key]
 	except ValueError:
 		return DEFAULT_LISTS[key]
+
+
+@frappe.whitelist()
+def print_presses():
+	"""The machines a print method can point to: names only, no costs."""
+	from atelier.studio_production import presses
+
+	company = api._company()
+	return [{"id": p["id"], "name": p["name"], "kind": p["kind"]} for p in presses(company) if not p.get("archived")] if company else []
 
 
 def lists():
@@ -3260,6 +3301,14 @@ def _rename_value(key, old, new):
 		for dt in ("Item", "Sales Order Item", "Quotation Item"):
 			if frappe.db.has_column(dt, "atelier_category"):
 				frappe.db.sql(f"update `tab{dt}` set atelier_category=%s where atelier_category=%s", (new or None, old))
+	elif key == "print_methods":
+		for dt in ("Sales Order Item", "Quotation Item", "Delivery Note Item", "Sales Invoice Item"):
+			if frappe.db.has_column(dt, "atelier_way"):
+				frappe.db.sql(f"update `tab{dt}` set atelier_way=%s where atelier_way=%s", (new, old))
+	elif key == "units":
+		rows = custom_list("print_methods")
+		if any(x.get("unit") == old for x in rows):
+			save_list("print_methods", json.dumps([{**x, "unit": new if x.get("unit") == old else x.get("unit")} for x in rows], ensure_ascii=False))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -3317,6 +3366,11 @@ def save_list(key, rows):
 			clean["way"] = row.get("way") if row.get("way") in ("roll", "bottle", "count") else "count"
 			c = str(row.get("color") or "")
 			clean["color"] = c if re.fullmatch(r"#[0-9A-Fa-f]{6}", c) else ""
+		elif key == "print_methods":
+			engine = row.get("engine") if row.get("engine") in PRINT_ENGINES else "sheet"
+			machine = next((p for p in print_presses() if p["id"] == row.get("press")), None)
+			clean.update(engine=engine, press=machine["id"] if machine and machine["kind"] in PRINT_ENGINES[engine] else "",
+				unit=(row.get("unit") or "").strip()[:40])
 		out.append(clean)
 	if not out:
 		frappe.throw(_("أبقِ عنصرًا واحدًا على الأقل"))
@@ -3341,11 +3395,13 @@ def save_units(rows):
 		if u["name"] not in new_names and _unit_used(u["name"]):
 			frappe.throw(_("الوحدة «{0}» مستعملة في طلبات، فلا يمكن حذفها أو تغيير اسمها. أضف وحدة جديدة بدلها.").format(u["name"]))
 	seen, out = set(), []
+	before = {u["name"]: u for u in units()}
 	for row in frappe.parse_json(rows) or []:
 		name = (row.get("name") or "").strip()[:40]
 		if name and name not in seen:
 			seen.add(name)
-			out.append(_unit_calc({"name": name, "calc": row.get("calc"), "scale": row.get("scale"), "whole": 1 if row.get("whole") else 0}))
+			out.append(_unit_calc({"name": name, "calc": row.get("calc"), "scale": row.get("scale"), "whole": 1 if row.get("whole") else 0,
+				**{k: before[name][k] for k in ("kind", "hour") if name in before}, **{k: row[k] for k in ("kind", "hour") if row.get(k) is not None}}))
 	if not out:
 		frappe.throw(_("أبقِ وحدة واحدة على الأقل"))
 	frappe.db.set_default("atelier_units", json.dumps(out, ensure_ascii=False))
@@ -3735,7 +3791,7 @@ def save_card_template(name, title):
 		frappe.throw(_("اكتب اسم القالب"))
 	so = frappe.get_doc("Sales Order", name)
 	so.check_permission("read")
-	lines = [{k: l.get(k) for k in ("text", "item_code", "unit", "width", "height", "length", "pieces", "qty", "rate", "category", "stock_role", "material")} for l in _card_lines(so)]
+	lines = [{k: l.get(k) for k in ("text", "item_code", "unit", "width", "height", "length", "pieces", "qty", "rate", "category", "stock_role", "material", "way", "service", "outside")} for l in _card_lines(so)]
 	for l in lines:
 		if l["item_code"] == "SRV-GENERAL":
 			l["item_code"] = None

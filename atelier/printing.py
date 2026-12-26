@@ -125,7 +125,7 @@ WORDS = {
 		"pay_info": "Informations de paiement", "sign_receiver": "Signature du réceptionnaire", "sign_quote": "Bon pour accord — signature du client",
 		"sign_customer": "Signature du client", "stamp": "Cachet et signature",
 		"modes": {"Cash": "Espèces", "Wire Transfer": "Virement", "Cheque": "Chèque", "CCP": "CCP", "BaridiMob": "BaridiMob"},
-		"units": {"Nos": "pièce", "Feuille": "feuille", "قطعة": "pièce", "ورقة": "feuille", "م²": "m²", "متر": "m", "ساعة": "heure", "خدمة": "forfait", "رزمة": "rame", "لفّة": "rouleau"}},
+		"units": {"Nos": "pièce", "Feuille": "feuille", "قطعة": "pièce", "ورقة": "feuille", "م²": "m²", "متر": "m", "ساعة": "heure", "خدمة": "forfait", "تصميم كامل": "forfait", "رزمة": "rame", "لفّة": "rouleau"}},
 }
 TITLES_FR = {"Quotation": "Devis", "Sales Order": "Bon de commande", "Delivery Note": "Bon de livraison", "Sales Invoice": "Facture",
 	"Payment Entry": "Reçu de paiement", "Statement": "Relevé de compte", "Journal Entry": "Écriture"}

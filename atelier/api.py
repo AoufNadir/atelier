@@ -204,6 +204,7 @@ def boot():
 		"setup_pending": role == "manager" and _setup_pending(),
 		"tour_pending": _tour_pending(),
 		"lists": simple_lists(),
+		"presses": print_presses(),
 		**production.boot_info(),
 		"modes": [{"value": v, "label": l} for v, l in _enabled_payment_modes()],
 		"can": {
@@ -930,7 +931,7 @@ def _create_order(data, *, with_montage=False):
 				**({"description": i["description"]} if i.get("description") else {}),
 				"rate": 0 if i.get("rate") in (None, "") else flt(i["rate"]),
 				"atelier_price_pending": 1 if i.get("rate") in (None, "") else 0,
-				**{k: i[k] for k in ("atelier_unit", "atelier_width", "atelier_height", "atelier_length", "atelier_pieces", "atelier_size", "atelier_category", "atelier_material", "atelier_per_sheet") if i.get(k) is not None},
+				**{k: i[k] for k in ("atelier_unit", "atelier_width", "atelier_height", "atelier_length", "atelier_pieces", "atelier_size", "atelier_category", "atelier_material", "atelier_per_sheet", "atelier_way") if i.get(k) is not None},
 				**({"atelier_stock_role": i["atelier_stock_role"]} if with_montage and i.get("atelier_stock_role") else {}),
 				**({"atelier_montage": i["atelier_montage"]} if with_montage and i.get("atelier_montage") else {}),
 			}
@@ -2124,7 +2125,7 @@ from atelier.sharing import create_share, revoke_share, share_customer_pdf, cust
 from atelier.cashbox import my_box, my_box_order, my_handover, withdraw_handover, hand_over, boxes, confirm_handover, reject_handover  # noqa: E402, F401
 from atelier.simple import owner_move  # noqa: E402, F401
 from atelier.simple import save_stock_section, delete_stock_section  # noqa: E402, F401
-from atelier.simple import save_list_item, delete_list_item  # noqa: E402, F401
+from atelier.simple import save_list_item, delete_list_item, print_presses  # noqa: E402, F401
 from atelier.simple import save_board_tag, delete_board_tag  # noqa: E402, F401
 from atelier.materials import services_overview, sheet_prices, workshop_health, switch_roll, save_offset_profile  # noqa: E402, F401
 from atelier.printing import pdf  # noqa: E402, F401

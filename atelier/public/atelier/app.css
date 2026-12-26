@@ -1937,7 +1937,6 @@ body.show-hints .hint { display: revert !important; font-size: 12px; color: var(
 .sh-foot .spacer { flex: 1; }
 .overlay .sheet:has(.mt-line) { width: min(640px, calc(100vw - 32px)); }
 /* optional material under an order line */
-.lb-matadd { font-size: 12px; margin-top: 4px; align-self: flex-start; }
 .lb-mat { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 8px; padding: 8px 10px; background: #FAFAFF; border: 1px solid var(--primary-line); border-radius: 8px; }
 .lb-mat .lb-c { min-width: 220px; } .lb-mat .lb-per { min-width: 90px; width: 100px; }
 .lb-mat .lb-c > span { color: var(--primary); font-weight: 600; }
@@ -4509,7 +4508,6 @@ main#main>*{animation:r2fade 140ms ease both}
   background: var(--warning-weak);
 }
 .od:is(.od-new, .od-edit) .lb-calc { padding: 0; justify-content: flex-start; gap: var(--s2); font-size: var(--fs-cap); }
-.od:is(.od-new, .od-edit) .lb-matadd { margin: 0; align-self: flex-start; }
 .od:is(.od-new, .od-edit) .od-add { padding: 0; }
 .od.od-edit .od-totals { padding: var(--s2) 0 0; }
 .od.od-edit .od-tbox { gap: var(--s1); max-width: 100%; }
@@ -6021,14 +6019,11 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .od:is(.od-new,.od-edit) .od-lines .lb-list .lb-finish {margin-inline-start:18px;border-inline-start:2px solid var(--primary-line);padding-inline-start:12px}
 .od:is(.od-new,.od-edit) .od-lines .lb-list .lb-mat {padding-inline:0;border:0}
 .stock-title {flex:1;min-width:0;overflow-wrap:anywhere}
-.stock-title small,.stock-status,.line-options {font-size:13px;color:var(--ink-2)}
+.stock-title small,.stock-status{font-size:13px;color:var(--ink-2)}
 .stock-title small {margin-inline-end:10px}
 .stock-unit {display:flex;align-items:center;min-height:40px}
-.stock-status,.line-options,.stock-find header,.stock-find .picker-search {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.stock-status,.line-options {margin-top:8px}
-.line-options details {margin-inline-start:auto;text-align:end}
-.line-options summary {cursor:pointer;list-style:none;padding-inline:8px}
-.line-options button {margin-inline:4px}
+.stock-status,.stock-find header,.stock-find .picker-search {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.stock-status{margin-top:8px}
 .stock-find {border:1px solid var(--primary-line);padding:10px;margin-block:8px;background:white}
 .stock-find input {flex:1;min-width:0}
 .stock-hits {max-height:235px;overflow:auto}
@@ -6615,10 +6610,6 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .operations-stock.stock-workspace .overlay :is(header,footer) {gap:10px;align-items:center}
 .operations-stock.stock-workspace .stk-side .stock-montage-actions {display:flex;gap:8px;flex-wrap:wrap}
 
-.od-lines .job-feed {display:flex;gap:12px;align-items:end;flex-wrap:wrap;background:#f4f8fa;border-radius:10px;padding:12px;margin-block:10px}
-.od-lines .job-feed label {display:grid;gap:5px;flex:1 1 180px;font-weight:650}
-.od-lines .job-feed .input {height:42px;width:100%;background:white}
-.od-lines .job-feed small {flex-basis:100%;color:#305470}
 .od-lines :is(.montage-line-tools,.lb-mat) {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-block:8px}
 
 .follow-dialog{width:min(870px,95vw);max-height:90dvh;border:0;border-radius:16px;background:white;color:#142f48;padding:0;margin:auto;font:inherit}
@@ -6729,9 +6720,6 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .pf-start .pf-media-host details{margin-block:10px}
 .pf-start .pf-media-host summary{font-weight:700;color:#075d66}
 
-.od .lb-top .ns-kind{width:auto;flex:0 0 146px;min-width:0;font-weight:700}
-.od .ns-route{display:flex;flex-wrap:wrap;gap:12px;justify-content:flex-end}
-.od .ns-route:empty,.od .line-options:empty{display:none}
 .od .ns-service{border-radius:10px;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));align-items:end}
 .od .ns-service .nw-fields{grid-column:1/-1;grid-template-columns:1fr 1fr 1.4fr}
 .od .ns-service details{align-self:center}
@@ -6920,17 +6908,9 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .od.od.od.od .row-editor:not([style*="display: none"]){display:flex;flex-wrap:wrap;align-items:center;column-gap:14px;row-gap:8px}
 .od .row-editor>*{flex:0 0 100%;min-width:0}
 .od .row-editor>:is(.line-options,.montage-line-tools,.lb-mat,.lb-matadd,.ns-route){flex:0 0 auto;margin:0}
-.od .row-editor>.lb-matadd{align-self:center}
 .od .row-editor>.montage-line-tools:has(.approved-feed){flex:0 0 100%}
 .od .row-editor>:is(.ns-route:empty,.line-options:empty){display:none}
 .od .ol2-desc>label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.od .row-more{position:relative;flex:none}
-.od .row-more>summary{list-style:none;cursor:pointer;width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--line-strong);border-radius:8px;background:#fff}
-.od .row-more>summary::-webkit-details-marker{display:none}
-.od .row-more>div{position:absolute;inset-inline-end:0;top:36px;z-index:20;min-width:210px;background:#fff;border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 12px 32px #10182830;padding:4px;display:grid}
-.od .row-more>div button{background:none;border:0;border-radius:6px;padding:8px 10px;text-align:start;font:600 13px/1.6 var(--font);cursor:pointer;color:var(--ink)}
-.od .row-more>div button:hover{background:var(--surface-2)}
-.od .row-more>div button.del{color:var(--danger)}
 /* the order's one profit, at the top of the card's cost */
 .cost-real{display:grid;gap:6px;margin-bottom:12px;padding:12px 14px;border:1px solid #d5e2ea;border-radius:10px;background:#f4f9fc}
 .cost-real h3{margin:0 0 2px;font-size:15px;font-weight:700}

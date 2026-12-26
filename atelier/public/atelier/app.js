@@ -2194,6 +2194,13 @@ const MatLine = {
 
 // order lines measured by their unit, shared by the new-order window and the card window
 const unitOfName = (n) => (state.boot.units || []).find((u) => u.name === n) || { calc: "count" };
+// the unit says what a line is about; a print method says how it is laid out
+const UNIT_KINDS = [["design", "تصميم"], ["print", "طباعة"], ["other", "خدمات أخرى"]];
+const UNIT_CALCS = [["count", "بالعدد"], ["area", "بالمساحة (عرض × ارتفاع)"], ["length", "بالطول"], ["hour", "بالساعات والدقائق"]];
+const PRINT_ENGINES = [["sheet", "توزيع على ورق"], ["roll", "توزيع على لفّة"], ["book", "ملازم كتيّب"], ["none", "بلا مونتاج"]];
+const engineName = (k) => (PRINT_ENGINES.find((x) => x[0] === k) || PRINT_ENGINES[0])[1];
+const printMethods = () => state.boot.lists?.print_methods || [];
+const methodPresses = (engine) => (state.boot.presses || []).filter((p) => engine !== "none" && (p.kind === "roll") === (engine === "roll"));
 // changing m² ↔ cm² (or m ↔ cm) keeps the same piece and the same total: sizes and the unit price are converted
 const unitChanged = (l, from) => {
   const a = unitOfName(from), b = unitOfName(l.unit);
@@ -2252,8 +2259,7 @@ const montageSummary = (p) => {
 function draftFromMontage(plan, offerMode) {
   if (!state.boot.can.order) return;
   if (state.sheet) { toast("أغلق النافذة الحالية قبل فتح مستند من المونتاج.", "error"); return; }
-  const unit = state.boot.units.find((u) => u.calc === (plan.kind === "roll" ? "area" : "count") &&
-    !["ساعة", "خدمة"].includes(u.name));
+  const unit = state.boot.units.find((u) => u.calc === (plan.kind === "roll" ? "area" : "count") && u.kind === "print");
   if (!unit) { toast("أضف وحدة بيع مناسبة من الإعدادات.", "error"); return; }
   const scale = unit.scale === "cm" ? 10 : 1000;
   state.sheet = { type: "order", offerMode, fill: { montage: {
@@ -2437,6 +2443,7 @@ const BoardPanel = {
       Object.assign(f, JSON.parse(JSON.stringify(d.f)));
       // Older drafts may contain the payment method or customer type automatically chosen by the form.
       if (d.version !== DRAFT_VERSION) { f.type = ""; f.mode = ""; }
+      f.lines.forEach(fitLine);
       if (d.newName) newName.value = d.newName; if (d.f.customer) pickCust.value = false;
       nextTick(() => { const el = document.getElementById("qo-customer"); if (el && !f.customer && d.newName) el.value = d.newName; }); draftNote.value = "استُعيدت مسودة لم تُحفظ"; };
     // Approved layouts are replaced as a unit. Watch their identity, not thousands of coordinates.
@@ -2486,49 +2493,83 @@ const BoardPanel = {
     const sugg = (l) => { const n = l.text.trim(); if (!n || l.item_code) return [];
       return (state.boot.items || []).filter((it) => it.item_code !== "SRV-GENERAL" && it.item_name.includes(n)).slice(0, 6); };
     const pick = (l, it) => {
-      if(hourly(l))selectUnit(l,l.unit);
-      l.alternatePrice=null;
+      l.alternatePrice=null;l.service="";l.unitSet=false;
       l.text = it.item_name; l.item_code = it.item_code; l.focus = false;
       if ((state.boot.units || []).some((u) => u.name === it.stock_uom)) l.unit = it.stock_uom;
       l.category = it.atelier_category || l.category;
-      l.rate = priceOf(it); l.auto = l.rate !== "";l.fixed=l.auto;
+      l.rate = priceOf(it); l.auto = l.rate !== "";
+      fitLine(l);
     };
     const blurLine = (l) => setTimeout(() => (l.focus = false), 150);
     const unitOf = (l) => (state.boot.units || []).find((u) => u.name === l.unit) || { calc: "count" };
     const calcOf = (l) => l.stock_role ? "count" : unitOf(l).calc;
     const sym = (l) => (unitOf(l).scale === "cm" ? "سم" : "م");
     // optional «المادة» under a line: rolls for m² lines, paper and pieces for counted lines
+    // a line read back from the server keeps what was recorded; nothing is guessed into it
+    const stored = l => !!(l.row || l.loaded);
     const needsPrintStock = (l) => !l.material && !l.montage &&
       /^(طباعة|طباعة رقمية|طباعة أوفست|طباعة رولو|رقمية|أوفست|رولو)$/.test(l.category || "") &&
       !state.boot.items?.find(i => i.item_code === l.item_code)?.has_recipe;
     const producedPieces = plan => plan.input?.pieces?.length
       ? plan.input.pieces.length * (plan.input.runs || 1) : plan.qty;
-    const pieceRoll = l => calcOf(l) === "count" && !l.stock_role && ((!worker.value&&!isOffer.value&&!l.production&&!l.material&&!l.montage&&!l.row&&kindOf(l)==="print"&&!outside(l)&&/رولو|طباعة لفات|vinyle|grand format|autocollant|اتوكول|ملصق|ستيكر|bâche/i.test(l.text)&&!/ورق|papier|feuille/i.test(l.text)) || l.production === "roll" || l.montage?.kind === "roll" || (!l.production && +l.length > 0 && +l.width > 0 && !!l.material));
-    const changeProduction = (l, mode) => {
-      Object.assign(l,{production:mode,material:"",montage:null,width:"",height:"",length:"",per:1,matOpen:mode==="roll"});
-      if(mode==="roll") loadMats();
+    const planEngine = p => p.kind === "roll" ? "roll" : p.kind === "booklet" ? "book" : "sheet";
+    // orders made before print methods, and drafts, say «roll by the piece» through their own fields
+    const rollByFields = l => l.production === "roll" || (!l.production && +l.length > 0 && +l.width > 0 && !!l.material) ||
+      (!worker.value&&!isOffer.value&&!l.production&&!l.material&&!stored(l)&&unitOf(l).kind==="print"&&/رولو|طباعة لفات|vinyle|grand format|autocollant|اتوكول|ملصق|ستيكر|bâche/i.test(l.text)&&!/ورق|papier|feuille/i.test(l.text));
+    const wayRow = l => printMethods().find(w => w.name === wayName(l));
+    const wayName = l => {
+      if (l.way || stored(l)) return l.way || "";
+      const engine = l.montage ? planEngine(l.montage) : calcOf(l) === "area" || rollByFields(l) ? "roll" : "sheet";
+      const rows = printMethods().filter(w => w.engine === engine);
+      return (rows.find(w => w.unit === l.unit) || rows.find(w => unitOfName(w.unit).calc === calcOf(l)) || rows[0])?.name || "";
     };
+    const engineOf = l => l.montage ? planEngine(l.montage) : wayRow(l)?.engine || (calcOf(l) === "area" || rollByFields(l) ? "roll" : "sheet");
+    const pieceRoll = l => calcOf(l) === "count" && !l.stock_role && kindOf(l) === "print" && !outside(l) && engineOf(l) === "roll";
+    // digital or offset: the usual machine says it, else the name of the method
+    const wayTech = w => !w ? "" : w.engine === "roll" ? "roll" : methodPresses(w.engine).find(p => p.id === w.press)?.kind ||
+      (/أوفست|offset/i.test(w.name) ? "offset" : w.engine === "book" || /رقمي|digital|num[ée]rique|xerox/i.test(w.name) ? "digital" : "");
+    const dropPlan = l => Object.assign(l, { production: "", material: "", montage: null, length: "", per: 1, matOpen: false });
+    async function selectWay(l, name) {
+      const way = printMethods().find(w => w.name === name), unit = unitOfName(way?.unit);
+      if (!way || name === l.way) return;
+      const swap = unit.kind === "print" && way.unit !== l.unit && (!l.unitSet || unit.calc !== calcOf(l));
+      const tech = l.montage?.execution?.tech, moved = engineOf(l) !== way.engine || (tech && wayTech(way) && wayTech(way) !== tech);
+      const lost = hasPlan(l) && (moved || (swap && unit.calc !== calcOf(l)));
+      if (lost && !await ask("تغيير طريقة الطباعة يزيل الخامة والمونتاج من هذا البند. هل تتابع؟")) return;
+      if (lost || moved) dropPlan(l);
+      l.way = name; l.service = "print";
+      if (swap) { const from = l.unit; l.unit = way.unit; unitChanged(l, from); }
+      if (pieceRoll(l)) { l.matOpen = true; loadMats(); }
+    }
     const matKind = (l) => pieceRoll(l) ? "roll" : l.stock_role ? null : (calcOf(l) === "area" ? "roll" : calcOf(l) === "count" && !/خدمة|ساعة/.test(l.unit) ? "sheet" : null);
     const isRollMat = (i) => i.family === "roll" || (!i.family && /م²|m²/.test(i.uom || ""));
     const matChoices = (l) => (matState.list || []).filter((i) => (matKind(l) === "roll" ? isRollMat(i) : !isRollMat(i) && i.family !== "bottle" && !/لتر|Litre|قارورة/.test(i.uom || "")));
     const openMat = (l) => { l.matOpen = true; loadMats(); };
+    const canLayout = (l) => !!matKind(l) && engineOf(l) !== "none" && state.boot.can.montage &&
+      (l.montage || !l.material || matKind(l) === "roll" || paper(materialOf(l)));
     const montageScale = (l) => pieceRoll(l) ? 1 : calcOf(l) === "area" ? (unitOf(l).scale === "cm" ? 10 : 1000) : 0;
     const validMontage = (l) => (l.montage?.input?.item_code || "") === (l.material || "") && montageMatches(l.montage, l, montageScale(l));
     const startMontage = (l, i, anchor, readOnly = false) => {
-      const scale = montageScale(l);
+      const scale = montageScale(l), way = wayRow(l), engine = engineOf(l);
+      const press = methodPresses(engine).find((p) => p.id === (way?.press || (engine === "roll" ? "roll" : "")));
+      const tech = press?.kind || wayTech(way);
       openMontage({
         label: `${isOffer.value ? "عرض سعر" : "طلب"} · بند ${i + 1} · ${l.text.trim()}`,
         kind: matKind(l), target: isOffer.value ? "offer" : "order", readOnly,
         back: isOffer.value ? "العودة إلى عرض السعر" : "العودة إلى الطلب",
-        input: { ...l.montage?.input, item_code: l.material, width_mm: pieceRoll(l) && !l.montage ? 0 : montageMm(l.width, scale),
+        // the method already says where the job goes: the studio opens on it
+        input: { ...(l.montage ? l.montage.input : tech && { execution: { mode: "inside", tech, press: press?.id || "" } }), item_code: l.material, width_mm: pieceRoll(l) && !l.montage ? 0 : montageMm(l.width, scale),
           height_mm: montageMm(l.height, scale), qty: +l.qty },
         accept: readOnly ? null : ({ plan, purchase }) => {
+          const engine = planEngine(plan), used = plan.execution || {}, now = wayRow(l);
+          const fits = (w) => w?.engine === engine && (!used.press || !w.press || w.press === used.press) && (!used.tech || !wayTech(w) || wayTech(w) === used.tech);
+          l.way = (fits(now) ? now : printMethods().find((w) => fits(w) && w.press) || printMethods().find(fits) || now)?.name || l.way || "";
           if (scale) {
             l.width = (plan.width_mm ?? plan.input.width_mm) / scale;
             l.height = (plan.height_mm ?? plan.input.height_mm) / scale;
           }
           if (!pieceRoll(l)) l.qty = plan.qty ?? plan.input.qty;
-          else { l.length = ""; l.production = "roll"; l.qty = rollCapacity(plan); l.approvedPieces = +l.qty; }
+          else { l.length = ""; l.qty = rollCapacity(plan); l.approvedPieces = +l.qty; }
           l.material = plan.input.item_code; l.montage = { ...plan, purchase }; l.matOpen = !!l.material;
           loadMats();
         },
@@ -2554,7 +2595,9 @@ const BoardPanel = {
     const lineData = (l) => {
       const plan = activeMontage(l);
       return { text: l.text.trim(), ...(l.stock_role && {stock_role:l.stock_role}), item_code: l.item_code, qty: +l.qty, rate: readAmount(l.rate),
-        unit: l.unit, width: +l.width || 0, height: +l.height || 0, length: pieceRoll(l) || calcOf(l) === "length" ? +l.length || 0 : 0, pieces: +l.qty,
+        ...(!l.stock_role && kindOf(l) === "print" && { way: wayName(l) || null }),
+        ...(!l.stock_role && (l.service || !stored(l)) && { service: kindOf(l), outside: outside(l) }),
+        unit: billUnit(l), width: +l.width || 0, height: +l.height || 0, length: pieceRoll(l) || calcOf(l) === "length" ? +l.length || 0 : 0, pieces: +l.qty,
         category: l.category || null, material: l.material || null, per: +l.per || 1,
         ...(l.row && { row: l.row }),
         montage: validMontage(l) ? l.montage.input : plan ? { ...plan.options, roll_width: plan.roll_width } : null };
@@ -2565,7 +2608,8 @@ const BoardPanel = {
       const head = c === "area" ? `${nf(+l.width)}×${nf(+l.height)} ${sym(l)} × ${nf(+l.qty)} قطعة = ${nf(m)} ${l.unit}` : c === "length" ? `${nf(+l.length)} ${sym(l)} × ${nf(+l.qty)} قطعة = ${nf(m)} ${l.unit}` : `${nf(m)} ${l.unit}`;
       return lineTotal(l) === null ? head + " · السعر لاحقًا" : `${head} × ${fig(moneyValue(l.rate))} دج`; };
     const addToList = (l) => { const key = priceKind.value === "Company" ? "price_company" : "price_individual";
-      state.subsheet = { type: "item", sub: 1, prefill: { item_name: l.text.trim(), uom: l.unit, category: l.category, [key]: l.rate } }; };
+      state.subsheet = { type: "item", sub: 1, prefill: { item_name: l.text.trim(), uom: l.unit, category: l.category, [key]: hourly(l) ? l.saleHour : l.rate } }; };
+    const listed = (l) => (state.boot.items || []).some((x) => x.item_name === l.text.trim());
     watch(priceKind, () => f.lines.forEach((l) => { if (l.auto) { const it = state.boot.items.find((x) => x.item_code === l.item_code); if (it) { l.rate = priceOf(it); l.auto = l.rate !== ""; } } }));
     // Track rows by identity, without storing UI state in the order payload.
     const openRow=ref(null);
@@ -2574,11 +2618,11 @@ const BoardPanel = {
       if(added || !rows.includes(openRow.value))openRow.value=added||rows[0]||null;
     });
     const folded=l=>!ro.value && f.lines.length>1 && l!==(openRow.value||f.lines[0]) &&
-      !!l.text.trim() && !!kindOf(l) && +l.qty>0 && (!l.montage||validMontage(l)) &&
+      !!l.text.trim() && +l.qty>0 && (!l.montage||validMontage(l)) &&
       (worker.value || lineTotal(l)!=null);
     const rowName=l=>l.stock_role==="finish"?"تشطيب":l.stock_role?"من المخزون":
-      outside(l)?"عند مورد":kindOf(l)==="design"?"تصميم":kindOf(l)==="other"?"خدمة أخرى":
-      pieceRoll(l)?"طباعة رولو":calcOf(l)==="area"?"طباعة بالمساحة":calcOf(l)==="length"?"طباعة بالطول":"طباعة";
+      kindOf(l)==="design"?"تصميم":kindOf(l)==="other"?"خدمة أخرى":wayName(l)||(
+      pieceRoll(l)?"طباعة رولو":calcOf(l)==="area"?"طباعة بالمساحة":calcOf(l)==="length"?"طباعة بالطول":"طباعة");
     const addLine = () => {
       f.lines.push(newLine());
       nextTick(() => document.querySelector(".od-lines .lb:last-child .lb-desc")?.focus());
@@ -2704,7 +2748,7 @@ const BoardPanel = {
     const offerDirty = computed(() => offer.value ? offerSignature() !== savedSignature.value : hasContent());
     const loadOffer = (doc) => {
       offer.value = doc; f.customer = doc.customer; f.subject = doc.subject; f.description = doc.description || "";
-      f.lines = doc.lines.map((l) => ({ ...newLine(), ...l, unit: l.unit || newLine().unit, matOpen: !!l.material }));
+      f.lines = doc.lines.map((l) => ({ ...newLine(), ...l, loaded: true, way: l.way || "", unit: l.unit || newLine().unit, matOpen: !!l.material }));
       extra.value = doc.extra ?? ""; margin.value = doc.margin ?? ""; marginEdited.value = doc.margin != null; savedSignature.value = offerSignature();
     };
     const montageProblem = () => filled.value.some(l => (l.montage?.input?.studio && !validMontage(l)) ||
@@ -2739,92 +2783,87 @@ const BoardPanel = {
       if(hasPlan(l))return "print";
       if(l.service)return l.service;
       if(l.production)return "print";
-      const hint=inferJob(l.text);
-      const guess=inferJob(l.category).kind||(hint.mixed?"print":hint.kind);
-      return guess||((l.item_code||editing.value||isOffer.value)?"print":"");
+      const hint=inferJob(l.text), unit=unitOf(l).kind||"print";
+      if(!stored(l)&&(l.unitSet||unit!=="print"))return unit;
+      return inferJob(l.category).kind||(hint.mixed?"print":hint.kind)||unit;
     };
     const outside=l=>!hasPlan(l)&&(l.outside??inferJob(l.text).outside);
-    const designUnit=l=>!editing.value&&!isOffer.value&&!l.stock_role&&kindOf(l)==="design"&&!outside(l)&&calcOf(l)==="count";
-    // Draft-only pricing alternatives. The actual order always uses a real stock unit.
-    const hourly=l=>designUnit(l)&&(l.byHour??(!!l.timed||+l.hours>0||+l.workMinutes>0||+l.saleHour>0));
-    const hourChoice=[{_v:"__design_hour",name:"بالساعة"}];
-    function selectUnit(l,v){
-      const next=designUnit(l)&&v===hourChoice[0]._v;
-      if(next!==hourly(l)){
-        const {qty,rate,auto,fixed,timed,hours,workMinutes,saleHour}=l;
-        const saved=l.alternatePrice;
-        l.alternatePrice={qty,rate,auto,fixed,timed,hours,workMinutes,saleHour};
-        Object.assign(l,saved||{qty:1,rate:"",auto:false,fixed:false,timed:false,hours:null,workMinutes:null,saleHour:null});
-        l.byHour=next;
-        l.service="design";
-        if(next){l.qty=1;return;}
+    // hours and minutes are asked while the line is written; the order keeps one total and the expected time
+    const hourly=l=>!stored(l)&&!editing.value&&!isOffer.value&&!l.stock_role&&!!unitOf(l).hour;
+    const billUnit=l=>{
+      if(!hourly(l))return l.unit;
+      const rows=(state.boot.units||[]).filter(u=>u.calc==="count"&&!u.hour);
+      return (rows.find(u=>u.kind===kindOf(l))||rows[0])?.name||l.unit;
+    };
+    async function selectUnit(l,v){
+      const from=l.unit, name=v||(state.boot.units||[])[0]?.name, next=unitOfName(name), kind=next.kind||"print";
+      const lost=hasPlan(l)&&(kind!=="print"||next.calc!==calcOf(l));
+      if(lost&&!await ask("تغيير الوحدة يزيل الخامة والمونتاج من هذا البند. هل تتابع؟"))return;
+      if(lost)dropPlan(l);
+      const timed=hourly(l);
+      Object.assign(l,{unit:name,unitSet:true,service:kind});
+      if(next.calc==="area"&&l.way&&engineOf(l)!=="roll"&&engineOf(l)!=="none")l.way="";
+      if(timed!==hourly(l)){
+        // a price per hour is not a price per piece: each way of counting keeps its own figures
+        const {qty,rate,auto,hours,workMinutes,saleHour}=l, saved=l.alternatePrice;
+        l.alternatePrice={qty,rate,auto,hours,workMinutes,saleHour};
+        Object.assign(l,saved||{qty:1,rate:"",auto:false,hours:null,workMinutes:null,saleHour:null},hourly(l)?{qty:1}:{});
       }
-      const o=l.unit;
-      if(next||v===o)return;
-      if(pieceRoll(l)||(calcOf(l)!==unitOfName(v).calc&&(l.material||l.montage)))changeProduction(l,"");
-      l.unit=v;
-      unitChanged(l,o);
+      unitChanged(l,from);
     }
-
-    const workInput=l=>({service:kindOf(l),outside:outside(l),fixed:!!l.fixed,
-      minutes:hourly(l)?(+l.hours||0)*60+(+l.workMinutes||0):0,
+    // lines written another way (price list, templates, older drafts) in the terms of the present window
+    function fitLine(l){
+      const hour=(state.boot.units||[]).find(u=>u.hour&&u.kind==="design");
+      if(l.byHour&&hour)l.unit=hour.name;
+      delete l.byHour;
+      if(!hourly(l)||+l.hours||+l.workMinutes||l.saleHour)return;
+      const minutes=l.item_code?0:Math.round((+l.qty||0)*60);
+      if(l.rate!==""&&l.rate!=null)Object.assign(l,{saleHour:readAmount(l.rate),hours:Math.floor(minutes/60)||null,workMinutes:minutes%60||null,rate:"",auto:false});
+      billTime(l);
+    }
+    const minutesOf=l=>(+l.hours||0)*60+(+l.workMinutes||0);
+    const workInput=l=>({service:kindOf(l),outside:outside(l),
+      minutes:hourly(l)&&kindOf(l)==="design"&&!outside(l)?minutesOf(l):0,
       saleHour:hourly(l)?+(l.saleHour??0):0,other:kindOf(l)==="print"&&!outside(l)?0:+l.workOther||0});
     function billTime(l){
-      if(!hourly(l)||l.fixed)return;
-      const w=workInput(l);
-      l.auto=false;l.timed=+l.saleHour>0;l.qty=1;l.service="design";
-      l.rate=w.minutes>0&&+l.saleHour>0?String(cents(w.minutes*w.saleHour/60)):"";
+      if(!hourly(l))return;
+      const minutes=minutesOf(l);
+      l.auto=false;l.qty=1;
+      l.rate=minutes>0&&+l.saleHour>0?String(cents(minutes*l.saleHour/60)):"";
     }
-    // Inactive variants stay local to this editor, never in billing or stock payloads.
-    const variants=new WeakMap(), previousKind=new WeakMap();
-    const variantDefaults=()=>({...newLine(),service:"",outside:undefined,byHour:undefined,alternatePrice:null,timed:false,fixed:false,
-      product:null,hours:null,workMinutes:null,workOther:null,saleHour:null,production:"",proof:null,montage:null,
-      includeCut:undefined,rollSpeed:undefined});
-    function rememberKind(l){
-      const current=kindOf(l);
-      if(current)previousKind.set(l,current);
-    }
-    function switchService(l,from,k){
-      const cache=variants.get(l)||new Map(), defaults=variantDefaults();
-      const keys=Object.keys(defaults).filter(key=>key!=="text"&&key!=="focus");
-      cache.set(from,Object.fromEntries(keys.map(key=>[key,l[key]])));
-      variants.set(l,cache);
-      const next=cache.get(k)||defaults;
-      for(const key of keys)l[key]=next[key];
-      l.service=k;
-      previousKind.set(l,k);
-    }
-    function setKind(l,k,el,external=false){
-      const from=kindOf(l);
-      if(from&&from!==k){
-        if(hasPlan(l)&&!confirm("ستتوقف محاسبة الخامة لهذا البند. يمكنك استعادة المونتاج بالعودة للطباعة قبل حفظ الطلب.")){
-          if(el)el.value=from;
-          return;
-        }
-        switchService(l,from,k);
-        return;
+    // «who does it»: the workshop's own material and layout wait here until the order is saved
+    const inHouse=new WeakMap();
+    const plannedOutside=l=>l.montage?.execution?.mode==="outside";
+    async function setOutside(l,v){
+      if(v===outside(l))return;
+      if(v&&hasPlan(l)){
+        if(!await ask("التنفيذ عند مورد يفصل خامة الورشة ومونتاجها عن هذا البند. إن أعدته إلى ورشتكم قبل الحفظ رجعت كما كانت. هل تتابع؟"))return;
+        const way=wayName(l), {unit,material,montage,length,per,matOpen}=l;
+        inHouse.set(l,{unit,plan:{material,montage,length,per,matOpen,way}});
+        dropPlan(l);l.way=way;l.service="print";
       }
-      if(!from||el){l.service=k;previousKind.set(l,k);return;}
-      switchService(l,from+(outside(l)?":supplier":":internal"),k+(external?":supplier":":internal"));
-      l.service=k;l.outside=external;previousKind.set(l,k);
+      l.service=kindOf(l);l.outside=v;
+      [l.workOther,l.otherCost]=[l.otherCost??null,l.workOther];
+      const kept=inHouse.get(l);
+      if(!v&&kept){inHouse.delete(l);if(kept.unit===l.unit)Object.assign(l,kept.plan);}
     }
     function splitJob(l,i){
       const fr=/impression|printing/i.test(l.text);
       const product=l.text.replace(/(?:تصميم|طباعة|طباعه|وطباعة|وتصميم|conceptions?|designs?|cr[ée]ation graphique|impressions?|printing)/gi," ").replace(/(?:^|\s)(?:و|et|and|[+&/])(?=\s|$)/gi," ").trim().replace(/\s+/g," ");
       const suffix=product?" · "+product:"";
+      const unitFor=k=>(state.boot.units||[]).find(u=>u.kind===k&&!u.hour)?.name;
+      if(unitOf(l).kind!=="print")l.unit=unitFor("print")||l.unit;
       l.service="print";
       l.text=(fr?"Impression":"طباعة")+suffix;
-      f.lines.splice(finishes(i),0,{...newLine(),service:"design",text:(fr?"Conception":"تصميم")+suffix});
+      f.lines.splice(finishes(i),0,{...newLine(),unit:unitFor("design")||newLine().unit,service:"design",text:(fr?"Conception":"تصميم")+suffix});
     }
     function jobChanged(l){
-      if(editing.value||isOffer.value||l.stock_role)return;
-      const hint=inferJob(l.text), from=previousKind.get(l)||l.service;
-      if(!hint.kind||hint.mixed)return;
-      if(from&&from!==hint.kind){
-        if(hasPlan(l))return;
-        switchService(l,from,hint.kind);
-      }
-      previousKind.set(l,hint.kind);
+      // «تصميم شعار» moves a fresh line to a design unit; a unit or a price already chosen stays
+      if(stored(l)||l.stock_role||l.unitSet||l.item_code||hasPlan(l)||l.rate!=="")return;
+      const hint=inferJob(l.text);
+      if(!hint.kind||hint.mixed||unitOf(l).kind===hint.kind)return;
+      const unit=(state.boot.units||[]).find(u=>u.kind===hint.kind&&!u.hour)||(state.boot.units||[]).find(u=>u.kind===hint.kind);
+      if(unit)l.unit=unit.name;
     }
 
     const fee=l=>workFee(workInput(l).minutes,quoteCost.value?.hourly||0,quoteCost.value?.designParts?.length?0:quoteCost.value?.overhead,workInput(l).other);
@@ -2920,8 +2959,7 @@ const BoardPanel = {
       }
       if (!f.customer && !validCustomerType(f.type)) return (error.value = "اختر نوع العميل");
       if (isOffer.value) return saveOffer();
-      if(filled.value.some(l=>!kindOf(l)))return error.value="اختر نوع العمل بجانب الوصف غير الواضح";
-      if(filled.value.some(l=>l.timed&&hourly(l)&&!l.fixed&&l.rate===""))return error.value="أكمل وقت التصميم وسعر الساعة أو أدخل المبلغ المتفق عليه";
+      if(filled.value.some(l=>hourly(l)&&+l.saleHour>0&&!minutesOf(l)))return error.value="أدخل الساعات أو الدقائق في البند المسعّر بالساعة";
       if(filled.value.some(l=>hourly(l) && (![+l.hours||0,+l.workMinutes||0].every(Number.isInteger)||+l.hours<0||+l.workMinutes>=60||+l.saleHour<0)))return (error.value="راجع الساعات وسعر الساعة وأدخل الدقائق من 0 إلى 59");
       if(filled.value.some(l=>(hourly(l)&&+l.workMinutes<0)||+l.workOther<0))return (error.value="راجع وقت التصميم والمصاريف، لا تقبل القيم السالبة");
       if (montageProblem()) { error.value = "راجع كمية المونتاج أو اختر اللفة وأدخل طول السحب."; return; }
@@ -2946,7 +2984,7 @@ const BoardPanel = {
         const res = await call("quick_order", { data: JSON.stringify({
           customer: f.customer?.name || null, subject: f.subject.trim(), new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, type: f.type },
           workExtra:canQuoteCost.value?effectiveExtra.value||0:0,
-          lines: filled.value.map(l=>({...lineData(l),service:kindOf(l),outside:outside(l),designMinutes:workInput(l).minutes,...(canQuoteCost.value?{work:workInput(l)}:{}),...(canQuoteCost.value&&pricedRoll(l)?{rollQuote:{cut:l.includeCut??!!l.montage.input.block_count,speed:l.rollSpeed||14}}:{})})),proofs:approvedProofs(),
+          lines: filled.value.map(l=>({...lineData(l),designMinutes:workInput(l).minutes,...(canQuoteCost.value?{work:workInput(l)}:{}),...(canQuoteCost.value&&pricedRoll(l)?{rollQuote:{cut:l.includeCut??!!l.montage.input.block_count,speed:l.rollSpeed||14}}:{})})),proofs:approvedProofs(),
           from_archive: f.from_archive || null, status: f.status, labels: f.labels, checklist: (f.checklist || []).map((c) => c.text), description: f.description || "", advance, mode: advance > 0 ? f.mode : null, delivery_date: f.due, assignee: f.assignee, tags: f.tags, column: f.column,
         }) }, true);
         let coverUrl = "";
@@ -3005,7 +3043,7 @@ const BoardPanel = {
         f.subject = d.title === d.name ? "" : d.title || ""; f.due = d.due || ""; f.column = d.column; f.status = [...(d.status || [])]; f.labels = [...(d.labels || [])];
         members.value = [...(d.members || [])]; f.due_time = d.due_time || ""; f.description = plain(d.description || ""); f.checklist = (d.checklist || []).map((c) => ({ ...c }));
         f.lines = (d.lines.length ? d.lines : [{}]).map((l) => { const unit = l.unit || (state.boot.units || [])[0]?.name || "قطعة", count = l.stock_role || unitOfName(unit).calc === "count";
-          return { service:l.service, outside:l.outside,row: l.row, stock_role:l.stock_role, text: l.text || "", item_code: l.item_code && l.item_code !== "SRV-GENERAL" ? l.item_code : null, unit, width: l.width || "", height: l.height || "", length: l.length || "",
+          return { service:l.service, outside:l.outside, minutes:l.minutes, way:l.way || "", row: l.row, stock_role:l.stock_role, text: l.text || "", item_code: l.item_code && l.item_code !== "SRV-GENERAL" ? l.item_code : null, unit, width: l.width || "", height: l.height || "", length: l.length || "",
             qty: count ? (l.qty || 1) : (l.pieces || 1), rate: l.rate === null || l.rate === undefined ? "" : l.rate, category: l.category || "", auto: false, focus: false, material: l.material || "", per: l.per || 1, matOpen: !!l.material, approvedPieces:l.qty, montage: l.montage }; });
         await nextTick(); lastLines = linesPayload(); lastMeta = metaPayload(); metaRevision = d.meta_revision; linesRevision = d.lines_revision; ready.value = true;
       } catch (e) { loadError.value = e.message || "تعذر تحميل الطلب"; }
@@ -3044,7 +3082,9 @@ const BoardPanel = {
       const l = f.lines[0];
       if (it) pick(l, it); else if (q.item) l.text = q.item.item_name;
       if (q.qty) l.qty = q.qty;
+      if (q.qty || q.total) jobChanged(l);
       if (q.total) { l.rate = Math.round((q.total / (q.qty || 1)) * 100) / 100; l.auto = false; }
+      fitLine(l);
       f.subject = q.subject || [it ? it.item_name.replace(/\s*\(.*?\)\s*/g, " ").split("/").pop().trim() : "", q.size || ""].filter(Boolean).join(" ");
     });
     watch(() => props.edit || isOffer.value ? null : [JSON.stringify(draftPick(f),compact), newName.value], () => {
@@ -3102,7 +3142,9 @@ const BoardPanel = {
         const updated = await call("update_lines", { name: props.edit, lines: p, revision: linesRevision }, true);
         linesRevision = updated.lines_revision;
         const unchanged = linesPayload() === p;
-        updated.lines?.forEach((row, i) => { if (submitted[i]) submitted[i].row = row.row; });
+        updated.lines?.forEach((row, i) => { const l = submitted[i]; if (!l) return;
+          if (!l.row) Object.assign(l, { service: l.service || row.service || "", outside: l.outside ?? row.outside, way: l.way || row.way || "" });
+          l.row = row.row; });
         lastLines = unchanged ? linesPayload() : p; lineVersion.value++;
       });
     };
@@ -3306,6 +3348,7 @@ const BoardPanel = {
         const c = calcOf(l); l.qty = c === "count" ? (x.qty || 1) : (x.pieces || 1);
         const it = l.item_code && (state.boot.items || []).find((i) => i.item_code === l.item_code);
         if (it) { l.rate = priceOf(it); l.auto = l.rate !== ""; } else { l.rate = x.rate === null || x.rate === undefined ? "" : x.rate; }
+        Object.assign(l, { way: x.way || "", service: x.service || "", ...(x.outside && { outside: true }) }); fitLine(l);
         return l; });
       f.lines.splice(0, f.lines.length, ...(ls.length ? ls : [newLine()]));
     };
@@ -3345,11 +3388,11 @@ const BoardPanel = {
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
     return { priceKind, countWord, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
-      stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
+      stored, stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
-      producedPieces, pieceRoll, changeProduction, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
+      producedPieces, pieceRoll, wayName, engineOf, engineName, printMethods, selectWay, canLayout, listed, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
-      openRow,folded,rowName,unitOfName,readAmount,inferJob,hasPlan,kindOf,rememberKind,jobChanged,hourly,outside,designUnit,hourChoice,selectUnit,billTime,setKind,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
+      openRow,folded,rowName,unitOfName,readAmount,inferJob,hasPlan,kindOf,jobChanged,hourly,outside,plannedOutside,setOutside,selectUnit,billTime,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
@@ -3449,9 +3492,9 @@ const BoardPanel = {
               <div v-for="(l, i) in f.lines" :key="l.row || i" class="lb order-row" :class="{'lb-finish':l.stock_role==='finish','is-summary':folded(l)}">
                 <button type="button" class="row-summary" v-if="folded(l)" @click="openRow=l">
                   <span class="lb-no">{{i+1}}</span>
-                  <span><bdi>{{l.text}}</bdi><small>{{rowName(l)}} ·
+                  <span><bdi>{{l.text}}</bdi><small>{{rowName(l)}}<template v-if="outside(l)"> · عند مورد</template> ·
                     <template v-if="hourly(l)&&(+l.hours||+l.workMinutes)">{{+l.hours||0}} س {{+l.workMinutes||0}} د</template>
-                    <template v-else-if="hourly(l)">سعر ثابت</template>
+                    <template v-else-if="hourly(l)">الوقت لاحقًا</template>
                     <template v-else>{{num(+l.qty)}} {{calcOf(l)==='count'?uom(l.unit):'قطعة'}} <template v-if="!worker && l.rate!==''"> · {{money(readAmount(l.rate))}} / {{uom(l.unit)}}</template></template>
                     <template v-if="l.montage"> · مونتاج معتمد</template>
                   </small></span>
@@ -3466,46 +3509,38 @@ const BoardPanel = {
                 <template v-else>
                 <div class="lb-top"><span class="lb-no">{{ i + 1 }}</span>
                   <strong v-if="l.stock_role" class="stock-title"><small class="kind-chip" data-kind="stock">{{ l.stock_role==='finish' ? 'تشطيب' : 'من المخزون' }}</small> <bdi>{{ l.text }}</bdi></strong>
-                  <div v-else class="ol2-desc"><label :for="'service-'+i">الخدمة</label><textarea :id="'service-'+i" class="input lb-desc" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true;rememberKind(l)" @blur="blurLine(l)" @keydown.enter.prevent :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟ مثل تصميم شعار أو طباعة ملصقات" autocomplete="off"></textarea>
+                  <div v-else class="ol2-desc"><label :for="'service-'+i">الخدمة</label><textarea :id="'service-'+i" class="input lb-desc" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true" @blur="blurLine(l)" @keydown.enter.prevent :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟ مثل تصميم شعار أو طباعة ملصقات" autocomplete="off"></textarea>
                     <div v-if="!worker && l.focus && sugg(l).length" class="ol2-sug"><span class="m">من قائمة الأسعار</span>
                       <button v-for="it in sugg(l)" :key="it.item_code" type="button" class="tm-pop-row" @mousedown.prevent="pick(l, it)"><span style="flex:1;min-width:0"><b>{{ it.item_name }}</b>
                         <span class="m" style="display:block">{{ [it.atelier_category, uom(it.stock_uom), priceOf(it) !== '' ? fig(priceOf(it)) + ' دج' : 'بلا سعر'].filter(Boolean).join(' · ') }}</span></span></button></div></div>
-                  <select v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()" class="input ns-kind kind-chip" :data-kind="kindOf(l)" aria-label="نوع العمل" :value="kindOf(l)" @change="setKind(l,$event.target.value,$event.target)">
-                    <option value="" disabled>اختر نوع العمل</option><option value="design">تصميم</option><option value="print">طباعة</option><option value="other">خدمة أخرى</option>
-                  </select>
-                  <span v-if="editing&&!isOffer&&!l.stock_role&&l.text.trim()&&kindOf(l)" class="kind-chip" :data-kind="kindOf(l)">{{ kindOf(l)==='design'?'تصميم':kindOf(l)==='other'?'خدمة أخرى':'طباعة' }}</span>
-                  <span v-if="!l.stock_role&&l.text.trim()&&outside(l)" class="kind-chip" data-kind="outside">عند مورد</span>
-                                    <details v-if="!ro" class="row-more" @click="$event.target.closest('button') && ($event.currentTarget.open=false)"><summary aria-label="خيارات البند">▾</summary><div>
-                    <button type="button" v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()&&kindOf(l)&&!hasPlan(l)&&!worker" @click="setKind(l,kindOf(l),null,!outside(l))">{{outside(l)?'العودة للتنفيذ الداخلي':'تنفيذ عند مورد'}}</button>
-                    <button type="button" v-if="!worker&&!l.stock_role&&l.text.trim()&&kindOf(l)==='print'&&!outside(l)" @click="openStock(l)">إضافة تشطيب</button>
-                    <button type="button" v-if="!worker&&l.text.trim()&&!l.item_code&&state.boot.can.prices" @click="addToList(l)">إضافة إلى قائمة الأسعار</button>
-                    <button type="button" v-if="l.montage?.input?.studio" @click="l.montage=null">إزالة المخطط</button>
-                    <button type="button" class="del" v-if="f.lines.length > 1 || l.stock_role" @click="dropLine(i)">حذف البند</button>
-                  </div></details></div>
-                <small v-if="!editing&&!isOffer&&!l.stock_role&&hasPlan(l)&&inferJob(l.text).kind&&inferJob(l.text).kind!=='print'&&!inferJob(l.text).mixed" role="status">الوصف تغيّر. بقيت الطباعة لحماية الخامة والمونتاج. لتغيير الخدمة اختر نوع العمل بجانب الوصف.</small>
-                <div v-if="kindOf(l)||isOffer||editing" class="lb-f" :class="{'by-hour':hourly(l)}">
-                  <label class="lb-c"><span>الوحدة</span><b v-if="l.stock_role" class="stock-unit">{{ uom(l.unit) }}</b><select v-else-if="designUnit(l)" class="input design-basis" aria-label="طريقة تسعير التصميم" :value="hourly(l)?'hour':'piece'" @change="selectUnit(l,$event.target.value==='hour'?hourChoice[0]._v:l.unit)">
-                    <option value="piece">{{uom(l.unit)}}</option><option value="hour">بالساعة</option>
-                  </select><ListPicker v-else :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="selectUnit(l,$event)"/></label>
+                  <button v-if="!ro && (f.lines.length > 1 || l.stock_role)" type="button" class="cl-btn icon lb-del" :aria-label="'حذف البند ' + (i + 1)" title="حذف البند" @click="dropLine(i)"><Icon name="trash" :size="16"/></button></div>
+                <div class="lb-f">
+                  <div class="lb-c"><span>الوحدة</span><b v-if="l.stock_role" class="stock-unit">{{ uom(l.unit) }}</b><ListPicker v-else :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="selectUnit(l,$event)"/></div>
                   <template v-if="hourly(l)">
-                    <label class="lb-c"><span>ساعات</span><input class="input lb-in num" type="number" min="0" step="1" v-model.number="l.hours" @input="canQuoteCost&&billTime(l)" placeholder="0"></label>
-                    <label class="lb-c"><span>دقائق</span><input class="input lb-in num" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" @input="canQuoteCost&&billTime(l)" placeholder="0"></label>
-                    <label v-if="canQuoteCost" class="lb-c"><span>سعر الساعة (دج)</span><input class="input lb-in num" type="number" min="0" step="any" placeholder="اختياري" v-model.number="l.saleHour" @input="billTime(l)"></label>
-                    <label v-if="!worker" class="lb-c"><span>سعر العميل (دج)</span><input data-amount class="input lb-in num" v-model="l.rate" @input="l.fixed=$event.target.value.trim()!=='';l.timed=false;l.auto=false" placeholder="لاحقًا"></label>
+                    <label class="lb-c"><span>ساعات</span><input class="input lb-in num" type="number" min="0" step="1" v-model.number="l.hours" @input="billTime(l)" placeholder="0"></label>
+                    <label class="lb-c"><span>دقائق</span><input class="input lb-in num" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" @input="billTime(l)" placeholder="0"></label>
+                    <label v-if="!worker" class="lb-c"><span>سعر الساعة (دج)</span><input class="input lb-in num" type="number" min="0" step="any" placeholder="لاحقًا" v-model.number="l.saleHour" @input="billTime(l)"></label>
+                    <div v-if="!worker" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ money(lineTotal(l)) }}</b><em v-else class="od-pending">{{ +l.saleHour > 0 ? 'أدخل الوقت' : 'بلا سعر' }}</em></div>
                   </template>
                   <template v-else>
                     <div v-if="calcOf(l) === 'area'" class="lb-c lb-measure lb-dimensions">
                       <label class="lb-c"><span>العرض ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.width > 0)}" inputmode="decimal" v-model="l.width" :aria-label="'العرض ' + (i + 1)"></label>
                       <label class="lb-c"><span>الارتفاع ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" :aria-label="'الارتفاع ' + (i + 1)"></label></div>
                     <label v-else-if="calcOf(l) === 'length'" class="lb-c lb-measure"><span>الطول ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" :aria-label="'الطول ' + (i + 1)"></label>
-                    <label class="lb-c"><span>{{ calcOf(l) === 'count' ? 'الكمية' : 'عدد القطع' }}</span><input class="input lb-in num" :class="{miss: !(+l.qty > 0)}" inputmode="decimal" data-qty :readonly="!!l.timed && kindOf(l)==='design'" v-model="l.qty"></label>
-                    <label v-if="!worker" class="lb-c"><span>{{ isOffer ? 'سعر البيع للوحدة' : 'سعر الوحدة' }}</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false;l.timed=false" placeholder="لاحقًا"></label>
+                    <label class="lb-c"><span>{{ calcOf(l) !== 'count' ? 'عدد القطع' : unitOfName(l.unit).hour ? 'عدد الساعات' : 'الكمية' }}</span><input class="input lb-in num" :class="{miss: !(+l.qty > 0)}" inputmode="decimal" data-qty v-model="l.qty"></label>
+                    <label v-if="!worker" class="lb-c"><span>{{ isOffer ? 'سعر البيع للوحدة' : 'سعر الوحدة' }}</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا"></label>
                     <div v-if="!worker && l.text.trim()" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
                   </template>
                 </div>
-                <div class="price-lock" v-if="hourly(l)&&canQuoteCost&&l.fixed">
-                  <span>سعر العميل ثابت</span>
-                  <button type="button" class="cl-link" :disabled="!(+l.hours||+l.workMinutes)||!(+l.saleHour>0)" @click="l.fixed=false;billTime(l)">العودة للسعر التلقائي</button>
+                <div v-if="!l.stock_role" class="lb-work">
+                  <div v-if="kindOf(l)==='print'" class="lb-c lb-way"><span>طريقة الطباعة</span><ListPicker :model-value="wayName(l)" :list="printMethods()" list-key="print_methods" noun="طريقة" title="طرق الطباعة" placeholder="غير محددة" with-engine @update:model-value="selectWay(l,$event)"/></div>
+                  <div class="lb-c"><span>من ينفّذ؟</span><div class="lb-seg" role="group" :aria-label="'من ينفّذ البند ' + (i + 1)" :title="plannedOutside(l) ? 'المونتاج المعتمد عند مورد. غيّره من المونتاج.' : null">
+                    <button v-for="(who, k) in ['ورشتنا', 'مورد خارجي']" :key="k" type="button" :aria-pressed="(outside(l) || plannedOutside(l)) === !!k" :disabled="plannedOutside(l)" @click="setOutside(l, !!k)">{{ who }}</button></div></div>
+                  <label v-if="outside(l) && canQuoteCost && !editing && !isOffer" class="lb-c"><span>تكلفة المورد (دج)</span><input class="input lb-in num" type="number" min="0" step="any" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=true" placeholder="ما ستدفعه له"></label>
+                  <label v-if="!worker && pieceRoll(l) && !l.montage" class="lb-c"><span>طول السحب (م)</span><input class="input lb-in num" type="number" step="0.001" min="0.001" placeholder="من المونتاج" title="شاملًا الفواصل، أو احسبه بالمونتاج" v-model="l.length"></label>
+                  <div v-if="!worker && !ro && kindOf(l)==='print' && !outside(l) && canLayout(l)" class="lb-layout">
+                    <button v-if="l.montage?.input?.studio" type="button" class="cl-link" @click="l.montage=null">إزالة المخطط</button>
+                    <button type="button" class="cl-btn" :disabled="!l.text.trim()" :title="l.text.trim() ? null : 'اكتب وصف البند أولًا'" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="16"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج: ' + engineName(engineOf(l)) }}</button></div>
                 </div>
                 </template>
                 <div v-if="l.stock_role && materialOf(l)" class="stock-status">
@@ -3513,27 +3548,18 @@ const BoardPanel = {
                   <span>المتاح {{ num(available(materialOf(l))) }} {{ uom(l.unit) }}</span>
                   <b :class="stockLeft(materialOf(l)) < 0 ? 'bad' : ''">بعد صرف الطلب {{ num(stockLeft(materialOf(l))) }}</b>
                 </div>
-                <div v-if="!editing&&!isOffer&&!l.stock_role&&l.text.trim()" class="ns-route">
-                  <button type="button" class="cl-link" v-if="!l.service&&!l.item_code&&!hasPlan(l)&&inferJob(l.text).mixed" @click="splitJob(l,i)">فصل التصميم والطباعة إلى بندين</button>
-
-                </div>
-                <div v-if="!worker && !ro && !l.stock_role && l.text.trim() && kindOf(l)==='print' && !outside(l)" class="line-options">
+                <div v-if="!worker && !ro && !l.stock_role && l.text.trim()" class="lb-links">
+                  <template v-if="kindOf(l)==='print' && !outside(l)">
+                    <button v-if="matKind(l) && !validMontage(l) && !l.matOpen && !l.material" type="button" class="cl-link" @click="openMat(l)">+ الخامة</button>
+                    <button type="button" class="cl-link" @click="openStock(l)">+ تشطيب</button></template>
+                  <button type="button" class="cl-link" v-if="!stored(l)&&!l.unitSet&&!l.service&&!l.item_code&&!hasPlan(l)&&inferJob(l.text).mixed" @click="splitJob(l,i)">فصل التصميم والطباعة إلى بندين</button>
+                  <span v-if="listed(l) && !l.item_code" class="ok">محفوظة في قائمة الأسعار</span>
+                  <button v-else-if="!l.item_code && state.boot.can.prices && +readAmount(hourly(l) ? l.saleHour : l.rate) > 0" type="button" class="cl-link" @click="addToList(l)">احفظ الخدمة في قائمة الأسعار</button>
+                  <span v-if="l.row && l.minutes > 0 && kindOf(l)==='design'">الوقت المتوقع {{ Math.floor(l.minutes / 60) }} س {{ l.minutes % 60 }} د</span>
                   <span v-if="calcOf(l) === 'area' && +l.width && +l.height">مساحة البيع {{ num(+l.width * +l.height * +l.qty) }} {{ l.unit }}</span>
-                                  </div>
+                </div>
                 <template v-if="!worker && !ro && l.text.trim() && kindOf(l)==='print' && !outside(l) && matKind(l)">
-                  <div v-if="calcOf(l)==='count' && !validMontage(l)" class="job-feed">
-                    <label>طريقة الإنتاج
-                      <select class="input" :value="pieceRoll(l)?'roll':'regular'" @change="changeProduction(l,$event.target.value)" :disabled="!!l.montage">
-                        <option value="regular">طباعة على ورق</option><option value="roll">طباعة رولو بالقطعة</option>
-                      </select>
-                    </label>
-                    <template v-if="pieceRoll(l) && !l.montage">
-                      <label>طول السحب (م)<input class="input" type="number" step="0.001" min="0.001" placeholder="مثال 18" v-model="l.length"></label>
-                      <small>أدخل طول السحب شاملًا الفواصل، أو احسبه بالمونتاج.</small>
-                    </template>
-                  </div>
-                  <div v-if="state.boot.can.montage && (l.montage || !l.material || matKind(l) === 'roll' || paper(materialOf(l)))" class="montage-line-tools">
-                    <button type="button" class="cl-btn sm" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="15"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج الذكي' }}</button>
+                  <div v-if="l.montage && canLayout(l)" class="montage-line-tools">
                     <div v-if="pricedRoll(l)" class="approved-feed roll-study"><b class="row-approved">✓ المونتاج معتمد</b>
                       <strong>{{ l.montage.item_name || l.montage.stock?.[0]?.item_name }}</strong>
                       <div class="roll-numbers order-consumption">
@@ -3587,9 +3613,8 @@ const BoardPanel = {
                     <span v-else-if="l.montage?.input" class="muted">يحتاج تحديث المونتاج.</span>
                   </div>
                   <small v-if="needsPrintStock(l)" class="muted">إذا كانت الطباعة من مخزون المطبعة، اربط الخامة أو اعتمد المونتاج لحساب الصرف.</small>
-                  <button v-if="!validMontage(l) && !l.matOpen && !l.material" type="button" class="cl-link lb-matadd" @click="openMat(l)">اختيار الخامة</button>
-                  <div v-else-if="!priorRoll(l) && !validMontage(l)" class="lb-mat">
-                    <label class="lb-c"><span>المادة</span><select class="input lb-in" :value="l.material" @change="if (pieceRoll(l)) l.production='roll'; l.material=$event.target.value; l.per=1" @focus="openMat(l)" aria-label="المادة"><option value="">{{ matState.list ? 'بلا مادة' : 'جارٍ التحميل…' }}</option><option v-for="m in matChoices(l)" :key="m.item_code" :value="m.item_code">{{ $materialLabel(m) }}</option></select></label>
+                  <div v-if="!priorRoll(l) && !validMontage(l) && (l.matOpen || l.material)" class="lb-mat">
+                    <label class="lb-c"><span>المادة</span><select class="input lb-in" :value="l.material" @change="if (pieceRoll(l)) l.production='roll'; l.way=wayName(l); l.material=$event.target.value; l.per=1" @focus="openMat(l)" aria-label="المادة"><option value="">{{ matState.list ? 'بلا مادة' : 'جارٍ التحميل…' }}</option><option v-for="m in matChoices(l)" :key="m.item_code" :value="m.item_code">{{ $materialLabel(m) }}</option></select></label>
                     <label v-if="matKind(l) === 'sheet' && paper(materialOf(l)) && !validMontage(l)" class="lb-c lb-per"><span>في كل ورقة</span><input class="input lb-in num" inputmode="numeric" v-model="l.per"></label>
                     <span v-if="matInfo(l) && !validMontage(l)" class="lb-matinfo">عند تأكيد الصرف <b>{{ num(matInfo(l).need) }} {{ matInfo(l).unit }}</b><template v-if="!pieceRoll(l) && matInfo(l).waste"> (مع تالف {{ num(matInfo(l).waste) }}%)</template> · المتوفر {{ num(matInfo(l).has) }}
                       <b :class="matInfo(l).ok ? 'ok' : 'bad'">· {{ matInfo(l).ok ? 'يكفي' : 'لا يكفي، ينقص ' + num(matInfo(l).short) }}</b><template v-if="matInfo(l).cost"> · التكلفة ≈ {{ money(matInfo(l).cost) }}</template></span>
@@ -3597,15 +3622,15 @@ const BoardPanel = {
                     <button v-if="!l.material" type="button" class="cl-link" @click="l.matOpen = false">إخفاء</button></div>
                   <div v-if="validMontage(l) && matInfo(l) && !matInfo(l).ok" class="lb-price low">المخزون المتوفر أقل من الكمية المطلوبة.</div>
                 </template>
-                <RollMontage v-if="kindOf(l)==='print'&&!outside(l)&&!pieceRoll(l) && !validMontage(l) && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
+                <RollMontage v-if="kindOf(l)==='print'&&!outside(l)&&!pieceRoll(l) && !validMontage(l) && engineOf(l)==='roll' && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
                 <template v-if="!editing&&!isOffer&&l.text.trim()&&kindOf(l)">
-                  <section class="ns-service" v-if="(outside(l)||kindOf(l)==='other')&&canQuoteCost">
+                  <section class="ns-service" v-if="(outside(l)?lineStudy(l).length:kindOf(l)==='other')&&canQuoteCost">
                     <details v-if="canQuoteCost&&!hourly(l)" class="line-cost">
                       <summary><span>{{outside(l)?'تكلفة الخدمة':'التكلفة'}} <b>{{lineStudy(l)[0] ? money(lineStudy(l)[0].cost) : 'إدخال التكلفة'}}</b></span>
                         <strong v-for="r in lineStudy(l)" v-show="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(r.profit))}}</strong>
                       </summary>
                       <div class="cost-facts">
-                        <label>{{outside(l)?'تكلفة المورد كاملة':'التكلفة الكاملة'}} (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
+                        <label v-if="!outside(l)">التكلفة الكاملة (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
                         <template v-for="r in lineStudy(l)"><span v-if="r.share">مصاريف مشتركة {{money(r.share)}}</span><span>اقتراح توش برينت {{money(r.target)}}</span></template>
                       </div>
                     </details>
@@ -9529,10 +9554,15 @@ const SETTINGS_SECTIONS = {
   import: ["استيراد من Excel", "file"], backup: ["النسخ الاحتياطي", "layers"],
 };
 const LIST_DEFS = [
-  { key: "units", title: "الوحدات", hint: "البند في الطلب يطلب المقاس حسب وحدته.",
-    cols: [{ k: "name", t: "الوحدة" }, { k: "calc", t: "طريقة الحساب", type: "select", opts: [["count", "بالعدد"], ["length", "بالطول"], ["area", "بالمساحة"]], w: "108px" },
-      { k: "scale", t: "المقياس", type: "select", opts: [["m", "متر"], ["cm", "سنتيمتر"]], w: "100px", off: (r) => r.calc === "count" }, { k: "whole", t: "عدد صحيح", type: "check", w: "74px" }],
-    blank: { name: "", calc: "count", scale: "m", whole: 0 } },
+  { key: "units", title: "الوحدات", hint: "وحدة البند تقول هل هو تصميم أو طباعة أو خدمة، وما يُطلب من مقاس أو وقت.",
+    cols: [{ k: "name", t: "الوحدة" }, { k: "kind", t: "تخصّ", type: "select", opts: UNIT_KINDS.map(([k, t]) => [k, k === "other" ? "أخرى" : t]), w: "106px" }, { k: "calc", t: "طريقة الحساب", type: "select", opts: [["count", "بالعدد"], ["area", "بالمساحة"], ["length", "بالطول"], ["hour", "بالوقت"]], w: "126px" },
+      { k: "scale", t: "المقياس", type: "select", opts: [["m", "متر"], ["cm", "سم"]], w: "92px", off: (r) => !["length", "area"].includes(r.calc) }, { k: "whole", t: "عدد صحيح", type: "check", w: "74px" }],
+    blank: { name: "", kind: "print", calc: "count", scale: "m", whole: 0 } },
+  { key: "print_methods", title: "طرق الطباعة", hint: "تُختار في بند الطباعة. الطريقة تفتح المونتاج المناسب على ماكينتها وتقترح الوحدة.",
+    cols: [{ k: "name", t: "الطريقة" }, { k: "engine", t: "المونتاج المناسب", type: "select", opts: PRINT_ENGINES, w: "150px" },
+      { k: "press", t: "الماكينة المعتادة", type: "select", opts: (r) => [["", "أي ماكينة"], ...methodPresses(r.engine).map((p) => [p.id, p.name])], w: "144px", off: (r) => r.engine === "none" },
+      { k: "unit", t: "الوحدة المقترحة", type: "select", opts: (r) => [["", "بلا"], ...(state.boot.units || []).filter((u) => u.kind === "print" || u.name === r.unit).map((u) => [u.name, u.name])], w: "100px" }],
+    blank: { name: "", engine: "sheet", press: "", unit: "" } },
   { key: "categories", title: "تصنيفات الأعمال", hint: "تظهر في البند والأسعار والتقارير.", cols: [{ k: "name", t: "التصنيف" }], blank: { name: "" } },
   { key: "tags", title: "الأوسام السريعة", hint: "الترتيب يحدد الأولوية على اللوحة. الطلبات السابقة تحتفظ بوسمها.", cols: [{ k: "name", t: "الوسم" }], blank: { name: "", tone: "" } },
   { key: "due", title: "أزرار موعد التسليم", hint: "تظهر في الطلب الجديد.", cols: [{ k: "label", t: "النص" }, { k: "days", t: "بعد كم يوم", type: "number", w: "130px" }], blank: { label: "", days: 1 } },
@@ -9585,7 +9615,7 @@ const StTable = {
       <td v-for="c in cols" :key="c.k"><slot :name="c.k" :r="r" :i="i">
         <input v-if="c.type === 'check'" type="checkbox" :checked="!!r[c.k]" :aria-label="c.t" @change="r[c.k] = $event.target.checked ? 1 : 0">
         <input v-else-if="c.type === 'color'" type="color" class="st-col" v-model="r[c.k]" :aria-label="'لون ' + name(r)">
-        <select v-else-if="c.type === 'select'" class="input" :value="r[c.k]" :aria-label="c.t" :disabled="!!(c.off && c.off(r))" @change="r[c.k] = $event.target.value"><option v-for="o in c.opts" :key="o[0]" :value="o[0]">{{ o[1] }}</option></select>
+        <select v-else-if="c.type === 'select'" class="input" :value="r[c.k]" :aria-label="c.t" :disabled="!!(c.off && c.off(r))" @change="r[c.k] = $event.target.value"><option v-for="o in (typeof c.opts === 'function' ? c.opts(r) : c.opts)" :key="o[0]" :value="o[0]">{{ o[1] }}</option></select>
         <input v-else-if="c.type === 'number'" class="input" type="number" min="0" step="any" dir="ltr" v-model.number="r[c.k]" :placeholder="c.ph" :aria-label="c.t">
         <input v-else class="input" v-model="r[c.k]" :placeholder="c.ph || c.t" :aria-label="c.t"></slot></td>
       <td><button v-if="!(keep && keep(r))" type="button" class="st-x" :aria-label="'حذف ' + name(r)" @click="del(i)"><Icon name="trash" :size="16"/></button></td></tr>
@@ -9733,7 +9763,9 @@ const ListsPanel = {
   props: ["want"], components: { StTable },
   setup(props) {
     const fail = inject("stFail"), cur = ref("units"), rows = reactive({});
-    const saved = (k) => (k === "units" ? state.boot.units : state.boot.lists[k]) || [];
+    // an hour unit is stored as a counted unit with a mark; the table shows it as one more way of counting
+    const saved = (k) => k === "units" ? (state.boot.units || []).map((u) => ({ ...u, calc: u.hour ? "hour" : u.calc })) : state.boot.lists[k] || [];
+    const toSave = (k) => k === "units" ? rows[k].map((u) => ({ ...u, hour: u.calc === "hour" ? 1 : 0, calc: u.calc === "hour" ? "count" : u.calc })) : rows[k];
     const fill = () => LIST_DEFS.forEach((l) => (rows[l.key] = saved(l.key).map((r) => ({ ...r }))));
     fill();
     watch(() => props.want, (t) => { const l = LIST_DEFS.find((x) => x.title === t); if (l) cur.value = l.key; }, { immediate: true });
@@ -9743,9 +9775,9 @@ const ListsPanel = {
       for (const l of changed) { const k = l.cols[0].k, twice = stTwice(rows[l.key], k);
         if (stBlank(rows[l.key], k) || twice) { cur.value = l.key; fail(twice ? `«${twice}» مكتوب مرتين في «${l.title}»` : `في «${l.title}» سطر بلا اسم`); return false; } }
       for (const l of changed) try {
-        const out = await call("save_list", { key: l.key, rows: JSON.stringify(rows[l.key]) }, true);
+        const out = await call("save_list", { key: l.key, rows: JSON.stringify(toSave(l.key)) }, true);
         if (l.key === "units") state.boot.units = out; else state.boot.lists[l.key] = out;
-        rows[l.key] = out.map((r) => ({ ...r }));
+        rows[l.key] = saved(l.key).map((r) => ({ ...r }));
       } catch (e) { cur.value = l.key; fail(`${l.title}: ${e.message}`); return false; }
       return true;
     };
@@ -11380,9 +11412,9 @@ function quoteLinesFor(r){
       continue;
     }
     const lump=!row.unit || Math.round(row.unit*100)*row.qty!==Math.round(row.total*100);
-    const unit=state.boot.units.find(u=>u.calc==="count"&&u.name===(lump?"خدمة":"قطعة")) || state.boot.units.find(u=>u.calc==="count"&&u.name!=="ساعة");
+    const unit=state.boot.units.find(u=>u.calc==="count"&&u.name===(lump?"خدمة":"قطعة")) || state.boot.units.find(u=>u.calc==="count"&&!u.hour);
     if(!unit)return toast("أضف وحدة بيع بالقطعة من الإعدادات","error");
-    lines.push({...newLine(),unit:unit.name,text:(lump?row.qty+" قطعة · ":"")+row.title,
+    lines.push({...newLine(),unit:unit.name,service:row.production==="service"?"":"print",text:(lump?row.qty+" قطعة · ":"")+row.title,
       qty:lump?1:row.qty,rate:lump?row.total:row.unit});
     if(row.approvedMachine && row.chosen){
       const {approvedMachine,approvedArt,...snapshot}=row;
@@ -11470,14 +11502,14 @@ const CalcPage = {
     }
     const draftStudy = ({d,r}) => {
       if (!state.boot.can.order || state.sheet || !r.sales || r.missing.length) return;
-      const unit = state.boot.units.find(u => u.calc === "count" && u.name === (d.basis === "area" ? "خدمة" : "قطعة")) || state.boot.units.find(u => u.calc === "count" && !["ساعة","خدمة"].includes(u.name));
+      const unit = state.boot.units.find(u => u.calc === "count" && u.name === (d.basis === "area" ? "خدمة" : "قطعة")) || state.boot.units.find(u => u.calc === "count" && u.kind === "print");
       if (!unit) return toast("أضف وحدة بيع بالقطعة من الإعدادات", "error");
       const lump = d.basis === "area";
       const text = (lump ? "دفعة واحدة · " + d.qty + " قطعة · " : "") + ({banner:"لافتة",poster:"ملصق جداري",stickers:"ملصقات"}[d.product] || "طباعة") + " · " + r.item_name +
         (d.laminate ? " · تغليف" : "") + (r.eyelet_count ? " · " + r.eyelet_count + " حلقة إجمالًا" : "") +
         " · " + d.width + " × " + d.height + " مم" + (d.cut ? " · طباعة وقص" : " · طباعة");
       state.sheet = {type:"order",offerMode:true,fill:{
-        montage:{...newLine(),text,unit:unit.name,qty:lump ? 1 : Number(d.qty),rate:lump ? r.sales : Number(String(d.price).replace(",", "."))},
+        montage:{...newLine(),text,unit:unit.name,service:"print",qty:lump ? 1 : Number(d.qty),rate:lump ? r.sales : Number(String(d.price).replace(",", "."))},
         pricing:{extra:r.total,margin:d.target ?? ""}
       }};
     };
@@ -11828,15 +11860,21 @@ const columnAdapter = (onCfg) => ({
 
 const ListPicker = {
   components: { Icon },
-  props: { modelValue: String, list: Array, listKey: String, emptyLabel: String, noun: { default: "عنصر" }, title: String, withWay: Boolean, withColor: Boolean, withCalc: Boolean,
+  props: { modelValue: String, list: Array, listKey: String, emptyLabel: String, noun: { default: "عنصر" }, title: String, withWay: Boolean, withColor: Boolean, withCalc: Boolean, withEngine: Boolean,
     placeholder: String, valueKey: { default: "name" }, labelKey: { default: "name" }, disabled: Boolean,
     // adapter: {save(e, row), del(e)} for lists kept elsewhere (board columns…); fixed / fixedEnd: choices with a system meaning, never edited
     adapter: Object, fixed: Array, listTitle: String, fixedEnd: Array, moveNote: String, isDisabled: Function },
   emits: ["update:modelValue"],
   setup(props, { emit }) {
     const open = ref(false), q = ref(""), ed = ref(null), busy = ref(false), root = ref(null), up = ref(false);
-    // near the bottom of the window the list opens upward instead of running off the screen
-    watch(open, (v) => { if (v && root.value) { const r = root.value.getBoundingClientRect(); up.value = window.innerHeight - r.bottom < 380 && r.top > window.innerHeight - r.bottom; } });
+    // the list opens where there is more room, and never runs under the edge of the window that holds it
+    const room = ref(420);
+    watch(open, (v) => { if (!v || !root.value) return;
+      let box = root.value.parentElement; while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      const r = root.value.getBoundingClientRect(), b = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+      const below = Math.min(b.bottom, window.innerHeight) - r.bottom, above = r.top - Math.max(b.top, 0);
+      up.value = below < 380 && above > below; room.value = Math.max(200, Math.min(420, (up.value ? above : below) - 14)); });
+    const fresh = computed(() => props.noun + (/ة(\s|$)/.test(props.noun) ? " جديدة" : " جديد"));
     const canEdit = computed(() => state.boot.role === "manager");
     // entries as {name (shown), _v (stored)}: cost types store a value apart from their label
     const rows = computed(() => (props.list || []).map((x) => ({ ...x, name: x[props.labelKey], _v: x[props.valueKey] })));
@@ -11847,12 +11885,17 @@ const ListPicker = {
     const off = (x) => !!(props.isDisabled && props.isDisabled(x));
     const color = (n) => (props.withColor ? secColor(props.list, n) : "#475467");
     const pick = (v) => { emit("update:modelValue", v); open.value = false; q.value = ""; };
-    const edit = (x, mode) => (ed.value = x ? { mode: mode || "edit", old: x.name, oldV: x._v, name: x.name, way: x.way || "count", calc: x.calc || "count", scale: x.scale || "m", whole: x.whole || 0, color: color(x.name), move: "" }
-      : { mode: "new", old: "", name: q.value.trim(), way: "count", calc: "count", scale: "m", whole: 0, color: LIST_COLORS[rows.value.length % LIST_COLORS.length], move: "" });
+    const edit = (x, mode) => (ed.value = x ? { mode: mode || "edit", old: x.name, oldV: x._v, name: x.name, way: x.way || "count", kind: x.kind || "print", engine: x.engine || "sheet", press: x.press || "", unit: x.unit || "", calc: x.hour ? "hour" : x.calc || "count", scale: x.scale || "m", whole: x.whole || 0, color: color(x.name), move: "" }
+      : { mode: "new", old: "", name: q.value.trim(), way: "count", kind: rows.value.find((r) => r._v === props.modelValue)?.kind || "print", engine: "sheet", press: "", unit: "", calc: "count", scale: "m", whole: 0, color: LIST_COLORS[rows.value.length % LIST_COLORS.length], move: "" });
+    // machines added meanwhile in the montage page
+    watch(ed, (e) => { if (e && e.mode !== "del" && props.withEngine) call("print_presses").then((r) => (state.boot.presses = r)).catch(() => {}); });
+    // units stand under what they are about
+    const groups = computed(() => props.withCalc ? UNIT_KINDS.map(([k, t]) => ({ t, rows: shown.value.filter((x) => (x.kind || "print") === k) })).filter((g) => g.rows.length) : [{ t: "", rows: shown.value }]);
     const store = (out) => { if (props.listKey === "units") state.boot.units = out; else state.boot.lists[props.listKey] = out; };
     const save = async () => { const e = ed.value; busy.value = true;
       try { const row = { [props.labelKey]: e.name.trim() }; if (props.withWay) row.way = e.way; if (props.withColor) row.color = e.color;
-        if (props.withCalc) Object.assign(row, { calc: e.calc, scale: e.scale, whole: e.whole ? 1 : 0 });
+        if (props.withCalc) Object.assign(row, { kind: e.kind, calc: e.calc === "hour" ? "count" : e.calc, hour: e.calc === "hour" ? 1 : 0, scale: e.scale, whole: e.whole ? 1 : 0 });
+        if (props.withEngine) Object.assign(row, { engine: e.engine, press: e.press, unit: e.unit });
         const out = props.adapter ? await props.adapter.save(e, row) : await call("save_list_item", { key: props.listKey, old: e.old, row: JSON.stringify(row) }, true);
         if (!props.adapter) store(out);
         const v = (out.find((x) => x[props.labelKey] === row[props.labelKey]) || {})[props.valueKey] ?? row[props.labelKey];
@@ -11862,31 +11905,34 @@ const ListPicker = {
       try { if (props.adapter) await props.adapter.del(e); else store(await call("delete_list_item", { key: props.listKey, name: e.old, move_to: e.move }, true));
         if (props.modelValue === e.oldV) emit("update:modelValue", e.move); ed.value = null; toast("حُذف"); state.rev = (state.rev || 0) + 1; }
       catch (err) { toast(err.message, "error"); } finally { busy.value = false; } };
-    const CALCS = [["count", "بالعدد"], ["length", "بالطول"], ["area", "بالمساحة"]];
+    // Escape closes the list, not the window behind it
+    const esc = (ev) => { if (ev.key !== "Escape" || !open.value) return; ev.stopImmediatePropagation(); ev.preventDefault(); if (ed.value) ed.value = null; else open.value = false; root.value.querySelector(".lp-box")?.focus(); };
     const away = (ev) => { if (root.value && !root.value.contains(ev.target)) { open.value = false; ed.value = null; } };
-    onMounted(() => document.addEventListener("mousedown", away)); onBeforeUnmount(() => document.removeEventListener("mousedown", away));
+    onMounted(() => { document.addEventListener("mousedown", away); window.addEventListener("keydown", esc, true); });
+    onBeforeUnmount(() => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc, true); });
     // where the records of a deleted entry go: a column's orders, a section's materials, a category's services
-    const canMove = computed(() => !!props.moveNote || (!props.withCalc && props.listKey && props.listKey !== "cost_types" && props.listKey !== "roles"));
+    const canMove = computed(() => !!props.moveNote || (!props.withCalc && !props.withEngine && props.listKey && props.listKey !== "cost_types" && props.listKey !== "roles"));
     const moveTxt = computed(() => props.moveNote || (props.listKey === "categories" ? "خدماته تصير إلى" : "موادّه تصير إلى"));
-    return { up, open, q, ed, busy, root, canEdit, rows, shown, exact, label, color, pick, edit, save, del, CALCS, LIST_COLORS, STOCK_WAY_LABEL, off, canMove, moveTxt };
+    return { up, room, fresh, open, q, ed, busy, root, canEdit, rows, shown, exact, label, color, pick, edit, save, del, groups, UNIT_KINDS, UNIT_CALCS, PRINT_ENGINES, engineName, methodPresses, state, LIST_COLORS, STOCK_WAY_LABEL, off, canMove, moveTxt };
   },
   template: `
   <div ref="root" class="lp" :class="{'lp-up': up}">
     <button type="button" class="input lp-box ns-dropdown-trigger" :disabled="disabled" :aria-expanded="open" @click="open = !open; ed = null"><i v-if="modelValue && withColor" class="lp-dot" :style="{background: color(modelValue)}"></i><span :class="{'lp-ph': !modelValue}">{{ modelValue ? label : emptyLabel || placeholder }}</span></button>
-    <div v-if="open && !ed" class="lp-pop ns-dropdown-menu" data-guide-window="list-options">
+    <div v-if="open && !ed" class="lp-pop ns-dropdown-menu" :style="{maxHeight: room + 'px'}" data-guide-window="list-options">
       <div class="lp-s"><input class="input" v-model="q" placeholder="ابحث أو اكتب اسمًا جديدًا" aria-label="بحث" @keydown.enter.prevent="shown.length === 1 ? pick(shown[0]._v) : (canEdit && q.trim() && !exact ? edit(null) : null)"></div>
       <div v-if="emptyLabel && !q" class="lp-row" :class="{on: !modelValue}"><span class="lp-ck">{{ !modelValue ? '✓' : '' }}</span><button type="button" class="lp-pill lp-none" @click="pick('')">{{ emptyLabel }}</button></div>
       <div v-for="x in (q ? [] : fixed || [])" :key="'f' + x._v" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>
         <button type="button" class="lp-pill" @click="pick(x._v)">{{ x.name }}</button></div>
       <div v-if="!q && fixed && fixed.length && shown.length && listTitle" class="lp-grp">{{ listTitle }}</div>
-      <div v-for="x in shown" :key="x.name" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>
-        <button type="button" class="lp-pill" :disabled="off(x)" @click="pick(x._v)"><i v-if="withColor" class="lp-dot" :style="{background: color(x.name)}"></i>{{ x.name }}</button>
+      <template v-for="g in groups" :key="g.t"><div v-if="g.t" class="lp-grp">{{ g.t }}</div>
+      <div v-for="x in g.rows" :key="x.name" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>
+        <button type="button" class="lp-pill" :disabled="off(x)" @click="pick(x._v)"><i v-if="withColor" class="lp-dot" :style="{background: color(x.name)}"></i>{{ x.name }}<small v-if="withEngine">{{ engineName(x.engine) }}</small></button>
         <template v-if="canEdit"><button type="button" class="lp-ed" :aria-label="'تعديل ' + x.name" title="تعديل" @click="edit(x)"><Icon name="edit" :size="14"/></button>
-          <button type="button" class="lp-ed lp-rm" :aria-label="'حذف ' + x.name" title="حذف" @click="edit(x, 'del')"><Icon name="trash" :size="14"/></button></template></div>
+          <button type="button" class="lp-ed lp-rm" :aria-label="'حذف ' + x.name" title="حذف" @click="edit(x, 'del')"><Icon name="trash" :size="14"/></button></template></div></template>
       <div v-for="x in (q ? [] : fixedEnd || [])" :key="'e' + x._v" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>
         <button type="button" class="lp-pill" @click="pick(x._v)">{{ x.name }}</button></div>
       <p v-if="!shown.length" class="lp-h">لا {{ noun }} بهذا الاسم</p>
-      <button v-if="canEdit" type="button" class="lp-new" :class="{hot: q.trim() && !exact}" @click="edit(null)">{{ q.trim() && !exact ? '+ إنشاء «' + q.trim() + '»' : '+ ' + noun + ' جديد' }}</button>
+      <button v-if="canEdit" type="button" class="lp-new" :class="{hot: q.trim() && !exact}" @click="edit(null)">{{ q.trim() && !exact ? '+ إنشاء «' + q.trim() + '»' : '+ ' + fresh }}</button>
 </div>
     <form v-if="open && ed && ed.mode === 'del'" class="lp-pop lp-edit" data-guide-window="list-delete" @submit.prevent="del">
       <b class="lp-t">حذف {{ noun }} «{{ ed.old }}»؟</b>
@@ -11894,11 +11940,15 @@ const ListPicker = {
       <p v-else class="lp-h" style="margin:0">يُحذف من القائمة فقط؛ ما سُجّل سابقًا يبقى كما هو.</p>
       <div class="btn-row lp-btns"><span class="spacer"></span><button type="button" class="cl-btn sm" @click="ed = null">تراجع</button><button type="submit" class="cl-btn sm danger" :disabled="busy">حذف</button></div></form>
     <form v-if="open && ed && ed.mode !== 'del'" class="lp-pop lp-edit" data-guide-window="list-edit" @submit.prevent="save">
-      <b class="lp-t">{{ ed.old ? 'تعديل «' + ed.old + '»' : noun + ' جديد' }}</b>
+      <b class="lp-t">{{ ed.old ? 'تعديل «' + ed.old + '»' : fresh }}</b>
       <input class="input" v-model="ed.name" aria-label="الاسم" placeholder="الاسم">
       <div v-if="withColor" class="lp-sw" role="group" aria-label="اللون"><button v-for="c in LIST_COLORS" :key="c" type="button" :aria-pressed="ed.color === c" :aria-label="c" :style="{background: c}" @click="ed.color = c"></button></div>
-      <template v-if="withCalc"><label class="lp-f"><span>طريقة الحساب</span><select class="input" v-model="ed.calc"><option v-for="c in CALCS" :key="c[0]" :value="c[0]">{{ c[1] }}</option></select></label>
-        <label v-if="ed.calc !== 'count'" class="lp-f"><span>المقياس</span><select class="input" v-model="ed.scale"><option value="m">متر</option><option value="cm">سنتيمتر</option></select></label>
+      <template v-if="withEngine"><label class="lp-f"><span>المونتاج المناسب</span><select class="input" v-model="ed.engine" @change="ed.press=''"><option v-for="c in PRINT_ENGINES" :key="c[0]" :value="c[0]">{{ c[1] }}</option></select></label>
+        <label v-if="ed.engine !== 'none'" class="lp-f"><span>الماكينة المعتادة</span><select class="input" v-model="ed.press"><option value="">أي ماكينة</option><option v-for="p in methodPresses(ed.engine)" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
+        <label class="lp-f"><span>الوحدة المقترحة</span><select class="input" v-model="ed.unit"><option value="">بلا اقتراح</option><option v-for="u in (state.boot.units || []).filter((x) => x.kind === 'print' || x.name === ed.unit)" :key="u.name" :value="u.name">{{ u.name }}</option></select></label></template>
+      <template v-if="withCalc"><label class="lp-f"><span>تخصّ</span><select class="input" v-model="ed.kind"><option v-for="c in UNIT_KINDS" :key="c[0]" :value="c[0]">{{ c[1] }}</option></select></label>
+        <label class="lp-f"><span>طريقة الحساب</span><select class="input" v-model="ed.calc"><option v-for="c in UNIT_CALCS" :key="c[0]" :value="c[0]">{{ c[1] }}</option></select></label>
+        <label v-if="['length', 'area'].includes(ed.calc)" class="lp-f"><span>المقياس</span><select class="input" v-model="ed.scale"><option value="m">متر</option><option value="cm">سنتيمتر</option></select></label>
         <label class="lp-f row" style="gap:6px"><input type="checkbox" v-model="ed.whole">عدد صحيح فقط</label>
         <p v-if="ed.old" class="lp-h" style="margin:0">لا يمكن تغيير اسم وحدة مستعملة في طلبات سابقة.</p></template>
       <label v-if="withWay" class="lp-f"><span>طريقة العدّ للمادة الجديدة فيه</span><select class="input" v-model="ed.way"><option v-for="(l, k) in STOCK_WAY_LABEL" :key="k" :value="k">{{ l }}</option></select></label>

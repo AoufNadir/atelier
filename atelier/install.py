@@ -54,6 +54,7 @@ def setup():
 	}.items():
 		if frappe.db.get_default(key) is None:
 			frappe.db.set_default(key, json.dumps(value, ensure_ascii=False))
+	simple.add_design_units()
 	setup_company()
 
 

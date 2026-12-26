@@ -76,6 +76,8 @@ def _copy_lines(rows, cooked):
 		"unit": line.get("atelier_unit"), "width": line.get("atelier_width"), "height": line.get("atelier_height"),
 		"length": line.get("atelier_length"), "pieces": line.get("atelier_pieces"), "category": line.get("atelier_category"),
 		"stock_role": line.get("atelier_stock_role"), "material": line.get("atelier_material"), "per": line.get("atelier_per_sheet"),
+		"way": line.get("atelier_way"),
+		**({"service": raw["service"], "outside": bool(raw.get("outside"))} if raw.get("service") in simple.UNIT_KINDS else {}),
 		"montage": montage.actual_plan(line) or montage.saved(line.get("atelier_montage")),
 	} for raw, line in zip(rows, cooked, strict=True)]
 

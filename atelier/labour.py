@@ -310,22 +310,37 @@ def pause(name):
 		save(name,rec)
 
 
+def restate(line, entry, sent):
+	"""The window says what the line is and who does it. Recorded time and expenses stay; rates follow the new work."""
+	service, outside = sent.get("service"), bool(sent.get("outside"))
+	if service not in ("design","print","other") or (entry and (entry.get("service"),bool(entry.get("outside")))==(service,outside)):
+		return entry
+	fresh = new_row(line,dict(service=service,outside=outside))
+	return {**fresh, **{k:v for k,v in (entry or {}).items() if k not in ("service","outside","hourly","overhead","parts","productivePct")}}
+
+
 def remap(name, rows):
 	# Draft saves recreate child IDs. Follow the submitted identity, never the title.
-	keys = [r.get("row") for r in rows if r.get("item_code") or (r.get("text") or "").strip()]
+	rows = [r for r in rows if r.get("item_code") or (r.get("text") or "").strip()]
+	keys = [r.get("row") for r in rows]
 	doc = frappe.get_doc("Sales Order",name)
 	for kind in ("time","rollquote"):
 		key = _key(kind,name)
 		data = _archive_rows(key,True)
-		if not data:
+		stated = kind=="time" and any(r.get("service") in ("design","print","other") for r in rows)
+		if not data and not stated:
 			continue
+		if not data:
+			data = [dict(items=[],shared=0,rev=0)]
 		old = {r["row"]:r for r in (data[0]["items"] if kind=="time" else data)}
 		items = []
-		for k,line in zip(keys,doc.items):
-			if k in old:
-				entry = dict(old.pop(k),row=line.name)
-				if kind=="time" and entry.get("spec")!=signature(line):
-					entry.pop("stock",None)
+		for k,line,sent in zip(keys,doc.items,rows):
+			entry = dict(old.pop(k),row=line.name) if k in old else None
+			if entry and kind=="time" and entry.get("spec")!=signature(line):
+				entry.pop("stock",None)
+			if stated:
+				entry = restate(line,entry,sent)
+			if entry:
 				items.append(entry)
 		if kind=="time":
 			data[0]["items"]=items
