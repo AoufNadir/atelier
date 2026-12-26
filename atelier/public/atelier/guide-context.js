@@ -58,7 +58,7 @@ function settingsContext(main) {
 }
 function pageContext(main, topic) {
   if (!main || !topic) return null;
-  const header = find(main, "[data-guide-launcher]") || find(main, ".home-title, .r3-ph, .reference-head, .operations-head, .stk-head, .cp-head, .ph-title, h1");
+  const header = find(main, "[data-guide-launcher]") || find(main, ".home-title, .r3-ph, .operations-head, .stk-head, .cp-head, .ph-title, h1");
   return { ...topic, root: main, mount: header?.matches("h1") ? header.parentElement : header, kind: "page" };
 }
 
@@ -68,7 +68,7 @@ export default {
     const launcher = shallowRef(null), active = shallowRef(null), dialog = ref(null), bubble = ref(null);
     const index = ref(0), hole = ref(null), position = ref(null);
     const current = computed(() => active.value?.steps[index.value]);
-    let observer, raf = 0, layoutRaf = 0, pending = null, pendingTimer, returnFocus = null;
+    let observer, raf = 0, layoutRaf = 0, pending = null, pendingSince = 0, pendingTimer, returnFocus = null;
 
     function setLauncher(ctx) {
       if (["root", "mount", "key", "name"].some(k => launcher.value?.[k] !== ctx?.[k])) launcher.value = ctx;
@@ -76,13 +76,15 @@ export default {
     function sync() {
       const surface = topWindow();
       const main = document.getElementById("main");
-      const page = pageContext(main, pageGuide(props.routeName, props.boot));
+      // the board's settings are a section of the settings page: its own tour runs when it was asked for by name
+      const board = pending === "board-settings" && props.routeName === "settings";
+      const page = pageContext(main, pageGuide(board ? pending : props.routeName, props.boot));
       const details = page?.key === "settings" && settingsContext(main);
       let ctx = surface ? windowContext(surface) : details || page;
       const specializedBoard = !surface && page?.key === "orders" && ["designer", "printer"].includes(props.boot.role);
       if (specializedBoard || (surface && find(surface, "[aria-label='جولة هذه النافذة']:not(.ctx-help), .od-help"))) ctx = null;
-      // a menu explains itself: no guide button inside it
-      if (ctx?.kind === "window" && ctx.root.matches(".tm-pop, .cl-pop, .cl-menu")) ctx = null;
+      // a menu, or a picture of the guide, explains itself: no guide button inside it
+      if (ctx?.kind === "window" && ctx.root.matches(".tm-pop, .cl-pop, .cl-menu, .gd-dlg")) ctx = null;
       setLauncher(ctx?.mount ? ctx : null);
       if (active.value && (!active.value.root.isConnected || (active.value.kind === "window" && active.value.root !== surface))) close(false);
       if (!pending || props.busy) return;
@@ -91,6 +93,8 @@ export default {
         : surface && (pending === surface.dataset.guideWindow || pending === surface.getAttribute("aria-labelledby"))
           ? windowContext(surface) : pending === page?.key && !surface ? page : null;
       if (!next || find(next.root, ".aw-body [role=status]")) return;
+      // a page opened for its tour is still loading: wait a moment for the places the tour points at
+      if (next === page && Date.now() - pendingSince < 2000 && next.walk.some(s => !find(next.root, s.sel))) { setTimeout(schedule, 200); return; }
       clearTimeout(pendingTimer);
       pending = null;
       show(next);
@@ -102,6 +106,7 @@ export default {
     function keepPending(key) {
       clearTimeout(pendingTimer);
       pending = key;
+      pendingSince = Date.now();
       pendingTimer = setTimeout(() => { pending = null; }, 5000);
       schedule();
     }

@@ -8554,7 +8554,8 @@ const TourLayer = {
       rect.value = { top, left: Math.max(4, r.left - pad), width: Math.min(r.width + pad * 2, W - 8), height, low: r.top > H / 2 };
     };
     const visibleSel = (q) => [...document.querySelectorAll(q)].some(visible);
-    const OPENERS = { order: () => { state.sheet = { type: "order" }; }, card: () => document.querySelector(".tb-cols .tc2")?.click(),
+    const OPENERS = { order: () => { state.sheet = { type: "order" }; }, // the first card: the board shows its summary beside it, and «فتح الطلب كاملًا» there opens the order window
+      card: () => { document.querySelector(".tb-cols .tc2")?.click(); setTimeout(() => { if (!visibleSel(".od")) document.querySelector(".production-rail .rail-actions .primary")?.click(); }, 300); },
       // a customer profile: the one already open, or the first in the directory
       customer: () => { if (!visibleSel(".cp-acts")) document.querySelector("[data-cs]")?.click(); },
       // a new order for the customer on screen, through the profile's own «طلب جديد» (the customer comes prefilled)
@@ -9244,84 +9245,162 @@ const ProjectsPage = {
     <PastWorksSheet v-if="entry" :stages="s.data?.stages" :start="s.data?.start" @close="closeEntry" @saved="load" @start-saved="load"/>
   </div>`,
 };
-const GuideBody = {
-  props: ["blocks", "printing"],
-  template: `
-    <div class="hc-body" v-if="blocks.length">
-      <template v-for="([kind, value], i) in blocks" :key="i">
-        <p v-if="kind === 'p'">{{ value }}</p>
-        <h3 v-else-if="kind === 'h'">{{ value }}</h3>
-        <ol v-else-if="kind === 'ol'" class="hc-ol"><li v-for="item in value" :key="item">{{ item }}</li></ol>
-        <div v-else-if="kind === 'ex'" class="hc-ex"><span>مثال</span>{{ value }}</div>
-        <div v-else-if="kind === 'tip' || kind === 'warn'" class="hc-note" :class="kind"><b>{{ kind === 'warn' ? 'انتبه' : 'نصيحة' }}</b>{{ value }}</div>
-        <div v-else-if="kind === 'err'" class="hc-faq"><details v-for="[question, answer] in value" :key="question" :open="printing || null"><summary>{{ question }}</summary><p>{{ answer }}</p></details></div>
-        <dl v-else-if="kind === 'dl'" class="hc-dl"><template v-for="[term, meaning] in value" :key="term"><dt>{{ term }}</dt><dd>{{ meaning }}</dd></template></dl>
-      </template>
-    </div>`,
-};
 const GUIDE_GROUPS = [
-  ["الطلبات والعملاء", "orders", ["العمل اليومي"]],
-  ["الدفعات والصناديق", "wallet", ["المال"]],
-  ["المخزون والأسعار", "box", ["المخزون والأسعار"]],
-  ["الإعدادات والأدوات", "gear", ["البداية", "أدوات"]],
+  ["الطلبات والعملاء", ["العمل اليومي"]],
+  ["المال", ["المال"]],
+  ["المخزون والأسعار", ["المخزون والأسعار"]],
+  ["الإعدادات والأدوات", ["البداية", "أدوات"]],
 ];
 const GUIDE_DESTINATIONS = {
   "/": "الرئيسية", "/today": "الرئيسية", "/orders": "الطلبات", "/orders/new": "طلبًا جديدًا", "/projects": "المشاريع",
   "/customers": "العملاء", "/suppliers": "الموردين", "/money": "المال", "/box": "صندوقي", "/stock": "المخزون",
-  "/prices": "التسعير", "/calc": "التسعير", "/reports": "التقارير", "/settings": "الإعدادات",
-  "/team": "الفريق", "/board-settings": "أعمدة اللوحة",
+  "/purchase-requests": "طلبات الشراء", "/prices": "التسعير", "/calc?tab=costs": "التكاليف", "/calc": "حساب عمل", "/reports": "التقارير",
+  "/settings": "الإعدادات", "/team": "الفريق", "/board-settings": "أعمدة اللوحة",
+};
+const GUIDE_ICONS = {
+  start: "home", setup: "check", roles: "users", sale: "users", order: "orders", "design-work": "image", "print-work": "printer", worker: "grid",
+  board: "grid", delivery: "truck", partial: "truck", returns: "rotate", payments: "wallet", box: "box", expense: "out", founding: "layers",
+  funds: "swap", purchases: "factory", tva: "invoice", year: "calendar", stock: "box", prices: "tag", docs: "printer", import: "in",
+  search: "search", backup: "layers", terms: "file", faq: "help", "screen-today": "home", "screen-orders": "orders", "screen-projects": "grid",
+  "screen-customers": "users", "screen-suppliers": "factory", "screen-money": "wallet", "screen-box": "wallet", "screen-stock": "box",
+  "screen-purchase-requests": "file", "screen-prices": "tag", "screen-costs": "calc", "screen-calc": "calc", "screen-reports": "chart",
+  "screen-settings": "gear", "screen-board-settings": "montage", "screen-help": "help",
+};
+const GUIDE_KEYWORDS = { sale: "عميل طلب تسبيق بائع مسار", order: "طلب طلبية", payments: "دفع تحصيل قبض دفعة", delivery: "سلّم تسليم فاتورة",
+  partial: "تسليم جزئي", docs: "طباعة فاتورة بون", returns: "إرجاع إلغاء مرتجع", roles: "كلمة المرور مستخدم", stock: "ورق مخزون" };
+const guideNorm = (v) => v.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
+const guideWalk = (s) => (s.walk || []).filter((w) => !w.roles || guideRoleMatches(w.roles));
+// what the reader follows: the written steps when the lesson has them, otherwise the steps of its tour
+const guideSteps = (s) => s.read ? s.read.steps.map(([t, d]) => ({ t, d })) : guideWalk(s).map(({ t, d }) => ({ t, d }));
+const guideErrors = (s) => s.body.filter(([kind]) => kind === "err").flatMap(([, list]) => list);
+const guideName = (s) => (s.pageContext ? s.title : s.task);
+const guideSub = (s) => (s.pageContext ? s.task : s.desc);
+// one lesson, on the page and on paper
+const GuideArticle = {
+  components: { Icon },
+  props: ["s", "shot", "lit", "printing"],
+  emits: ["pick", "zoom", "tour"],
+  setup(props) {
+    // blocks are grouped into sections: a heading opens one, and the problems always stand alone
+    const sections = computed(() => {
+      const out = [];
+      let cur = null;
+      const open = (title, faq) => { cur = { title, faq, blocks: [] }; out.push(cur); };
+      for (const [kind, value] of props.s.body) {
+        if (kind === "err") { open("إذا حدثت مشكلة", value); cur = null; } else if (kind === "h") open(value);
+        else { if (!cur) open(out.length ? "" : props.s.read?.details && kind === "p" ? props.s.read.details : ""); cur.blocks.push([kind, value]); }
+      }
+      return out;
+    });
+    const steps = computed(() => guideSteps(props.s));
+    const windows = computed(() => (props.s.pageContext ? pageWindows(props.s.pageContext, state.boot.role) : []));
+    return { sections, steps, windows, guideAsset, NOTE: { ex: "مثال", tip: "نصيحة", warn: "انتبه" } };
+  },
+  template: `
+    <div v-if="steps.length" class="gd-x"><h3>{{ s.pageContext ? 'ما الذي تجده فيها' : 'الخطوات' }}</h3>
+      <div :class="{'gd-st': shot}">
+        <ol class="gd-l"><li v-for="(step, n) in steps" :key="n" :class="{pt: shot?.points?.[n] && !printing, on: lit === n}">
+          <component :is="shot?.points?.[n] && !printing ? 'button' : 'div'" :type="shot?.points?.[n] && !printing ? 'button' : null" :aria-pressed="shot?.points?.[n] && !printing ? lit === n : null" @click="shot?.points?.[n] && $emit('pick', n)"><b>{{ step.t }}</b>{{ step.d }}</component></li></ol>
+        <div v-if="shot"><component :is="printing ? 'div' : 'button'" :type="printing ? null : 'button'" class="gd-im" :aria-label="printing ? null : 'تكبير الصورة'" @click="$emit('zoom')">
+            <img :src="guideAsset(shot.name + '.png')" :alt="s.read?.imageAlt || 'صورة ' + s.title" :width="shot.w" :height="shot.h">
+            <template v-for="(point, n) in (shot.points || []).slice(0, steps.length)" :key="n"><span v-if="point" class="gd-pt" :class="{on: lit === n}" :style="{left: point[0] + '%', top: point[1] + '%'}">{{ n + 1 }}</span></template></component>
+          <p v-if="!printing" class="gd-cap">{{ shot.points?.some(Boolean) ? 'اضغط خطوة ليظهر مكانها، أو اضغط الصورة لتكبيرها.' : 'اضغط الصورة لتكبيرها.' }}</p></div>
+      </div></div>
+    <div v-for="(part, i) in sections" :key="i" class="gd-x"><h3 v-if="part.title">{{ part.title }}</h3>
+      <details v-for="[question, answer] in part.faq || []" :key="question" :open="printing || null"><summary><Icon name="down" :size="16"/>{{ question }}</summary><p>{{ answer }}</p></details>
+      <template v-for="([kind, value], n) in part.blocks" :key="n">
+        <p v-if="kind === 'p'">{{ value }}</p>
+        <ol v-else-if="kind === 'ol'" class="gd-l"><li v-for="item in value" :key="item"><div>{{ item }}</div></li></ol>
+        <dl v-else-if="kind === 'dl'" class="gd-dl"><template v-for="[term, meaning] in value" :key="term"><dt>{{ term }}</dt><dd>{{ meaning }}</dd></template></dl>
+        <div v-else class="gd-ex" :class="kind"><b>{{ NOTE[kind] }}</b> {{ value }}</div>
+      </template></div>
+    <div v-if="windows.length" class="gd-x"><h3>نوافذ هذه الشاشة</h3>
+      <details v-for="w in windows" :key="w.name" :open="printing || null"><summary><Icon name="down" :size="16"/>{{ w.name }}<small>{{ w.entry }}</small></summary>
+        <ol class="gd-l"><li v-for="step in w.steps" :key="step.title"><div><b>{{ step.title }}</b>{{ step.text }}</div></li></ol></details></div>
+    <div v-if="!printing && s.stages?.length > 1" class="gd-x"><details><summary><Icon name="down" :size="16"/>ابدأ الجولة من جزء محدد</summary>
+      <div class="btn-row gd-parts"><button v-for="(stage, i) in s.stages" :key="i" type="button" class="cl-btn" @click="$emit('tour', i)">{{ stage.t }}</button></div></details></div>`,
 };
 const GuidePage = {
-  components: { Icon, GuideBody },
+  components: { Icon, GuideArticle },
   setup() {
-    const all = ref([]), shots = ref({}), q = ref(""), cur = ref(null), group = ref(null);
-    const lit = ref(null), printing = ref(false), pending = ref(true), failed = ref(false), content = ref(null), noImage = ref(false);
+    const all = ref([]), shots = ref({}), pending = ref(true), failed = ref(false);
+    const fig = ref("task"), tab = ref(null), q = ref(""), cur = ref(null), lit = ref(-1), menu = ref(false), noImage = ref(false);
+    const nav = ref(null), title = ref(null), zoom = ref(null), zoomAt = ref(-1), paper = ref([]);
     const role = tourRole();
     const allowed = computed(() => all.value.filter(canReadGuide));
+    const KINDS = { task: (s) => !s.pageContext, screen: (s) => !!s.pageContext, tour: (s) => guideWalk(s).length > 0, err: (s) => guideErrors(s).length > 0 };
     const quickIds = role === "worker" ? [productionGuideId() || "worker", "screen-orders", "search", "faq"]
-      : role === "manager" ? ["order", "payments", "delivery", "expense"]
-      : ["order", "payments", "delivery", "box"];
+      : ["order", "payments", "delivery", role === "manager" ? "expense" : "box"];
     const quick = computed(() => quickIds.map((id) => allowed.value.find((s) => s.id === id)).filter(Boolean));
-    const categories = computed(() => GUIDE_GROUPS.map(([label, icon, groups]) => ({ label, icon,
-      articles: allowed.value.filter((s) => groups.includes(s.group) && !quickIds.includes(s.id)),
-    })).filter((g) => g.articles.length));
-    const articleIcons = { order: "orders", payments: "wallet", delivery: "check", expense: "out", box: "box",
-      "design-work": "file", "print-work": "printer", worker: "users", "screen-orders": "grid", search: "search", faq: "help" };
-    const norm = (v) => v.toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[ًٌٍَُِّْـ]/g, "");
-    const stepsFor = (s) => (s?.walk || []).filter((w) => !w.roles || guideRoleMatches(w.roles));
-    const keywords = { sale: "عميل طلب تسبيق بائع مسار", order: "طلب طلبية", payments: "دفع تحصيل قبض دفعة", delivery: "سلّم تسليم فاتورة",
-      partial: "تسليم جزئي", docs: "طباعة فاتورة بون", returns: "إرجاع إلغاء مرتجع", roles: "كلمة المرور مستخدم", stock: "ورق مخزون" };
-    const matches = computed(() => {
-      const terms = norm(q.value.trim()).split(/\s+/).filter(Boolean);
-      if (!terms.length) return [];
+    // the same problem is explained in several lessons: listed once
+    const problems = computed(() => {
+      const seen = new Set();
+      return allowed.value.flatMap((s) => guideErrors(s).map(([question, answer]) => ({ question, answer, s }))).filter(({ question }) => {
+        const key = question.replace(/^ظهرت رسالة |[«»]/g, "");
+        return !seen.has(key) && seen.add(key);
+      });
+    });
+    const common = computed(() => [...problems.value].sort((a, b) => (b.s.id === "faq") - (a.s.id === "faq")).slice(0, 6));
+    const groupOf = (s) => GUIDE_GROUPS.findIndex(([, groups]) => groups.includes(s.group));
+    const inTab = (s) => tab.value === null || groupOf(s) === tab.value;
+    const figs = computed(() => [
+      ["task", "شرح المهام", "check", "f2"], ["screen", "شرح الشاشات", "montage", ""], ["tour", "لها جولة على الشاشة", "pin", "f5"], ["err", "مشاكل وحلولها", "alert", "f4"],
+    ].map(([k, label, icon, tone]) => ({ k, label, icon, tone, n: k === "err" ? problems.value.length : allowed.value.filter(KINDS[k]).length })));
+    const tabs = computed(() => {
+      const list = fig.value === "err" ? problems.value.map((p) => p.s) : allowed.value.filter(KINDS[fig.value]);
+      return [{ i: null, label: "الكل", n: list.length }, ...GUIDE_GROUPS.map(([label], i) => ({ i, label, n: list.filter((s) => groupOf(s) === i).length }))].filter((t) => t.n);
+    });
+
+    const terms = computed(() => guideNorm(q.value.trim()).split(/\s+/).filter(Boolean));
+    const texts = (s) => [...guideSteps(s), ...guideWalk(s)].map((w) => `${w.t}: ${w.d || ""}`)
+      .concat(s.body.flatMap(([, v]) => (typeof v === "string" ? [v] : v.map((x) => [x].flat().join(": ")))))
+      .concat(s.pageContext ? pageWindows(s.pageContext, state.boot.role).flatMap((w) => [w.name, ...w.steps.map((x) => `${x.title}: ${x.text}`)]) : []);
+    const found = computed(() => {
+      const words = terms.value;
+      if (!words.length) return [];
       return allowed.value.map((s) => {
-        const title = norm([s.task, s.title, s.desc, keywords[s.id] || ""].join(" "));
-        const body = norm([s.group, ...stepsFor(s).map((w) => `${w.t} ${w.d}`), s.read?.steps, s.body].flat(Infinity).join(" "));
-        const rank = terms.filter((word) => title.includes(word)).length;
-        return { s, rank, match: terms.every((word) => title.includes(word) || body.includes(word)) };
-      }).filter((r) => r.match).sort((a, b) => b.rank - a.rank || Number(quickIds.includes(b.s.id)) - Number(quickIds.includes(a.s.id))).map(({ s }) => s);
+        const head = guideNorm([s.task, s.title, s.desc, GUIDE_KEYWORDS[s.id] || ""].join(" ")), body = texts(s), whole = head + " " + guideNorm(body.join(" "));
+        if (!words.every((w) => whole.includes(w))) return null;
+        const rank = words.filter((w) => head.includes(w)).length;
+        const hit = rank === words.length ? "" : body.find((x) => words.every((w) => guideNorm(x).includes(w))) || body.find((x) => words.some((w) => guideNorm(x).includes(w))) || "";
+        return { s, rank, hit: hit && around(hit) };
+      }).filter(Boolean).sort((a, b) => b.rank - a.rank || !!a.s.pageContext - !!b.s.pageContext);
     });
+    // the sentence around the word that was found, short enough to show it on one line
+    function around(text) {
+      const chars = [...text], at = Math.max(0, ...terms.value.slice(0, 1).map((w) => positions(text, w)?.[0] ?? 0)) - 14;
+      if (at <= 0) return text;
+      const cut = chars.indexOf(" ", at);
+      return cut < 0 ? text : "…" + chars.slice(cut).join("");
+    }
+    // where a word stands in the text as written, whatever its hamza or vowel signs
+    function positions(text, word) {
+      let plain = ""; const at = [];
+      [...text].forEach((c, i) => { for (const x of guideNorm(c)) { plain += x; at.push(i); } });
+      const k = plain.indexOf(word);
+      return k < 0 ? null : [at[k], at[k + word.length - 1] + 1];
+    }
+    const marked = (text) => {
+      const p = terms.value.map((w) => positions(text, w)).find(Boolean);
+      if (!p) return [text, "", ""];
+      const chars = [...text];
+      return [chars.slice(0, p[0]).join(""), chars.slice(p[0], p[1]).join(""), chars.slice(p[1]).join("")];
+    };
+    const foundTitle = computed(() => { const n = found.value.length; return (n === 1 ? "نتيجة واحدة" : n === 2 ? "نتيجتان" : n <= 10 ? `${n} نتائج` : `${n} نتيجة`) + " في الدليل كله"; });
+    const list = computed(() => {
+      if (terms.value.length) return found.value.length ? [{ label: foundTitle.value, rows: found.value }] : [];
+      return GUIDE_GROUPS.map(([label], i) => ({ label: tab.value === null ? label : "", rows: allowed.value.filter((s) => KINDS[fig.value](s) && groupOf(s) === i && inTab(s)).map((s) => ({ s })) })).filter((g) => g.rows.length);
+    });
+
     const sec = computed(() => allowed.value.find((s) => s.id === cur.value));
-    const articles = computed(() => printing.value ? allowed.value : sec.value ? [sec.value] : []);
-    const reading = (s) => {
-      const walk = stepsFor(s);
-      if (s.read) return s.read.steps.map(([t, d]) => ({ t, d }));
-      if (walk.length) return walk.slice(0, 4);
-      if (s.body[0]?.[0] === "ol") return s.body[0][1].slice(0, 4).map((t) => ({ t }));
-      return [];
-    };
-    const extraSteps = (s) => s.read ? [] : stepsFor(s).slice(4);
-    const extraBlocks = (s) => {
-      if (!reading(s).length || s.read || stepsFor(s).length) return s.body;
-      const [first, ...rest] = s.body;
-      return first[1].length > 4 ? [["ol", first[1].slice(4)], ...rest] : rest;
-    };
-    const shot = computed(() => {
-      if (!sec.value || noImage.value) return null;
-      const s = sec.value;
-      const name = s.read?.image || (stepsFor(s).length === s.walk?.length && s.id);
+    // a picture taken with the manager's steps is not shown to someone who sees fewer of them
+    const shotFor = (s) => {
+      const name = s.read?.image || (guideWalk(s).length === s.walk?.length && s.id);
       return name && shots.value[name] ? { ...shots.value[name], name } : null;
-    });
+    };
+    const shot = computed(() => (sec.value && !noImage.value ? shotFor(sec.value) : null));
+    const steps = computed(() => (sec.value ? guideSteps(sec.value) : []));
+    const address = (id) => history.replaceState(history.state, "", BASE + "/help" + (id ? "?s=" + encodeURIComponent(id) : ""));
     const load = async () => {
       pending.value = true; failed.value = false;
       try {
@@ -9332,149 +9411,96 @@ const GuidePage = {
           : from && (production && allowed.value.find((s) => s.id === production && s.page.includes(from))
             || allowed.value.find((s) => s.pageContext === pageKey(from))
             || allowed.value.find((s) => s.page.includes(from)));
-        if (hit) cur.value = hit.id;
+        if (hit) { if (hit.pageContext) fig.value = "screen"; cur.value = hit.id; await nextTick(); showRow(); }
       } catch { failed.value = true; }
       finally { pending.value = false; }
     };
     onMounted(load);
-    const retry = () => location.reload();
-    const focusTitle = async () => {
+    const showRow = () => nav.value?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+    const clear = () => { cur.value = null; lit.value = -1; address(); nextTick(() => nav.value?.scrollTo(0, 0)); };
+    const open = async (id) => {
+      cur.value = id; lit.value = -1; noImage.value = false; address(id);
       await nextTick();
-      content.value?.querySelector("[data-guide-title]")?.focus({ preventScroll: true });
-      window.scrollTo(0, 0);
+      window.scrollTo(0, 0); showRow(); title.value?.focus({ preventScroll: true });
     };
-    const open = (id) => { cur.value = id; lit.value = null; noImage.value = false; focusTitle(); };
-    const back = () => {
-      if (state.query.has("s") || state.query.has("from")) { go("/help"); return; }
-      cur.value = null;
-      focusTitle();
-    };
+    const openFirst = () => found.value[0] && open(found.value[0].s.id);
+    const setFig = (k) => { fig.value = !terms.value.length && fig.value === k ? "task" : k; tab.value = null; q.value = ""; clear(); };
+    const setTab = (i) => { tab.value = i; q.value = ""; clear(); };
+    const reset = () => { fig.value = "task"; tab.value = null; q.value = ""; clear(); window.scrollTo(0, 0); };
+    watch(q, (v) => { if (v.trim() && cur.value) clear(); });
     // The sidebar can reopen /help while its component is already showing a lesson or search results.
-    watch(() => state.query, (query) => {
-      if (route.value.name !== "help" || query.has("s") || query.has("from")) return;
-      cur.value = null;
-      q.value = "";
-      group.value = null;
-    });
-    const toggleGroup = (label) => { group.value = group.value === label ? null : label; };
-    const target = (s) => s.id === "board" && role !== "manager" ? "/orders" : s.go;
-    const targetLabel = (s) => `افتح ${GUIDE_DESTINATIONS[target(s)?.split("?")[0]] || "الشاشة"}`;
+    watch(() => state.query, (query) => { if (route.value.name === "help" && !query.has("s") && !query.has("from")) reset(); });
+    const closeMenu = () => { menu.value = false; };
+    onMounted(() => document.addEventListener("click", closeMenu));
+    onBeforeUnmount(() => { document.removeEventListener("click", closeMenu); document.body.classList.remove("gd-printing"); });
+
+    const target = (s) => (role !== "manager" && s.id === "board" ? "/orders" : s.go === "/box" && !state.boot.can.box ? "/money" : s.go === "/help" ? "" : s.go);
+    const targetLabel = (s) => `افتح ${GUIDE_DESTINATIONS[target(s)] || GUIDE_DESTINATIONS[target(s)?.split("?")[0]] || "الشاشة"}`;
     const showMe = (id, stage = 0) => startGuideTour(id, stage);
-    const windowLessons = (s) => pageWindows(s.pageContext, state.boot.role);
-    const printAll = async () => {
-      printing.value = true;
+    const pick = (n) => { lit.value = lit.value === n ? -1 : n; };
+    const openZoom = async () => { zoomAt.value = Math.max(0, lit.value); await nextTick(); zoom.value.showModal(); };
+    const moveZoom = (by) => { const n = zoomAt.value + by; if (n >= steps.value.length) zoom.value.close(); else zoomAt.value = n; };
+    const printOut = async (articles) => {
+      menu.value = false; paper.value = articles;
       document.body.classList.add("gd-printing");
       await nextTick();
+      await Promise.all([...document.querySelectorAll(".gd-paper img")].map((img) => img.decode().catch(() => {})));
       try { window.print(); }
-      finally { printing.value = false; document.body.classList.remove("gd-printing"); }
+      finally { paper.value = []; document.body.classList.remove("gd-printing"); }
     };
-    return { articles, quick, articleIcons, categories, content, q, group, matches, sec, shot, lit, noImage, pending, failed, retry, open, back,
-      toggleGroup, printing, reading, extraSteps, extraBlocks, stepsFor, showMe, printAll, startTour, target, targetLabel, guideAsset, windowLessons, go };
+    return { pending, failed, load, fig, figs, tab, tabs, q, terms, list, marked, found, openFirst, setFig, setTab, reset, menu, nav, title, sec, cur, open, quick, problems, common, inTab,
+      shot, shotFor, noImage, lit, pick, steps, zoom, zoomAt, openZoom, moveZoom, paper, printOut, allowed, startTour, showMe, target, targetLabel, go, guideWalk, guideName, guideSub, guideAsset, GUIDE_ICONS,
+      heads: { manager: "المدير", sales: "البائع", designer: "المصمم", printer: "الطابع" }, state };
   },
   template: `
-  <div ref="content" class="workspace-page reference-page reference-guide">
-    <header v-if="!sec && !printing" class="reference-head">
-      <div class="reference-heading" data-guide-launcher><h1 tabindex="-1" :data-guide-title="q.trim() ? null : ''">دليل الاستخدام</h1></div>
-      <label class="cl-search reference-search"><Icon name="search" :size="17"/><input type="search" v-model="q" aria-label="بحث في الدليل" placeholder="ابحث عن مهمة، مثل دفعة أو تسليم"></label>
+  <div class="money-page prices-page jv pq stp gdp">
+    <header class="fm-band">
+      <Icon name="help" :size="21"/><div class="fm-title" data-guide-launcher><h1><button type="button" title="العودة إلى أول الدليل" @click="reset">الدليل</button></h1></div>
+      <div class="fm-figs" role="group" aria-label="أقسام الدليل"><button v-for="f in figs" :key="f.k" type="button" :class="f.tone" :aria-pressed="!terms.length && fig === f.k" @click="setFig(f.k)"><Icon :name="f.icon" :size="22"/><span><small>{{ f.label }}</small><b>{{ pending ? '—' : f.n }}</b></span></button></div>
+      <div class="btn-row fm-acts"><button type="button" class="fm-new" @click="startTour">جولة البرنامج</button>
+        <div class="cl-pop-host"><button type="button" class="fm-ghost fm-more" aria-label="إجراءات أخرى" title="إجراءات أخرى" :aria-expanded="menu" @click.stop="menu = !menu"><Icon name="more" :size="18"/></button>
+          <div v-if="menu" class="tm-pop money-menu ns-dropdown-menu" @click.stop><button type="button" class="tm-pop-row" :disabled="!allowed.length" @click="printOut(allowed)">طباعة الدليل كاملًا</button></div></div></div>
     </header>
+    <div class="fm-bar"><nav class="fm-tabs" aria-label="موضوعات الدليل"><button v-for="t in tabs" :key="t.label" type="button" :aria-pressed="!terms.length && tab === t.i" @click="setTab(t.i)">{{ t.label }} <b>{{ t.n }}</b></button></nav><span class="fm-gap"></span>
+      <label class="fm-search"><Icon name="search" :size="16"/><span class="sr-only">بحث في الدليل</span><input type="search" v-model="q" autocomplete="off" placeholder="مهمة أو مشكلة، مثل: دفعة" @keydown.enter.prevent="openFirst" @keydown.esc.stop="q = ''"></label></div>
     <p v-if="pending" class="ws-loading" role="status">جارٍ تحميل الدليل…</p>
-    <div v-else-if="failed" class="reference-card alert error" role="alert">تعذّر تحميل الدليل. <button type="button" class="cl-btn sm" @click="retry">إعادة المحاولة</button></div>
-    <template v-else>
-      <template v-if="!printing && !sec">
-        <section v-if="q.trim()" class="reference-card reference-results-list" aria-labelledby="gd-results">
-          <h2 id="gd-results" tabindex="-1" data-guide-title>نتائج البحث</h2>
-          <p v-if="!matches.length" role="status">لا توجد نتائج. جرّب كلمة أقصر أو اسم الإجراء.</p>
-          <a v-for="s in matches" :key="s.id" class="reference-row" :href="'/atelier/help?s=' + s.id" @click.prevent="open(s.id)">
-            <b>{{ s.task }}</b><Icon name="next" :size="16"/>
-          </a>
-        </section>
-        <template v-else>
-          <section aria-labelledby="gd-quick">
-            <h2 id="gd-quick">المهام الشائعة</h2>
-            <div class="guide-quick">
-              <a v-for="s in quick" :key="s.id" :href="'/atelier/help?s=' + s.id" @click.prevent="open(s.id)">
-                <span class="reference-icon"><Icon :name="articleIcons[s.id]" :size="21"/></span>
-                <span><b>{{ s.task }}</b><small>{{ s.desc }}</small></span><Icon class="guide-arrow" name="next" :size="16"/>
-              </a>
-            </div>
-          </section>
-          <section class="reference-card reference-topics" aria-labelledby="gd-topics">
-            <h2 id="gd-topics">موضوعات أخرى</h2>
-            <div class="reference-groups">
-              <button v-for="(g, i) in categories" :key="g.label" type="button" class="cl-btn" :aria-expanded="group === g.label" :aria-controls="'gd-group-' + i" @click="toggleGroup(g.label)">
-                <Icon :name="g.icon" :size="16"/><span>{{ g.label }}</span><Icon class="guide-arrow" name="down" :size="14"/>
-              </button>
-            </div>
-            <div v-for="(g, i) in categories" v-show="group === g.label" :id="'gd-group-' + i" :key="g.label" class="reference-topic-list">
-              <a v-for="s in g.articles" :key="s.id" class="reference-row" :href="'/atelier/help?s=' + s.id" @click.prevent="open(s.id)">
-                <b>{{ s.task }}</b><Icon name="next" :size="16"/>
-              </a>
-            </div>
-          </section>
+    <div v-else-if="failed" class="alert error" role="alert">تعذّر تحميل الدليل. <button type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button></div>
+    <div v-else class="pl-grid">
+      <nav ref="nav" class="pl-card st-n" aria-label="شروح الدليل">
+        <template v-for="g in list" :key="g.label"><h3 v-if="g.label" :role="terms.length ? 'status' : null">{{ g.label }}</h3>
+          <button v-for="{s, hit} in g.rows" :key="s.id" type="button" :data-gd="s.id" :aria-current="cur === s.id ? 'page' : null" @click="open(s.id)"><Icon :name="GUIDE_ICONS[s.id] || 'file'" :size="19"/><span>
+            <b><template v-for="(part, i) in marked(guideName(s))" :key="i"><mark v-if="i === 1 && part">{{ part }}</mark><template v-else>{{ part }}</template></template></b>
+            <small><template v-for="(part, i) in hit ? marked(hit) : [guideSub(s)]" :key="i"><mark v-if="i === 1 && part">{{ part }}</mark><template v-else>{{ part }}</template></template></small></span></button></template>
+        <div v-if="!list.length" class="jv-none" role="status"><b>لا نتائج</b><p>جرّب كلمة أقصر، أو اسم الإجراء مثل «دفعة» أو «تسليم».</p><button type="button" class="cl-btn" @click="q = ''">مسح البحث</button></div>
+      </nav>
+      <section class="pl-card st-f" aria-labelledby="gd-title">
+        <template v-if="sec">
+          <header><div><h2 id="gd-title" ref="title" tabindex="-1">{{ guideName(sec) }}</h2><p>{{ guideSub(sec) }}</p></div>
+            <div class="btn-row"><button type="button" class="cl-btn ghost" @click="printOut([sec])">طباعة</button>
+              <button v-if="guideWalk(sec).length" type="button" class="cl-btn" data-gd-tour @click="showMe(sec.id)">أرني على الشاشة</button>
+              <button v-if="target(sec)" type="button" class="cl-btn primary" @click="go(target(sec))">{{ targetLabel(sec) }}</button></div></header>
+          <GuideArticle :key="sec.id" :s="sec" :shot="shot" :lit="lit" @pick="pick" @zoom="openZoom" @tour="(i) => showMe(sec.id, i)" @error.capture="noImage = true"/>
         </template>
-        <footer class="reference-tools btn-row">
-          <button type="button" class="cl-link" @click="startTour"><Icon name="help" :size="15"/>الجولة التعريفية</button>
-          <button type="button" class="cl-link" @click="printAll"><Icon name="printer" :size="15"/>طباعة الدليل</button>
-        </footer>
-      </template>
-      <button v-if="sec && !printing" class="cl-link reference-back" type="button" @click="back"><Icon name="back" :size="15"/>{{ q.trim() ? 'رجوع إلى نتائج البحث' : 'رجوع إلى الدليل' }}</button>
-      <article v-for="s in articles" :key="s.id" class="hc-art shown" :aria-label="s.task">
-        <header class="reference-article-head">
-          <div class="reference-heading" data-guide-launcher><div><h1 v-if="!printing" tabindex="-1" data-guide-title>{{ s.task }}</h1><h2 v-else>{{ s.task }}</h2>
-            <p v-if="!printing && (s.read?.location || s.pageContext)">{{ s.read?.location || s.title }}</p></div></div>
-          <div v-if="!printing && target(s)" class="btn-row hc-acts"><a class="cl-btn primary" :href="'/atelier' + target(s)" @click.prevent="go(target(s))">{{ targetLabel(s) }} <Icon name="next" :size="15"/></a></div>
-        </header>
-        <template v-if="printing">
-          <ol v-if="(stepsFor(s).length ? stepsFor(s) : reading(s)).length" class="hc-ol"><li v-for="(step, n) in stepsFor(s).length ? stepsFor(s) : reading(s)" :key="n"><b>{{ step.t }}</b> {{ step.d }}</li></ol>
-          <GuideBody :blocks="stepsFor(s).length ? s.body : extraBlocks(s)" :printing="printing"/>
+        <template v-else-if="fig === 'err' && !terms.length">
+          <header><div><h2 id="gd-title">مشاكل وحلولها</h2><p>اضغط المشكلة لترى الحل.</p></div></header>
+          <div class="gd-x"><details v-for="p in problems.filter((x) => inTab(x.s))" :key="p.question"><summary><Icon name="down" :size="16"/>{{ p.question }}<small v-if="p.s.id !== 'faq'">{{ p.s.task }}</small></summary><p>{{ p.answer }}</p></details></div>
         </template>
         <template v-else>
-          <div v-if="reading(s).length" class="hc-walk" :class="{noshot: !shot}">
-            <section aria-label="الخطوات">
-              <h2>الخطوات</h2>
-              <ol class="hc-steps">
-                <li v-for="(step, n) in reading(s)" :key="n">
-                  <component :is="shot?.points?.[n] ? 'button' : 'div'" :class="{'guide-step-static': !shot?.points?.[n]}" :type="shot?.points?.[n] ? 'button' : null" :aria-pressed="shot?.points?.[n] ? lit === n : null" @click="shot?.points?.[n] && (lit = n)">
-                    <span class="hc-n" aria-hidden="true">{{ n + 1 }}</span><span><b>{{ step.t }}</b><span v-if="step.d" class="guide-step-text">{{ step.d }}</span></span>
-                  </component>
-                </li>
-              </ol>
-            </section>
-            <figure v-if="shot" class="hc-shot">
-              <div class="guide-figure"><img :src="guideAsset(shot.name + '.png')" :alt="s.read?.imageAlt || s.task + ' في توش برينت'" :width="shot.w" :height="shot.h" @error="noImage = true">
-                <template v-for="(point, n) in shot.points.slice(0, reading(s).length)" :key="n">
-                  <button v-if="point" type="button" class="hc-hs" :class="{on: lit === n}" :style="{left: point[0] + '%', top: point[1] + '%'}" :aria-label="'الخطوة ' + (n + 1) + '، ' + reading(s)[n].t" :aria-pressed="lit === n" @click="lit = n">{{ n + 1 }}</button>
-                </template>
-              </div>
-              <figcaption>مثال من توش برينت ببيانات تجريبية</figcaption>
-            </figure>
-          </div>
-          <GuideBody v-else :blocks="s.body"/>
-          <details v-if="reading(s).length && (extraSteps(s).length || extraBlocks(s).length)" class="guide-more">
-            <summary>{{ s.read?.details || 'مزيد من التفاصيل' }}</summary>
-            <ol v-if="extraSteps(s).length" class="hc-ol" start="5"><li v-for="step in extraSteps(s)" :key="step.t"><b>{{ step.t }}</b> {{ step.d }}</li></ol>
-            <GuideBody :blocks="extraBlocks(s)"/>
-          </details>
+          <header><div><h2 id="gd-title">ابدأ من هنا</h2><p>أكثر ما يحتاجه {{ heads[state.boot.role] || 'فريقك' }}. ولغيره، اختر من القائمة أو ابحث.</p></div></header>
+          <div class="gd-2"><button v-for="s in quick" :key="s.id" type="button" class="gd-row" @click="open(s.id)"><Icon :name="GUIDE_ICONS[s.id]" :size="22"/><span><b>{{ s.task }}</b><small>{{ s.pageContext ? 'شرح شاشة ' + s.title : s.desc }}</small></span><Icon name="next" :size="16"/></button></div>
+          <div v-if="common.length" class="gd-x"><h3>مشاكل شائعة</h3><details v-for="p in common" :key="p.question"><summary><Icon name="down" :size="16"/>{{ p.question }}</summary><p>{{ p.answer }}</p></details></div>
         </template>
-        <div v-if="s.pageContext && windowLessons(s).length" class="guide-window-lessons">
-          <details class="guide-more" :open="printing || null"><summary>شرح النوافذ في هذه الشاشة</summary>
-            <div class="hc-faq">
-              <details v-for="lesson in windowLessons(s)" :key="lesson.name" :open="printing || null">
-                <summary>{{ lesson.name }}</summary><p>{{ lesson.entry }}</p>
-                <ol class="hc-ol"><li v-for="step in lesson.steps" :key="step.title"><b>{{ step.title }}</b> {{ step.text }}</li></ol>
-              </details>
-            </div>
-          </details>
-        </div>
-        <div v-if="!printing && stepsFor(s).length" class="guide-tour-link">
-          <button type="button" class="cl-link" @click="showMe(s.id)"><Icon name="help" :size="15"/>جولة على الشاشة</button>
-          <details v-if="s.stages?.length > 1" class="guide-more">
-            <summary>الانتقال إلى خطوة في الجولة</summary>
-            <button v-for="(stage, i) in s.stages" :key="i" type="button" class="reference-row" @click="showMe(s.id, i)">{{ stage.t }}<Icon name="next" :size="15"/></button>
-          </details>
-        </div>
-      </article>
-    </template>
+      </section>
+    </div>
+    <Teleport to="body">
+      <dialog v-if="shot && steps.length" ref="zoom" class="gd-dlg" aria-labelledby="gd-zoom" @click.self="zoom.close()">
+        <header><b id="gd-zoom">{{ guideName(sec) }}</b><button type="button" aria-label="إغلاق" @click="zoom.close()"><Icon name="x"/></button></header>
+        <div class="gd-z"><div><img :src="guideAsset(shot.name + '.png')" :alt="sec.read?.imageAlt || 'صورة ' + sec.title"><template v-for="(point, n) in (shot.points || []).slice(0, steps.length)" :key="n"><span v-if="point" class="gd-pt" :class="{on: zoomAt === n}" :style="{left: point[0] + '%', top: point[1] + '%'}">{{ n + 1 }}</span></template></div></div>
+        <footer v-if="steps[zoomAt]"><p aria-live="polite"><b>{{ zoomAt + 1 }} من {{ steps.length }}</b>{{ steps[zoomAt].t }}. {{ steps[zoomAt].d }}</p>
+          <div class="btn-row"><button type="button" :disabled="!zoomAt" @click="moveZoom(-1)">السابق</button><button type="button" class="p" @click="moveZoom(1)">{{ zoomAt < steps.length - 1 ? 'التالي' : 'إغلاق' }}</button></div></footer>
+      </dialog>
+      <div v-if="paper.length" class="gd-paper gdp"><section v-for="s in paper" :key="s.id"><h2>{{ guideName(s) }}</h2><p>{{ guideSub(s) }}</p><GuideArticle :s="s" :shot="shotFor(s)" :lit="-1" :printing="true"/></section></div>
+    </Teleport>
   </div>`,
 };
 // ------------------------------------------------------------------ settings (/atelier/settings), manager only
