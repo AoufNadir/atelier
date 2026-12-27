@@ -1,0 +1,603 @@
+/* Montage calculation behind the page (no interface here).
+   The layout numbers come from PrintFlow's own engine: the page talks to its worker directly, and the server
+   checks the final geometry again before anything is saved. Lengths are millimetres everywhere. */
+const base = import.meta.url, assets = "./printflow-studio/assets/";
+const WORKERS = 3, SHEET_BUDGET = 4000, BUDGET = 15000, ROLL_LENGTH = 50000;
+
+/* ---- workers: a few at a time, answers remembered, old questions dropped ----
+   studio = PrintFlow's engine, search = our own packer (montage_pack.js) */
+const known = new Map();
+let ticket = 0;
+const settle = (job, value) => { if (job.settled) return; job.settled = true; clearTimeout(job.timer); if (value.stale || value.broken) known.delete(job.key); job.resolve(value); };
+function team(url, read) {
+  const crew = [], queue = [];
+  const retire = (hand) => { hand.worker.terminate(); crew.splice(crew.indexOf(hand), 1); };
+  function hire() {
+    const hand = { worker: new Worker(url, { type: "module" }), job: null };
+    hand.worker.onmessage = ({ data }) => { if (!hand.job || data.id !== hand.job.id) return; const { value, more } = read(data); if (value) settle(hand.job, value); if (!more) { hand.job = null; next(); } };
+    hand.worker.onerror = () => { const job = hand.job; retire(hand); if (job) settle(job, { broken: true }); next(); };
+    crew.push(hand);
+    return hand;
+  }
+  function next() {
+    while (queue.length) {
+      const hand = crew.find((h) => !h.job) || (crew.length < WORKERS && hire());
+      if (!hand) return;
+      const job = hand.job = queue.shift();
+      job.timer = setTimeout(() => { retire(hand); settle(job, { late: true }); next(); }, job.budget);
+      hand.worker.postMessage({ id: job.id, ...job.question });
+    }
+  }
+  return {
+    ask(question, budget) {
+      const key = url + JSON.stringify(question);
+      if (known.has(key)) return known.get(key);
+      let job;
+      const answer = new Promise((resolve) => { job = { id: ++ticket, key, question, budget, resolve }; });
+      known.set(key, answer);
+      if (known.size > 240) known.delete(known.keys().next().value);
+      queue.push(job); next();
+      return answer;
+    },
+    drop() { for (const job of queue.splice(0)) settle(job, { stale: true }); for (const hand of crew.filter((h) => h.job)) { const job = hand.job; retire(hand); settle(job, { stale: true }); } },
+    close() { this.drop(); for (const hand of crew.splice(0)) hand.worker.terminate(); },
+  };
+}
+// the studio answers with the layout first and its advice later: it stays busy until the advice is out
+const studio = team(new URL(assets + "montage.worker-CDPqAYZS.js", base).href, (d) => (d.kind === "layout" ? { value: d.calculation, more: true } : d.kind === "error" ? { value: { message: d.message } } : {}));
+const search = team(new URL("./montage_pack.worker.js" + new URL(base).search, base).href, (d) => ({ value: { found: d.result, message: d.message } }));
+const ask = (state, machine, budget = BUDGET) => studio.ask({ state, machines: [machine] }, budget);
+export const forget = () => known.clear();
+/* the user changed something: whatever is still being worked out no longer matters */
+export const dropPending = () => { studio.drop(); search.drop(); };
+export const closeEngine = () => { studio.close(); search.close(); };
+
+/* ---- small helpers ---- */
+export const sum = (list, f = (x) => x) => list.reduce((a, x, i) => a + f(x, i), 0);
+const r4 = (n) => Math.round(n * 10000) / 10000;
+const box = (v) => ({ top: v, bottom: v, left: v, right: v });
+const sidesOf = (b) => (b && typeof b === "object" ? { top: b.top || 0, bottom: b.bottom || 0, left: b.left || 0, right: b.right || 0 } : box(+b || 0));
+const count = (space, size, gap) => Math.max(0, Math.floor((space + gap + 0.001) / (size + gap)));
+const same = (a, b) => Math.abs(a - b) < 0.0005;
+export const oneBleed = (b) => { const s = sidesOf(b); return new Set(Object.values(s)).size === 1 ? s.top : null; };
+const SHARE = { per: "perPiece", outer: "outerOnly", h: "sharedHorizontal", v: "sharedVertical" };
+const UNSHARE = Object.fromEntries(Object.entries(SHARE).map(([k, v]) => [v, k]));
+
+/* ---- what the page keeps about one job. null = automatic ---- */
+let designNo = 0;
+export const newDesign = (o = {}) => ({ id: "d" + ++designNo, n: "", w: 0, h: 0, q: 1, o: "auto", bl: null, gs: null, bm: "per", fx: null, raw: null, ...o });
+export const newJob = (o = {}) => ({
+  way: "", kind: "sheet", faces: 1, flip: "rv", gut: 10, where: "in", src: "supplier", sup: "", b: "job", r: 0, sm: [320, 450],
+  mach: "", mt: "", media: "", ds: [newDesign()], bl: null, gap: null, mg: null, pn: null, fixOn: 0, short: 0, over: null,
+  alt: "auto", blk: null, bk: { p: 16, w: 148, h: 210, q: 100, side: "right", cover: "" }, hand: null, ...o,
+});
+/* a copy safe to change; the saved layout and the files inside designs stay shared */
+export const copyJob = (s) => ({ ...s, sm: [...s.sm], mg: s.mg && [...s.mg], ds: s.ds.map((d) => ({ ...d })), blk: s.blk && { ...s.blk }, bk: { ...s.bk } });
+const PRICE_ONLY = ["sup", "b", "r", "over"];
+/* the part of a job that changes its layout */
+export const layoutKey = (s) => JSON.stringify([Object.entries(s).filter(([k]) => ![...PRICE_ONLY, "hand", "ds", "bk"].includes(k)), s.ds.map(({ raw, n, ...d }) => d), { ...s.bk, cover: "" }]);
+export const jobKey = (s) => layoutKey(s) + JSON.stringify([PRICE_ONLY.map((k) => s[k]), s.bk.cover, s.ds.map((d) => d.n)]) + (s.hand?.id || "");
+
+/* ---- lists ---- */
+export const FAMILY = { sheet: "ورق", roll: "رولو", book: "كتيّب" };
+export const techOf = (way, presses) => (!way ? "digital" : way.engine === "roll" ? "roll"
+  : presses.find((p) => p.id === way.press && p.kind !== "roll")?.kind || (/أوفست|offset/i.test(way.name) ? "offset" : "digital"));
+const inFamily = (kind) => (p) => (p.kind === "roll") === (kind === "roll");
+export const machinesFor = (kind, D, keep) => D.presses.filter((p) => inFamily(kind)(p) && (!p.archived || p.id === keep));
+export function usualMachine(way, D) {
+  const list = machinesFor(way.engine, D), tech = techOf(way, D.presses);
+  return list.find((p) => p.id === way.press) || list.find((p) => p.kind === tech && p.main) || list.find((p) => p.kind === tech) || null;
+}
+/* one entry per material; its sizes are the stock items inside it */
+const TRAIL = /[\s·,(-]*(?:SRA3\+?|A[0-6]\+?|(?:\d+(?:[.,]\d+)?\s*(?:mm|cm|m|مم|سم|م)?\s*[x×*]\s*)?\d+(?:[.,]\d+)?\s*(?:mm|cm|m|مم|سم|م)?)\)?$/i;
+const baseName = (name) => { const cut = name.replace(TRAIL, "").trim(); return cut.length > 2 ? cut : name; };
+export function materialGroups(media) {
+  const groups = new Map();
+  for (const m of media) {
+    const [kind, grade, gsm, color] = m.group, label = baseName(m.item_name);
+    const key = [kind, grade === m.item_code || grade === m.item_code.toLowerCase() ? label.toLowerCase() : grade, gsm || "", color || ""].join("|");
+    if (!groups.has(key)) groups.set(key, { key, kind: m.kind, label, items: [] });
+    groups.get(key).items.push(m);
+  }
+  const list = [...groups.values()], seen = {};
+  for (const g of list) { const n = (seen[g.kind + g.label] = (seen[g.kind + g.label] || 0) + 1); if (n > 1) g.label = g.items[0].item_name; }
+  for (const g of list) g.label = "\u2068" + g.label + "\u2069"; // a French name keeps its own direction in the Arabic page
+  return list;
+}
+
+/* ---- automatic values: what was not typed comes from the machine and the print method ---- */
+const EDGE = { roll: [20, 20, 15, 15], sheet: [5, 5, 5, 5] };
+export const machineEdges = (p, tech) => (p?.margins ? [p.margins.top, p.margins.bottom, p.margins.right, p.margins.left] : EDGE[tech === "roll" ? "roll" : "sheet"]);
+export const machinePince = (p) => p?.pince ?? 12;
+export function eff(s, D) {
+  const way = D.ways.find((w) => w.name === s.way) || D.ways.find((w) => w.engine === s.kind);
+  const inside = s.where === "in", mc = inside ? D.presses.find((p) => p.id === s.mach) || null : null;
+  const tech = s.kind === "roll" ? "roll" : inside && mc ? mc.kind : techOf(way, D.presses), off = tech === "offset";
+  const auto = { bl: way?.bleed ?? (tech === "roll" ? 0 : off ? 3 : 2), gap: way?.gap ?? (tech === "roll" ? 3 : 0), mg: machineEdges(mc, tech), pn: off ? machinePince(mc) : 0 };
+  const flip = s.kind === "book" || s.faces !== 2 || tech === "roll" ? "recto" : off ? s.flip : "rv";
+  return { way, mc, tech, off, auto, flip, bl: s.bl ?? auto.bl, gap: s.gap ?? auto.gap, mg: s.mg ?? auto.mg, pn: off ? s.pn ?? auto.pn : 0 };
+}
+export const ownMaterial = (s) => s.where === "out" && s.src === "supplier";
+const supplied = (s) => ({ virt: true, item_code: "", item_name: "خامة المورد", kind: s.kind === "roll" ? "roll" : "sheet", width_mm: +s.sm[0], height_mm: s.kind === "roll" ? ROLL_LENGTH : +s.sm[1], uom: s.kind === "roll" ? "م²" : "ورقة", available: Infinity });
+export const feeds = (m, p) => (p.kind === "roll" ? m.width_mm <= p.width_mm + 0.1
+  : Math.min(m.width_mm, m.height_mm) <= Math.min(p.width_mm, p.height_mm) + 0.1 && Math.max(m.width_mm, m.height_mm) <= Math.max(p.width_mm, p.height_mm) + 0.1);
+const stockFor = (s, D, any) => { const p = s.where === "in" && D.presses.find((x) => x.id === s.mach); return D.media.filter((m) => (m.kind === "roll") === (s.kind === "roll") && (any || D.groupOf[m.item_code] === s.mt) && (!p || feeds(m, p))); };
+
+/* ---- blocks on a roll ---- */
+const BLOCK = { enabled: false, widthMode: "machine", widthMm: 1600, lengthMm: 1000, gapMm: 20, acrossGap: 20, paddingMm: 7, markOffsetMm: 1, markLengthMm: 20, arrowMm: 8, minPitch: true, hugInk: true };
+let rollGrid = null;
+const loadGrid = async () => (rollGrid ||= await import(new URL(assets + "roll-grid.js", base).href));
+export const blockForm = (cfg) => ({ on: 1, len: cfg?.lengthMm ?? 1000, across: cfg?.columns ?? 1, sp: cfg?.gapMm ?? 20, pad: cfg?.paddingMm ?? 7, mk: cfg?.markOffsetMm ?? 1 });
+/* small labels in an order or an offer are cut in blocks without being asked, as the studio always did */
+const autoBlocks = (s, D) => s.kind === "roll" && s.blk == null && s.ds.length === 1 && D.auto && (D.auto.cut || (D.auto.grid && +s.ds[0].q >= 1000));
+async function blocksFor(s, E, m, D) {
+  if (s.kind !== "roll" || s.ds.length !== 1) return null;
+  if (s.blk) return s.blk.on ? { ...BLOCK, ...s.blk.raw, enabled: true, widthMode: "machine", edges: [], widthMm: m.width_mm, columns: Math.max(1, Math.round(s.blk.across)), lengthMm: +s.blk.len, gapMm: +s.blk.sp, acrossGap: +s.blk.sp, paddingMm: +s.blk.pad, markOffsetMm: +s.blk.mk } : null;
+  if (!autoBlocks(s, D)) return null;
+  const d = s.ds[0], [t, b, r, l] = E.mg, long = Math.max(d.w, d.h), usable = m.width_mm - l - r;
+  if (D.auto.grid && +d.q >= 1000 && long <= 150 && usable >= long + 60) {
+    const { bestRollGrid } = await loadGrid();
+    return { ...BLOCK, ...bestRollGrid({ width_mm: +d.w, height_mm: +d.h, qty: +d.q, gap_mm: E.gap }, m.width_mm, { top: t, bottom: b, right: r, left: l }, BLOCK, turnOf(d)), widthMm: m.width_mm };
+  }
+  if (D.auto.cut && long <= 50 && usable >= 180) return { ...BLOCK, enabled: true, columns: 2, lengthMm: 250, fillLast: true, widthMm: m.width_mm };
+  return null;
+}
+
+/* ---- question for the engine ---- */
+const turnOf = (d, force) => { if (force) return force; if (d.o === "auto" || +d.w === +d.h) return "auto"; return (+d.w > +d.h) === (d.o === "plain") ? "horizontal" : "vertical"; };
+const enough = (q, s) => (s.kind === "sheet" && s.short > 0 ? Math.max(1, Math.ceil(+(q * (1 - s.short / 100)).toFixed(6))) : Math.max(1, Math.round(q)));
+const FLIP = { recto: "recto", rv: "recto-verso", bas: "bascule", dp: "double-pince" };
+function question(s, E, m, blocks, { turn, full } = {}) {
+  const [t, b, r, l] = E.mg, roll = s.kind === "roll", H = m.height_mm || ROLL_LENGTH, margins = { top: t, bottom: b, right: r, left: l };
+  const state = {
+    kind: E.tech, machineId: "raqmi-selected-press", margins, pinceMm: E.pn, sheetW: m.width_mm, sheetH: H, customSheet: false, autoSuggest: false,
+    calcMode: s.fixOn && !roll ? "fixed" : "quantity", bleedShared: sidesOf(E.bl), bleedLayoutMode: "perPiece", method: FLIP[E.flip], gutterMm: +s.gut || 0,
+    gripMm: E.pn || 10, cutMethod: "guillotine", sharedCut: false, doubleCut: false, defaultGapMm: E.gap, pairGaps: {},
+    rollBlocks: blocks || { ...BLOCK, widthMm: m.width_mm },
+    stickers: s.ds.map((d) => ({
+      ...(full ? { bleedLinked: false, ...d.raw, name: d.n } : { name: "" }), id: d.id, widthMm: +d.w, heightMm: +d.h, bleed: sidesOf(d.bl ?? E.bl), bleedLinked: false,
+      bleedLayoutMode: SHARE[d.bm], quantity: full ? +d.q : enough(+d.q, s), orientation: turnOf(d, turn), intraGapMm: E.gap,
+      ...(d.gs != null && { groupGapMm: +d.gs }), ...(s.fixOn && !roll && { copiesPerSheet: Math.max(1, Math.round(+d.fx || 1)) }),
+    })),
+  };
+  const machine = { id: "raqmi-selected-press", name: "", kind: E.tech, margins, enabled: true, isDefault: true, priseDePince: E.pn,
+    ...(roll ? { mediaWidthMm: Math.max(m.width_mm, E.mc?.width_mm || 0), loadedMediaWidthMm: m.width_mm, maxRunLengthM: H / 1000, sheetSizes: [] }
+      : { sheetSizes: [{ id: "raqmi-stock-sheet", widthMm: m.width_mm, heightMm: H, label: "" }] }) };
+  return { state, machine };
+}
+
+/* ---- regular rows for rolls: instant, and as short as the engine's answer when one design repeats ---- */
+const pitch = (d) => ({ x: d.sx ? 0 : d.b.left + d.b.right + d.g, y: d.sy ? 0 : d.b.top + d.b.bottom + d.g });
+function rows(designs, W, start) {
+  let y = 0, high = 0, x = 0, last = null, only = null;
+  const L = [], order = designs.map((d, i) => i).sort((a, b) => designs[b].h - designs[a].h);
+  for (const i of order) {
+    const d = designs[i], w = d.w + d.b.left + d.b.right, h = d.h + d.b.top + d.b.bottom, p = pitch(d);
+    if (w > W + 0.001) return null;
+    for (let k = 0; k < d.q; k++) {
+      let nx = last === null ? 0 : x + (last === i ? p.x - d.b.left - d.b.right : Math.max(d.gs, designs[last].gs));
+      if (nx + w > W + 0.001 || (last !== null && last !== i && (d.sy || designs[last].sy))) { y += high + (only === i ? p.y - d.b.top - d.b.bottom : d.gs); high = 0; last = null; nx = 0; }
+      if (!high) { high = h; only = i; } else { high = Math.max(high, h); if (only !== i) only = -1; }
+      L.push({ d: d.i, x: start[0] + nx + d.b.left, y: start[1] + y + d.b.top, w: d.w, h: d.h, t: d.t ? 1 : 0, b: { ...d.b } });
+      x = nx + w; last = i;
+    }
+  }
+  for (const [i, d] of designs.entries()) if ((d.sx && d.b.left + d.b.right) || (d.sy && d.b.top + d.b.bottom)) shareEdges(L.filter((p) => p.d === designs[i].i), d);
+  return { L, len: y + high };
+}
+/* pieces that touch share one cut: only the outer edges keep their bleed */
+function shareEdges(L, d) {
+  const key = (x, y) => Math.round(x * 100) + ":" + Math.round(y * 100), at = new Set(L.map((p) => key(p.x, p.y)));
+  for (const p of L) {
+    if (d.sx) { if (at.has(key(p.x - p.w, p.y))) p.b.left = 0; if (at.has(key(p.x + p.w, p.y))) p.b.right = 0; }
+    if (d.sy) { if (at.has(key(p.x, p.y - p.h))) p.b.top = 0; if (at.has(key(p.x, p.y + p.h))) p.b.bottom = 0; }
+  }
+}
+function turns(designs) {
+  let all = [[]];
+  for (const d of designs) {
+    const ways = [];
+    if (d.o !== "turn") ways.push(d);
+    if (d.o !== "plain" && d.w !== d.h) ways.push({ ...d, w: d.h, h: d.w, t: 1 });
+    all = all.length * ways.length > 64 ? all.map((r) => [...r, ways[0]]) : all.flatMap((r) => ways.map((x) => [...r, x]));
+  }
+  return all;
+}
+function rollRows(s, E, m) {
+  const [t, b, r, l] = E.mg, W = m.width_mm - l - r;
+  const designs = s.ds.map((d, i) => ({ i, w: +d.w, h: +d.h, q: Math.max(1, Math.round(+d.q)), b: sidesOf(d.bl ?? E.bl), g: E.gap, gs: Math.max(E.gap, +d.gs || 0), sx: d.bm === "outer" || d.bm === "h", sy: d.bm === "outer" || d.bm === "v", o: d.o }));
+  let best = null;
+  for (const c of turns(designs)) { const z = rows(c, W, [l, t]); if (z && (!best || z.len < best.len - 0.01)) best = z; }
+  return best && { L: best.L, H: r4(best.len + t + b), W: m.width_mm };
+}
+
+/* ---- our own search: fewest sheets, shortest feed (montage_pack.js) ---- */
+/* the part of the sheet the first face may use; the back takes the other half, its mirror */
+function field(s, E, m) {
+  const [t, b, r, l] = E.mg, W = m.width_mm, H = m.height_mm, wide = W >= H, gut = +s.gut || 0;
+  const z = { x: l, y: t, W: W - l - r - (wide ? 0 : E.pn), H: H - t - b - (wide ? E.pn : 0) };
+  if (E.flip === "dp") { const grip = E.pn || 10; if (wide) { z.y = Math.max(grip, t, b + E.pn); z.H = H / 2 - z.y; z.mirror = "y"; } else { z.x = Math.max(grip, l, r + E.pn); z.W = W / 2 - z.x; z.mirror = "x"; } }
+  if (E.flip === "bas") { if (wide) { z.x = Math.max(l, r); z.W = W / 2 - gut - z.x; z.mirror = "x"; } else { z.y = Math.max(t, b); z.H = H / 2 - gut - z.y; z.mirror = "y"; } }
+  return z;
+}
+async function searched(s, E, m, quick) {
+  const roll = s.kind === "roll", fixed = s.fixOn && !roll ? s.ds.map((d) => Math.max(1, Math.round(+d.fx || 1))) : null;
+  const z = roll ? { x: E.mg[3], y: E.mg[0], W: m.width_mm - E.mg[2] - E.mg[3] } : field(s, E, m);
+  if (fixed && z.mirror) return null;
+  const items = s.ds.map((d) => { const n = roll ? Math.max(1, Math.round(+d.q)) : enough(+d.q, s); return { w: +d.w, h: +d.h, q: z.mirror ? Math.ceil(n / 2) : n, b: sidesOf(d.bl ?? E.bl), g: E.gap, sx: d.bm === "outer" || d.bm === "h", sy: d.bm === "outer" || d.bm === "v", o: d.o }; });
+  const sep = Math.max(E.gap, ...(s.ds.length > 1 ? s.ds.map((d) => +d.gs || 0) : [0]));
+  // several designs have many good layouts: each idle worker starts from another point, and the best answer is kept
+  const starts = quick || s.ds.length < 2 ? [7] : [7, 11, 23];
+  const tries = await Promise.all(starts.map((seed) => search.ask({ roll, items, sep, W: z.W, H: z.H, options: { ms: quick ? 120 : roll ? 1500 : 900, seed, fixed } }, BUDGET)));
+  if (tries.some((t) => t.stale)) return { stale: true };
+  for (const t of tries) if (t.message) console.error("montage search:", t.message);
+  const size = (f) => (roll ? f.len : f.runs ?? 0), found = tries.map((t) => t.found).filter(Boolean).reduce((x, y) => (!x || size(y) < size(x) ? y : x), null);
+  if (!found) return null;
+  let L = found.L;
+  if (!roll) { // in the middle of the printable part, as a sheet is cut from both sides
+    const left = z.W - Math.max(...L.map((p) => p.x + p.w + p.b.right)), low = z.H - Math.max(...L.map((p) => p.y + p.h + p.b.bottom));
+    L = L.map((p) => ({ ...p, x: p.x + left / 2, y: p.y + low / 2 }));
+  }
+  L = L.map((p) => ({ ...p, x: p.x + z.x, y: p.y + z.y }));
+  if (z.mirror === "x") L = [...L, ...L.map((p) => ({ ...p, x: m.width_mm - p.x - p.w, b: { ...p.b, left: p.b.right, right: p.b.left } }))];
+  if (z.mirror === "y") L = [...L, ...L.map((p) => ({ ...p, y: m.height_mm - p.y - p.h, b: { ...p.b, top: p.b.bottom, bottom: p.b.top } }))];
+  return { L, W: m.width_mm, H: roll ? r4(tail(L) + E.mg[1]) : m.height_mm, blocks: null, sure: !roll && found.runs != null && found.runs === found.floor };
+}
+
+/* ---- result in one shape for the page ---- */
+const tail = (L) => Math.max(...L.map((p) => p.y + p.h + p.b.bottom));
+function fromEngine(result, s, E) {
+  const at = Object.fromEntries(s.ds.map((d, i) => [d.id, i]));
+  let L = result.placed.map((p) => ({ d: at[p.groupId] ?? 0, x: p.x, y: p.y, w: p.w, h: p.h, t: p.rotated ? 1 : 0, b: sidesOf(p.bleed) }));
+  const blocks = result.rollBlocks?.length ? result.rollBlocks.map((k) => ({ x: k.x, y: k.y, w: k.w, h: k.h })) : null;
+  let H = result.sheetHeightMm;
+  if (s.kind === "roll" && !blocks) { // the engine leaves an uneven lead; the feed starts right after the margin
+    const lead = Math.min(...L.map((p) => p.y - p.b.top)) - E.mg[0];
+    if (lead > 0.001) L = L.map((p) => ({ ...p, y: p.y - lead }));
+    H = tail(L) + E.mg[1];
+  }
+  return { L, W: result.sheetWidthMm, H: r4(H), blocks };
+}
+function totals(R, s, E, m) {
+  const counts = s.ds.map((d, i) => R.L.reduce((n, p) => n + (p.d === i), 0));
+  R.ct = counts; R.per = R.L.length; R.E = E; R.m = m; R.miss = counts.some((c) => !c);
+  if (s.kind === "roll") { R.kind = R.blocks ? "blk" : "roll"; R.need = 1; R.made = counts; R.area = (R.W * R.H) / 1e6; R.use = Math.ceil(+(R.area * 1000).toFixed(8)) / 1000; }
+  else { R.kind = "sheet"; R.need = R.miss ? 0 : Math.max(...s.ds.map((d, i) => Math.ceil(enough(+d.q, s) / counts[i]))); R.made = counts.map((c) => c * R.need); R.area = (R.need * R.W * R.H) / 1e6; R.use = R.need; }
+  R.want = sum(s.ds, (d) => +d.q); R.got = sum(R.made);
+  R.waste = R.area ? Math.max(0, 1 - sum(s.ds, (d, i) => d.w * d.h * R.made[i]) / 1e6 / R.area) : 0;
+  return R;
+}
+export function money(R, s, D) {
+  const m = R.m, cover = s.kind === "book" && s.bk.cover ? D.media.find((x) => x.item_code === s.bk.cover) : null;
+  R.mcost = m.virt ? 0 : m.rate == null || (cover && cover.rate == null) ? null : m.rate * (s.kind === "roll" ? R.area : R.use) + (cover ? cover.rate * R.cov : 0);
+  R.scost = s.where === "out" ? +(s.r || 0) * { job: 1, piece: R.want, sheet: s.kind === "roll" ? 0 : R.use + (R.cov || 0), area: R.area }[s.b] : 0;
+  R.cost = R.mcost == null ? null : R.mcost + R.scost;
+  R.short = m.virt ? 0 : Math.max(0, +(R.use - m.available).toFixed(3)) || (cover && cover.available < R.cov ? R.cov - cover.available : 0);
+  return R;
+}
+
+/* ---- booklets: one open spread on each sheet, folded and stapled ---- */
+export function imposeBook(input) {
+  const { pageCount, copies, pageWidthMm: w, pageHeightMm: h, sheetWidthMm: W, sheetHeightMm: H, bleedMm: b, margins: g, binding } = input;
+  const sw = 2 * w + 2 * b, sh = h + 2 * b, uw = W - g.left - g.right, uh = H - g.top - g.bottom;
+  const straight = sw <= uw + 0.001 && sh <= uh + 0.001, turned = sh <= uw + 0.001 && sw <= uh + 0.001;
+  if (!straight && !turned) return null;
+  const turn = !straight, a = turn ? sh : sw, c = turn ? sw : sh, P = Math.ceil(pageCount / 4) * 4;
+  const side = (x, y) => (binding === "left" ? [x, y] : [y, x]);
+  return { P, sig: P / 4, turn, spread: { x: g.left + (uw - a) / 2, y: g.top + (uh - c) / 2, w: a, h: c },
+    sheets: Array.from({ length: P / 4 }, (_, i) => ({ front: side(P - 2 * i, 2 * i + 1), back: side(2 * i + 2, P - 2 * i - 1) })), total: (P / 4) * copies };
+}
+function bookInput(s, E, m) {
+  const [t, b, r, l] = E.mg, B = s.bk;
+  return { pageCount: Math.round(B.p), copies: Math.round(B.q), pageWidthMm: +B.w, pageHeightMm: +B.h, sheetWidthMm: m.width_mm, sheetHeightMm: m.height_mm, bleedMm: oneBleed(E.bl) ?? 0,
+    margins: { top: t, bottom: b + (m.width_mm >= m.height_mm ? E.pn : 0), left: l, right: r + (m.width_mm >= m.height_mm ? 0 : E.pn) }, binding: B.side };
+}
+function bookResult(s, E, m, input) {
+  const plan = imposeBook(input), cover = !!s.bk.cover;
+  if (!plan) return null;
+  const inner = (plan.sig - (cover ? 1 : 0)) * input.copies, cov = cover ? input.copies : 0, W = m.width_mm, H = m.height_mm;
+  return { kind: "book", W, H, L: [], book: plan, input, per: 1, sig: plan.sig, P: plan.P, blank: plan.P - input.pageCount, need: inner, cov, use: inner, E, m, made: [input.copies], want: input.copies, got: input.copies,
+    area: ((inner + cov) * W * H) / 1e6, waste: 1 - (2 * input.pageWidthMm * input.pageHeightMm) / (W * H) };
+}
+
+/* ---- one layout on one known material ---- */
+const fix = (t, f, open) => ({ t, f, open });
+const iso = (t) => "\u2066" + t + "\u2069";
+/* can one piece be printed at all? plain arithmetic, so the page can say why not and offer a way out */
+function room(d, E, m, kind, gut) {
+  const [t, b, r, l] = E.mg, B = sidesOf(d.bl ?? E.bl), fit = (w, h, W, H) => w + B.left + B.right <= W + 0.001 && h + B.top + B.bottom <= H + 0.001;
+  let W = m.width_mm - l - r, H = (m.height_mm || ROLL_LENGTH) - t - b;
+  if (kind !== "roll") {
+    const wide = m.width_mm >= m.height_mm;
+    if (wide) H -= E.pn; else W -= E.pn;
+    if (E.flip === "bas") { if (wide) W = m.width_mm / 2 - gut - Math.max(l, r); else H = m.height_mm / 2 - gut - Math.max(t, b); }
+    if (E.flip === "dp") { const grip = E.pn || 10; if (wide) H = m.height_mm / 2 - Math.max(grip, t, b + E.pn); else W = m.width_mm / 2 - Math.max(grip, l, r + E.pn); }
+  }
+  return { W, H, ok: (d.o !== "turn" && fit(+d.w, +d.h, W, H)) || (d.o !== "plain" && fit(+d.h, +d.w, W, H)) };
+}
+const fits = (s, E, m) => (s.kind === "book" ? !!imposeBook(bookInput(s, E, m)) : s.ds.every((d) => room(d, E, m, s.kind, +s.gut || 0).ok));
+function wayOut(s, E, m, D) {
+  const out = [], roll = s.kind === "roll";
+  if (s.media && D.media.some((x) => x.item_code !== m.item_code && D.groupOf[x.item_code] === s.mt && stockFor(s, D).includes(x) && fits(s, E, x))) out.push(fix("اترك المقاس للنظام", (x) => { x.media = ""; }));
+  if (roll && (E.mg[2] || E.mg[3])) { const flat = { ...E, mg: [E.mg[0], E.mg[1], 0, 0] }; if (fits(s, flat, m)) out.push(fix("اطبعها بلا هامش جانبي", (x) => { x.mg = flat.mg; })); }
+  if (!m.virt && s.where === "in") { // another machine that takes the chosen material
+    const mine = D.media.filter((x) => D.groupOf[x.item_code] === s.mt), p = machinesFor(s.kind, D).find((k) => k.id !== s.mach && k.kind === E.tech && mine.some((x) => feeds(x, k) && fits(s, eff({ ...s, mach: k.id, mg: null, pn: null }, D), x)));
+    if (p) out.push(fix("اطبعها على " + p.name, (x) => { x.mach = p.id; x.media = ""; x.mg = x.pn = null; }));
+  }
+  if (!m.virt) { // the closest other material: same kind of paper first, then the nearest weight
+    const mine = D.media.find((x) => D.groupOf[x.item_code] === s.mt)?.group || [], far = (x) => (x.group[0] !== mine[0] || x.group[1] !== mine[1]) * 1000 + Math.abs((x.group[2] || 0) - (mine[2] || 0));
+    const other = stockFor(s, D, true).filter((x) => D.groupOf[x.item_code] !== s.mt && fits(s, E, x)).sort((a, b) => (b.available > 0) - (a.available > 0) || far(a) - far(b) || a.width_mm * (a.height_mm || 1) - b.width_mm * (b.height_mm || 1))[0];
+    if (other) out.push(fix("استعمل \u2068" + other.item_name + "\u2069", (x) => { x.mt = D.groupOf[other.item_code]; x.media = ""; }));
+  }
+  if (E.flip === "bas" || E.flip === "dp") out.push(fix("لوحتان بدل الانقلاب", (x) => { x.flip = "rv"; }));
+  return out.slice(0, 3);
+}
+async function layout(s, E, m, D, u, quick) {
+  const size = (w, h) => iso(u.f(w) + (h ? "×" + u.f(h) : "") + " " + u.n);
+  if (!(m.width_mm > 0 && (m.height_mm > 0 || m.kind === "roll"))) return { err: "اكتب مقاس خامة المورد.", fix: [] };
+  if (s.kind === "book") {
+    const B = s.bk;
+    if (!(B.w > 0 && B.h > 0 && B.p > 0 && B.q > 0)) return { err: "اكتب عدد الصفحات ومقاسها وعدد النسخ.", fix: [] };
+    if (B.p > 512) return { err: "الحد الأقصى 512 صفحة في الكتيّب الواحد.", fix: [] };
+    if (B.cover && B.p <= 4) return { err: "كتيّب من 4 صفحات هو ورقة واحدة: لا غلاف منفصل فيه.", fix: [fix("نفس ورق الداخل", (x) => { x.bk.cover = ""; })] };
+    return bookResult(s, E, m, bookInput(s, E, m)) || { err: "الصفحتان المفتوحتان أكبر من الورقة " + size(m.width_mm, m.height_mm) + ".", fix: wayOut(s, E, m, D) };
+  }
+  const big = s.ds.find((d) => !room(d, E, m, s.kind, +s.gut || 0).ok);
+  if (big) {
+    const r = room(big, E, m, s.kind, +s.gut || 0), name = s.ds.length > 1 && big.n ? "«" + big.n + "»" : "القطعة";
+    return { err: s.kind === "roll" ? `${name} أعرض من اللفّة: المتاح للطباعة ${size(r.W)}.` : `${name} أكبر من مساحة الطباعة ${size(r.W, r.H)}${big.o === "auto" ? "، حتى بعد التدوير" : ""}.`, fix: wayOut(s, E, m, D) };
+  }
+  const roll = s.kind === "roll", blocks = await blocksFor(s, E, m, D);
+  if (roll && blocks) E = { ...E, mg: s.mg || !autoBlocks(s, D) ? E.mg : [E.mg[0], E.mg[1], Math.max(20, E.mg[2]), Math.max(20, E.mg[3])] };
+  if (roll && !blocks) { // plain rows are easier to cut: they stay unless the search saves real length
+    const plain = rollRows(s, E, m), tight = D.regular ? null : await searched(s, E, m, quick);
+    if (tight?.stale) return { stale: true };
+    const best = tight && (!plain || tight.H < plain.H * 0.998) ? tight : plain;
+    return best ? withLength(totals(best, s, E, m), s, m, u) : { err: "لا يتسع هذا العمل على الخامة المختارة.", fix: wayOut(s, E, m, D) };
+  }
+  const main = question(s, E, m, blocks), many = s.ds.length > 1;
+  const single = !roll && !many && !s.fixOn && !quick && s.ds[0].o === "auto" && +s.ds[0].w !== +s.ds[0].h;
+  const own = roll || D.studioOnly ? null : await searched(s, E, m, quick);
+  if (own?.stale) return { stale: true };
+  // several designs: the studio is asked only when our answer is not already the best possible
+  const skip = own && many && (quick || own.sure || s.fixOn);
+  const [calc, ...others] = await Promise.all([skip ? {} : ask(main.state, main.machine, own ? SHEET_BUDGET : BUDGET), ...(single ? ["horizontal", "vertical"].map((t) => { const q = question(s, E, m, blocks, { turn: t }); return ask(q.state, q.machine); }) : [])]);
+  if (calc.stale) return { stale: true };
+  const theirs = calc.result && calc.result.ok !== false && calc.result.placed?.length ? fromEngine(calc.result, s, E) : null;
+  if (!theirs && !own) {
+    if (calc.late) return { err: "احتاج هذا التوزيع وقتًا أطول من المعتاد.", fix: [fix("حاول من جديد", () => {}, "again")] };
+    if (calc.broken) return { err: "لم يعمل محرك الحساب. حدّث الصفحة ثم أعد المحاولة.", fix: [fix("حاول من جديد", () => {}, "again")] };
+    if (s.fixOn) { const best = calc.failure?.suggestion?.perGroup; return { err: s.ds.length > 1 ? "الأعداد التي حددتها لا تتسع على الورقة." : "العدد الذي حددته لا يتسع على الورقة.", fix: [...(best && Object.keys(best).length === s.ds.length ? [fix("اجعلها " + s.ds.map((d) => best[d.id]).join(" · "), (x) => x.ds.forEach((d) => { d.fx = best[d.id] || 1; }))] : []), fix("ارجع إلى الحساب التلقائي", (x) => { x.fixOn = 0; })] }; }
+    if (blocks) return { err: calc.message || "القطعة لا تتسع في البلوك.", fix: [fix("ألغِ التقسيم", (x) => { x.blk = { ...blockForm(blocks), on: 0 }; }), fix("ضاعف طول البلوك", (x) => { x.blk = { ...blockForm(blocks), len: blocks.lengthMm * 2, across: 1 }; })] };
+    return { err: calc.message || (s.ds.length > 1 ? "التصاميم معًا لا تتسع على خامة واحدة." : "لا يتسع هذا العمل على الخامة المختارة."), fix: wayOut(s, E, m, D) };
+  }
+  // fewer sheets wins; at the same number the studio's layout stays, it is the simpler one to cut
+  const sheets = (a) => { const n = totals({ ...a }, s, E, m); return n.miss ? Infinity : n.need; };
+  const made = !theirs || (own && sheets(own) < sheets(theirs)) ? own : theirs;
+  const alts = [{ key: "auto", ...made }];
+  if (own && theirs && made === own) alts.push({ key: "studio", label: "أبسط قصًا", ...theirs });
+  others.forEach((o, i) => { if (o.result?.placed?.length) alts.push({ key: ["horizontal", "vertical"][i], ...fromEngine(o.result, s, E) }); });
+  if (!roll && s.ds.length > 1) (calc.variants || []).forEach((v, i) => { if (v.result?.placed?.length) alts.push({ key: "v" + i, label: v.label, ...fromEngine(v.result, s, E) }); });
+  const shape = (a) => a.L.length + ":" + a.L.map((p) => p.t).sort().join(""), seen = new Set();
+  const list = alts.map((a) => totals({ ...a }, s, E, m)).filter((a) => { const k = shape(a) + a.need; if (a.miss && a.key !== "auto") return false; return !seen.has(k) && seen.add(k); });
+  const R = list.find((a) => a.key === s.alt) || list[0];
+  return withLength(Object.assign({ ...R }, { alts: list, blockCfg: blocks }), s, m, u);
+}
+/* a feed longer than the roll itself cannot be approved: say it here, before the server does */
+function withLength(R, s, m, u) {
+  if (s.kind === "roll" && !m.virt && m.height_mm && R.H > m.height_mm + 0.006) { const n = Math.ceil(R.H / m.height_mm); return { err: `طول السحب ${iso(u.f(R.H) + " " + u.n)} أكبر من طول اللفّة ${iso(u.f(m.height_mm) + " " + u.n)}.`, fix: s.ds.length === 1 && s.ds[0].q > n ? [fix(`اجعل الكمية ${Math.floor(s.ds[0].q / n)} واطبعها ${n === 2 ? "مرتين" : n + " مرات"}`, (x) => { x.ds[0].q = Math.floor(x.ds[0].q / n); })] : [] }; }
+  return R;
+}
+
+/* ---- the whole job: choose the size when it is automatic, then lay out ---- */
+export const better = (a, b) => (a.R.short > 0) - (b.R.short > 0) || (a.R.cost == null) - (b.R.cost == null) || (a.R.cost ?? 0) - (b.R.cost ?? 0) || a.R.area - b.R.area || a.R.waste - b.R.waste;
+export async function compute(s, D, u, quick) {
+  if (s.hand) return money(fromSaved(s, D), s, D);
+  const E = eff(s, D);
+  if (s.where === "in" && !E.mc) return { err: machinesFor(s.kind, D).length ? "اختر الماكينة." : "لا ماكينة مسجّلة لهذه الطباعة.", fix: [fix("الماكينات", null, "mach")], E };
+  if (s.kind !== "book" && s.ds.some((d) => !(d.w > 0 && d.h > 0 && d.q > 0))) return { err: s.ds.length > 1 ? "اكتب المقاس والكمية لكل تصميم." : "اكتب مقاس القطعة والكمية لترى المخطط.", fix: [], soft: true, E };
+  let m = null;
+  if (ownMaterial(s)) m = supplied(s);
+  else {
+    if (!s.mt) return { err: "اختر الخامة لترى المخطط.", fix: [], soft: true, E };
+    m = s.media && D.media.find((x) => x.item_code === s.media && D.groupOf[x.item_code] === s.mt);
+    if (!m) {
+      const list = stockFor(s, D);
+      if (!list.length) return { err: "لا مقاس من هذه الخامة تقبله الماكينة.", fix: wayOut(s, E, { width_mm: 0, height_mm: 0 }, D), E };
+      if (list.length === 1) m = list[0];
+      else {
+        const tried = await Promise.all(list.map(async (x) => ({ m: x, R: await layout({ ...s, alt: "auto" }, E, x, D, u, true) })));
+        if (tried.some((x) => x.R.stale)) return { stale: true };
+        const good = tried.filter((x) => !x.R.err).map((x) => ({ m: x.m, R: money(x.R, s, D) })).sort(better);
+        m = good[0]?.m || list.sort((a, b) => b.width_mm * (b.height_mm || 1) - a.width_mm * (a.height_mm || 1))[0];
+      }
+    }
+  }
+  const R = await layout(s, E, m, D, u, quick);
+  if (R.err || R.stale) return { E, m, ...R };
+  R.auto = !s.media && !m.virt;
+  return money(R, s, D);
+}
+/* every size of the material (or of all materials), solved on the current machine or on the first one that takes it */
+export function compare(s, D, u, all, each) {
+  const now = D.presses.find((p) => p.id === s.mach), inside = s.where === "in";
+  const list = D.media.filter((m) => (m.kind === "roll") === (s.kind === "roll") && (all || D.groupOf[m.item_code] === s.mt));
+  return Promise.all(list.map(async (m) => {
+    const mc = !inside ? null : now && feeds(m, now) ? now : machinesFor(s.kind, D).find((p) => feeds(m, p));
+    if (inside && !mc) return each({ m, no: "أكبر من كل الماكينات" });
+    const c = { ...copyJob(s), hand: null, alt: "auto", src: "stock", mach: mc?.id || s.mach, mt: D.groupOf[m.item_code], media: m.item_code, ...(mc && mc !== now && { mg: null, pn: null }) };
+    if (c.bk.cover === m.item_code) c.bk.cover = "";
+    const R = await compute(c, D, u, true);
+    if (!R.stale) each({ m, mc, R, no: R.err ? "لا يتسع للعمل" : "" });
+  }));
+}
+
+/* ---- suggestions: each one is really worked out, and shown only when it saves something ---- */
+export async function ideas(s, R, D, u, words) {
+  const out = [], roll = s.kind === "roll", one = s.ds.length === 1;
+  if (R.err || s.hand || D.fixed) return out;
+  const now = roll ? await compute(copyJob(s), D, u, true) : R; // rolls are compared with the same quick rows on both sides
+  const spent = (x) => (roll ? x.H / 1000 : x.need), less = (x) => (roll ? `${(spent(now) - spent(x)).toFixed(2)} م أقل` : `${words(R.need - x.need, "sheet")} أقل`);
+  const attempt = async (f) => { const c = copyJob(s); f(c); const r = await compute(c, D, u, true); return r.err || r.stale ? null : r; };
+  const add = (t, d, f) => out.push({ t, d, f });
+  if (s.media && !ownMaterial(s)) { const f = (c) => { c.media = ""; }, r = await attempt(f); if (r && r.m !== R.m && r.cost != null && R.cost != null && r.cost < R.cost * 0.99) add("اترك المقاس للنظام", { save: R.cost - r.cost }, f); }
+  if (s.kind !== "book") {
+    if (s.ds.some((d) => d.o !== "auto")) { const f = (c) => c.ds.forEach((d) => { d.o = "auto"; }), r = await attempt(f); if (r && spent(r) < spent(now) * 0.99) add("اترك الاتجاه للنظام", less(r), f); }
+    if (R.kind !== "blk" && s.ds.every((d, i) => d.bm === "per" && Object.values(sidesOf(d.bl ?? R.E.bl)).some(Boolean))) { const f = (c) => c.ds.forEach((d) => { d.bm = "outer"; }), r = await attempt(f); if (r && spent(r) < spent(now) * 0.985) add("قص مشترك بين النسخ", less(r) + ". يصلح إن كان لون الحواف واحدًا", f); }
+    if (R.E.flip === "rv" && R.E.off) { const f = (c) => { c.flip = "bas"; }, r = await attempt(f); if (r && r.need <= R.need * 1.15) add("انقلاب على الوسط", "4 لوحات بدل 8، بنفس الجودة", f); }
+    if (R.kind === "sheet" && one && !D.linked && !s.fixOn && !s.short) {
+      const q = +s.ds[0].q, over = q % R.per, extra = R.got - q;
+      if (over && over / q <= 0.03 && R.need > 1) add(`اجعل الكمية ${q - over}`, `${over} أقل توفّر ورقة كاملة`, (c) => { c.ds[0].q = q - over; });
+      else if (extra > 0 && extra / q >= 0.01) add(`اجعل الكمية ${R.got}`, `${extra} زيادة على نفس الأوراق`, (c) => { c.ds[0].q = R.got; });
+    }
+    if (R.kind === "roll" && one && s.ds[0].q >= 300 && R.H > 2000) add("قسّم السحب إلى بلوكات 1 م", "أسهل في القص والحمل", (c) => { c.blk = blockForm(null); });
+  }
+  return out.slice(0, 3);
+}
+
+/* ---- the plan the server checks and keeps ---- */
+export function toJob(s, R) {
+  if (s.hand) return s.hand.job;
+  const E = R.E, m = R.m, extra = { way: s.way, short: s.short, over: s.over, flip: s.flip, media: s.media ? 1 : 0, faces: s.faces };
+  const { state } = question(s, E, m, R.blockCfg, { full: true, turn: ["horizontal", "vertical"].includes(s.alt) ? s.alt : undefined });
+  const common = { studio: 1, item_code: m.item_code, machine: E.mc?.name || "", sheet_width: m.width_mm };
+  if (s.kind === "book") {
+    const B = R.input;
+    return { ...common, kind: "booklet", sheet_height: m.height_mm, designs: [[B.pageWidthMm, B.pageHeightMm, B.copies]], pieces: [], runs: R.book.total, book: B, mode: "quantity",
+      state: { ...state, kind: "digital", booklet: B, method: "recto-verso", stickers: [{ ...state.stickers[0], name: s.ds[0]?.n || "", widthMm: B.pageWidthMm, heightMm: B.pageHeightMm, quantity: B.copies }], raqmi: extra } };
+  }
+  const roll = s.kind === "roll";
+  return { ...common, kind: E.tech, sheet_height: roll ? R.H : m.height_mm, designs: s.ds.map((d) => [r4(+d.w), r4(+d.h), Math.round(+d.q)]),
+    pieces: R.L.map((p) => { const d = s.ds[p.d], w = r4(+d.w), h = r4(+d.h); return [p.d, r4(p.x), r4(p.y), p.t ? h : w, p.t ? w : h, r4(p.b.right), r4(p.b.bottom), !!p.t, r4(p.b.left), r4(p.b.top)]; }),
+    runs: R.need, ...(roll && { roll_feed_version: 1, roll_design_version: 2, block_count: R.blocks?.length || 0 }), ...(!roll && s.short > 0 && { shortfall: s.short / 100 }), state: { ...state, raqmi: extra }, mode: state.calcMode };
+}
+/* the same layout as the full editor's own engine would hand it over (printflow-studio/assets/given-layout.js) */
+export function toGiven(s, R, job) {
+  if (R.kind === "book" || R.kind === "blk") return null;
+  const ids = (job.state?.stickers || []).map((d) => d.id), [t, b, r, l] = R.E.mg, wide = R.W >= R.H, pn = R.kind === "sheet" ? R.E.pn : 0, half = R.kind === "sheet" && ["bas", "dp"].includes(R.E.flip);
+  return {
+    placed: R.L.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h, rotated: !!p.t, groupId: ids[p.d], color: colorOf(p.d), bleed: { ...p.b } })),
+    copiesPerSheet: R.per, sheetsNeeded: R.need, wastePercent: R.waste * 100, sheetWidthMm: R.W, sheetHeightMm: R.H, rotated: R.L.some((p) => p.t),
+    printableArea: { x: l, y: t, w: R.W - l - r - (wide ? 0 : pn), h: R.H - t - b - (wide ? pn : 0) }, cutPattern: new Set(R.L.map((p) => p.d + ":" + p.t)).size > 1 ? "blocks" : "rows",
+    ...(R.kind === "roll" && { rollFeeds: [{ start: 0, end: R.H }] }),
+    ...(half && { gutterMm: R.E.flip === "bas" ? +s.gut || 0 : 0, flipAxis: wide === (R.E.flip === "bas") ? { axis: "vertical", position: R.W / 2, split: "width" } : { axis: "horizontal", position: R.H / 2, split: "height" } }),
+  };
+}
+/* the calculator keeps its older, simpler plan: one design in regular rows on a roll */
+export const toSimple = (s, R) => ({ item_code: R.m.item_code, width_mm: +s.ds[0].w, height_mm: +s.ds[0].h, qty: Math.round(+s.ds[0].q), side_mm: R.E.mg[2], lead_mm: R.E.mg[0], trail_mm: R.E.mg[1], gap_mm: R.E.gap, rotation: R.L[0]?.t ? "rotated" : "fixed" });
+
+/* ---- back from a saved plan, or from the full editor ---- */
+let handNo = 0;
+export function fromJob(input, D) {
+  const state = input.state || {}, extra = state.raqmi || {}, book = input.kind === "booklet", roll = input.kind === "roll", run = input.execution || {}, g = state.margins;
+  const kind = book ? "book" : roll ? "roll" : "sheet", stickers = state.stickers || [], tech = run.tech || (book ? "digital" : input.kind);
+  const press = D.presses.find((p) => p.id === run.press) || D.presses.find((p) => p.kind === tech && p.name === input.machine) || (run.mode === "outside" ? null : D.presses.find((p) => p.kind === tech));
+  const ways = D.ways.filter((w) => w.engine === kind);
+  const way = ways.find((w) => w.name === extra.way) || ways.find((w) => press && w.press === press.id) || ways.find((w) => techOf(w, D.presses) === tech) || ways[0];
+  const flip = { bascule: "bas", "double-pince": "dp" }[state.method] || "rv", blocks = state.rollBlocks;
+  const s = newJob({
+    way: way?.name || "", kind, mach: press?.id || "", faces: book || (state.method && state.method !== "recto") || extra.faces === 2 ? 2 : 1, flip, gut: state.gutterMm ?? 10,
+    where: run.mode === "outside" ? "out" : "in", src: run.source || "supplier", sup: run.supplier || "", b: run.basis || "job", r: run.rate || 0,
+    sm: [run.media_width || input.sheet_width || 320, run.media_height || input.sheet_height || 450], mt: D.groupOf[input.item_code] || "", media: input.item_code || "",
+    ds: (input.designs || []).map((d, i) => { const k = stickers[i] || {}; return newDesign({ ...(k.id && { id: k.id }), n: k.name || "", w: d[0], h: d[1], q: d[2], o: ({ horizontal: d[0] > d[1] ? "plain" : "turn", vertical: d[0] > d[1] ? "turn" : "plain" })[k.orientation] || "auto",
+      bl: k.bleed ? (oneBleed(k.bleed) ?? k.bleed) : null, gs: k.groupGapMm ?? null, bm: UNSHARE[k.bleedLayoutMode || state.bleedLayoutMode] || "per", fx: k.copiesPerSheet ?? null, raw: k }); }),
+    mg: g ? [g.top || 0, g.bottom || 0, g.right || 0, g.left || 0] : null, pn: input.kind === "offset" ? state.pinceMm ?? null : null, fixOn: state.calcMode === "fixed" ? 1 : 0,
+    short: Math.round((input.shortfall || 0) * 1000) / 10, over: extra.over ?? null, gap: stickers[0]?.intraGapMm ?? null, blk: roll ? (blocks?.enabled ? { ...blockForm(blocks), raw: blocks } : { ...blockForm(null), on: 0 }) : null,
+  });
+  if (!s.ds.length) s.ds = [newDesign()];
+  if (book && input.book) { const B = input.book; s.bk = { p: B.pageCount, w: B.pageWidthMm, h: B.pageHeightMm, q: B.copies, side: B.binding, cover: input.cover_code || "" }; s.bl = B.bleedMm; s.mg = [B.margins.top, B.margins.bottom, B.margins.right, B.margins.left]; s.pn = 0; }
+  tidy(s, D);
+  const { execution, cover_code, ...job } = input;
+  s.hand = { id: ++handNo, job };
+  return s;
+}
+/* values equal to the automatic ones are automatic: they follow the machine and the method again */
+function tidy(s, D) {
+  const { auto } = eff(s, D), near = (a, b) => a.every((v, i) => same(v, b[i]));
+  const bleeds = new Set(s.ds.map((d) => JSON.stringify(d.bl)));
+  if (s.kind !== "book" && bleeds.size === 1) { s.bl = s.ds[0].bl; s.ds.forEach((d) => { d.bl = null; }); }
+  if (typeof s.bl === "number" && same(s.bl, auto.bl)) s.bl = null;
+  if (s.gap != null && same(s.gap, auto.gap)) s.gap = null;
+  if (s.mg && near(s.mg, auto.mg)) s.mg = null;
+  if (s.pn != null && same(s.pn, auto.pn)) s.pn = null;
+}
+function savedBlocks(job, L) {
+  const c = job.state?.rollBlocks || {}, g = job.state?.margins || {}, cols = c.columns || 1, usable = job.sheet_width - (g.left || 0) - (g.right || 0), across = c.acrossGap || 0, span = usable - across * (cols - 1);
+  const wide = c.widthMode === "custom" ? c.widthMm : span, edges = c.edges?.length === cols - 1 ? [0, ...c.edges, 1] : Array.from({ length: cols + 1 }, (_, i) => i / cols), x0 = (g.left || 0) + (span - wide) / 2;
+  const feed = (g.top || 0) + (g.bottom || 0), gap = c.independentFeeds ? Math.max(feed, c.minPitch ? c.gapMm || 0 : 0) : c.gapMm || 0;
+  return Array.from({ length: job.block_count }, (_, i) => { const k = i % cols, row = Math.floor(i / cols); return { x: x0 + edges[k] * wide + k * across, y: (g.top || 0) + row * (c.lengthMm + gap), w: wide * (edges[k + 1] - edges[k]), h: c.lengthMm }; });
+}
+function fromSaved(s, D) {
+  const job = s.hand.job, E = eff(s, D), m = ownMaterial(s) || !job.item_code ? { ...supplied(s), width_mm: job.sheet_width } : D.media.find((x) => x.item_code === job.item_code) ||
+    { item_code: job.item_code, item_name: job.item_code, kind: s.kind === "roll" ? "roll" : "sheet", width_mm: job.sheet_width, height_mm: job.sheet_height, uom: s.kind === "roll" ? "م²" : "ورقة", available: Infinity, gone: true };
+  if (s.kind === "book") { const R = bookResult(s, E, { ...m, width_mm: job.sheet_width, height_mm: job.sheet_height }, job.book); return R ? { ...R, m, hand: 1 } : { err: "تعذّر عرض الكتيّب المحفوظ.", fix: [], E }; }
+  const L = job.pieces.map(([d, x, y, w, h, right, bottom, t, left = 0, top = 0]) => ({ d, x, y, w, h, t: t ? 1 : 0, b: { top, bottom, left, right } }));
+  const R = totals({ L, W: job.sheet_width, H: job.sheet_height, blocks: job.block_count ? savedBlocks(job, L) : null }, s, E, m);
+  if (s.kind !== "roll") { R.need = job.runs; R.use = job.runs; R.made = R.ct.map((c) => c * job.runs); R.got = sum(R.made); R.area = (job.runs * R.W * R.H) / 1e6; R.waste = Math.max(0, 1 - sum(s.ds, (d, i) => d.w * d.h * R.made[i]) / 1e6 / R.area); }
+  R.hand = 1; R.alts = []; R.blockCfg = job.state?.rollBlocks;
+  return R;
+}
+
+/* ---- drawing, in screen pixels, so that no label goes under 12px ---- */
+const COLORS = ["#0B8A7A", "#B4641A", "#6A4BB8", "#A3243B", "#2F6DB5", "#5B7A1E", "#8A4B7D", "#3E5C76"];
+export const colorOf = (i) => COLORS[i % 8];
+export const LAYERS = { bleed: "امتداد اللون", area: "حدود الطباعة", size: "مقاس كل قطعة", ruler: "المسطرة" };
+const MOST = 900;
+export const drawnAll = (R) => R.kind === "book" || R.kind === "blk" || R.L.length <= MOST;
+export const blockRows = (R) => (R.blocks ? new Set(R.blocks.map((k) => k.y)).size : 0);
+export function draw(R, s, bw, bh, u, o = {}) {
+  if (!R || R.err) return "";
+  const mini = o.mini, ly = mini ? {} : o.ly || {}, E = R.E, z = o.z || 1, [t, b, r, l] = E.mg, W = R.W, f1 = (n) => n.toFixed(1);
+  let H = R.H, blocks = null, L = R.L, from = 0;
+  if (R.kind === "blk") { // three rows of blocks at a time: the whole feed would be a thread
+    const tops = [...new Set(R.blocks.map((k) => k.y))].sort((a, c) => a - c), n = Math.min(mini ? 2 : 3, tops.length), at = Math.min(o.from || 0, tops.length - n);
+    from = at ? tops[at] - 1 : 0;
+    const end = at + n < tops.length ? tops[at + n] : R.H;
+    blocks = R.blocks.map((k, i) => ({ ...k, no: i + 1 })).filter((k) => k.y >= from && k.y < end - 0.01);
+    L = L.filter((p) => p.y >= from && p.y < end); H = end - from;
+  }
+  const pad = mini ? 1 : 34, k = Math.min((bw - 2 * pad) / W, (bh - 2 * pad) / H) * z, K = !mini && s.kind === "roll" && H / W > 2.2 ? Math.max(k, (((bw - 2 * pad) * 0.62) / W) * z) : k;
+  const w = W * K, h = H * K, SW = Math.max(mini ? w + 2 : bw, w + 2 * pad), SH = Math.max(mini ? h + 2 : bh, h + 2 * pad), X = (SW - w) / 2, Y = Math.max(pad, (SH - h) / 2);
+  const rect = (x, y, a, c, at) => `<rect x="${f1(X + x * K)}" y="${f1(Y + (y - from) * K)}" width="${f1(Math.max(0, a * K))}" height="${f1(Math.max(0, c * K))}" ${at}/>`;
+  const text = (x, y, v, at = "") => `<text x="${f1(x)}" y="${f1(y)}" text-anchor="middle" font-size="12" font-weight="600" fill="#0B1F2E" ${at}>${v}</text>`;
+  const dash = 'fill="none" stroke="#0B6B78" stroke-dasharray="6 4"', blue = 'stroke="#C2185B" stroke-width=".8" stroke-dasharray="4 3"';
+  let g = rect(0, from, W, H, 'fill="#fff" stroke="#33475B"');
+  if (R.kind === "book") {
+    const B = R.book, i = Math.min(o.sig || 0, R.sig - 1), pages = B.sheets[i][o.back ? "back" : "front"], q = B.spread, I = R.input, bl = I.bleedMm;
+    if (ly.area) g += rect(I.margins.left, I.margins.top, W - I.margins.left - I.margins.right, H - I.margins.top - I.margins.bottom, dash);
+    if (ly.bleed && bl) g += rect(q.x, q.y, q.w, q.h, 'fill="none" ' + blue);
+    pages.forEach((no, j) => {
+      const a = B.turn ? I.pageHeightMm : I.pageWidthMm, c = B.turn ? I.pageWidthMm : I.pageHeightMm, x = q.x + bl + (B.turn ? 0 : j * a), y = q.y + bl + (B.turn ? j * c : 0), blank = no > I.pageCount;
+      g += rect(x, y, a, c, `fill="${blank ? "#fff" : "#0B8A7A22"}" stroke="#0B1F2E" stroke-width="${mini ? 0.5 : 1}"`);
+      if (!mini) g += text(X + (x + a / 2) * K, Y + (y + c / 2) * K + 6, blank ? "بيضاء" : no, `style="font-size:${blank ? 13 : 20}px;fill:${blank ? "#7A4B00" : "#0B1F2E"}"`);
+    });
+    if (!mini) { const mx = X + (q.x + q.w / 2) * K, my = Y + (q.y + q.h / 2) * K; g += B.turn ? `<path d="M${X + q.x * K - 5} ${my}H${X + (q.x + q.w) * K + 5}" stroke="#D9730D" stroke-dasharray="6 4"/>` : `<path d="M${mx} ${Y + q.y * K - 5}V${Y + (q.y + q.h) * K + 5}" stroke="#D9730D" stroke-dasharray="6 4"/>`; }
+  } else {
+    const sheet = R.kind === "sheet", wide = W >= H;
+    if (sheet && E.pn && !mini) for (const end of E.flip === "dp" ? [0, 1] : [1]) {
+      g += wide ? rect(0, end ? H - E.pn : 0, W, E.pn, 'fill="#F6E3C5" stroke="#B4641A"') : rect(end ? W - E.pn : 0, 0, E.pn, H, 'fill="#F6E3C5" stroke="#B4641A"');
+      if (wide && E.pn * K > 15) g += text(X + w / 2, Y + (end ? H - E.pn / 2 : E.pn / 2) * K + 4, "مسكة الورق", 'style="fill:#7A4B00"');
+    }
+    if (ly.area) { const a = sheet ? E.pn : 0; g += rect(l, from ? from : t, W - l - r - (wide ? 0 : a), from || R.kind === "blk" ? H - (from ? 0 : t) : H - t - b - (wide ? a : 0), dash); }
+    if (E.flip === "bas" && !mini) g += wide ? rect(W / 2 - s.gut, 0, 2 * s.gut, H, 'fill="#EEF3F7" stroke="#8CA0B3" stroke-dasharray="3 3"') : rect(0, H / 2 - s.gut, W, 2 * s.gut, 'fill="#EEF3F7" stroke="#8CA0B3" stroke-dasharray="3 3"');
+    if (blocks) for (const q of blocks) g += rect(q.x, q.y, q.w, q.h, 'fill="#FFF7E8" stroke="#B4641A"');
+    const most = mini ? (blocks ? 300 : 120) : blocks ? 3000 : MOST;
+    if (L.length > most) L = [...L].sort((a, c) => a.y - c.y).slice(0, most);
+    if (o.back) L = L.map((p) => ({ ...p, x: W - p.x - p.w, b: { ...p.b, left: p.b.right, right: p.b.left } }));
+    if (ly.bleed) for (const p of L) if (p.b.left || p.b.right || p.b.top || p.b.bottom) g += rect(p.x - p.b.left, p.y - p.b.top, p.w + p.b.left + p.b.right, p.h + p.b.top + p.b.bottom, `fill="${colorOf(p.d)}14" ${blue}`);
+    for (const p of L) {
+      const shared = E.flip === "bas" || E.flip === "dp", front = wide === (E.flip === "bas") ? p.x + p.w / 2 < W / 2 : p.y + p.h / 2 < H / 2;
+      g += rect(p.x, p.y, p.w, p.h, `fill="${colorOf(p.d)}2E" stroke="#0B1F2E" stroke-width="${mini ? 0.5 : L.length > 400 ? 0.6 : 1}"`);
+      if (ly.size && p.w * K > 58 && p.h * K > 18) g += text(X + (p.x + p.w / 2) * K, Y + (p.y - from + p.h / 2) * K + 4, (shared && p.w * K > 96 ? (front ? "وجه · " : "ظهر · ") : "") + u.f(p.w) + "×" + u.f(p.h));
+    }
+    if (blocks && !mini) for (const q of blocks) { const mx = X + (q.x + q.w / 2) * K, my = Y + (q.y - from + q.h / 2) * K; g += `<rect x="${f1(mx - 38)}" y="${f1(my - 13)}" width="76" height="26" rx="6" fill="#04304A"/>` + text(mx, my + 5, "بلوك " + q.no, 'style="fill:#fff"'); }
+  }
+  if (ly.ruler) {
+    const st = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((v) => v * K >= 46) || 10000, first = Math.ceil(from / (st / 5)) * (st / 5);
+    let c = "", lb = "";
+    for (let x = 0, i = 0; x <= W + 0.01; x += st / 5, i++) { const a = X + x * K; c += `M${f1(a)} ${f1(Y - (i % 5 ? 14 : 18))}V${f1(Y - 11)}`; if (!(i % 5)) lb += text(a, Y - 21, u.f(x)); }
+    for (let y = first; y <= from + H + 0.01; y += st / 5) { const a = Y + (y - from) * K, main = Math.round(y / (st / 5)) % 5 === 0; c += `M${f1(X - (main ? 18 : 14))} ${f1(a)}H${f1(X - 11)}`; if (main && y > from) lb += `<text transform="translate(${f1(X - 21)} ${f1(a)}) rotate(-90)" text-anchor="middle" font-size="12" font-weight="600" fill="#0B1F2E">${u.f(y)}</text>`; }
+    g += `<path d="${c}" stroke="#53617A"/>` + lb;
+  } else if (!mini) g += text(X + w / 2, Y - 12, u.f(W) + " " + u.n);
+  return `<svg width="${SW.toFixed(0)}" height="${SH.toFixed(0)}" direction="ltr" role="img" aria-label="المخطط">${g}</svg>`;
+}

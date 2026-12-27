@@ -14,7 +14,7 @@ from frappe.utils import flt
 from atelier import montage, studio_production
 
 VERSION = 1
-SHEET_SIZES = {"A4": (210, 297), "A3": (297, 420), "SRA3": (320, 450)}
+SHEET_SIZES = {"A5": (148, 210), "A4": (210, 297), "A3": (297, 420), "A3+": (329, 483), "SRA3": (320, 450), "A2": (420, 594)}
 
 
 def sheet_size(label):
@@ -61,6 +61,32 @@ def catalog(company, codes=None):
 				item["open_length_mm"] = round(active * 1000, 3) if active is not None else None
 			items[row.name] = item
 	return items
+
+
+def hidden_media(company, shown):
+	"""Print materials the studio cannot use, each with the one thing to correct on its card."""
+	from atelier import materials
+
+	if not materials.store_for(company) or not frappe.db.has_column("Item", "atelier_family"):
+		return []
+	out = []
+	for row in frappe.db.sql("""select i.name, i.item_name, i.atelier_family, i.atelier_packs, i.stock_uom, u.must_be_whole_number
+			from `tabItem` i join `tabUOM` u on u.name=i.stock_uom
+			where i.disabled=0 and i.is_stock_item=1 order by i.item_name, i.name""", as_dict=True):
+		if row.name in shown:
+			continue
+		cfg = materials.material_cfg(row.atelier_packs)
+		if row.atelier_family == "roll":
+			why = (_("وحدته «{0}»، واللفّات تُحسب بالمتر المربع.").format(row.stock_uom) if row.stock_uom != "م²"
+				else _("بلا عرض لفّة."))
+		elif row.atelier_family in ("count", None, "") and (cfg["size"] or cfg["gsm"] or cfg["kind"] or cfg["print_grade"]):
+			why = (_("بلا مقاس ورقة.") if not cfg["size"]
+				else _("مقاسه «{0}» غير مفهوم. اكتبه مثل 32×45.").format(cfg["size"]) if not sheet_size(cfg["size"])
+				else _("وحدته «{0}» تقبل الكسور، والورق يُعد بالورقة كاملة.").format(row.stock_uom))
+		else:
+			continue
+		out.append({"item_code": row.name, "item_name": row.item_name, "why": why})
+	return out
 
 
 def _invalid():
@@ -205,7 +231,10 @@ def _geometry(raw, width, height, bands=()):
 		_invalid()
 	_check_trims(trims)
 	runs = _amount(raw.get("runs"), 1, integer=True)
-	if (bands and len(used_bands) != len(bands)) or any(counts[i] * runs < shape[2] for i, shape in designs.items()):
+	# The workshop may accept printing slightly less than ordered on sheets. The ordered quantity stays as it is.
+	missing = _amount(raw.get("shortfall") or 0, 0, 0.1) if raw.get("kind") != "roll" else 0
+	if (bands and len(used_bands) != len(bands)) or any(
+			counts[i] * runs < math.ceil(round(shape[2] * (1 - missing), 6)) for i, shape in designs.items()):
 		_invalid()
 	return designs[0], runs, bottom
 

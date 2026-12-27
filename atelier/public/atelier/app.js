@@ -2263,7 +2263,7 @@ function draftFromMontage(plan, offerMode) {
   if (!unit) { toast("أضف وحدة بيع مناسبة من الإعدادات.", "error"); return; }
   const scale = unit.scale === "cm" ? 10 : 1000;
   state.sheet = { type: "order", offerMode, fill: { montage: {
-    ...newLine(), text: plan.input.state?.stickers?.[0]?.name || (plan.kind === "booklet" ? "طباعة كتيّب" : "طباعة " + plan.item_name),
+    ...newLine(), way: (state.boot.lists?.print_methods || []).find((w) => w.name === plan.input.state?.raqmi?.way)?.name || "", text: plan.input.state?.stickers?.[0]?.name || (plan.kind === "booklet" ? "طباعة كتيّب" : "طباعة " + plan.item_name),
     unit: unit.name, width: plan.width_mm / scale, height: plan.height_mm / scale,
     qty: plan.qty, material: plan.input.item_code, montage: plan, matOpen: !!plan.input.item_code,
   } } };
@@ -2555,7 +2555,7 @@ const BoardPanel = {
       const tech = press?.kind || wayTech(way);
       openMontage({
         label: `${isOffer.value ? "عرض سعر" : "طلب"} · بند ${i + 1} · ${l.text.trim()}`,
-        kind: matKind(l), target: isOffer.value ? "offer" : "order", readOnly,
+        kind: matKind(l), way: way?.name || "", target: isOffer.value ? "offer" : "order", readOnly,
         back: isOffer.value ? "العودة إلى عرض السعر" : "العودة إلى الطلب",
         // the method already says where the job goes: the studio opens on it
         input: { ...(l.montage ? l.montage.input : tech && { execution: { mode: "inside", tech, press: press?.id || "" } }), item_code: l.material, width_mm: pieceRoll(l) && !l.montage ? 0 : montageMm(l.width, scale),
@@ -2563,7 +2563,8 @@ const BoardPanel = {
         accept: readOnly ? null : ({ plan, purchase }) => {
           const engine = planEngine(plan), used = plan.execution || {}, now = wayRow(l);
           const fits = (w) => w?.engine === engine && (!used.press || !w.press || w.press === used.press) && (!used.tech || !wayTech(w) || wayTech(w) === used.tech);
-          l.way = (fits(now) ? now : printMethods().find((w) => fits(w) && w.press) || printMethods().find(fits) || now)?.name || l.way || "";
+          const chosen = printMethods().find((w) => w.name === plan.input.state?.raqmi?.way && fits(w));
+          l.way = (chosen || (fits(now) ? now : printMethods().find((w) => fits(w) && w.press) || printMethods().find(fits) || now))?.name || l.way || "";
           if (scale) {
             l.width = (plan.width_mm ?? plan.input.width_mm) / scale;
             l.height = (plan.height_mm ?? plan.input.height_mm) / scale;
@@ -13474,7 +13475,7 @@ const PurchaseRequestsPage = {
   </div>`,
 };
 
-const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage });
+const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage, toast });
 const App = {
   components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CapitalSheet, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, CostSetup, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {

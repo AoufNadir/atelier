@@ -47,7 +47,13 @@ def montage_data():
 
 	company = _company()
 	rolls = materials._rolls(materials.store_for(company))
-	return {"machine": _machine(company), "rates": studio_production.rate_templates(company), "presses": studio_production.presses(company), "media": list(studio.catalog(company).values()), "rolls": sorted(
+	media = studio.catalog(company)
+	cost = can_view_cost()
+	if cost:
+		for code, rate in last_rates(company, media).items():
+			media[code]["rate"] = rate
+	return {"cost": cost, "machine": _machine(company), "rates": studio_production.rate_templates(company), "presses": studio_production.presses(company), "media": list(media.values()),
+		"hidden": studio.hidden_media(company, media), "rolls": sorted(
 		(r for r in rolls.values() if r["width"] > 0), key=lambda r: (r["item_name"], r["width"]))}
 
 
@@ -60,7 +66,7 @@ def save_montage_machine(name=None, width_mm=None):
 	name = (name or "").strip()[:80]
 	if not name:
 		frappe.throw(_("أدخل اسم الماكينة."))
-	machine = {"name": name, "width_mm": _number(width_mm, "عرض الماكينة", 1, 10000)}
+	machine = {**_machine(company), "name": name, "width_mm": _number(width_mm, "عرض الماكينة", 1, 10000)}
 	frappe.db.set_default(MACHINE_KEY + company, json.dumps(machine, ensure_ascii=False))
 	return machine
 
@@ -156,6 +162,22 @@ def _purchase(item_code, company):
 		order by pi.posting_date desc, pi.posting_time desc, pi.creation desc, pii.idx desc limit 1""",
 		(item_code, company, materials.store_for(company)), as_dict=True)
 	return rows[0] if rows and rows[0].rate is not None else None
+
+
+def last_rates(company, codes):
+	"""Last purchase price per stock unit: the rule of `_purchase`, for the whole catalogue in one query."""
+	from atelier import materials
+
+	if not codes:
+		return {}
+	rows = frappe.db.sql("""select item_code, rate from (
+			select pii.item_code, pii.base_net_amount / pii.stock_qty as rate, row_number() over (partition by pii.item_code
+				order by pi.posting_date desc, pi.posting_time desc, pi.creation desc, pii.idx desc) as n
+			from `tabPurchase Invoice Item` pii join `tabPurchase Invoice` pi on pi.name=pii.parent
+			where pii.item_code in %(codes)s and pi.company=%(company)s and pii.warehouse=%(store)s and pi.docstatus=1
+				and pi.update_stock=1 and pi.is_return=0 and pii.stock_qty>0) r
+		where n=1 and rate is not null""", {"codes": tuple(codes), "company": company, "store": materials.store_for(company)})
+	return {code: flt(rate) for code, rate in rows}
 
 
 def can_view_cost():

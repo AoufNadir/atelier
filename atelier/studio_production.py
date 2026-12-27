@@ -4,7 +4,7 @@ import math
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 from atelier import montage
 
@@ -14,8 +14,40 @@ def presses(company):
 	return [{"id": "roll", "kind": "roll", **montage._machine(company)}, *rows]
 
 
+def _defaults(kind, margins, pince):
+	"""What a machine cannot print on. A job starts from these values; missing ones keep the studio's own."""
+	out = {}
+	if margins is not None:
+		raw = frappe.parse_json(margins) or {}
+		if not isinstance(raw, dict):
+			frappe.throw(_("راجع هوامش الماكينة."))
+		out["margins"] = {k: montage._number(raw.get(k) or 0, "هوامش الماكينة", 0, 1000) for k in ("top", "bottom", "right", "left")}
+	if kind == "offset" and pince is not None:
+		out["pince"] = montage._number(pince or 0, "مسكة الورق", 0, 1000)
+	return out
+
+
+def _set_main(company, press_id, main):
+	"""One usual machine per technique."""
+	rows = presses(company)
+	kind = next(r["kind"] for r in rows if r["id"] == press_id)
+	for row in rows:
+		if row["id"] == press_id:
+			row["main"] = 1 if cint(main) else 0
+		elif cint(main) and row["kind"] == kind:
+			row["main"] = 0
+	_store(company, rows)
+
+
+def _store(company, rows):
+	roll, *others = rows
+	frappe.db.set_default(montage.MACHINE_KEY + company,
+		json.dumps({k: v for k, v in roll.items() if k not in ("id", "kind")}, ensure_ascii=False))
+	frappe.db.set_default("atelier_presses:" + company, json.dumps(others, ensure_ascii=False))
+
+
 @frappe.whitelist(methods=["POST"])
-def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None):
+def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margins=None, pince=None, main=None):
 	from atelier.simple import _manager_only
 
 	company = montage._company()
@@ -25,17 +57,25 @@ def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None):
 	if press_id == "roll":
 		if kind != "roll":
 			frappe.throw(_("ماكينة اللفّات مخصّصة للرولو."))
+		extra = _defaults(kind, margins, pince)
 		montage.save_montage_machine(name, width_mm)
+		if extra:
+			roll, *others = presses(company)
+			_store(company, [{**roll, **extra}, *others])
 	else:
 		rows = presses(company)[1:]
-		if press_id and not any(r["id"] == press_id for r in rows):
+		old = next((r for r in rows if r["id"] == press_id), None) if press_id else {}
+		if old is None:
 			frappe.throw(_("الماكينة غير متوفرة."))
-		row = {"id": press_id or frappe.generate_hash(length=12), "kind": kind, "name": name.strip()[:80],
+		row = {**old, **_defaults(kind, margins, pince), "id": press_id or frappe.generate_hash(length=12), "kind": kind, "name": name.strip()[:80],
 			"width_mm": montage._number(width_mm, "عرض التغذية", 1, 10000)}
 		if kind != "roll":
 			row["height_mm"] = montage._number(height_mm, "طول الورقة", 1, 10000)
-		rows = [r for r in rows if r["id"] != row["id"]] + [row]
+		rows = [row if r["id"] == row["id"] else r for r in rows] + ([] if old else [row])
 		frappe.db.set_default("atelier_presses:" + company, json.dumps(rows, ensure_ascii=False))
+		press_id = row["id"]
+	if main is not None:
+		_set_main(company, press_id, main)
 	return presses(company)
 
 
@@ -364,7 +404,7 @@ def manage_studio_option(action, info=None, press_id=None):
 	_manager_only()
 	company = montage._company()
 	frappe.db.get_value("Company", company, "name", for_update=True)
-	if action in ("archive", "remove"):
+	if action in ("archive", "restore", "remove"):
 		rows = presses(company)[1:]
 		row = next((p for p in rows if p["id"] == press_id), None)
 		if not row:
@@ -375,8 +415,11 @@ def manage_studio_option(action, info=None, press_id=None):
 				if frappe.db.has_column(dt, field) and frappe.db.exists(dt, {field: ["like", "%" + press_id + "%"]}):
 					frappe.throw(_("الماكينة مرتبطة بمستند سابق. استخدم التعطيل لحفظ سجله."))
 			rows.remove(row)
+		elif action == "restore":
+			row.pop("archived", None)
 		else:
 			row["archived"] = True
+			row.pop("main", None)
 		frappe.db.set_default("atelier_presses:" + company, json.dumps(rows, ensure_ascii=False))
 		return presses(company)
 	if action not in ("save", "delete") or not montage.can_view_cost():

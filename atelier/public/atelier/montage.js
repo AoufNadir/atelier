@@ -1,643 +1,657 @@
-import { computed, onMounted, onBeforeUnmount, reactive, watch, ref, shallowRef } from "./vendor/vue.esm-browser.prod.js";
+import { computed, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "./vendor/vue.esm-browser.prod.js";
+const version = new URL(import.meta.url).search;
+const engine = await import(`./montage_engine.js${version}`);
+const { compute, compare, ideas, better, draw, drawnAll, blockRows, colorOf, eff, feeds, newJob, newDesign, copyJob, layoutKey, jobKey, fromJob, toJob, toGiven, toSimple, money: withCost,
+  materialGroups, machinesFor, usualMachine, techOf, ownMaterial, blockForm, machineEdges, machinePince, oneBleed, dropPending, closeEngine, forget, sum, FAMILY, LAYERS } = engine;
 
-const studio = "/assets/atelier/atelier/printflow-studio/index.html";
-const assetVersion = new URL(import.meta.url).searchParams.get("v");
-const origin = location.origin;
-const sameSize = (a, b) => [a.width_mm, a.height_mm].sort((x, y) => x - y).join() === [b.width_mm, b.height_mm].sort((x, y) => x - y).join();
-const pressPresets = {
-  digital: [{ name: "Xerox Versant 180" }, { name: "Xerox PrimeLink" }, { name: "Canon imagePRESS" }],
-  offset: [{ name: "Heidelberg SM 52" }, { name: "Ryobi 2 لون" }],
-  roll: [
-    { name: "Galaxy 1.6m", width_mm: 1600 }, { name: "Galaxy 3.2m", width_mm: 3100 },
-    { name: "Roland 1.6m", width_mm: 1600 }, { name: "Audley 1.8m", width_mm: 1800 },
-  ],
+const STUDIO = "/assets/atelier/atelier/printflow-studio/index.html", UNIT_KEY = "raqmi-studio-display-unit", LAST_KEY = "raqmi-montage-last-material";
+const UNITS = { mm: [1, 1, "مم"], cm: [10, 2, "سم"], m: [1000, 3, "م"] };
+const TECH = { digital: "رقمية", offset: "أوفست", roll: "رولو" };
+const BASIS = { job: "العمل كاملًا", piece: "القطعة", sheet: "الورقة", area: "م² خامة" };
+/* names only: the workshop checks the sizes of its own machine before saving */
+const MODELS = {
+  digital: [["Xerox Versant 180", 330, 488], ["Konica C4080", 330, 487], ["Ricoh Pro C5300", 330, 488]],
+  offset: [["Heidelberg SM 52", 520, 370], ["Heidelberg GTO 52", 520, 360], ["Ryobi 2 لون", 520, 375]],
+  roll: [["Galaxy 3.2m", 3200], ["Roland VS-640", 1625], ["Mimaki CJV150", 1610]],
 };
-const pressImage = kind => new URL(
-  kind === "digital" ? "./printflow-studio/machine-digital.svg" : "./printflow-studio/machine-offset.svg",
-  import.meta.url,
-).href;
+const PATHS = {
+  cut: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12", board: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+  swap: "M7 4v13M7 4 3.5 7.5M7 4l3.5 3.5M17 20V7M17 20l3.5-3.5M17 20l-3.5-3.5", eye: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12ZM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+  expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", tool: "M4 7h10M18 7h2M4 17h2M10 17h10M16 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM8 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
+  book: "M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2ZM12 6v14", undo: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3", redo: "m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
+  minus: "M5 12h14", x: "M6 6l12 12M18 6 6 18", next: "M19 12H5M11 6l-6 6 6 6", prev: "M5 12h14M13 6l6 6-6 6", roll: "M12 3 3 8l9 5 9-5-9-5ZM3 12l9 5 9-5M3 16l9 5 9-5", image: "M4 5h16v14H4zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM4 16l5-4 4 3 3-2 4 3",
+};
+/* Arabic counted nouns: one, two, 3-10, 11 and more */
+const NOUN = { sheet: ["ورقة واحدة", "ورقتان", "أوراق", "ورقة"], copy: ["نسخة واحدة", "نسختان", "نسخ", "نسخة"], piece: ["قطعة واحدة", "قطعتان", "قطع", "قطعة"], page: ["صفحة واحدة", "صفحتان", "صفحات", "صفحة"], block: ["بلوك واحد", "بلوكان", "بلوكات", "بلوكًا"], book: ["كتيّب واحد", "كتيّبان", "كتيّبات", "كتيّبًا"], change: ["تعديل واحد", "تعديلان", "تعديلات", "تعديلًا"], hidden: ["خامة واحدة لا تظهر", "خامتان لا تظهران", "خامات لا تظهر", "خامة لا تظهر"] };
+const grouped = (n, d = 0) => (+n || 0).toLocaleString("en-US", { maximumFractionDigits: d });
+const words = (n, k) => { const w = NOUN[k], r = n % 100; return n === 1 ? w[0] : n === 2 ? w[1] : grouped(n) + " " + (r >= 3 && r <= 10 ? w[2] : w[3]); };
 
-// The frame runs the original PrintFlow editor, worker and PDF exporter.
-export function makeMontagePage({ Icon, call, num, money, date, draft }) {
+export function makeMontagePage({ Icon, call, num, money, date, draft, toast }) {
+  const Ic = (p) => (PATHS[p.n] ? h("svg", { width: p.s || 18, height: p.s || 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, [h("path", { d: PATHS[p.n] })]) : h(Icon, { name: p.n, size: p.s || 18 }));
+  Ic.props = ["n", "s"];
+
+  /* a number that stays as typed until the user leaves the field; empty = automatic where that is allowed */
+  const Num = {
+    props: ["value", "auto", "unit", "whole", "min", "max", "off", "label"], emits: ["set"],
+    setup(p, { emit }) {
+      const k = () => p.unit?.k || 1, show = () => (p.value == null || typeof p.value === "object" ? "" : +(p.value / k()).toFixed(4) || (p.value === 0 ? 0 : ""));
+      function changed(e) {
+        const raw = e.target.value.trim();
+        if (raw === "" && p.auto !== undefined) return emit("set", null);
+        let v = Math.max(+(p.min ?? 0), (+raw || 0) * k());
+        if (p.whole) v = Math.max(p.min ?? 1, Math.round(v));
+        if (p.max != null) v = Math.min(+p.max, v);
+        emit("set", v); nextTick(() => { e.target.value = show(); });
+      }
+      return () => h("input", { class: "in", type: "number", min: 0, step: "any", value: show(), disabled: !!p.off, "aria-label": p.label, placeholder: p.auto == null ? (p.auto === null ? "بلا حد" : "") : typeof p.auto === "number" ? +(p.auto / k()).toFixed(3) : "مخصص", onChange: changed });
+    },
+  };
+  /* a few choices side by side */
+  const Seg = { props: ["value", "of", "off", "label"], emits: ["set"], setup: (p, { emit }) => () => h("div", { class: "sg", role: "group", "aria-label": p.label }, p.of.map(([k, t, o]) => h("button", { type: "button", "aria-pressed": String(p.value) === String(k), disabled: !!(p.off || o), title: typeof o === "string" ? o : null, onClick: () => String(p.value) !== String(k) && emit("set", k) }, t))) };
+  /* automatic value: grey until typed, one click brings it back */
+  const Auto = {
+    components: { Num }, props: ["t", "value", "auto", "unit", "hint", "off", "whole", "max"], emits: ["set"],
+    template: `<div class="f"><span class="lbt">{{ t }}{{ unit ? ' (' + unit.ar + ')' : '' }}<button v-if="value != null && !off" type="button" class="l" title="الرجوع إلى القيمة التلقائية" @click="$emit('set', null)">تلقائي</button></span><Num :value="value" :auto="auto" :unit="unit" :off="off" :whole="whole" :max="max" :label="t" @set="$emit('set', $event)"/><small v-if="hint">{{ hint }}</small></div>`,
+  };
+  const Win = {
+    components: { Ic }, props: ["title", "icon", "size"], emits: ["close"],
+    setup(p, { emit }) {
+      const root = ref(null), from = document.activeElement;
+      const key = (e) => {
+        if (e.key === "Escape") { e.stopPropagation(); emit("close"); }
+        if (e.key !== "Tab") return;
+        const all = [...root.value.querySelectorAll("button,input,select,a[href]")].filter((x) => !x.disabled && x.offsetParent), first = all[0], last = all.at(-1);
+        if (!all.length) return;
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      };
+      onMounted(() => root.value?.focus()); onBeforeUnmount(() => from?.isConnected && from.focus?.({ preventScroll: true }));
+      return { root, key };
+    },
+    template: `<div class="ov" @click.self="$emit('close')"><div ref="root" class="dg" :class="size" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1" @keydown="key"><header><Ic :n="icon" :s="20"/><b>{{ title }}</b><button type="button" class="x" aria-label="إغلاق" @click="$emit('close')"><Ic n="x"/></button></header><div class="bdy"><slot/></div><footer v-if="$slots.foot"><slot name="foot"/></footer></div></div>`,
+  };
+
   return {
-    components: { Icon },
+    components: { Ic, Num, Seg, Auto, Win },
     props: ["context", "boot"],
     emits: ["close"],
     setup(props, { emit }) {
-      const frame = ref(null), mediaSlot = shallowRef(null), data = ref(null), error = ref(""), busy = ref(false);
-      const machineEdit = ref(null), result = ref(null), booklet = ref(false);
-      const selected = ref(props.context?.input?.item_code || "");
-      const cover = ref(props.context?.input?.cover_code || "");
-      const input = props.context?.input || {}, prior = input.execution || {};
-      const calculator = props.context?.target === "calculator";
-      const readOnly = props.context?.readOnly === true;
-      const mode = ref(prior.mode || (calculator || readOnly ? "inside" : ""));
-      const tech = ref(prior.tech || (input.kind === "booklet" ? "digital" : input.kind) || (props.context?.kind === "roll" ? "roll" : ""));
-      const pressId = ref(prior.press || (calculator ? "roll" : "")), source = ref(prior.source || "");
-      const suppliers = ref([]), supplier = ref(prior.supplier || ""), basis = ref(prior.basis || ""), rate = ref(prior.rate ?? "");
-      const dim = reactive({ width: prior.media_width || input.sheet_width || "", height: prior.media_height || input.sheet_height || "" });
-      const savedQty = input.roll_design_version===2 && input.designs?.every(d=>d[0]===input.designs[0][0]&&d[1]===input.designs[0][1])
-        ? input.designs.reduce((n,d)=>n+d[2],0) : input.designs?.[0]?.[2];
-      const job = reactive({ width: input.width_mm || input.designs?.[0]?.[0] || "", height: input.height_mm || input.designs?.[0]?.[1] || "", qty: input.qty || savedQty || 1 });
-      const u = ref(props.context?.target==="sheet-preview" ? "mm" : localStorage.getItem("raqmi-studio-display-unit") || "mm");
-      const scale = computed(() => ({ mm: 1, cm: 10, m: 1000 })[u.value] || 1);
-      const display = (n) => n ? +(n / scale.value).toFixed(6) : "";
-      function setUnit(v) { u.value = v; localStorage.setItem("raqmi-studio-display-unit", v); reply("raqmi-unit", {unit:v}); }
-      const catalog = computed(() => data.value?.media || []);
-      const presses = computed(() => (data.value?.presses || []).filter(p => (!p.archived || p.id===prior.press) && p.kind === tech.value && (!calculator || p.id === "roll")));
-      const press = computed(() => presses.value.find(p => p.id === pressId.value));
-      const presets = computed(() => pressPresets[tech.value] || []);
-      const vendorMedia = computed(() => mode.value === "outside" && source.value === "supplier");
-      const choices = computed(() => catalog.value.filter(item => {
-        if (tech.value === "roll" ? item.kind !== "roll" : item.kind !== "sheet") return false;
-        if (mode.value !== "inside" || !press.value) return true;
-        if (item.kind === "roll") return item.width_mm <= press.value.width_mm;
-        const sizes = [item.width_mm, item.height_mm].sort((a,b)=>a-b);
-        const limits = [press.value.width_mm, press.value.height_mm].sort((a,b)=>a-b);
-        return sizes.every((v,i)=>v<=limits[i]);
-      }));
-      const savedMedium = computed(() => readOnly && input.studio ? {
-        item_code: input.item_code, item_name: input.item_code || "خامة المورد",
-        kind: input.kind === "roll" ? "roll" : "sheet",
-        width_mm: input.sheet_width, height_mm: input.sheet_height,
-      } : null);
-      const medium = computed(() => savedMedium.value || (vendorMedia.value ? (+dim.width > 0 && +dim.height > 0 ? {
-        item_code: "", item_name: "خامة المورد", kind: tech.value === "roll" ? "roll" : "sheet",
-        width_mm: +dim.width, height_mm: +dim.height } : null) : choices.value.find(i=>i.item_code===selected.value)));
-      const sheetMismatch = computed(()=>{
-        const m=medium.value;
-        if(m?.kind!=="sheet"||!m.width_mm||!m.height_mm)return false;
-        return Math.min(job.width,job.height)>Math.min(m.width_mm,m.height_mm) ||
-          Math.max(job.width,job.height)>Math.max(m.width_mm,m.height_mm);
-      });
-      const ready = computed(() => !!savedMedium.value || !!medium.value && !!tech.value && (mode.value === "inside" ? !!press.value :
-        mode.value === "outside" && !!source.value && !!supplier.value && !!basis.value && (+rate.value > 0 || (prior.rate === undefined && !(props.boot.admin && props.boot.can.finance) && !!input.studio))));
-      const gridRevision=ref(0), running = ref(false), comparison = ref(null), comparing = ref(false), compareError = ref("");
-      const plannedMedia = ref("");
-      const liveSpec = shallowRef(null), carried = shallowRef(null);
-      const showMedia = computed(() => !readOnly && !!tech.value && (mode.value === "inside" ? !!press.value : mode.value === "outside" && !!source.value));
-      const listed = computed(() => choices.value.filter(item => item.available > 0));
-      const mediaTitle = computed(() => tech.value === "roll" ? "الخامة واللفّة" : "الخامة والورقة");
-      let compareTimer, switchTimer, pending;
-      let requestSequence = 0;
-      const compareOptions = reactive({
-        side_mm: input.side_mm ?? input.state?.margins?.left ?? 0,
-        lead_mm: input.lead_mm ?? input.state?.margins?.top ?? 0,
-        trail_mm: input.trail_mm ?? input.state?.margins?.bottom ?? 0,
-        gap_mm: input.gap_mm ?? input.state?.stickers?.[0]?.intraGapMm ?? (["offer","order"].includes(props.context?.target) && tech.value==="roll" ? 3 : 0),
-        pince_mm: input.state?.pinceMm ?? 12,
-      });
-      const comparisonInput = computed(() => {
-        if (readOnly || mode.value !== "inside" || !press.value || (running.value && (booklet.value || !liveSpec.value))) return null;
-        const spec = running.value ? liveSpec.value : { width_mm: job.width, height_mm: job.height, qty: job.qty, ...compareOptions, rotation: input.rotation || "auto" };
-        if (!(spec.width_mm > 0 && spec.height_mm > 0 && Number.isInteger(spec.qty) && spec.qty > 0)) return null;
-        const preferred = choices.value.find(item => item.item_code === plannedMedia.value);
-        const block = spec.block_spec ? {block_spec: JSON.stringify({...spec.block_spec,cut:true,...props.context?.pricing})} : {};
-        return { ...spec,...block, item_code: medium.value?.item_code || preferred?.item_code || "", press_id: press.value.id };
-      });
-      const comparisonKey = computed(() => comparisonInput.value ? JSON.stringify(comparisonInput.value) : "");
-      function scheduleComparison() {
-        const parameters = comparisonInput.value;
-        const request = ++requestSequence;
-        clearTimeout(compareTimer);
-        compareError.value = "";
-        comparing.value = !!parameters;
-        if(parameters?.block_spec || comparison.value?.basis==="blocks")comparison.value=null;
-        if (!parameters) {
-          comparison.value = null;
-          return;
-        }
-        compareTimer = setTimeout(async () => {
-          try {
-            const rows = await call("recommend_studio_media", parameters);
-            if (request === requestSequence) comparison.value = rows;
-          } catch (e) {
-            if (request === requestSequence) {
-              comparison.value = null;
-              compareError.value = e.message;
-            }
-          } finally {
-            if (request === requestSequence) comparing.value = false;
-          }
-        }, 250);
+      const ctx = props.context || null, input = ctx?.input || {}, target = ctx?.target || "";
+      const calculator = target === "calculator", readOnly = ctx?.readOnly === true, canAccept = !!ctx?.accept && !readOnly;
+      const viewOnly = readOnly || target === "sheet-preview";
+      const manager = computed(() => props.boot.role === "manager"), canVendor = computed(() => !!(props.boot.admin && props.boot.can.finance));
+
+      /* ---- lists and permissions, kept apart from the job ---- */
+      const data = shallowRef(null), error = ref(""), busy = ref(false), suppliers = ref([]);
+      const unit = ref(localStorage.getItem(UNIT_KEY) in UNITS ? localStorage.getItem(UNIT_KEY) : "mm");
+      const u = computed(() => { const [k, d, ar] = UNITS[unit.value]; return { k, ar, n: unit.value, f: (v) => String(+(v / k).toFixed(d)) }; });
+      function setUnit(v) { unit.value = v; localStorage.setItem(UNIT_KEY, v); paint(); }
+      const D = shallowRef(null);
+      function refresh() {
+        const d = data.value, ways = (props.boot.lists?.print_methods || []).filter((w) => w.engine !== "none").map((w) => ({ ...w }));
+        for (const k of ["sheet", "roll", "book"]) if (!ways.some((w) => w.engine === k)) ways.push({ name: k === "sheet" ? "طباعة على ورق" : FAMILY[k], engine: k, press: k === "roll" ? "roll" : "", builtin: true });
+        const groups = materialGroups(d.media), groupOf = {};
+        for (const g of groups) for (const m of g.items) groupOf[m.item_code] = g.key;
+        D.value = { media: d.media, presses: d.presses, ways, groups, groupOf, rates: d.rates || [], hidden: d.hidden || [], linked: ["order", "offer"].includes(target) && canAccept, regular: calculator, studioOnly: target === "offer" && input.side_mm != null /* the paper prices were worked out on the studio layout */, fixed: calculator || viewOnly,
+          auto: calculator ? null : { grid: ["order", "offer"].includes(target), cut: !!ctx?.pricing?.cut } };
       }
-      watch(comparisonKey, scheduleComparison, { immediate: true });
-      function resetWorkspace() {
-        clearTimeout(switchTimer);
-        pending = null;
-        running.value = false;
-        liveSpec.value = null;
-        carried.value = null;
-        mediaSlot.value = null;
-        booklet.value = false;
-        result.value = null;
-        error.value = "";
+      const cost = computed(() => !!data.value?.cost);
+
+      /* ---- the job, with undo ---- */
+      const s = shallowRef(newJob()), R = shallowRef(null), working = ref(false), slow = ref(false), refining = ref(false), hints = shallowRef([]), note = ref("");
+      const past = shallowRef([]), future = shallowRef([]);
+      let round = 0, slowTimer, noteTimer;
+      const say = (text) => { note.value = text; clearTimeout(noteTimer); if (text) noteTimer = setTimeout(() => { note.value = ""; }, 9000); };
+      function place(next, fresh) {
+        const before = fresh ? "" : layoutKey(s.value) + (s.value.hand?.id || "");
+        s.value = next;
+        if (before !== layoutKey(next) + (next.hand?.id || "")) void solve();
+        else if (R.value && !R.value.err) R.value = withCost({ ...R.value }, next, D.value);
       }
-      watch([mode, tech, pressId, source, supplier], resetWorkspace);
-      watch([() => dim.width, () => dim.height], resetWorkspace);
-      watch([basis, rate, cover], () => { result.value = null; });
-      watch(tech, () => { machineEdit.value = null; cover.value = ""; });
-      const expanded=ref(false), search=ref(""), materialSearch=ref("");
-      const visiblePresses=computed(()=>presses.value.filter(p=>presses.value.length<=4 || p.name.toLowerCase().includes(search.value.trim().toLowerCase())));
-      const templateRate=computed(() => data.value?.rates?.find(r=>r.tech===tech.value && r.source===source.value && r.supplier===supplier.value && r.basis===basis.value));
-      watch([supplier,tech,source,basis],()=>{
-        if(tech.value==="roll" && basis.value==="sheet") basis.value="";
-        rate.value=templateRate.value?.rate ?? "";
+      function edit(change) {
+        if (viewOnly) return;
+        const next = copyJob(s.value); change(next);
+        if (next.hand && next.hand === s.value.hand && layoutKey(next) !== layoutKey(s.value)) { next.hand = null; say("عاد توزيع النظام لأن الإعداد تغيّر."); }
+        if (jobKey(next) === jobKey(s.value)) return;
+        if (next.alt !== "auto" && next.alt === s.value.alt && layoutKey(next) !== layoutKey(s.value)) next.alt = "auto";
+        past.value = [...past.value.slice(-49), s.value]; future.value = [];
+        place(next);
+      }
+      const set = (k, v) => edit((x) => { x[k] = v; }), setD = (i, k, v) => edit((x) => { x.ds[i][k] = v; }), setB = (k, v) => edit((x) => { x.bk[k] = v; });
+      function step(a, b) { if (!a.value.length) return; b.value = [...b.value, s.value]; const next = a.value.at(-1); a.value = a.value.slice(0, -1); say(""); place(next); }
+      const undo = () => step(past, future), redo = () => step(future, past);
+
+      async function solve() {
+        const mine = ++round, job = s.value;
+        dropPending(); hints.value = []; working.value = true;
+        clearTimeout(slowTimer); slow.value = false; slowTimer = setTimeout(() => { slow.value = true; }, 250);
+        let out;
+        refining.value = false;
+        if (!job.hand && job.kind !== "book" && !job.blk?.on) try { // a good answer at once, then a better one if there is
+          const first = await compute(job, D.value, u.value, true);
+          if (mine !== round) return;
+          if (!first.err && !first.stale) { clearTimeout(slowTimer); slow.value = false; R.value = first; slowTimer = setTimeout(() => { refining.value = true; }, 400); }
+        } catch (e) { console.error(e); }
+        try { out = await compute(job, D.value, u.value); } catch (e) { console.error(e); out = { err: "تعذّر الحساب. راجع المقاسات والكمية.", fix: [] }; }
+        if (mine !== round) return;
+        if (out.stale) { setTimeout(() => { if (mine === round) void solve(); }, 300); return; } // another open montage page took the workers
+        clearTimeout(slowTimer); slow.value = working.value = refining.value = false;
+        if (job !== s.value && !out.err) withCost(out, s.value, D.value);
+        R.value = out; page.value = Math.min(page.value, Math.max(0, (out.sig || 1) - 1)); band.value = 0;
+        if (out.err || viewOnly) return;
+        try { const list = await ideas(job, out, D.value, u.value, words); if (mine === round) hints.value = list; } catch (e) { console.error(e); }
+      }
+
+      const enoughNow = () => { round++; dropPending(); clearTimeout(slowTimer); working.value = refining.value = slow.value = false; };
+
+      /* ---- choices that carry their usual values with them ---- */
+      const E = computed(() => D.value && eff(s.value, D.value));
+      const ways = computed(() => (D.value?.ways || []).filter((w) => calculator ? w.engine === "roll" : !ctx?.kind || (ctx.kind === "roll") === (w.engine === "roll")));
+      const wayIcon = (w) => (w.engine === "roll" ? "roll" : w.engine === "book" ? "book" : "printer");
+      const lastOf = () => { try { return JSON.parse(localStorage.getItem(LAST_KEY)) || {}; } catch { return {}; } };
+      function toWay(x, way) {
+        const was = x.kind;
+        Object.assign(x, { way: way.name, kind: way.engine, mach: usualMachine(way, D.value)?.id || "", bl: null, gap: null, mg: null, pn: null, flip: "rv", fixOn: 0, alt: "auto" });
+        if (was === way.engine) return;
+        x.blk = null; x.media = "";
+        if ((was === "roll") !== (way.engine === "roll")) { const last = lastOf()[way.name]; x.mt = !ctx && D.value.groups.some((g) => g.key === last) ? last : ""; x.bk.cover = ""; x.sm = way.engine === "roll" ? [1370, 0] : [320, 450]; if (x.b === "sheet" && way.engine === "roll") x.b = "job"; }
+        if (way.engine === "book") x.faces = 2; else if (way.engine === "roll") x.faces = 1;
+      }
+      const pickWay = (w) => w.name !== s.value.way && edit((x) => toWay(x, w));
+      const machines = computed(() => (D.value && s.value.where === "in" ? machinesFor(s.value.kind, D.value, s.value.mach).filter((p) => !calculator || p.id === "roll") : []));
+      const pickMachine = (id) => edit((x) => { x.mach = id; x.mg = x.pn = null; x.media = ""; });
+      const groups = computed(() => (D.value?.groups || []).filter((g) => (g.kind === "roll") === (s.value.kind === "roll")));
+      const pickGroup = (key) => { edit((x) => { x.mt = key; x.media = ""; if (key && D.value.groupOf[x.bk.cover] === key) x.bk.cover = ""; }); if (!ctx) localStorage.setItem(LAST_KEY, JSON.stringify({ ...lastOf(), [s.value.way]: key })); };
+      const covers = computed(() => { const m = R.value?.m; if (s.value.kind !== "book" || !m || m.virt) return []; const a = [m.width_mm, m.height_mm].sort().join(); return D.value.media.filter((x) => x.kind === "sheet" && x.item_code !== m.item_code && [x.width_mm, x.height_mm].sort().join() === a); });
+      const savedRate = computed(() => { const x = s.value; return x.sup && D.value?.rates.find((r) => r.supplier === x.sup && r.tech === E.value.tech && r.source === x.src && r.basis === x.b); });
+      function pickSupplier(name) { edit((x) => { x.sup = name; const r = D.value.rates.find((k) => k.supplier === name && k.tech === eff(x, D.value).tech && k.source === x.src); if (r) { x.b = r.basis; x.r = r.rate; } }); }
+      async function pickWhere(v) { edit((x) => { x.where = v; if (v === "in" && !x.mach) x.mach = usualMachine(D.value.ways.find((w) => w.name === x.way) || { engine: x.kind, name: "" }, D.value)?.id || ""; }); if (v === "out") await loadSuppliers(); }
+      async function loadSuppliers() { if (!suppliers.value.length) try { suppliers.value = await call("supplier_names"); } catch (e) { error.value = e.message; } }
+      const supplierName = computed(() => suppliers.value.find((x) => x.name === s.value.sup)?.supplier_name || s.value.sup);
+      async function rate(action) {
+        const x = s.value; busy.value = true;
+        try { data.value.rates = await call("manage_studio_option", { action, info: { mode: "outside", tech: E.value.tech, source: x.src, supplier: x.sup, basis: x.b, rate: +x.r } }, true); refresh(); toast(action === "save" ? "حُفظ السعر لهذا المورد." : "حُذف السعر المحفوظ."); }
+        catch (e) { toast(e.message, "error"); } finally { busy.value = false; }
+      }
+      const blocks = computed(() => (s.value.blk ? s.value.blk : R.value?.kind === "blk" && R.value.blockCfg ? blockForm(R.value.blockCfg) : { ...blockForm(null), on: 0 }));
+      const setBlk = (k, v) => edit((x) => { const now = { ...blocks.value }; delete now.raw; x.blk = { ...now, [k]: v }; });
+      const addDesign = () => edit((x) => { x.ds.push(newDesign({ w: 60, h: 60, q: 100 })); x.fixOn = 0; if (x.blk?.on) x.blk = { ...x.blk, on: 0 }; });
+      const dropDesign = (i) => edit((x) => { x.ds.splice(i, 1); });
+      const sizes = computed(() => (props.boot.lists?.montage_jobs || []).filter((j) => j.engine !== "book" && (s.value.kind !== "book")));
+      const PAGES = [["A4", 210, 297], ["A5", 148, 210], ["A6", 105, 148]];
+      const pageSize = computed(() => PAGES.find((p) => p[1] === s.value.bk.w && p[2] === s.value.bk.h)?.[0] || "x");
+      const pickPage = (k) => { const p = PAGES.find((x) => x[0] === k); if (p) edit((x) => { x.bk.w = p[1]; x.bk.h = p[2]; }); };
+      const setEdge = (i, v) => edit((x) => { if (v == null) { x.mg = null; return; } const now = [...eff(x, D.value).mg]; x.mg = linkEdges.value ? [v, v, v, v] : now.map((o, k) => (k === i ? v : o)); });
+      const linkEdges = ref(true);
+      const startCount = (on) => edit((x) => { x.fixOn = +on; if (+on) x.ds.forEach((d, i) => { d.fx = d.fx || R.value?.ct?.[i] || 1; }); });
+
+      /* everything moved away from automatic, each with its way back */
+      const custom = computed(() => {
+        const x = s.value, out = [], one = x.ds.length === 1, add = (on, t, f) => on && out.push({ t, f });
+        add(x.bl != null, "امتداد اللون", (c) => { c.bl = null; }); add(x.gap != null, "الفاصل", (c) => { c.gap = null; }); add(x.mg, "هوامش الماكينة", (c) => { c.mg = null; }); add(x.pn != null, "مسكة الورق", (c) => { c.pn = null; });
+        add(x.kind === "sheet" && x.faces === 2 && E.value?.off && x.flip !== "rv", "طريقة الوجه الثاني", (c) => { c.flip = "rv"; });
+        add(x.kind === "sheet" && x.fixOn, "عدد النسخ على الورقة", (c) => { c.fixOn = 0; }); add(x.kind === "sheet" && x.short > 0, "نقص مسموح", (c) => { c.short = 0; }); add(x.over != null, "حد الزيادة", (c) => { c.over = null; });
+        if (x.kind !== "book") x.ds.forEach((d, i) => { const z = one ? "" : ` · تصميم ${i + 1}`; add(d.o !== "auto", "الاتجاه" + z, (c) => { c.ds[i].o = "auto"; }); add(d.bl != null, "امتداد خاص" + z, (c) => { c.ds[i].bl = null; }); add(d.gs != null, "تباعد خاص" + z, (c) => { c.ds[i].gs = null; }); add(d.bm !== "per", "قص مشترك" + z, (c) => { c.ds[i].bm = "per"; }); });
+        add(x.kind === "roll" && x.blk?.on, "بلوكات", (c) => { c.blk = null; });
+        return out;
       });
-      watch([tech,mode,pressId,source],()=>{
-        plannedMedia.value=choices.value.some(m=>m.item_code===selected.value) ? selected.value : ""; materialSearch.value=""; search.value=""; });
-      watch(running,()=>{expanded.value=false;});
-      async function manage(action){
-        if(busy.value) return;
-        if(action==="remove" && !confirm("حذف الماكينة غير المستخدمة نهائيًا؟")) return;
-        if(action==="archive" && !confirm("إخفاء الماكينة من الاختيارات الجديدة؟")) return;
-        if(action==="delete" && !confirm("حذف السعر المحفوظ للمورد؟")) return;
-        busy.value=true;
-        error.value="";
+      const allAuto = () => edit((x) => custom.value.forEach((c) => c.f(x)));
+
+      /* ---- what to read before printing ---- */
+      const limit = ref(+localStorage.getItem("raqmi-montage-waste") || 30);
+      const setLimit = (v) => { limit.value = Math.min(100, Math.max(1, +v || 30)); localStorage.setItem("raqmi-montage-waste", limit.value); };
+      const highWaste = computed(() => R.value && !R.value.err && R.value.waste * 100 > limit.value);
+      const uomOf = (r) => (s.value.kind === "roll" ? "م²" : "ورقة");
+      const checks = computed(() => {
+        const r = R.value, x = s.value, out = [], add = (c, w, t, a, f) => out.push({ c, w, t, a, f });
+        if (!r || r.err) return out;
+        if (r.miss) add("bd", "خطأ", "تصميم بلا أي نسخة على الورقة.", "الحساب التلقائي", () => set("fixOn", 0));
+        if (r.m.gone) add("bd", "خطأ", "الخامة المحفوظة لم تعد في المخزون. اختر غيرها.");
+        if (r.short) add("bd", "ناقص", `المخزون ينقصه ${grouped(r.short, 2)} ${uomOf(r)}.`, viewOnly ? "" : "مقاس آخر", () => open("cmp"));
+        else if (x.kind === "roll" && r.m.open_length_mm != null && r.H > r.m.open_length_mm) add("wt", "انتبه", `المفتوحة فيها ${grouped(r.m.open_length_mm / 1000, 1)} م فقط. جهّز لفّة جديدة.`);
+        if (highWaste.value) add("wt", "انتبه", `الهدر فوق حدّك (${limit.value}%).`, ownMaterial(x) || viewOnly || calculator ? "" : "قارن المقاسات", () => open("cmp"));
+        if (x.over != null && r.want && ((r.got - r.want) / r.want) * 100 > x.over) add("wt", "انتبه", `الزيادة فوق ${x.over}%.`);
+        if (x.kind === "sheet" && !viewOnly && x.ds.some((d) => !Object.values(typeof (d.bl ?? E.value.bl) === "object" ? d.bl ?? E.value.bl : { a: d.bl ?? E.value.bl }).some(Boolean))) add("wt", "انتبه", "بلا امتداد لون قد يظهر بياض على الحافة.", `أضف ${u.value.f(2)} ${u.value.ar}`, () => edit((c) => { c.bl = 2; c.ds.forEach((d) => { d.bl = null; }); }));
+        if (x.kind === "book" && r.P > 64) add("wt", "انتبه", "أكثر من 64 صفحة يصعب تدبيسها من الوسط.");
+        if (x.where === "out" && !x.sup) add("wt", "ينتظر", "اختر المورد.");
+        if (x.where === "out" && canVendor.value && !(x.r > 0)) add("wt", "ينتظر", "اكتب سعر المورد.");
+        if (r.hand && !viewOnly) add("ok", "محفوظ", "هذا التوزيع معتمد سابقًا أو من المحرر الكامل.", "توزيع النظام", () => edit((c) => { c.hand = null; }));
+        if (!out.length) add("ok", "جاهز", "لا ملاحظات.");
+        return out;
+      });
+      const stop = computed(() => {
+        const r = R.value, x = s.value;
+        if (!r || working.value) return "انتظر اكتمال الحساب";
+        if (r.err || r.miss || r.m.gone) return "صحّح المخطط أولًا";
+        if (x.where === "out") { if (!canVendor.value) return "تكلفة المورد يعدّلها المسؤول فقط"; if (!x.sup) return "اختر المورد أولًا"; if (!(x.r > 0)) return "اكتب سعر المورد أولًا"; }
+        return "";
+      });
+
+      /* ---- figures on the band ---- */
+      const figures = computed(() => {
+        const r = R.value, x = s.value;
+        if (!r || r.err) return [{ i: "alert", c: "f3", t: "المخطط", v: r?.soft || !r ? "ينتظر البيانات" : "يحتاج تعديلًا" }];
+        const extra = r.got - r.want, roll = x.kind === "roll", go = viewOnly || calculator ? "" : "cmp";
+        return [
+          r.kind === "blk" ? { i: "board", t: "البلوكات", v: words(r.blocks.length, "block") } : r.kind === "book" ? { i: "book", t: "على كل ورقة", v: words(1, "book") } : r.kind === "roll" ? { i: "image", t: "على اللفّة", v: words(r.per, "piece") } : { i: "image", t: "على كل ورقة", v: words(r.per, "copy") },
+          roll ? { i: "roll", c: "f5", t: "طول السحب", v: grouped(r.H / 1000, 2) + " م", go } : { i: "roll", c: "f5", t: "الورق", v: words(r.use + (r.cov || 0), "sheet"), go },
+          { i: "check", c: "f2", t: extra > 0 ? `الإنتاج (زيادة ${grouped(extra)})` : extra < 0 ? `الإنتاج (نقص ${grouped(-extra)})` : "الإنتاج", v: grouped(r.got) },
+          { i: highWaste.value ? "alert" : "chart", c: highWaste.value ? "f3" : "f4", t: "الهدر", v: (r.waste * 100).toFixed(1) + "%" + (highWaste.value ? " مرتفع" : ""), go },
+        ];
+      });
+      const iso = (t) => "\u2066" + t + "\u2069";
+      const sizeText = (m) => (!m ? "" : m.kind === "roll" ? iso(+(m.width_mm / 10).toFixed(1) + " سم") : iso(u.value.f(m.width_mm) + "×" + u.value.f(m.height_mm) + " " + u.value.n));
+      const labelOf = (m) => (m.virt ? m.item_name : D.value.groups.find((g) => g.key === D.value.groupOf[m.item_code])?.label || m.item_name);
+      const summary = computed(() => {
+        const r = R.value, x = s.value;
+        if (!r || r.err) return [];
+        const out = [["الطباعة", x.way + " · " + (x.where === "in" ? E.value.mc?.name || "—" : supplierName.value || "مورد خارجي")], ["الخامة", labelOf(r.m) + " · " + sizeText(r.m)]];
+        if (r.kind === "book") out.push(["الصفحات", words(r.P, "page") + (r.blank ? ` · ${r.blank} بيضاء` : "")], ["الورق", r.cov ? `${grouped(r.use)} + ${grouped(r.cov)} غلاف` : words(r.use, "sheet")]);
+        else if (r.kind === "sheet") out.push(["على كل ورقة", words(r.per, "copy")], ["الورق", words(r.use, "sheet")], ["الوجهان", { recto: "وجه واحد", rv: "وجهان", bas: "انقلاب على الوسط", dp: "مسكتان" }[r.E.flip]]);
+        else out.push(["طول السحب", grouped(r.H / 1000, 2) + " م"], r.kind === "blk" ? ["البلوكات", words(r.blocks.length, "block")] : ["المساحة", grouped(r.area, 2) + " م²"]);
+        out.push(["الإنتاج", grouped(r.got)]);
+        return out;
+      });
+
+      /* ---- the drawing ---- */
+      const area = ref(null), svg = ref(""), zoom = ref(1), page = ref(0), backSide = ref(false), band = ref(0), wide = ref(false), layers = reactive({ bleed: true, area: true, size: true, ruler: true }), menu = ref("");
+      const twoSided = computed(() => R.value && !R.value.err && (R.value.kind === "book" || R.value.E.flip === "rv"));
+      const bands = computed(() => (R.value?.kind === "blk" ? blockRows(R.value) : 0));
+      function paint() { const a = area.value; if (!a || !R.value || R.value.err) { svg.value = ""; return; } if (a.clientWidth < 60) return; svg.value = draw(R.value, s.value, a.clientWidth - 1, a.clientHeight - 1, u.value, { z: zoom.value, ly: { ...layers }, sig: page.value, back: backSide.value && twoSided.value, from: band.value }); }
+      watch([R, zoom, page, backSide, band, () => ({ ...layers })], () => nextTick(paint));
+      const setZoom = (v) => { zoom.value = v === 0 ? 1 : Math.min(6, Math.max(0.5, +(zoom.value + v).toFixed(2))); };
+      const wheel = (e) => { if (e.ctrlKey) { e.preventDefault(); setZoom(e.deltaY < 0 ? 0.25 : -0.25); } };
+      const mini = (a) => draw(a, s.value, 52, 56, u.value, { mini: 1 });
+      const TURN = { auto: "الأفضل", horizontal: "عرضي", vertical: "طولي" };
+      const altName = (a) => { const t = new Set(a.L.map((p) => p.t)); return s.value.ds.length > 1 ? a.label || TURN.auto : t.size > 1 ? "خليط" : t.has(1) ? "مدوّر" : "كما هو"; };
+      const pair = (x) => x.map((n) => (n > R.value.input.pageCount ? "—" : n)).join(" | ");
+
+      /* ---- windows ---- */
+      const dlg = ref(""), pro = ref(false), opened = reactive({ edge: true });
+      function open(name) { menu.value = ""; dlg.value = name; if (name === "cmp") startCompare(); if (name === "use") void verify(); if (name === "jobs" || name === "meth") startList(name); if (name === "mach") form.value = null; }
+      const close = () => { if (!busy.value) { dlg.value = ""; form.value = null; } };
+      const applyFix = (f) => { if (f.open === "again") { forget(); return solve(); } if (f.open) return open(f.open); edit(f.f); };
+
+      const cmpAll = ref(0), cmpRows = shallowRef([]), comparing = ref(false);
+      let cmpRound = 0;
+      async function startCompare() {
+        const mine = ++cmpRound, list = [];
+        cmpRows.value = []; comparing.value = true;
+        const base = copyJob(s.value); base.hand = null;
+        await compare(base, D.value, u.value, !!cmpAll.value, (row) => { if (mine !== cmpRound) return; list.push(row); cmpRows.value = [...list].sort((a, b) => !!a.no - !!b.no || (a.no ? 0 : better(a, b))); }).catch((e) => console.error(e));
+        if (mine === cmpRound) comparing.value = false;
+      }
+      const cmpTop = computed(() => cmpRows.value.find((x) => !x.no && !x.R.short)), cmpLow = computed(() => cmpRows.value.filter((x) => !x.no).sort((a, b) => a.R.waste - b.R.waste)[0]);
+      const inUse = (x) => !!R.value?.m && x.m.item_code === R.value.m.item_code && (s.value.where === "out" || x.mc?.id === s.value.mach);
+      function pickSize(x) { dlg.value = ""; edit((c) => { c.src = "stock"; c.mt = D.value.groupOf[x.m.item_code]; c.media = x.m.item_code; if (x.mc && x.mc.id !== c.mach) { c.mach = x.mc.id; c.mg = c.pn = null; } if (c.bk.cover === x.m.item_code) c.bk.cover = ""; }); }
+
+      /* machines */
+      const form = ref(null), kindName = TECH;
+      const machineRows = computed(() => [...(data.value?.presses || [])].sort((a, b) => !!a.archived - !!b.archived));
+      const edgeNames = (k) => (k === "roll" ? ["البداية", "النهاية", "يمين", "يسار"] : ["أعلى", "أسفل", "يمين", "يسار"]);
+      const newMachine = (kind = s.value.kind === "roll" ? "roll" : "digital") => { form.value = { id: "", kind, name: "", w: "", h: "", mg: [...machineEdges(null, kind)], pn: 12, main: false }; };
+      const editMachine = (p, copy) => { form.value = { id: copy ? "" : p.id, kind: p.kind, name: p.name + (copy ? " (نسخة)" : ""), w: p.width_mm, h: p.height_mm || "", mg: [...machineEdges(p, p.kind)], pn: machinePince(p), main: !copy && !!p.main }; };
+      const setKind = (k) => { form.value = { ...form.value, kind: k, mg: [...machineEdges(null, k)] }; };
+      const useModel = ([name, w, hh]) => { Object.assign(form.value, { name, w, h: hh || "" }); };
+      async function presses(name, args) {
+        busy.value = true;
         try {
-          const rows=await call("manage_studio_option",{action,press_id:pressId.value,info:{mode:"outside",tech:tech.value,source:source.value,supplier:supplier.value,basis:basis.value,rate:+rate.value}},true);
-          if(action==="archive" || action==="remove"){ data.value.presses=rows; pressId.value=""; }
-          else data.value.rates=rows;
-        } catch(e){error.value=e.message;} finally{busy.value=false;}
+          data.value.presses = await call(name, args, true); refresh();
+          props.boot.presses = data.value.presses.filter((p) => !p.archived).map(({ id, name: n, kind }) => ({ id, name: n, kind }));
+          if (!D.value.presses.some((p) => p.id === s.value.mach)) place({ ...copyJob(s.value), mach: usualMachine(E.value.way || { engine: s.value.kind, name: "" }, D.value)?.id || "" }, true); else void solve();
+          return true;
+        } catch (e) { toast(e.message, "error"); return false; } finally { busy.value = false; }
       }
-      function chooseMode(v) { mode.value = v; machineEdit.value = null; }
-      function choosePress(id) {
-        pressId.value = id;
-        machineEdit.value = null;
+      async function saveMachine() {
+        const f = form.value;
+        if (!f.name.trim() || !(+f.w > 0) || (f.kind !== "roll" && !(+f.h > 0))) return toast("اكتب الاسم وأقصى مقاس.", "error");
+        const ok = await presses("save_studio_press", { name: f.name.trim(), kind: f.kind, width_mm: +f.w, height_mm: f.kind === "roll" ? null : +f.h, press_id: f.id || null, margins: JSON.stringify({ top: +f.mg[0] || 0, bottom: +f.mg[1] || 0, right: +f.mg[2] || 0, left: +f.mg[3] || 0 }), ...(f.kind === "offset" && { pince: +f.pn || 0 }), main: f.main ? 1 : 0 });
+        if (ok) { form.value = null; toast("حُفظت الماكينة."); }
       }
-      function editPress(add) {
-        machineEdit.value = add ? { name: "", kind: tech.value, width_mm: "", height_mm: "" } : { ...press.value };
+      const machineAct = (p, action) => presses("manage_studio_option", { action, press_id: p.id });
+      const removing = ref("");
+
+      /* the two lists the workshop owns: print methods and ready jobs */
+      const rows = ref([]), gone = ref([]);
+      const LISTS = { jobs: "montage_jobs", meth: "print_methods" };
+      function startList(name) { gone.value = []; removing.value = ""; rows.value = (props.boot.lists?.[LISTS[name]] || []).map((r, i) => ({ ...r, was: r.name, k: "r" + i })); }
+      const addRow = () => rows.value.push(dlg.value === "jobs" ? { k: "n" + Date.now(), name: "", engine: "sheet", way: D.value.ways.find((w) => w.engine === "sheet" && !w.builtin)?.name || "", width: "", height: "", qty: 100, faces: 1 } : { k: "n" + Date.now(), name: "", engine: "sheet", press: "", unit: props.boot.units?.find((x) => x.calc === "count" && x.kind === "print")?.name || "", bleed: "", gap: "" });
+      const dropRow = (i) => { const [r] = rows.value.splice(i, 1); if (r.was) gone.value.push(r.was); };
+      const jobWay = (r) => { r.engine = D.value.ways.find((w) => w.name === r.way)?.engine || r.engine; if (r.engine === "book") { r.faces = 2; r.pages ||= 16; } };
+      async function saveList() {
+        const key = LISTS[dlg.value], list = rows.value;
+        if (!list.length) return toast("أبقِ عنصرًا واحدًا على الأقل.", "error");
+        if (list.some((r) => !r.name.trim())) return toast("اكتب اسم كل سطر.", "error");
+        if (new Set(list.map((r) => r.name.trim())).size !== list.length) return toast("اسمان متطابقان في القائمة.", "error");
+        busy.value = true;
+        try {
+          const old = Object.fromEntries((props.boot.lists[key] || []).map((r) => [r.name, r])), clean = (r) => { const { was, k, ...x } = r; return { ...x, name: x.name.trim() }; };
+          if (key === "montage_jobs") props.boot.lists[key] = await call("save_list", { key, rows: JSON.stringify(list.map(clean)) }, true);
+          else {
+            for (const r of list) { const x = clean(r); if (!r.was || JSON.stringify(x) !== JSON.stringify(old[r.was])) props.boot.lists[key] = await call("save_list_item", { key, old: r.was || "", row: JSON.stringify(x) }, true); if (r.was && r.was !== x.name) { if (s.value.way === r.was) s.value = { ...copyJob(s.value), way: x.name }; for (const j of props.boot.lists.montage_jobs || []) if (j.way === r.was) j.way = x.name; } r.was = x.name; }
+            for (const name of gone.value) props.boot.lists[key] = await call("delete_list_item", { key, name }, true);
+          }
+          refresh();
+          if (!D.value.ways.some((w) => w.name === s.value.way)) { const w = ways.value.find((x) => x.engine === s.value.kind) || ways.value[0]; if (w) s.value = { ...copyJob(s.value), way: w.name }; }
+          void solve(); dlg.value = ""; toast("حُفظت القائمة.");
+        } catch (e) { toast(e.message, "error"); } finally { busy.value = false; }
       }
-      function applyPressPreset(preset) {
-        Object.assign(machineEdit.value, {
-          preset: preset.name, name: preset.name, width_mm: preset.width_mm || "", height_mm: "",
-        });
+      async function keepJob() {
+        const x = s.value, book = x.kind === "book", d = x.ds[0];
+        const row = { name: keep.value.trim(), engine: x.kind, way: x.way, width: book ? x.bk.w : d.w, height: book ? x.bk.h : d.h, qty: book ? x.bk.q : d.q, faces: x.faces, ...(book && { pages: x.bk.p }), ...(R.value?.m?.item_code && { material: R.value.m.item_code }) };
+        if (!row.name) return toast("اكتب اسم العمل.", "error");
+        if ((props.boot.lists.montage_jobs || []).some((j) => j.name === row.name)) return toast("يوجد عمل بهذا الاسم.", "error");
+        busy.value = true;
+        try { props.boot.lists.montage_jobs = await call("save_list", { key: "montage_jobs", rows: JSON.stringify([...(props.boot.lists.montage_jobs || []), row]) }, true); dlg.value = ""; toast("أُضيف إلى الأعمال الجاهزة."); }
+        catch (e) { toast(e.message, "error"); } finally { busy.value = false; }
       }
-      function useMedium(code, state = null) {
-        if (selected.value !== code) {
-          mediaSlot.value = null;
-          liveSpec.value = null;
-          result.value = null;
-          cover.value = "";
+      const keep = ref("");
+
+      /* start: a ready job, a free size, or what the page that opened us already knows */
+      function jobOf(j) {
+        const x = newJob(), way = D.value.ways.find((w) => w.name === j.way && w.engine === j.engine) || D.value.ways.find((w) => w.engine === j.engine);
+        x.kind = "";
+        toWay(x, way);
+        x.faces = j.engine === "roll" ? 1 : +j.faces || 1;
+        if (j.engine === "book") { x.faces = 2; x.bk = { ...x.bk, p: j.pages || 16, w: +j.width, h: +j.height, q: +j.qty }; x.ds = [newDesign({ n: j.name })]; }
+        else x.ds = [newDesign({ n: j.name, w: +j.width, h: +j.height, q: +j.qty })];
+        if (j.material && D.value.groupOf[j.material]) x.mt = D.value.groupOf[j.material];
+        return x;
+      }
+      function begin(x) { past.value = []; future.value = []; say(""); dlg.value = ""; zoom.value = 1; page.value = 0; backSide.value = false; place(x, true); }
+      const startJob = (j) => begin(jobOf(j));
+      const startFree = (w) => begin(jobOf({ name: "", engine: w.engine, way: w.name, width: w.engine === "book" ? 148 : w.engine === "roll" ? 500 : 90, height: w.engine === "book" ? 210 : w.engine === "roll" ? 700 : 50, qty: w.engine === "roll" ? 10 : 100, faces: 1 }));
+      function fromContext() {
+        const d = D.value, run = input.execution || {}, w = +input.width_mm || 0, hh = +input.height_mm || 0, q = +input.qty || 0;
+        if (input.studio) {
+          const x = fromJob(input, d), book = x.kind === "book", first = x.ds[0], total = x.ds.every((k) => k.w === first.w && k.h === first.h) ? sum(x.ds, (k) => k.q) : first.q;
+          if (viewOnly) return x;
+          const size = book ? [x.bk.w, x.bk.h] : [first.w, first.h], held = book ? [x.bk.q] : [total, first.q, (input.pieces || []).length * input.runs];
+          if ((w && Math.abs(w - size[0]) > 0.001) || (hh && Math.abs(hh - size[1]) > 0.001) || (q && !held.includes(q))) { // the line changed after the approval
+            x.hand = null;
+            if (book) Object.assign(x.bk, { w: w || size[0], h: hh || size[1], q: q || x.bk.q }); else Object.assign(first, { w: w || first.w, h: hh || first.h, q: q || first.q });
+            say("تغيّر البند بعد الاعتماد، فأُعيد الحساب.");
+          }
+          return x;
         }
-        selected.value = code;
-        plannedMedia.value = code;
-        carried.value = state ? { state } : null;
-        running.value = ready.value;
+        const press = d.presses.find((p) => p.id === run.press), tech = press?.kind || run.tech || (ctx?.kind === "roll" || calculator ? "roll" : ""), item = d.media.find((m) => m.item_code === input.item_code);
+        const roll = tech ? tech === "roll" : item ? item.kind === "roll" : ctx?.kind === "roll", list = d.ways.filter((k) => (k.engine === "roll") === roll);
+        const way = d.ways.find((k) => k.name === ctx?.way && (!ctx.kind || (k.engine === "roll") === (ctx.kind === "roll"))) || list.find((k) => press && k.press === press.id && k.engine !== "book") || list.find((k) => k.engine !== "book" && (!tech || techOf(k, d.presses) === tech)) || list[0];
+        const x = newJob({ kind: "" }); toWay(x, way);
+        if (press && !press.archived) x.mach = press.id;
+        if (way.engine === "book") x.bk = { ...x.bk, ...(w && { w }), ...(hh && { h: hh }), ...(q && { q }) };
+        x.ds = [newDesign({ w, h: hh, q: q || 1 })];
+        if (item && (item.kind === "roll") === roll) { x.mt = d.groupOf[item.item_code]; x.media = item.item_code; }
+        if (input.side_mm != null) { x.mg = [+input.lead_mm || 0, +input.trail_mm || 0, +input.side_mm || 0, +input.side_mm || 0]; x.gap = +input.gap_mm || 0; x.bl = 0; const p = input.pince_mm ?? input.state?.pinceMm; if (p != null && tech === "offset") x.pn = +p; if (input.rotation === "fixed" || input.rotation === "rotated") x.ds[0].o = input.rotation === "fixed" ? "plain" : "turn"; }
+        if (calculator) { const g = eff(x, d).mg; x.bl = 0; if (g[2] !== g[3]) x.mg = [g[0], g[1], Math.max(g[2], g[3]), Math.max(g[2], g[3])]; }
+        return x;
       }
-      function chooseMedium(code, proposal=null) {
-        if (!code || busy.value || pending || booklet.value || !choices.value.some(item => item.item_code === code)) return;
-        error.value = "";
-        if (!running.value || (code === selected.value && !proposal)) {
-          if (!running.value) useMedium(code);
-          return;
+
+      /* ---- the full editor: PrintFlow in a frame, for what this page does not do yet ---- */
+      const frame = ref(null), full = shallowRef(null);
+      const fullReady = computed(() => !calculator && R.value?.m && !R.value.stale && !R.value.m.gone && !working.value && !(s.value.kind === "book" && E.value.tech !== "digital") && (!R.value.err || (s.value.kind !== "book" && !R.value.m.virt)));
+      function openFull() {
+        const x = s.value, r = R.value, m = r.m, job = r.err ? null : toJob(x, r);
+        const src = STUDIO + "?" + new URLSearchParams({ ...(new URLSearchParams(version).get("v") && { v: new URLSearchParams(version).get("v") }), linked: "1" });
+        menu.value = ""; error.value = "";
+        full.value = { src, m, context: { job: { ...(job || {}), width_mm: +x.ds[0].w, height_mm: +x.ds[0].h, qty: +x.ds[0].q, gap_mm: E.value.gap }, tech: x.kind === "book" ? "digital" : E.value.tech,
+          media: { ...m, height_mm: m.height_mm || 50000, available: undefined }, machine: { name: E.value.mc?.name || supplierName.value || "الماكينة المسجّلة", width_mm: Math.max(m.width_mm, E.value.mc?.width_mm || 0) }, target: "order", readOnly: viewOnly, saved: job, given: job && toGiven(x, r, job) } };
+      }
+      const reply = (type, value) => frame.value?.contentWindow?.postMessage(JSON.parse(JSON.stringify({ type, ...value })), location.origin);
+      function receive(event) {
+        if (!full.value || event.origin !== location.origin || event.source !== frame.value?.contentWindow) return;
+        const m = event.data;
+        if (m?.type === "raqmi-studio-error") { full.value = null; toast("تعذّر فتح المحرر الكامل.", "error"); }
+        else if (m?.type === "raqmi-studio-ready") reply("raqmi-studio-job", { context: full.value.context });
+        else if (m?.type === "raqmi-studio-close") full.value = null;
+        else if (m?.type === "raqmi-studio-adopt" && m.job && !viewOnly) {
+          const x = s.value, back = fromJob({ ...m.job, item_code: R.value.m.item_code, execution: execution(), cover_code: x.bk.cover || null, state: { ...m.job.state, raqmi: { ...m.job.state?.raqmi, way: x.way, over: x.over } } }, D.value);
+          past.value = [...past.value.slice(-49), x]; future.value = []; full.value = null; say(""); place(back, true);
         }
-        pending = { code, proposal, key:comparisonKey.value };
-        reply("raqmi-studio-request-state");
-        switchTimer = setTimeout(() => {
-          pending = null;
-          error.value = "تعذّر تبديل الخامة. أعد المحاولة بعد اكتمال الحساب.";
-        }, 3000);
       }
-      function dimensions(item) {
-        if (!item) return "";
-        const width = display(item.width_mm), height = display(item.height_mm);
-        return (item.kind === "sheet" ? width + " × " + height : width) + " " + u.value;
+
+      /* ---- approval: the server recomputes everything, then the page shows its numbers ---- */
+      const checked = shallowRef(null), useError = ref(""), goal = ref("order");
+      const canDraft = computed(() => !!props.boot.can.order && !canAccept && !viewOnly), canOffer = computed(() => canDraft.value && !props.boot.worker);
+      function execution() {
+        const x = s.value;
+        return x.where === "in" ? { mode: "inside", tech: E.value.tech, press: x.mach } : { mode: "outside", tech: E.value.tech, source: x.src, supplier: x.sup, basis: x.b, rate: +x.r, ...(ownMaterial(x) && { media_width: R.value.m.width_mm, media_height: x.kind === "roll" ? R.value.m.height_mm || 50000 : R.value.m.height_mm }) };
       }
-      function sizeLimit(p) {
-        return "\u2066" + display(p.width_mm) + (p.height_mm ? " × " + display(p.height_mm) : "") + " " + u.value + "\u2069";
+      async function verify() {
+        checked.value = null; useError.value = ""; busy.value = true;
+        try {
+          const x = s.value, r = R.value;
+          let out;
+          if (calculator) {
+            out = await call("calculate_montage", { data: JSON.stringify(toSimple(x, r)) });
+            if (Math.abs(out.plan.length_mm - r.H) > 0.01) throw new Error("طول السحب في الخادم يختلف عن المخطط. راجع القياس ثم أعد المحاولة.");
+          } else {
+            const job = toJob(x, r);
+            out = await call("calculate_montage", { data: JSON.stringify({ ...job, execution: execution(), cover_code: x.kind === "book" ? x.bk.cover || null : null }), pricing: ctx?.pricing }, true);
+            if (job.kind === "roll" && Math.abs(out.plan.length_mm - job.sheet_height) > 0.006) throw new Error("استهلاك اللفّة لا يطابق المخطط. حدّث الصفحة وأعد المونتاج.");
+          }
+          checked.value = out;
+        } catch (e) { useError.value = e.message; } finally { busy.value = false; }
       }
-      const stockRows = computed(() => (comparison.value?.choices || []).map(row => ({
-        ...row, media: listed.value.find(item => item.item_code === row.code),
-      })).filter(row => row.media));
-      const suggested = computed(() => !comparing.value && comparisonKey.value ? stockRows.value[0] : null);
-      const picked = computed(() => medium.value && !vendorMedia.value ? stockRows.value.find(r => r.code === selected.value) : null);
-      const covers = computed(() => medium.value?.kind === "sheet" ? catalog.value.filter((item) =>
-        item.kind === "sheet" && item.item_code !== selected.value && sameSize(item, medium.value)) : []);
-      const canOffer = computed(() => props.boot.can.order && !props.boot.worker);
-      const src = computed(() => {
-        const params = new URLSearchParams();
-        if (assetVersion) params.set("v", assetVersion);
-        if (medium.value) params.set("linked", "1");
-        return params.size ? studio + "?" + params : studio;
-      });
+      function finish() {
+        const out = checked.value;
+        if (!out) return;
+        if (canAccept) { ctx.accept(out); emit("close"); return; }
+        if (!canDraft.value) return;
+        if (ctx) emit("close");
+        dlg.value = ""; draft(out.plan, goal.value === "offer");
+      }
+      const priceOf = (row) => checked.value?.plan.prices?.find((p) => p.item_code === row.item_code);
+
+      /* ---- life ---- */
       async function load() {
         error.value = "";
         try {
-          data.value = await call("montage_data");
-          if (prior.mode === "outside" && !readOnly) await loadSuppliers();
-          plannedMedia.value = selected.value;
-          if ((input.studio || props.context?.target==="chat-studio") && ready.value) running.value = true;
+          data.value = await call("montage_data"); refresh();
+          if (input.execution?.mode === "outside") await loadSuppliers();
+          if (ctx) place(fromContext(), true);
+          else { const jobs = props.boot.lists?.montage_jobs || []; place(jobs.length ? jobOf(jobs[0]) : jobOf({ engine: "sheet", width: 90, height: 50, qty: 100, faces: 1, name: "" }), true); dlg.value = "new"; }
         } catch (e) { error.value = e.message; }
       }
-      async function loadSuppliers() {
-        if (!suppliers.value.length) {
-          try { suppliers.value=await call("supplier_names"); } catch(e) { error.value=e.message; }
-        }
+      const outside = (e) => { if (menu.value && !e.target.closest?.(".pop-h")) menu.value = ""; };
+      function key(e) {
+        if (dlg.value || full.value || !D.value || !area.value?.offsetParent) return; // the page may be waiting behind another one
+        const typing = e.target.closest?.("input,select,textarea");
+        if (e.key === "Escape" && menu.value) menu.value = "";
+        else if ((e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+        else if ((e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+        else if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.code === "KeyF") wide.value = !wide.value;
       }
-      watch(mode, v=>{ if(v==="outside") void loadSuppliers(); });
-      async function saveMachine() {
-        busy.value = true;
-        error.value = "";
-        try {
-          const edit = machineEdit.value;
-          data.value.presses = await call("save_studio_press", { name:edit.name, kind:edit.kind, width_mm:edit.width_mm,
-            height_mm:edit.height_mm || null, press_id:edit.id || null }, true);
-          resetWorkspace();
-          scheduleComparison();
-          machineEdit.value = null;
-        } catch (e) { error.value = e.message; }
-        finally { busy.value = false; }
-      }
-      function reply(type, value) {
-        frame.value?.contentWindow?.postMessage(JSON.parse(JSON.stringify({ type, ...value })), origin);
-      }
-      async function verifyLegacy(job) {
-        if (job.kind !== "roll" || job.calcMode !== "quantity" || job.designCount !== 1 ||
-            job.blocked || job.qty !== job.placedCount || job.item_code !== selected.value ||
-            job.margins?.left !== job.margins?.right || Object.values(job.bleed || {}).some(Boolean)) {
-          throw new Error("تعتمد الحاسبة لفّة بتصميم واحد مكرر وهوامش جانبية متساوية.");
-        }
-        const input = { item_code: selected.value, width_mm: job.width_mm, height_mm: job.height_mm,
-          qty: job.qty, side_mm: job.margins.left, lead_mm: job.margins.top,
-          trail_mm: job.margins.bottom, gap_mm: job.gap, rotation: job.rotated ? "rotated" : "fixed" };
-        const verified = await call("calculate_montage", { data: JSON.stringify(input) });
-        if (Math.abs(verified.plan.roll_width_mm - job.rollWidth) > 0.01 ||
-            Math.abs(verified.plan.length_mm - job.length) > 0.01) {
-          throw new Error("راجع أبعاد اللفّة وترتيب القطع. الكمية المرسومة تختلف عن الكمية التي تعتمدها الحاسبة.");
-        }
-        return verified;
-      }
-      async function adopt(message) {
-        if (busy.value || !medium.value || readOnly) return;
-        if (!ready.value) {
-          reply("raqmi-studio-rejected", { message: "أكمل بيانات التنفيذ قبل اعتماد المخطط." });
-          return;
-        }
-        busy.value = true;
-        error.value = "";
-        result.value = null;
-        try {
-          let verified;
-          if (props.context?.target === "calculator") {
-            verified = await verifyLegacy(message.legacy || {});
-          } else {
-            const job = message.job;
-            if (job?.item_code !== medium.value.item_code || !ready.value) throw new Error("اختر خامة المخطط ثم أعد الاعتماد.");
-            const execution = mode.value === "inside" ? {mode:"inside",tech:tech.value,press:pressId.value} :
-              {mode:"outside",tech:tech.value,source:source.value,supplier:supplier.value,basis:basis.value,rate:+rate.value,
-               media_width:medium.value.width_mm,media_height:medium.value.height_mm};
-            if (!(props.boot.admin && props.boot.can.finance) && mode.value === "outside") throw new Error("تعديل تكلفة المورد متاح للمسؤول فقط.");
-            const input = { ...job, execution, cover_code: job.kind === "booklet" ? cover.value || null : null };
-            verified = await call("calculate_montage", { data: JSON.stringify(input),pricing:props.context?.pricing }, true);
-            if (job.kind === "roll") {
-              const plan = verified.plan;
-              const area = job.sheet_width * job.sheet_height / 1e6;
-              if (job.roll_feed_version !== 1 || !(Math.abs(plan.length_mm - job.sheet_height) <= 0.006) ||
-                  !(Math.abs(plan.consumed_m2 - area) <= 0.00002) ||
-                  (execution.source !== "supplier" && plan.stock?.[0]?.need !== Math.ceil(+(plan.consumed_m2 * 1000).toFixed(8)) / 1000)) {
-                throw new Error("استهلاك اللفّة لا يطابق المعاينة. لم يُعتمد التعديل. حدّث الصفحة وأعد المونتاج.");
-              }
-            }
-          }
-          if (props.context?.accept) {
-            props.context.accept(verified);
-            emit("close");
-          } else {
-            result.value = verified.plan;
-            reply("raqmi-studio-accepted");
-          }
-        } catch (e) {
-          error.value = e.message;
-          reply("raqmi-studio-rejected", { message: error.value });
-        } finally { busy.value = false; }
-      }
-      function useResult(offer) {
-        if (!result.value) return;
-        const plan = result.value;
-        if (props.context) emit("close");
-        draft(plan, offer);
-        result.value = null;
-      }
-      function receive(event) {
-        if (event.origin !== origin || event.source !== frame.value?.contentWindow) return;
-        const message = event.data;
-        if (message?.type === "raqmi-studio-error") error.value = "تعذّر فتح استوديو المونتاج.";
-        if (message?.type === "raqmi-studio-media-slot") {
-          mediaSlot.value = !readOnly && frame.value?.contentDocument?.querySelector("[data-studio-media-slot]") || null;
-        }
-        if (message?.type === "raqmi-studio-comparison") liveSpec.value = message.spec || null;
-        if (message?.type === "raqmi-studio-keep-state" && pending) {
-          const { code, proposal, key } = pending;
-          pending = null;
-          clearTimeout(switchTimer);
-          if (message.state) {
-            if(proposal){
-              if(key!==comparisonKey.value || !message.state.rollBlocks?.enabled)return;
-              mediaSlot.value=null;
-              message.state.rollBlocks.lengthMm=proposal.block_mm;
-              gridRevision.value++;
-            }
-            useMedium(code, message.state);
-          }
-        }
-        if (message?.type === "raqmi-studio-view") {
-          if (!booklet.value && message.booklet && !result.value) cover.value = props.context?.input?.cover_code || cover.value;
-          booklet.value = message.booklet;
-        }
-        if (message?.type === "raqmi-studio-ready" && medium.value) {
-          const design = { ...input, ...compareOptions, orderGrid: ["order","offer"].includes(props.context?.target) && tech.value==="roll" && +job.qty>=1000, regularLabels:!!props.context?.pricing?.cut, width_mm:+job.width, height_mm:+job.height, qty:+job.qty };
-          reply("raqmi-studio-job", { context: {
-            job: design, tech: tech.value, media: medium.value,
-            machine: press.value && mode.value === "inside" ? press.value :
-              { name: supplier.value || input.machine || "الماكينة المسجّلة", width_mm: medium.value.width_mm },
-            target: props.context?.target, readOnly,
-            saved: carried.value || (input.studio && input.item_code === medium.value.item_code && (!prior.tech || prior.tech===tech.value) && job.width===input.designs?.[0]?.[0] && job.height===input.designs?.[0]?.[1] && +compareOptions.gap_mm===+(input.gap_mm??input.state?.stickers?.[0]?.intraGapMm??0) && +job.qty===savedQty ? input : null),
-          } });
-        } else if (message?.type === "raqmi-studio-adopt") void adopt(message);
-        else if (message?.type === "raqmi-studio-close") {
-          if (props.context) emit("close");
-          else resetWorkspace();
-        }
-      }
-      onMounted(() => { window.addEventListener("message", receive); load(); });
-      onBeforeUnmount(() => {
-        window.removeEventListener("message", receive);
-        clearTimeout(compareTimer);
-        clearTimeout(switchTimer);
-      });
-      return {
-        liveSpec, gridRevision, frame, data, selected, cover, covers, medium, choices, listed, src, error, busy, booklet, result, canOffer,
-        expanded, visiblePresses, search, materialSearch, templateRate, manage, load, mode, chooseMode, tech, pressId, presses, press, source, supplier, suppliers, basis, rate, dim, job,
-        calculator, presets, pressImage, choosePress, applyPressPreset,
-        u, scale, display, setUnit, vendorMedia, sheetMismatch, ready, running, comparison, comparing, compareError,
-        compareOptions, chooseMedium, editPress, machineEdit, saveMachine, useResult, num, money, date,
-        mediaSlot, mediaTitle, showMedia, plannedMedia, stockRows, suggested, picked, dimensions, sizeLimit,
-        scheduleComparison,
-      };
+      let watcher;
+      watch(area, (a) => { watcher?.disconnect(); if (a) { watcher = new ResizeObserver(() => paint()); watcher.observe(a); } });
+      onMounted(() => { addEventListener("message", receive); document.addEventListener("click", outside); document.addEventListener("keydown", key); void load(); });
+      onBeforeUnmount(() => { round++; removeEventListener("message", receive); document.removeEventListener("click", outside); document.removeEventListener("keydown", key); watcher?.disconnect(); clearTimeout(slowTimer); clearTimeout(noteTimer); closeEngine(); });
+
+      return { ctx, calculator, readOnly, viewOnly, canAccept, manager, canVendor, data, D, error, busy, suppliers, unit, u, setUnit, cost, s, R, E, working, slow, refining, enoughNow, hints, note, past, future, edit, set, setD, setB, undo, redo,
+        ways, wayIcon, pickWay, machines, pickMachine, groups, pickGroup, covers, savedRate, pickSupplier, pickWhere, rate, blocks, setBlk, addDesign, dropDesign, sizes, pageSize, pickPage, setEdge, linkEdges, startCount, custom, allAuto,
+        limit, setLimit, checks, stop, figures, sizeText, labelOf, summary, area, svg, zoom, page, backSide, band, wide, layers, menu, twoSided, bands, setZoom, wheel, mini, altName, pair, dlg, pro, opened, open, close, applyFix,
+        cmpAll, cmpRows, comparing, startCompare, cmpTop, cmpLow, inUse, pickSize, form, machineRows, edgeNames, newMachine, editMachine, setKind, useModel, saveMachine, machineAct, removing, rows, addRow, dropRow, jobWay, saveList, keepJob, keep,
+        startJob, startFree, frame, full, fullReady, openFull, checked, useError, goal, canDraft, canOffer, verify, finish, priceOf, load, undoNote: () => { undo(); note.value = ""; },
+        TECH, BASIS, MODELS, LAYERS, FAMILY, colorOf, words, grouped, money, num, date, ownMaterial, drawnAll, machineEdges, machinePince, kindName, oneBleed, supplierName };
     },
     template: `
-    <section class="printflow-studio" :class="{'pf-start': !running}" aria-label="المونتاج الذكي">
-      <header class="printflow-studio-context">
-        <div class="printflow-studio-title">
-          <h1 data-montage-heading tabindex="-1">المونتاج الذكي</h1>
-          <span v-if="context" class="muted">{{ context.label }}</span>
-        </div>
-        <div class="pf-units" role="group" aria-label="وحدة القياس" dir="ltr"><button v-for="unit in ['mm','cm','m']" type="button" :aria-pressed="u===unit" @click="setUnit(unit)">{{ unit }}</button></div>
-        <div :key="running && medium ? 'actions-for-' + selected : 'actions-idle'" class="pf-actions" data-studio-actions></div>
-        <button v-if="context" type="button" class="cl-btn" :disabled="busy" @click="$emit('close')">{{ context.target==="chat-studio" ? "العودة للدردشة" : context.accept ? "العودة دون اعتماد" : context.back }}</button>
-      </header>
-      <p v-if="!data && !error" role="status" class="ws-loading">جارٍ تحميل الماكينات والخامات…</p>
-      <div v-show="data" class="pf-desk">
-      <div class="pf-form">
-      <div class="pf-setup" v-if="data && !context?.readOnly">
-        <template v-if="!running">
-          <h2><span class="ns-step">1</span> مقاس القطعة النهائية</h2>
-          <p class="muted">أدخل مقاس قطعة واحدة بعد القص. الفاصل هو الفراغ بين قطعتين في الاتجاهين.</p>
-              <div v-if="!running" class="pf-measures">
-                <label v-for="k in ['width','height']" :key="k">
-                  <span>{{ k==='width' ? 'عرض القطعة' : 'طول القطعة' }} ({{ u }})</span>
-                  <input class="input" type="number" min="0" step="any" :value="display(job[k])" @input="job[k]=+$event.target.value*scale">
-                </label>
-                <label><span>الكمية</span><input class="input" type="number" min="1" step="1" v-model.number="job.qty" :aria-invalid="!(job.qty>0 && Number.isInteger(job.qty))"></label>
-                <label><span>بين الملصقات (مم)</span><input class="input" type="number" min="0" step="0.5" :value="compareOptions.gap_mm" @input="compareOptions.gap_mm=Math.max(0,+$event.target.value)" @change="$event.target.value=compareOptions.gap_mm"></label>
-              </div>
-          <small v-if="!(job.qty>0 && Number.isInteger(job.qty))" role="alert" class="bad">أدخل عددًا صحيحًا من القطع يبدأ من 1.</small>
-          <p v-if="u==='cm' && context?.target==='sheet-preview'" class="muted">الوحدة سنتيمتر. مثال لبطاقة زيارة 9 × 5 سم، أي 90 × 50 مم.</p>
-          <h2><span class="ns-step">2</span> إعداد الطباعة</h2>
-        </template>
-        <div v-if="running" class="pf-summary">
-          <strong>{{ mode==='inside'?'داخل المطبعة':'عند المورد' }}</strong>
-          <span>{{ {roll:'رولو',digital:'رقمية',offset:'أوفست'}[tech] }}</span>
-          <bdi>{{ press?.name && mode==='inside' ? press.name : suppliers.find(s=>s.name===supplier)?.supplier_name }}</bdi>
-          <button type="button" class="cl-btn" @click="expanded=!expanded">{{ expanded?'إغلاق الإعدادات':'تعديل الإعدادات' }}</button>
-        </div>
-        <div v-show="!running || expanded" class="pf-fields">
-          <div class="pf-line"><strong>مكان التنفيذ</strong><div class="pf-switch">
-            <button v-for="(label,k) in {inside:'داخل المطبعة',outside:'عند مورد'}" type="button" :aria-pressed="mode===k" @click="chooseMode(k)" :disabled="busy || calculator || (k==='outside' && !(boot.admin && boot.can.finance))">{{label}}</button>
-          </div></div>
-          <div class="pf-line"><strong>تقنية الطباعة</strong><div class="pf-switch">
-            <button v-for="(label,k) in {digital:'رقمية',offset:'أوفست',roll:'رولو'}" v-show="!context?.kind || (context.kind==='roll')===(k==='roll')" type="button" :disabled="busy" :aria-pressed="tech===k" @click="tech=k"><svg width="25" height="22" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" style="vertical-align:middle;margin-inline-end:6px">
-              <g v-if="k==='roll'"><ellipse cx="6" cy="7" rx="4" ry="5"/><path d="M6 2H21Q26 2 26 7V22H10V7M6 12H10M14 16H22"/></g>
-              <path v-else-if="k==='offset'" d="M2 8L14 2L26 8L14 14Z M2 12L14 18L26 12M2 16L14 22L26 16"/>
-              <path v-else d="M6 2H17L22 7V22H6Z M17 2V7H22M10 12H18M10 16H16"/>
-            </svg>{{label}}</button>
-          </div></div>
-          <template v-if="mode==='inside' && tech">
-            <div class="cl-fgroup pf-press-field">
-              <span>الماكينة</span>
-              <input v-if="presses.length>4" class="input" type="search" v-model="search" placeholder="بحث عن ماكينة" aria-label="بحث عن ماكينة">
-              <div v-if="presses.length" class="pf-machines" role="group" aria-label="الماكينات المسجّلة">
-                <button v-for="p in visiblePresses" :key="p.id" class="cl-btn pf-press-choice" type="button" :disabled="busy" :aria-pressed="p.id===pressId" @click="choosePress(p.id)">
-                  <img :src="pressImage(p.kind)" alt="">
-                  <span><bdi>{{ p.name }}</bdi><small>حتى {{ sizeLimit(p) }}</small></span>
-                  <i aria-hidden="true">{{p.id===pressId?'✓':''}}</i>
-                </button>
-                <span v-if="!visiblePresses.length">لا توجد ماكينة بهذا الاسم</span>
-              </div>
-            </div>
-            <details v-if="boot.role==='manager' && presses.length" class="pf-admin"><summary>إدارة الماكينات</summary>
-            <button v-if="boot.role==='manager' && press" class="cl-btn" type="button" :disabled="busy" @click="editPress(false)">تعديل الماكينة</button>
-            <button v-if="boot.role==='manager' && press && press.id!=='roll' && !press.archived" class="cl-btn" type="button" :disabled="busy" @click="manage('archive')">تعطيل الماكينة</button>
-            <button v-if="boot.role==='manager' && press && press.id!=='roll' && !press.archived" class="cl-btn" type="button" :disabled="busy" @click="manage('remove')">حذف الماكينة</button>
-            <button v-if="boot.role==='manager' && presses.length && !calculator" class="cl-btn" type="button" :disabled="busy" @click="editPress(true)">إضافة ماكينة</button>
-            </details>
-          </template>
-          <template v-if="mode==='outside' && tech">
-            <label class="cl-fgroup"><span>المورد</span><select class="input" v-model="supplier" :disabled="busy"><option value="">اختر المورد</option><option v-for="s in suppliers" :value="s.name">{{ s.supplier_name }}</option></select></label>
-            <div class="pf-line"><strong>مصدر الخامة</strong><div class="pf-switch">
-              <button v-for="(label,k) in {supplier:'خامة المورد',stock:'من مخزون المطبعة'}" type="button" :disabled="busy" :aria-pressed="source===k" @click="source=k">{{label}}</button>
-            </div></div>
-            <small v-if="source">{{source==='supplier'?'لن تُخصم خامة من مخزون المطبعة':'تُخصم الخامة عند تسجيل الصرف'}}</small>
-            <template v-if="boot.admin && boot.can.finance"><div class="pf-line"><strong>تسعير المورد</strong><div class="pf-switch">
-              <button v-for="(label,k) in {job:'العمل كاملًا',piece:'القطعة',sheet:'الورقة',area:'م² خامة'}" v-show="k!=='sheet'||tech!=='roll'" type="button" :disabled="busy" :aria-pressed="basis===k" @click="basis=k">{{label}}</button>
-            </div></div>
-            <label class="cl-fgroup"><span>سعر المورد (دج)</span><input class="input" type="number" min="0.001" step="any" v-model.number="rate" :disabled="busy"></label>
-            <small v-if="templateRate">السعر المحفوظ {{ money(templateRate.rate) }}</small>
-            <template v-if="boot.role==='manager' && supplier && basis && source">
-              <button type="button" class="cl-btn" :disabled="busy || !(rate>0)" @click="manage('save')">{{ templateRate?'تحديث السعر المحفوظ':'حفظ السعر للمورد' }}</button>
-              <button v-if="templateRate" type="button" class="cl-btn" :disabled="busy" @click="rate=templateRate.rate; manage('delete')">حذف السعر المحفوظ</button></template>
-            </template>
-          </template>
-        </div>
-        <form v-if="machineEdit" class="pf-press" @submit.prevent="saveMachine" @keydown.esc.stop.prevent="machineEdit=null">
-          <h2>{{ machineEdit.id ? 'إعداد الماكينة' : 'إضافة ماكينة' }}</h2>
-          <template v-if="!machineEdit.id">
-            <p class="muted">اختر نموذجًا أو أدخل اسم ماكينة أخرى. راجع أقصى مقاس تقبله ماكينتك قبل الحفظ.</p>
-            <div class="pf-press-presets" role="group" aria-label="نماذج الماكينات">
-              <button v-for="preset in presets" :key="preset.name" type="button" class="cl-btn pf-press-choice"
-                :aria-pressed="machineEdit.preset===preset.name" :disabled="busy" @click="applyPressPreset(preset)">
-                <img :src="pressImage(tech)" alt=""><bdi>{{ preset.name }}</bdi>
-              </button>
-            </div>
-          </template>
-          <div class="pf-fields">
-          <label class="cl-fgroup"><span>الاسم</span><input required class="input" v-model.trim="machineEdit.name"></label>
-          <label class="cl-fgroup"><span>أقصى عرض (مم)</span><input required class="input" type="number" min="1" max="10000" step="any" v-model.number="machineEdit.width_mm"></label>
-          <label v-if="machineEdit.kind!=='roll'" class="cl-fgroup"><span>أقصى طول (مم)</span><input required class="input" type="number" min="1" max="10000" step="any" v-model.number="machineEdit.height_mm"></label></div>
-          <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn" @click="machineEdit=null">إلغاء</button></div>
-        </form>
-      </div>
-      <section v-if="data && !showMedia && mode && tech && !context?.readOnly" class="pf-setup-help" aria-label="إعداد المونتاج">
-        <h2 v-if="!mode">اختر مكان التنفيذ</h2>
-        <h2 v-else-if="!tech">اختر تقنية الطباعة</h2>
-        <template v-else-if="mode==='inside' && !presses.length">
-          <h2>لا توجد ماكينة مسجّلة لهذه التقنية</h2>
-          <p v-if="boot.role==='manager'">أضف ماكينة وحدّد أقصى مقاس تقبله. يمكنك بعدها اختيارها لعرض الخامات المتوافقة من المخزون.</p>
-          <p v-else>اطلب من مدير المطبعة إضافة ماكينة لهذه التقنية، ثم أعد معاينة المونتاج.</p>
-          <button v-if="boot.role==='manager' && !machineEdit" class="cl-btn primary" type="button" @click="editPress(true)">إضافة ماكينة</button>
-        </template>
-        <template v-else-if="mode==='inside'">
-          <h2>اختر الماكينة المناسبة</h2>
-          <p>يقارن النظام خامات المخزون ومقاساتها ضمن حدود الماكينة المختارة.</p>
+<section class="money-page prices-page stp jv mg" aria-label="المونتاج الذكي">
+  <header class="fm-band">
+    <Ic n="montage" :s="21"/><div class="fm-title"><h1 data-montage-heading tabindex="-1">المونتاج الذكي</h1><small v-if="ctx && ctx.label" :title="ctx.label">{{ ctx.label }}</small><button type="button" class="cl-btn icon ghost ctx-help" title="شرح هذه الصفحة" aria-label="شرح هذه الصفحة" @click="open('help')">؟</button></div>
+    <div class="fm-figs" role="group" aria-label="أرقام المونتاج"><template v-if="D"><button v-for="f in figures" :key="f.t" type="button" class="fig" :class="[f.c, {off: !f.go}]" :tabindex="f.go ? null : -1" :title="f.go ? 'قارن المقاسات' : null" @click="f.go && open(f.go)"><Ic :n="f.i" :s="22"/><span><small>{{ f.t }}</small><b>{{ f.v }}</b></span></button></template></div>
+    <div class="btn-row fm-acts">
+      <button v-if="canAccept || canDraft" type="button" class="fm-new" :disabled="!D || !!stop" :title="stop || null" @click="open('use')">{{ calculator ? 'إضافة إلى الحاسبة' : canAccept ? 'اعتماد والعودة للبند' : 'اعتماد المونتاج' }}</button>
+      <div v-if="D && !viewOnly" class="pop-h"><button type="button" class="fm-ghost fm-more" aria-label="إجراءات أخرى" title="إجراءات أخرى" :aria-expanded="menu === 'more'" @click="menu = menu === 'more' ? '' : 'more'"><Ic n="more"/></button>
+        <div v-if="menu === 'more'" class="pop"><template v-if="manager && !calculator"><button type="button" :disabled="!R || !!R.err" @click="keep = s.ds[0].n || ''; open('keep')">حفظ في الأعمال الجاهزة</button><hr><button type="button" @click="open('jobs')">الأعمال الجاهزة</button><button type="button" @click="open('meth')">طرق الطباعة</button></template><button type="button" @click="open('mach')">الماكينات</button><hr><button type="button" @click="open('help')">الشرح والاختصارات</button></div></div>
+    </div>
+  </header>
+  <p v-if="!D && !error" role="status" class="ld">جارٍ تحميل الماكينات والخامات…</p>
+  <p v-if="error" role="alert" class="alert error">{{ error }} <button v-if="!D" type="button" class="b" @click="load">إعادة المحاولة</button></p>
+  <template v-if="D">
+  <div class="fm-bar">
+    <button v-if="ctx" type="button" class="b" @click="$emit('close')"><Ic n="prev" :s="16"/>{{ canAccept ? 'العودة دون اعتماد' : ctx.back || 'رجوع' }}</button>
+    <button v-else type="button" class="b" @click="open('new')"><Ic n="plus" :s="16"/>مونتاج جديد</button>
+    <span class="nt gr" role="status"><template v-if="slow">جارٍ الحساب…</template><template v-else-if="refining">يبحث النظام عن توزيع أوفر… <button type="button" class="l" @click="enoughNow">يكفي هذا</button></template><template v-else-if="note">{{ note }} <button v-if="past.length" type="button" class="l" @click="undoNote">تراجع</button></template></span>
+    <template v-if="!viewOnly"><button type="button" class="b i" :disabled="!past.length" title="تراجع (Ctrl+Z)" aria-label="تراجع" @click="undo"><Ic n="undo" :s="16"/></button><button type="button" class="b i" :disabled="!future.length" title="إعادة (Ctrl+Y)" aria-label="إعادة" @click="redo"><Ic n="redo" :s="16"/></button></template>
+    <Seg :value="unit" :of="[['mm','مم'],['cm','سم'],['m','م']]" label="وحدة القياس" @set="setUnit"/>
+    <button v-if="!calculator" type="button" class="b" :disabled="!fullReady" :title="fullReady ? 'رفع الملفات والتعديل اليدوي وتنزيل PDF' : 'اختر الخامة أولًا'" @click="openFull"><Ic n="tool" :s="16"/>المحرر الكامل</button>
+  </div>
+  <div class="wk" :class="{wd: wide, ro: viewOnly}">
+    <div v-if="!viewOnly" class="sc">
+      <section class="pn"><h3><b>1</b>ماذا تطبع؟</h3>
+        <template v-if="s.kind === 'book'">
+          <div class="g2"><label class="f">عدد الصفحات<Num :value="s.bk.p" whole max="512" label="عدد الصفحات" @set="setB('p', $event)"/></label><label class="f">عدد النسخ<Num :value="s.bk.q" whole label="عدد النسخ" @set="setB('q', $event)"/></label></div>
+          <p v-if="R && R.blank" class="nt wt">تُضاف {{ words(R.blank, 'page') }} بيضاء: العدد يجب أن يقبل القسمة على 4.</p>
+          <div class="f">مقاس الصفحة المغلقة<Seg :value="pageSize" :of="[['A4','A4'],['A5','A5'],['A6','A6'],['x','آخر']]" label="مقاس الصفحة" @set="pickPage"/></div>
+          <div class="g2"><label class="f">العرض ({{ u.ar }})<Num :value="s.bk.w" :unit="u" label="عرض الصفحة" @set="setB('w', $event)"/></label><label class="f">الطول ({{ u.ar }})<Num :value="s.bk.h" :unit="u" label="طول الصفحة" @set="setB('h', $event)"/></label></div>
+          <div class="f">يُفتح من<Seg :value="s.bk.side" :of="[['right','اليمين (عربي)'],['left','اليسار (فرنسي)']]" label="جهة الفتح" @set="setB('side', $event)"/></div>
         </template>
         <template v-else>
-          <h2>اختر مصدر الخامة</h2>
-          <p>اختر خامة المورد لإدخال مقاسها، أو اختر مخزون المطبعة لعرض الخامات المتاحة.</p>
+          <div v-for="(d, i) in s.ds" :key="d.id" class="ds">
+            <header v-if="!calculator"><span class="dot" :style="{background: colorOf(i)}"></span><input class="nmi" :value="d.n" :placeholder="s.ds.length > 1 ? 'تصميم ' + (i + 1) : 'اسم العمل (اختياري)'" aria-label="اسم التصميم" maxlength="80" @change="setD(i, 'n', $event.target.value.trim())"><button v-if="s.ds.length > 1" type="button" class="l red" @click="dropDesign(i)">حذف</button>
+              <div v-else-if="sizes.length" class="pop-h"><button type="button" class="l" :aria-expanded="menu === 'size'" @click="menu = menu === 'size' ? '' : 'size'">مقاس جاهز ▾</button><div v-if="menu === 'size'" class="pop"><button v-for="j in sizes" :key="j.name" type="button" @click="menu = ''; edit(x => { x.ds[i].w = +j.width; x.ds[i].h = +j.height; })"><span>{{ j.name }}</span><kbd>{{ u.f(j.width) }}×{{ u.f(j.height) }}</kbd></button></div></div></header>
+            <div class="g3"><label class="f">العرض ({{ u.ar }})<Num :value="d.w" :unit="u" label="عرض القطعة" @set="setD(i, 'w', $event)"/></label><label class="f">الطول ({{ u.ar }})<Num :value="d.h" :unit="u" label="طول القطعة" @set="setD(i, 'h', $event)"/></label><label class="f">الكمية<Num :value="d.q" whole max="1000000" label="الكمية" @set="setD(i, 'q', $event)"/></label></div>
+          </div>
+          <p v-if="canAccept && !calculator" class="nt">المقاس والكمية يُكتبان في البند عند الاعتماد.</p>
+          <button v-if="!calculator && s.ds.length < 10" type="button" class="b w" @click="addDesign"><Ic n="plus" :s="16"/>تصميم آخر على نفس {{ s.kind === 'roll' ? 'اللفّة' : 'الورقة' }}</button>
         </template>
       </section>
-      <div v-if="showMedia" class="pf-media-host" :class="{ 'pf-media-host-embedded': running }">
-        <Teleport :to="mediaSlot || 'body'" :disabled="!mediaSlot">
-          <section class="pf-media" :aria-label="mediaTitle">
-            <h2 class="pf-media-title">{{ mediaTitle }}</h2>
-            <div class="pf-media-body">
-              <template v-if="vendorMedia">
-                <div v-if="!running" class="pf-media-grid">
-                  <label v-for="k in ['width','height']" :key="k">
-                    <span>{{ k==='width' ? 'عرض الخامة' : tech==='roll' ? 'طول اللفّة المتاح' : 'طول الورقة' }} ({{ u }})</span>
-                    <input type="number" min="0" step="any" :value="display(dim[k])" @input="dim[k]=+$event.target.value*scale">
-                  </label>
-                </div>
-                <div v-else class="pf-media-line">
-                  <strong>مقاس المورد</strong><bdi>{{ display(dim.width) }} × {{ display(dim.height) }} {{ u }}</bdi>
-                </div>
-              </template>
-              <template v-if="!vendorMedia">
-                <div v-if="medium && suggested?.code!==selected" class="pf-media-current">
-                  <div class="pf-media-line"><MaterialMark :item="medium"/><strong dir="auto">{{ medium.item_name }}</strong><small>الخامة المختارة</small></div>
-                  <div class="pf-media-line"><bdi>{{ dimensions(medium) }}</bdi><span>المتاح {{ num(medium.available) }} {{ medium.uom }}</span></div>
-                  <small v-if="medium.open_length_mm != null">المتبقي في المفتوحة حسب الرصيد: {{ num(medium.open_length_mm / 1000) }} م</small>
-                  <small v-if="picked && comparison?.basis!=='blocks'">الاستهلاك المقدّر {{ num(picked.need) }} {{ picked.uom }}<template v-if="picked.cost!=null"> · {{ money(picked.cost) }}</template></small>
-                </div>
-                <div v-if="mode==='inside'" aria-live="polite" class="pf-media-status">
-                  <p v-if="comparing">جارٍ مقارنة الخامات…</p>
-                  <p v-else-if="compareError" role="alert">{{ compareError }} <button class="pf-media-link" type="button" @click="scheduleComparison">أعد المحاولة</button></p>
-                  <p v-else-if="comparison && !suggested && !running">لم نجد اقتراحًا تلقائيًا. راجع الخامة والرصيد أدناه.</p>
-                  <p v-else-if="!comparison && listed.length && !running">أدخل أبعاد القطعة والكمية لعرض المقاس المقترح.</p>
-                  <p v-else-if="!listed.length">لا توجد خامة متوافقة برصيد متاح.</p>
-                </div>
-                <section v-if="comparison?.basis==='blocks'" class="pf-media-suggestion" aria-label="مقارنة الرولو">
-                  <strong>توزيع مقترح</strong>
-                  <article v-for="(r,i) in [...comparison.choices,...comparison.short]" :key="r.code" class="ns-option">
-                    <bdi dir="auto">{{r.name}}</bdi>
-                    <div class="pf-media-line"><span>عرض اللفّة</span><b>{{num(r.width/1000)}} م</b></div>
-                    <div class="pf-media-line"><span>طول السحب</span><b>{{num(r.length_mm/1000)}} م</b></div>
-                    <div class="pf-media-line"><span>المساحة</span><b>{{num(r.need)}} م²</b></div>
-                    <details><summary>التوزيع والسعر التقديري</summary>
-                      <p>{{num(r.blocks)}} بلوك · {{num(r.produced)}} قطعة</p>
-                      <p>{{r.cols}} عمود × {{r.rows}} صف · طول البلوك {{num(r.block_mm)}} مم</p>
-                      <p>خارج الطلب {{num(r.waste)}} م²</p>
-                      <template v-if="r.sale!=null"><p>التكلفة {{ money(r.cost) }}</p><p>البيع {{ money(r.sale) }}</p></template>
-                      <small v-else-if="manage">راجع أسعار الخامة والأحبار.</small>
-                    </details>
-                    <strong v-if="r.limited!=null">طول اللفّة المتاح {{num(r.limited/1000)}} م فقط</strong>
-                    <strong v-else-if="r.short">ينقص {{num(r.short)}} م²</strong>
-                    <button v-else type="button" class="pf-media-button" :disabled="busy || (selected===r.code && liveSpec?.block_spec?.limit===r.block_mm)" @click="chooseMedium(r.code,r)">{{selected===r.code && liveSpec?.block_spec?.limit===r.block_mm?'الطول الحالي':'معاينة هذا التوزيع'}}</button>
-                  </article>
-                  <small v-for="w in comparison.missing" :key="w">لا يوجد مقاس متوافق بعرض {{num(w/1000)}} م.</small>
-                </section>
-                <div v-else-if="suggested" class="pf-media-suggestion">
-                  <div class="pf-media-line"><MaterialMark :item="suggested.media"/><strong dir="auto">{{ suggested.media.item_name }}</strong><small>{{ running && selected===suggested.code ? 'المقترح والمختار' : 'المقاس المقترح' }}</small></div>
-                  <div class="pf-media-line"><bdi>{{ dimensions(suggested.media) }}</bdi><span>المتاح {{ num(suggested.media.available) }} {{ suggested.media.uom }}</span></div>
-                  <small v-if="suggested.media.open_length_mm != null">المتبقي في المفتوحة حسب الرصيد: {{ num(suggested.media.open_length_mm / 1000) }} م</small>
-                  <small>{{ comparison.basis==='cost' ? 'أقل تكلفة مقدّرة' : 'أقل هدر مقدّر' }} · {{ num(suggested.need) }} {{ suggested.uom }}<template v-if="suggested.cost!=null"> · {{ money(suggested.cost) }}</template></small>
-                  <button v-if="!running || suggested.code!==selected" class="pf-media-button" type="button" :disabled="busy" @click="chooseMedium(suggested.code)">استخدم هذا المقاس</button>
-                </div>
-                <details v-if="listed.length && !booklet" class="pf-media-picker" :open="mode==='outside' || (!running && !suggested && !comparing)">
-                  <summary>{{ running || suggested ? 'بدائل ومقاسات المخزون' : 'الخامات المتاحة' }}</summary>
-                  <div v-if="comparison?.basis!=='blocks' && stockRows.length>1" class="pf-media-alternatives">
-                    <button v-for="row in stockRows.slice(1,4)" :key="row.code" class="pf-media-alternative" type="button" :disabled="busy || (running && selected===row.code)" @click="chooseMedium(row.code)">
-                      <MaterialMark :item="row.media"/><strong dir="auto">{{ row.media.item_name }}</strong><bdi>{{ dimensions(row.media) }}</bdi>
-                    </button>
-                  </div>
-                  <label><span>الخامة من المخزون</span>
-                    <input v-if="listed.length>5" type="search" v-model="materialSearch" aria-label="بحث عن خامة" placeholder="بحث عن خامة" @input="plannedMedia=''">
-                    <select v-model="plannedMedia">
-                      <option value="">اختر خامة</option>
-                      <option v-for="item in listed.filter(i=>i.item_name.toLowerCase().includes(materialSearch.toLowerCase()))" :key="item.item_code" :value="item.item_code">{{ $materialLabel(item) }} · ⁦{{ dimensions(item) }}⁩</option>
-                    </select>
-                  </label>
-                  <button class="pf-media-button" type="button" :disabled="busy || !plannedMedia || (running && plannedMedia===selected)" @click="chooseMedium(plannedMedia)">{{ running ? 'استخدم الخامة المختارة' : 'معاينة المونتاج' }}</button>
-                </details>
-                <label v-if="booklet && covers.length"><span>خامة الغلاف</span><select v-model="cover" @change="result=null">
-                  <option value="">نفس ورق الداخل</option><option v-for="item in covers" :key="item.item_code" :value="item.item_code">{{ $materialLabel(item) }}</option>
-                </select></label>
-                <details v-if="comparison?.basis!=='blocks' && (comparison?.short?.length || comparison?.length_limited?.length)" class="pf-media-picker">
-                  <summary>المقاسات التي لا تكفي</summary>
-                  <small v-for="r in comparison.short" :key="r.code">{{ r.name }} · ينقص {{ num(r.short) }} {{ r.uom }}</small>
-                  <small v-for="r in comparison.length_limited" :key="r.code">{{ r.name }} · يحتاج {{ display(r.need_mm) }} {{ u }}، {{ r.active ? 'المتبقي في المستخدمة' : 'طول اللفّة' }} {{ display(r.max_mm) }} {{ u }}<template v-if="r.active"> · بدّل اللفّة من المخزون</template></small>
-                </details>
-              </template>
-              <details v-if="!running && mode==='inside'" class="pf-media-picker">
-                <summary>هوامش المقارنة</summary>
-                <div class="pf-media-grid">
-                  <label v-for="[key,label] in [['side_mm','كل جانب'],['lead_mm','البداية'],['trail_mm','النهاية'],...(tech==='offset' ? [['pince_mm','مسكة الورق']] : [])]" :key="key">
-                    <span>{{ label }} ({{ u }})</span><input type="number" min="0" step="any" :value="display(compareOptions[key] || 0) || 0" @input="compareOptions[key]=+$event.target.value*scale">
-                  </label>
-                </div>
-              </details>
-              <p v-if="!running && sheetMismatch" class="pf-size-warning" role="alert">القطعة أكبر من الورقة حتى بعد التدوير. راجع المقاس والوحدة أو اختر ورقة أكبر.</p>
-              <button v-if="!running && vendorMedia" class="pf-media-button" type="button" :disabled="!ready || busy || sheetMismatch || !(job.width>0 && job.height>0 && job.qty>0 && Number.isInteger(job.qty))" @click="running=true">معاينة المونتاج</button>
-              <button v-else-if="running && vendorMedia && !booklet" class="pf-media-link" type="button" :disabled="busy" @click="running=false; mediaSlot=null; result=null">تعديل مقاس المورد</button>
-            </div>
-          </section>
-        </Teleport>
+      <section class="pn"><h3><b>2</b>كيف تُطبع؟</h3>
+        <select v-if="ways.length > 6" class="in" aria-label="طريقة الطباعة" :value="s.way" @change="pickWay(ways.find(w => w.name === $event.target.value))"><option v-for="w in ways" :key="w.name" :value="w.name">{{ w.name }}</option></select>
+        <div v-else-if="ways.length > 1" class="g2"><button v-for="w in ways" :key="w.name" type="button" class="op" :aria-pressed="w.name === s.way" @click="pickWay(w)"><Ic :n="wayIcon(w)" :s="16"/><span>{{ w.name }}</span></button></div>
+        <template v-if="!calculator"><div :class="{g2: s.kind === 'sheet'}"><Seg v-if="s.kind === 'sheet'" :value="s.faces" :of="[[1,'وجه'],[2,'وجهان']]" label="الوجوه" @set="set('faces', +$event)"/><Seg :value="s.where" :of="[['in', s.kind === 'sheet' ? 'ورشتنا' : 'في ورشتنا'],['out', s.kind === 'sheet' ? 'مورد' : 'عند مورد', canVendor || s.where === 'out' ? '' : 'التنفيذ عند مورد يسجّله المسؤول']]" label="من ينفّذ" @set="pickWhere"/></div></template>
+        <div v-if="s.where === 'in'" class="f"><span class="lbt">الماكينة<button type="button" class="l" @click="open('mach')">{{ manager ? 'تعديل' : 'التفاصيل' }}</button></span><select class="in" aria-label="الماكينة" :value="s.mach" @change="pickMachine($event.target.value)"><option v-if="!machines.length" value="">لا ماكينة مسجّلة</option><option v-for="p in machines" :key="p.id" :value="p.id">{{ p.name }} · {{ TECH[p.kind] }}</option></select></div>
+        <template v-else>
+          <label class="f">المورد<select class="in" :value="s.sup" :disabled="!canVendor" @change="pickSupplier($event.target.value)"><option value="">اختر المورد</option><option v-for="x in suppliers" :key="x.name" :value="x.name">{{ x.supplier_name }}</option></select></label>
+          <template v-if="canVendor"><div class="g2"><label class="f">سعره حسب<select class="in" :value="s.b" @change="set('b', $event.target.value)"><option v-for="(t, k) in BASIS" v-show="k !== 'sheet' || s.kind !== 'roll'" :key="k" :value="k" :disabled="k === 'sheet' && s.kind === 'roll'">{{ t }}</option></select></label><label class="f">السعر (دج)<Num :value="s.r" label="سعر المورد" @set="set('r', $event)"/></label></div>
+          <div v-if="s.r > 0 && s.sup && manager" class="row lks"><span class="nt gr">{{ savedRate && +savedRate.rate === +s.r ? 'سعر محفوظ لهذا المورد' : 'السعر غير محفوظ' }}</span><button v-if="savedRate && +savedRate.rate === +s.r" type="button" class="l red" :disabled="busy" @click="rate('delete')">حذف المحفوظ</button><button v-else type="button" class="l" :disabled="busy" @click="rate('save')">{{ savedRate ? 'تحديث المحفوظ' : 'حفظ للمورد' }}</button></div></template>
+        </template>
+      </section>
+      <section class="pn"><h3><b>3</b>على أي خامة؟</h3>
+        <Seg v-if="s.where === 'out'" :value="s.src" :of="[['supplier','خامة المورد'],['stock','من مخزوننا']]" label="مصدر الخامة" @set="set('src', $event)"/>
+        <template v-if="ownMaterial(s)"><div class="g2"><label class="f">{{ s.kind === 'roll' ? 'عرض اللفّة' : 'عرض الورقة' }} ({{ u.ar }})<Num :value="s.sm[0]" :unit="u" label="عرض الخامة" @set="edit(x => { x.sm[0] = $event; })"/></label><label v-if="s.kind !== 'roll'" class="f">طول الورقة ({{ u.ar }})<Num :value="s.sm[1]" :unit="u" label="طول الخامة" @set="edit(x => { x.sm[1] = $event; })"/></label></div><p class="nt">لا يُخصم شيء من مخزوننا.</p></template>
+        <template v-else>
+          <select class="in" aria-label="الخامة" :value="s.mt" @change="pickGroup($event.target.value)"><option value="">{{ groups.length ? 'اختر الخامة' : 'لا خامة مناسبة في المخزون' }}</option><option v-for="g in groups" :key="g.key" :value="g.key">{{ g.label }}</option></select>
+          <div v-if="R && R.m && !R.m.virt && s.mt" class="mz"><span>{{ s.kind === 'roll' ? 'عرض اللفّة' : 'مقاس الورقة' }} <b>{{ sizeText(R.m) }}</b><small>{{ s.media ? 'اخترته أنت' : cost ? 'اختاره النظام: الأقل تكلفة' : 'اختاره النظام: الأقل استهلاكًا' }}</small></span><button v-if="!calculator || true" type="button" class="b" @click="open('cmp')"><Ic n="swap" :s="16"/>قارن</button></div>
+          <button v-if="s.media && s.mt" type="button" class="l" @click="set('media', '')">اترك المقاس للنظام</button>
+          <label v-if="s.kind === 'book' && (covers.length || s.bk.cover)" class="f">الغلاف<select class="in" :value="s.bk.cover" @change="setB('cover', $event.target.value)"><option value="">نفس ورق الداخل</option><option v-for="m in covers" :key="m.item_code" :value="m.item_code">{{ m.item_name }}</option></select></label>
+          <button v-if="D.hidden.length && manager" type="button" class="l" @click="open('hidden')">{{ words(D.hidden.length, 'hidden') }} هنا. لماذا؟</button>
+        </template>
+      </section>
+      <button type="button" class="prob" :aria-expanded="pro" @click="pro = !pro"><Ic n="tool"/><span><b>خيارات دقيقة</b><small>{{ custom.length ? words(custom.length, 'change') + ' عن التلقائي' : 'كلها تلقائية من الماكينة وطريقة الطباعة' }}</small></span><i></i></button>
+      <div v-if="custom.length" class="cus"><span v-for="c in custom.slice(0, 6)" :key="c.t">{{ c.t }}<button type="button" class="cx1" :aria-label="'إرجاع ' + c.t + ' إلى التلقائي'" title="إرجاع إلى التلقائي" @click="edit(c.f)"><Ic n="x" :s="13"/></button></span><button v-if="custom.length > 1" type="button" class="l" @click="allAuto">كلها تلقائية</button></div>
+      <template v-if="pro"><p class="nt pt">الرقم الرمادي تلقائي. اكتب لتغييره، وامسحه ليعود.</p>
+        <details class="st" :open="opened.edge" @toggle="opened.edge = $event.target.open"><summary><Ic n="cut" :s="20"/><span><b>{{ calculator ? 'الفاصل' : 'الامتداد والفواصل' }}</b><small>{{ calculator ? '' : 'امتداد ' + (oneBleed(E.bl) == null ? 'مخصص' : u.f(oneBleed(E.bl))) + (s.kind === 'book' ? '' : ' · ') }}{{ s.kind === 'book' ? '' : 'فاصل ' + u.f(E.gap) }} {{ u.ar }}</small></span><i></i></summary><div>
+          <div class="g2"><Auto v-if="!calculator" t="امتداد اللون" :value="s.bl" :auto="E.auto.bl" :unit="u" @set="set('bl', $event)"/><Auto v-if="s.kind !== 'book'" t="بين القطع" :value="s.gap" :auto="E.auto.gap" :unit="u" @set="set('gap', $event)"/></div>
+          <template v-if="s.kind !== 'book' && !calculator"><div v-for="(d, i) in s.ds" :key="d.id" class="ds"><header v-if="s.ds.length > 1"><span class="dot" :style="{background: colorOf(i)}"></span><b>{{ d.n || 'تصميم ' + (i + 1) }}</b></header>
+            <div class="f">بين نسخ التصميم نفسه<div class="g2"><button v-for="[k, t, gx, gy] in [['per','امتداد لكل نسخة',4,4],['outer','قص مشترك كامل',0,0],['h','مشترك يمينًا ويسارًا',0,4],['v','مشترك أعلى وأسفل',4,0]]" :key="k" type="button" class="op sm" :aria-pressed="d.bm === k" @click="setD(i, 'bm', k)"><svg width="26" height="22" viewBox="0 0 26 22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect v-for="n in 4" :key="n" :x="1 + ((n - 1) % 2) * (10 + gx)" :y="1 + (n > 2 ? 1 : 0) * (8 + gy)" width="10" height="8"/></svg><span>{{ t }}</span></button></div></div>
+            <div v-if="s.ds.length > 1" class="g2"><Auto t="امتداد خاص" :value="d.bl" :auto="E.bl" :unit="u" @set="setD(i, 'bl', $event)"/><Auto t="تباعد حوله" :value="d.gs" :auto="E.gap" :unit="u" @set="setD(i, 'gs', $event)"/></div></div></template></div></details>
+        <details v-if="s.kind !== 'book'" class="st" :open="opened.dist" @toggle="opened.dist = $event.target.open"><summary><Ic n="board" :s="20"/><span><b>الاتجاه والكمية</b><small>{{ s.fixOn && s.kind === 'sheet' ? 'عدد ثابت على الورقة' : 'يوزّع النظام أقل خامة ممكنة' }}</small></span><i></i></summary><div>
+          <div v-for="(d, i) in s.ds" :key="d.id" class="f">{{ s.ds.length > 1 ? 'اتجاه «' + (d.n || 'تصميم ' + (i + 1)) + '»' : 'اتجاه القطعة' }}<Seg :value="d.o" :of="[['auto','تلقائي'],['plain','كما هو'],['turn','مدوّر']]" label="الاتجاه" @set="setD(i, 'o', $event)"/></div>
+          <template v-if="s.kind === 'sheet'"><div class="f">النسخ على الورقة<Seg :value="s.fixOn" :of="[[0,'يحسبها النظام'],[1,'أحددها أنا']]" label="النسخ على الورقة" @set="startCount"/></div>
+          <div v-if="s.fixOn" class="g2"><label v-for="(d, i) in s.ds" :key="d.id" class="f">{{ s.ds.length > 1 ? d.n || 'تصميم ' + (i + 1) : 'العدد' }}<Num :value="d.fx || 1" whole label="العدد على الورقة" @set="setD(i, 'fx', $event)"/></label></div>
+          <div class="g2"><label class="f">نقص مسموح (%)<Num :value="s.short" max="10" label="نقص مسموح" @set="set('short', $event)"/></label><Auto t="أقصى زيادة (%)" :value="s.over" :auto="null" @set="set('over', $event)"/></div><p class="nt">النقص المسموح قد يوفّر ورقًا. الأصل صفر: الكمية كاملة.</p></template></div></details>
+        <details class="st" :open="opened.mach" @toggle="opened.mach = $event.target.open"><summary><Ic n="printer" :s="20"/><span><b>{{ E.off ? 'الهوامش والمسكة' : 'الهوامش' }}</b><small>{{ s.mg || s.pn != null ? 'معدّلة لهذا العمل' : E.mc ? 'من ' + E.mc.name : 'القيم المعتادة' }}</small></span><i></i></summary><div>
+          <div class="g4"><label v-for="(t, i) in edgeNames(s.kind === 'roll' ? 'roll' : 'sheet')" :key="t" class="f">{{ t }}<Num :value="s.mg ? s.mg[i] : null" :auto="E.auto.mg[i]" :unit="u" :label="'هامش ' + t" @set="setEdge(i, $event)"/></label></div>
+          <div class="row lks"><label class="cb gr"><input type="checkbox" v-model="linkEdges">نفس القيمة للجهات</label><button v-if="s.mg" type="button" class="l" @click="set('mg', null)">تلقائي</button></div>
+          <Auto v-if="E.off" t="مسكة الورق" :value="s.pn" :auto="E.auto.pn" :unit="u" hint="الحافة التي تمسكها ماكينة الأوفست" @set="set('pn', $event)"/>
+          <template v-if="E.off && s.faces === 2 && s.kind === 'sheet'"><div class="f">الوجه الثاني<div class="g3"><button v-for="[k, t, l] in [['rv','لوحتان','Recto/Verso'],['bas','انقلاب','Bascule'],['dp','مسكتان','Double pince']]" :key="k" type="button" class="op sm" :title="l" :aria-pressed="s.flip === k" @click="set('flip', k)">{{ t }}</button></div><small>{{ {rv: '8 لوحات: أربع لكل وجه.', bas: '4 لوحات للوجهين. تُقلب الورقة على وسطها.', dp: '4 لوحات للوجهين. تُقلب الورقة من رأسها.'}[s.flip] }}</small></div>
+          <label v-if="s.flip === 'bas'" class="f">فراغ على جانبي الوسط ({{ u.ar }})<Num :value="s.gut" :unit="u" label="فراغ الوسط" @set="set('gut', $event)"/></label></template></div></details>
+        <details v-if="s.kind === 'roll' && !calculator" class="st" :open="opened.blk" @toggle="opened.blk = $event.target.open"><summary><Ic n="roll" :s="20"/><span><b>البلوكات</b><small>{{ blocks.on || R && R.kind === 'blk' ? (R && R.blocks ? words(R.blocks.length, 'block') + ' · ' : '') + 'طول ' + u.f(blocks.len) + ' ' + u.ar : 'سحب واحد متصل' }}</small></span><i></i></summary><div>
+          <label class="cb"><input type="checkbox" :checked="!!blocks.on" :disabled="s.ds.length > 1" @change="setBlk('on', $event.target.checked ? 1 : 0)">قسّم السحب إلى بلوكات متساوية</label><p v-if="s.ds.length > 1" class="nt">لتصميم واحد فقط.</p><p v-else-if="!s.blk && blocks.on" class="nt">قسّمه النظام لأن الملصقات صغيرة وكثيرة.</p>
+          <div v-if="blocks.on" class="g2"><label class="f">طول البلوك ({{ u.ar }})<Num :value="blocks.len" :unit="u" min="50" label="طول البلوك" @set="setBlk('len', $event)"/></label><label class="f">بلوكات في العرض<Num :value="blocks.across" whole max="20" label="بلوكات في العرض" @set="setBlk('across', $event)"/></label><label class="f">بين البلوكات ({{ u.ar }})<Num :value="blocks.sp" :unit="u" label="بين البلوكات" @set="setBlk('sp', $event)"/></label><label class="f">هامش داخله ({{ u.ar }})<Num :value="blocks.pad" :unit="u" min="1" label="هامش داخل البلوك" @set="setBlk('pad', $event)"/></label><label class="f">بُعد علامة القص ({{ u.ar }})<Num :value="blocks.mk" :unit="u" label="بُعد علامة القص" @set="setBlk('mk', $event)"/></label></div></div></details>
+      </template>
+    </div>
+    <div class="cv">
+      <div class="ct">
+        <Seg v-if="twoSided" :value="backSide ? 1 : 0" :of="[[0,'الوجه'],[1,'الظهر']]" label="الوجه المعروض" @set="backSide = !!+$event"/>
+        <template v-if="R && R.kind === 'book'"><button type="button" class="b i" :disabled="!page" title="الورقة السابقة" aria-label="الورقة السابقة" @click="page--"><Ic n="prev" :s="16"/></button><span class="z">{{ page + 1 }} من {{ R.sig }}</span><button type="button" class="b i" :disabled="page >= R.sig - 1" title="الورقة التالية" aria-label="الورقة التالية" @click="page++"><Ic n="next" :s="16"/></button></template>
+        <template v-if="bands > 3"><button type="button" class="b i" :disabled="!band" title="الصفوف السابقة" aria-label="الصفوف السابقة" @click="band = Math.max(0, band - 3)"><Ic n="prev" :s="16"/></button><span class="z">صف {{ band + 1 }}–{{ Math.min(bands, band + 3) }} من {{ bands }}</span><button type="button" class="b i" :disabled="band + 3 >= bands" title="الصفوف التالية" aria-label="الصفوف التالية" @click="band = Math.min(bands - 3, band + 3)"><Ic n="next" :s="16"/></button></template>
+        <span class="sp"></span>
+        <div class="pop-h"><button type="button" class="b" :aria-expanded="menu === 'show'" @click="menu = menu === 'show' ? '' : 'show'"><Ic n="eye" :s="16"/>إظهار</button><div v-if="menu === 'show'" class="pop lyr"><label v-for="(t, k) in LAYERS" :key="k" class="cb"><input type="checkbox" v-model="layers[k]">{{ t }}</label></div></div>
+        <button type="button" class="b i" title="تصغير" aria-label="تصغير" @click="setZoom(-0.25)"><Ic n="minus" :s="16"/></button><button type="button" class="b zz" title="ملء المساحة" @click="setZoom(0)"><span class="n">{{ Math.round(zoom * 100) }}%</span></button><button type="button" class="b i" title="تكبير" aria-label="تكبير" @click="setZoom(0.25)"><Ic n="plus" :s="16"/></button>
+        <button type="button" class="b i" :aria-pressed="wide" :title="wide ? 'إظهار الجوانب (F)' : 'المخطط وحده (F)'" aria-label="المخطط وحده" @click="wide = !wide"><Ic n="expand" :s="16"/></button>
       </div>
-      </div>
-      <aside v-if="data && !running && !context?.readOnly" class="pf-proof">
-        <h2>مقاس القطعة والفاصل</h2><b v-if="job.width && job.height">مثال لأربع قطع · الفاصل {{compareOptions.gap_mm}} مم</b><small v-if="context?.label">{{context.label}}</small>
-        <div class="pf-paper">
-          <svg v-if="job.width>0 && job.height>0" width="84%" height="84%" :viewBox="'0 0 '+(2*job.width+compareOptions.gap_mm)+' '+(2*job.height+compareOptions.gap_mm)" aria-label="مثال للمسافة بين أربع قطع">
-            <rect v-for="i in [0,1,2,3]" :x="(i%2)*(job.width+compareOptions.gap_mm)" :y="Math.floor(i/2)*(job.height+compareOptions.gap_mm)" :width="job.width" :height="job.height" fill="#bce5df" stroke="#087465" vector-effect="non-scaling-stroke"/>
-            <path :d="'M'+job.width+' '+job.height/2+'h'+compareOptions.gap_mm+' M'+job.width/2+' '+job.height+'v'+compareOptions.gap_mm" stroke="#bd590d" stroke-width="3" vector-effect="non-scaling-stroke"/>
-          </svg>
-          <svg v-else width="136" height="154" viewBox="0 0 136 154" fill="none" stroke="#5085a8" stroke-width="1.5" aria-hidden="true">
-            <path d="M26 27H114V137H26Z" fill="white" stroke-dasharray="5 4"/>
-            <path d="M26 17V7M114 17V7M26 12H114M11 27H1M11 137H1M6 27V137M116 27H128M114 29V41M26 123V135M13 137H25"/>
-            <path d="M48 82H92M70 60V104" stroke="#0876b8"/>
-          </svg>
-        </div>
-        <strong v-if="job.width>0 && job.height>0" dir="ltr">{{display(job.width)}} × {{display(job.height)}} {{u}}</strong>
-        <span v-else>أدخل العرض والطول لرؤية شكل القطعة</span>
-        <dl class="ns-job-info">
-          <div v-if="job.qty>0"><dt>الكمية المطلوبة</dt><dd>{{num(job.qty)}} قطعة</dd></div>
-          <div v-if="job.width>0 && job.height>0 && job.qty>0"><dt>مساحة القطع دون هدر</dt><dd>{{num(job.width*job.height*job.qty/1000000)}} م²</dd></div>
-          <div v-if="medium"><dt>{{tech==='roll'?'عرض اللفّة':'عرض الورقة'}}</dt><dd>{{medium.width_mm}} مم</dd></div>
-        </dl>
-        <small v-if="tech==='roll' && job.qty>=1000 && ['order','offer'].includes(context?.target)">عند المعاينة نقارن اتجاهي القطعة وعدد البلوكات لاختيار أقصر سحب. يمكنك تعديل التوزيع بعدها.</small>
-      </aside>
-      </div>
-      <p v-if="error" role="alert" class="printflow-studio-note alert error">{{ error }}
-        <button v-if="!data" type="button" class="cl-btn sm" @click="load">إعادة المحاولة</button>
-      </p>
-      <div v-if="result" class="printflow-studio-result" aria-live="polite">
-        <div>
-          <strong>{{ result.execution?.mode === "outside" ? "تنفيذ عند " + result.execution.supplier : "الخامات المطلوبة" }}</strong><p v-if="result.supplier_fee != null">أجرة المورد · {{ money(result.supplier_fee) }}</p>
-          <p v-for="r in result.stock" :key="r.item_code">{{ r.item_name }} · <b>{{ num(r.need) }} {{ r.uom }}</b>
-            <template v-if="catalogPrice(result, r)?.date"> · {{ money(catalogPrice(result, r).cost) }} · شراء {{ date(catalogPrice(result, r).date) }}</template>
-            <template v-else-if="result.prices"> · سعر الشراء غير متوفر</template>
-          </p>
-        </div>
-        <p v-if="context?.target==='sheet-preview'">معاينة ورقية فقط. ارجع إلى الدردشة لإكمال التسعير.</p>
-        <div v-else-if="boot.can.order && !context?.readOnly" class="btn-row">
-          <button type="button" class="cl-btn primary" @click="useResult(false)">استخدام في طلب جديد</button>
-          <button v-if="canOffer" type="button" class="cl-btn" @click="useResult(true)">استخدام في عرض سعر</button>
-        </div>
-      </div>
-      <iframe v-if="running && medium" :key="selected+gridRevision" :src="src" ref="frame" title="استوديو المونتاج الذكي"></iframe>
-    </section>`,
-    methods: {
-      catalogPrice(plan, row) { return plan.prices?.find((price) => price.item_code === row.item_code); },
-    },
+      <div ref="area" class="ar" :class="{dim: slow}" tabindex="0" aria-label="المخطط" @wheel="wheel"><div v-if="R && R.err" class="em"><p>{{ R.err }}</p><template v-if="!viewOnly"><button v-for="f in R.fix || []" :key="f.t" type="button" class="b p" @click="applyFix(f)">{{ f.t }}</button></template></div><div v-else-if="!R" class="em"><p>جارٍ الحساب…</p></div><div v-else class="dr" v-html="svg"></div></div>
+      <div class="lg"><template v-if="R && !R.err"><span v-if="R.kind === 'book'"><i></i>الصفحة</span><span v-if="R.kind === 'book'"><i class="fo2"></i>خط الطي</span><span v-else><i></i>حد القص</span><span v-if="layers.bleed"><i class="bl"></i>امتداد اللون</span><span v-if="layers.area"><i class="pr"></i>حدود الطباعة</span><span v-if="!drawnAll(R)">يظهر أول 900 قطعة</span></template></div>
+    </div>
+    <div class="sc sd">
+      <section v-if="R && R.err"><h3>{{ R.soft ? 'ينتظر البيانات' : 'يحتاج تعديلًا' }}</h3><p class="nt big" :class="{bd: !R.soft}">{{ R.err }}</p></section>
+      <template v-else-if="R">
+        <section><h3>{{ viewOnly ? 'ملاحظات' : 'قبل الطباعة' }}</h3><div v-for="c in checks" :key="c.t" class="ck"><b :class="c.c">{{ c.w }}</b><span>{{ c.t }} <button v-if="c.a" type="button" class="l" @click="c.f">{{ c.a }}</button></span></div></section>
+        <section v-if="hints.length"><h3>اقتراحات</h3><div v-for="x in hints" :key="x.t" class="id"><b>{{ x.t }}</b><span>{{ x.d.save ? 'يوفّر ' + money(x.d.save) + ' من نفس الخامة' : x.d }}</span><button type="button" class="b" @click="edit(x.f)">طبّق</button></div></section>
+        <section v-if="R.alts && R.alts.length > 1 && !viewOnly"><h3>توزيعات أخرى</h3><div class="g3"><button v-for="a in R.alts.slice(0, 6)" :key="a.key" type="button" class="alt" :aria-pressed="a.key === R.key" :title="words(a.need, 'sheet')" @click="set('alt', a.key)"><span v-html="mini(a)"></span><b>{{ a.per }}</b><small>{{ altName(a) }}</small></button></div></section>
+        <section v-if="R.kind === 'book'"><h3>ترتيب الصفحات</h3><div class="bp"><div><b>الورقة</b><b>الوجه</b><b>الظهر</b></div><button v-for="(p, i) in R.book.sheets" :key="i" type="button" :aria-pressed="i === page" @click="page = i"><span>{{ !i && s.bk.cover ? 'الغلاف' : i + 1 }}</span><span class="n">{{ pair(p.front) }}</span><span class="n">{{ pair(p.back) }}</span></button></div></section>
+        <section><h3>{{ cost ? 'المخزون والتكلفة' : 'المخزون' }}</h3><dl class="kv">
+          <template v-if="!R.m.virt"><div><dt>يُخصم</dt><dd>{{ grouped(R.use, 2) }} {{ s.kind === 'roll' ? 'م²' : 'ورقة' }}</dd></div><div v-if="!viewOnly && !R.m.gone"><dt>يبقى منه</dt><dd :class="{bd: R.short}">{{ R.short ? 'لا يكفي' : grouped(R.m.available - R.use, 2) + (s.kind === 'roll' ? ' م²' : ' ورقة') }}</dd></div><div v-if="R.cov"><dt>ورق الغلاف</dt><dd>{{ words(R.cov, 'sheet') }}</dd></div><div v-if="cost"><dt>تكلفة الخامة</dt><dd>{{ R.mcost == null ? 'لا سعر شراء' : money(R.mcost) }}</dd></div></template>
+          <div v-if="s.where === 'out' && canVendor"><dt>أجرة المورد</dt><dd>{{ money(R.scost) }}</dd></div>
+          <div v-if="cost && R.cost != null"><dt>{{ s.kind === 'book' ? 'للكتيّب الواحد' : 'للقطعة الواحدة' }}</dt><dd>{{ money(R.cost / Math.max(1, R.want)) }}</dd></div></dl>
+          <p class="nt">{{ R.m.virt ? 'الخامة عند المورد.' : 'يُخصم المخزون عند «خصم المواد» في الطلب.' }}</p>
+          <label v-if="!viewOnly" class="nt lim">نبّهني إن زاد الهدر عن <input class="in" type="number" min="1" max="100" :value="limit" aria-label="حد الهدر بالمئة" @change="setLimit($event.target.value); $event.target.value = limit"> %</label></section>
+      </template>
+    </div>
+  </div>
+  </template>
+
+  <Win v-if="dlg === 'new'" title="مونتاج جديد" icon="plus" @close="close">
+    <div class="f big">اختر عملًا جاهزًا وغيّر ما تريد<div class="g3"><button v-for="j in boot.lists.montage_jobs || []" :key="j.name" type="button" class="cd jb" @click="startJob(j)"><Ic :n="j.engine === 'roll' ? 'roll' : j.engine === 'book' ? 'book' : 'image'" :s="20"/><span><b>{{ j.name }}</b>{{ j.engine === 'book' ? words(j.pages, 'page') + ' · ' : '' }}<bdi dir="ltr">{{ u.f(j.width) }}×{{ u.f(j.height) }} {{ u.n }}</bdi> · {{ j.way || FAMILY[j.engine] }}</span></button></div></div>
+    <div class="f big">أو ابدأ بمقاس حر<div class="g3"><button v-for="w in ways" :key="w.name" type="button" class="op" @click="startFree(w)"><Ic :n="wayIcon(w)" :s="16"/><span>{{ w.name }}</span></button></div></div>
+    <template #foot><button type="button" class="b" @click="close">إغلاق</button><button v-if="manager" type="button" class="b" @click="open('jobs')">تعديل الأعمال الجاهزة</button></template>
+  </Win>
+
+  <Win v-if="dlg === 'cmp'" title="قارن المقاسات" icon="swap" size="w" @close="close">
+    <p v-if="ownMaterial(s)" class="nt">الخامة الآن من المورد. اختيار سطر هنا يحوّلها إلى مخزوننا.</p>
+    <div class="row"><Seg :value="cmpAll" :of="[[0, 'الخامة المختارة فقط'],[1,'كل الخامات']]" label="نطاق المقارنة" @set="cmpAll = +$event; startCompare()"/><span class="nt" role="status">{{ comparing ? 'جارٍ حساب المقاسات…' : cost ? 'مرتبة حسب التكلفة، وما يكفيه المخزون أولًا.' : 'مرتبة حسب الاستهلاك، وما يكفيه المخزون أولًا.' }}</span></div>
+    <table class="mt cmp"><thead><tr><th>الخامة والمقاس</th><th v-if="s.where === 'in'">الماكينة</th><th>{{ s.kind === 'roll' ? 'طول السحب' : 'على الورقة' }}</th><th>يحتاج</th><th>المتاح</th><th>الهدر</th><th v-if="cost">التكلفة</th><th></th></tr></thead><tbody>
+      <tr v-for="x in cmpRows" :key="x.m.item_code" :class="{on: inUse(x), no: x.no}"><td class="nw"><b>{{ labelOf(x.m) }}</b> <small>{{ sizeText(x.m) }}</small></td><td v-if="x.no" :colspan="5 + (s.where === 'in') + cost">{{ x.no }}</td><template v-else><td v-if="s.where === 'in'"><bdi>{{ x.mc.name }}</bdi></td><td>{{ s.kind === 'roll' ? grouped(x.R.H / 1000, 2) + ' م' : words(x.R.per, s.kind === 'book' ? 'book' : 'copy') }}</td><td>{{ grouped(x.R.use, 1) }} {{ s.kind === 'roll' ? 'م²' : 'ورقة' }}</td><td :class="{bd: x.R.short}">{{ grouped(x.m.available, 1) }}{{ x.R.short ? ' · ينقص' : '' }}</td><td>{{ (x.R.waste * 100).toFixed(1) }}%</td><td v-if="cost"><b>{{ x.R.cost == null ? 'لا سعر' : money(x.R.cost) }}</b></td><td><span v-if="inUse(x)" class="ok">المستعمل</span><button v-else type="button" class="b" @click="pickSize(x)">{{ x === cmpTop && x.R.cost != null ? 'الأرخص' : x === cmpLow ? 'أقل هدر' : 'اختر' }}</button></td></template></tr>
+      <tr v-if="!cmpRows.length && !comparing"><td colspan="8">لا مقاس من هذه الخامة. جرّب «كل الخامات».</td></tr></tbody></table>
+    <template #foot><button type="button" class="b" @click="close">إغلاق</button></template>
+  </Win>
+
+  <Win v-if="dlg === 'hidden'" title="خامات لا تظهر في المونتاج" icon="alert" @close="close"><p class="nt">صحّح بطاقة الخامة من صفحة المخزون، فتظهر هنا بعد إعادة فتح المونتاج.</p><table class="mt"><tbody><tr v-for="x in D.hidden" :key="x.item_code"><td><b>{{ x.item_name }}</b></td><td>{{ x.why }}</td></tr></tbody></table><template #foot><button type="button" class="b" @click="close">إغلاق</button></template></Win>
+
+  <Win v-if="dlg === 'use'" :title="calculator ? 'إضافة إلى الحاسبة' : canAccept ? 'اعتماد والعودة إلى البند' : 'اعتماد المونتاج'" icon="check" size="s" @close="close">
+    <p v-if="canAccept && ctx.label" class="nt big">يُكتب في «{{ ctx.label }}»:</p>
+    <dl class="kv"><div v-for="[a, b] in summary" :key="a"><dt>{{ a }}</dt><dd>{{ b }}</dd></div>
+      <template v-if="checked"><template v-if="checked.plan.stock"><div v-for="r in checked.plan.stock" :key="r.item_code"><dt>يُخصم من {{ r.item_name }}</dt><dd>{{ num(r.need) }} {{ r.uom }}<template v-if="priceOf(r) && priceOf(r).cost != null"> · {{ money(priceOf(r).cost) }}</template></dd></div></template><div v-if="checked.plan.supplier_fee != null && canVendor"><dt>أجرة المورد</dt><dd>{{ money(checked.plan.supplier_fee) }}</dd></div></template></dl>
+    <p v-if="busy" class="nt" role="status">يتحقق الخادم من المخطط والخامة…</p><p v-if="useError" class="alert error" role="alert">{{ useError }}</p>
+    <p v-if="R && R.short" class="nt bd">المخزون ينقصه {{ grouped(R.short, 2) }} {{ s.kind === 'roll' ? 'م²' : 'ورقة' }}. يمكنك الاعتماد وشراؤه لاحقًا.</p>
+    <div v-if="canDraft && canOffer" class="f big">أين تستعمله؟<div class="g2"><button v-for="[k, t, d] in [['order','طلب جديد','يفتح طلبًا وفيه هذا البند'],['offer','عرض سعر','يفتح عرض سعر وفيه هذا البند']]" :key="k" type="button" class="cd" :aria-pressed="goal === k" @click="goal = k"><b>{{ t }}</b>{{ d }}</button></div></div>
+    <p class="nt">سعر البيع لا يتغيّر وحده. المخزون يُخصم عند «خصم المواد».</p>
+    <template #foot><button type="button" class="b p" :disabled="busy || !checked" @click="finish">{{ calculator ? 'إضافة التكلفة' : canAccept ? 'اعتماد والعودة إلى البند' : goal === 'offer' ? 'اعتماد وفتح العرض' : 'اعتماد وفتح الطلب' }}</button><button v-if="useError" type="button" class="b" :disabled="busy" @click="verify">إعادة المحاولة</button><button type="button" class="b" :disabled="busy" @click="close">إلغاء</button></template>
+  </Win>
+
+  <Win v-if="dlg === 'keep'" title="حفظ في الأعمال الجاهزة" icon="list" size="s" @close="close"><label class="f">اسم العمل<input class="in" v-model="keep" maxlength="60" @keydown.enter="keepJob"></label><p class="nt">يظهر عند بدء مونتاج جديد، بمقاسه وكميته وطريقته وخامته.</p><template #foot><button type="button" class="b p" :disabled="busy" @click="keepJob">حفظ</button><button type="button" class="b" @click="close">إلغاء</button></template></Win>
+
+  <Win v-if="dlg === 'jobs'" title="الأعمال الجاهزة" icon="list" size="w" @close="close"><p class="nt">تظهر عند بدء مونتاج جديد، ومنها «مقاس جاهز». المقاس بالمليمتر.</p>
+    <table class="mt"><thead><tr><th>الاسم</th><th style="width:206px">طريقة الطباعة</th><th style="width:92px">العرض</th><th style="width:92px">الطول</th><th style="width:92px">الكمية</th><th style="width:118px">الوجوه</th><th style="width:44px"></th></tr></thead><tbody><tr v-for="(r, i) in rows" :key="r.k"><td><input class="in" v-model="r.name" aria-label="الاسم" maxlength="60"></td><td><select class="in" v-model="r.way" aria-label="طريقة الطباعة" @change="jobWay(r)"><option v-if="!D.ways.some(w => w.name === r.way)" :value="r.way">{{ r.way || FAMILY[r.engine] }}</option><option v-for="w in D.ways" :key="w.name" :value="w.name">{{ w.name }}</option></select></td><td v-for="k in ['width','height','qty']" :key="k"><input class="in" type="number" min="1" v-model.number="r[k]" :aria-label="{width:'العرض',height:'الطول',qty:'الكمية'}[k]"></td><td><label v-if="r.engine === 'book'" class="row"><input class="in" type="number" min="4" step="4" v-model.number="r.pages" aria-label="عدد الصفحات"><small>صفحة</small></label><select v-else class="in" v-model.number="r.faces" :disabled="r.engine === 'roll'" aria-label="الوجوه"><option :value="1">وجه</option><option :value="2">وجهان</option></select></td><td><button type="button" class="l red" @click="dropRow(i)">حذف</button></td></tr></tbody></table>
+    <template #foot><button type="button" class="b p" :disabled="busy" @click="saveList">حفظ القائمة</button><button type="button" class="b" @click="addRow">إضافة عمل</button><button type="button" class="b" @click="close">إلغاء</button></template></Win>
+
+  <Win v-if="dlg === 'meth'" title="طرق الطباعة" icon="list" size="w" @close="close"><p class="nt">نفس قائمة بند الطلب. الامتداد والفاصل هما «التلقائي» في المونتاج، بالمليمتر. الخانة الفارغة تترك القيمة المعتادة.</p>
+    <table class="mt"><thead><tr><th>الطريقة</th><th style="width:150px">تفتح</th><th style="width:196px">الماكينة</th><th style="width:84px">الامتداد</th><th style="width:84px">الفاصل</th><th style="width:44px"></th></tr></thead><tbody><tr v-for="(r, i) in rows" :key="r.k"><td><input class="in" v-model="r.name" aria-label="اسم الطريقة" maxlength="60"></td><td><select class="in" v-model="r.engine" aria-label="نوع المونتاج" @change="r.press = ''"><option v-for="(t, k) in {...FAMILY, none: 'بلا مونتاج'}" :key="k" :value="k">{{ t }}</option></select></td><td><select class="in" v-model="r.press" aria-label="الماكينة" :disabled="r.engine === 'none'"><option value="">أي ماكينة</option><option v-for="p in D.presses.filter(p => !p.archived && (p.kind === 'roll') === (r.engine === 'roll'))" :key="p.id" :value="p.id">{{ p.name }}</option></select></td><td v-for="k in ['bleed','gap']" :key="k"><input class="in" type="number" min="0" max="100" step="any" v-model="r[k]" :disabled="r.engine === 'none'" :aria-label="k === 'gap' ? 'الفاصل' : 'الامتداد'"></td><td><button type="button" class="l red" @click="dropRow(i)">حذف</button></td></tr></tbody></table>
+    <template #foot><button type="button" class="b p" :disabled="busy" @click="saveList">حفظ القائمة</button><button type="button" class="b" @click="addRow">إضافة طريقة</button><button type="button" class="b" @click="close">إلغاء</button></template></Win>
+
+  <Win v-if="dlg === 'mach' && !form" title="الماكينات" icon="printer" size="w" @close="close">
+    <table class="mt"><thead><tr><th>الماكينة</th><th>النوع</th><th>أقصى مقاس (مم)</th><th>الهوامش (مم)</th><th>المسكة</th><th v-if="manager"></th></tr></thead><tbody><tr v-for="p in machineRows" :key="p.id" :class="{no: p.archived}"><td><b><bdi>{{ p.name }}</bdi></b> <span v-if="p.archived" class="wt">متوقفة</span><span v-else-if="p.main" class="ok">المعتادة</span></td><td>{{ TECH[p.kind] }}</td><td><span class="n">{{ p.width_mm }}{{ p.height_mm ? ' × ' + p.height_mm : '' }}</span></td><td><span class="n">{{ new Set(machineEdges(p, p.kind)).size === 1 ? machineEdges(p, p.kind)[0] : machineEdges(p, p.kind).join(' · ') }}</span></td><td>{{ p.kind === 'offset' ? machinePince(p) : '—' }}</td>
+      <td v-if="manager"><div v-if="removing === p.id" class="row end"><span class="nt">حذفها نهائيًا؟</span><button type="button" class="l red" :disabled="busy" @click="machineAct(p, 'remove').then(() => { removing = ''; })">نعم، احذف</button><button type="button" class="l" @click="removing = ''">لا</button></div><div v-else class="row end"><button type="button" class="l" @click="editMachine(p)">تعديل</button><button type="button" class="l" @click="editMachine(p, true)">نسخ</button><template v-if="p.id !== 'roll'"><button type="button" class="l" :disabled="busy" @click="machineAct(p, p.archived ? 'restore' : 'archive')">{{ p.archived ? 'تشغيل' : 'إيقاف' }}</button><button type="button" class="l red" @click="removing = p.id">حذف</button></template></div></td></tr></tbody></table>
+    <p v-if="!manager" class="nt">إضافة الماكينات وتعديلها لمدير المطبعة.</p>
+    <template #foot><button v-if="manager" type="button" class="b p" @click="newMachine()">إضافة ماكينة</button><button type="button" class="b" @click="close">إغلاق</button></template></Win>
+  <Win v-if="dlg === 'mach' && form" :title="form.id ? 'تعديل الماكينة' : 'ماكينة جديدة'" icon="printer" size="s" @close="form = null">
+    <div v-if="!form.id" class="f">النوع<Seg :value="form.kind" :of="Object.entries(TECH)" label="نوع الماكينة" @set="setKind"/></div>
+    <div v-if="!form.id" class="f">ابدأ من نموذج معروف، ثم راجع مقاسه<div class="g3"><button v-for="m in MODELS[form.kind]" :key="m[0]" type="button" class="op sm" :aria-pressed="form.name === m[0]" @click="useModel(m)"><bdi>{{ m[0] }}</bdi></button></div></div>
+    <label class="f">الاسم<input class="in" v-model="form.name" dir="auto" maxlength="100"></label>
+    <div class="g2"><label class="f">أقصى عرض (مم)<input class="in" type="number" min="1" max="10000" step="any" v-model.number="form.w"></label><label v-if="form.kind !== 'roll'" class="f">أقصى طول (مم)<input class="in" type="number" min="1" max="10000" step="any" v-model.number="form.h"></label></div>
+    <div class="f">هوامش لا تطبع عليها (مم)<div class="g4"><label v-for="(t, i) in edgeNames(form.kind)" :key="t" class="f">{{ t }}<input class="in" type="number" min="0" step="any" v-model.number="form.mg[i]"></label></div></div>
+    <label v-if="form.kind === 'offset'" class="f">مسكة الورق (مم)<input class="in" type="number" min="0" step="any" v-model.number="form.pn"></label>
+    <label class="cb"><input type="checkbox" v-model="form.main">الماكينة المعتادة لهذا النوع</label>
+    <template #foot><button type="button" class="b p" :disabled="busy" @click="saveMachine">حفظ الماكينة</button><button type="button" class="b" @click="form = null">رجوع</button></template></Win>
+
+  <Win v-if="dlg === 'help'" title="شرح المونتاج الذكي" icon="list" @close="close">
+    <ol class="hl"><li><b>ماذا تطبع؟</b> اكتب المقاس والكمية.</li><li><b>كيف تُطبع؟</b> اختر الطريقة. الماكينة وهوامشها والامتداد تُملأ وحدها.</li><li><b>على أي خامة؟</b> اختر النوع. النظام يختار المقاس الأقل تكلفة.</li><li>راجع «قبل الطباعة» يسارًا، ثم اضغط زر الاعتماد أعلى الصفحة.</li></ol>
+    <p class="nt big">«المحرر الكامل» لرفع ملفات التصميم، والتعديل اليدوي، وتنزيل PDF. عند الاعتماد فيه ترجع إلى هنا ومعك التوزيع.</p>
+    <dl class="kv"><div v-for="[a, b] in [['امتداد اللون (Bleed)','لون زائد حول القطعة حتى لا يظهر بياض بعد القص'],['مسكة الورق (Prise de pince)','حافة تمسكها ماكينة الأوفست فلا تُطبع'],['انقلاب (Bascule)','الوجهان بلوحة واحدة'],['قص مشترك','قصّة واحدة بين نسختين متلاصقتين'],['بلوك','جزء من السحب يُقص ويُحمل وحده'],['الهدر','نسبة الخامة التي لا تخرج في القطع'],['تراجع / إعادة','Ctrl+Z / Ctrl+Y'],['تكبير وتصغير','Ctrl + عجلة الفأرة'],['المخطط وحده','F']]" :key="a"><dt>{{ a }}</dt><dd>{{ b }}</dd></div></dl>
+    <template #foot><button type="button" class="b" @click="close">إغلاق</button></template></Win>
+
+  <div v-if="full" class="ov fe" role="dialog" aria-modal="true" aria-label="المحرر الكامل"><div class="feb"><header><Ic n="tool" :s="20"/><b>المحرر الكامل</b><small>{{ viewOnly ? 'للعرض فقط' : 'عند الاعتماد ترجع إلى المونتاج ومعك هذا التوزيع' }}</small><div class="pf-actions" data-studio-actions></div><button type="button" class="b" @click="full = null">{{ viewOnly ? 'إغلاق' : 'العودة دون تغيير' }}</button></header><iframe ref="frame" :src="full.src" title="المحرر الكامل"></iframe></div></div>
+</section>`,
   };
 }

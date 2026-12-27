@@ -3215,11 +3215,18 @@ DEFAULT_LISTS = {
 		{"name": "ملصقات رولو بالقطعة", "engine": "roll", "press": "roll", "unit": "قطعة"},
 		{"name": "كتيّب", "engine": "book", "press": "", "unit": "قطعة"},
 		{"name": "أكواب وقمصان", "engine": "none", "press": "", "unit": "قطعة"}],
+	# usual jobs a montage starts from, in millimetres
+	"montage_jobs": [{"name": "بطاقة زيارة", "engine": "sheet", "way": "رقمي على ورق", "width": 90, "height": 50, "qty": 500, "faces": 1},
+		{"name": "مطوية A5", "engine": "sheet", "way": "أوفست", "width": 148, "height": 210, "qty": 2000, "faces": 2},
+		{"name": "ملصق A3", "engine": "sheet", "way": "رقمي على ورق", "width": 297, "height": 420, "qty": 50, "faces": 1},
+		{"name": "ملصق رولو 5 سم", "engine": "roll", "way": "ملصقات رولو بالقطعة", "width": 50, "height": 50, "qty": 1000, "faces": 1},
+		{"name": "لافتة 3×1 م", "engine": "roll", "way": "رولو · Grand Format", "width": 3000, "height": 1000, "qty": 1, "faces": 1},
+		{"name": "كتيّب A5", "engine": "book", "way": "كتيّب", "width": 148, "height": 210, "qty": 100, "faces": 2, "pages": 16}],
 }
 PRINT_ENGINES = {"sheet": ("digital", "offset"), "book": ("digital", "offset"), "roll": ("roll",), "none": ()}
 # lists edited from a picker, and the material setting that carries their value (a rename follows the materials)
 PICKER_LISTS = {"stock_sections": "section", "paper_kinds": "kind", "paper_sizes": "size", "categories": None, "cost_types": None, "units": None,
-	"count_units": None, "pack_names": "pack", "roles": None, "print_methods": None}
+	"count_units": None, "pack_names": "pack", "roles": None, "print_methods": None, "montage_jobs": None}
 
 
 def custom_list(key):
@@ -3305,6 +3312,9 @@ def _rename_value(key, old, new):
 		for dt in ("Sales Order Item", "Quotation Item", "Delivery Note Item", "Sales Invoice Item"):
 			if frappe.db.has_column(dt, "atelier_way"):
 				frappe.db.sql(f"update `tab{dt}` set atelier_way=%s where atelier_way=%s", (new, old))
+		jobs = custom_list("montage_jobs")
+		if any(x.get("way") == old for x in jobs):
+			save_list("montage_jobs", json.dumps([{**x, "way": new if x.get("way") == old else x.get("way")} for x in jobs], ensure_ascii=False))
 	elif key == "units":
 		rows = custom_list("print_methods")
 		if any(x.get("unit") == old for x in rows):
@@ -3336,6 +3346,10 @@ def _move_cfg(field, old, new):
 
 def material_cost_types():
 	return {"Matière"} | {c["value"] for c in custom_list("cost_types") if c.get("material")}
+
+
+def _mm(value, high=100000):
+	return round(min(high, max(0, flt(value))), 3)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -3371,6 +3385,16 @@ def save_list(key, rows):
 			machine = next((p for p in print_presses() if p["id"] == row.get("press")), None)
 			clean.update(engine=engine, press=machine["id"] if machine and machine["kind"] in PRINT_ENGINES[engine] else "",
 				unit=(row.get("unit") or "").strip()[:40])
+			# what a job printed this way starts with, in millimetres; empty = the studio's own value
+			clean.update({k: _mm(row[k], 100) for k in ("bleed", "gap") if row.get(k) not in (None, "")})
+		elif key == "montage_jobs":
+			engine = row.get("engine") if row.get("engine") in ("sheet", "roll", "book") else "sheet"
+			clean.update(engine=engine, way=(row.get("way") or "").strip()[:60], width=_mm(row.get("width")), height=_mm(row.get("height")),
+				qty=max(1, min(1_000_000, cint(row.get("qty")))), faces=2 if engine == "book" or (engine == "sheet" and cint(row.get("faces")) == 2) else 1)
+			if engine == "book":
+				clean["pages"] = max(4, min(512, cint(row.get("pages")) or 16))
+			if (row.get("material") or "").strip():
+				clean["material"] = row["material"].strip()[:140]
 		out.append(clean)
 	if not out:
 		frappe.throw(_("أبقِ عنصرًا واحدًا على الأقل"))
