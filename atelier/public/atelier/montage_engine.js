@@ -127,12 +127,51 @@ const stockFor = (s, D, any) => { const p = s.where === "in" && D.presses.find((
 const BLOCK = { enabled: false, widthMode: "machine", widthMm: 1600, lengthMm: 1000, gapMm: 20, acrossGap: 20, paddingMm: 7, markOffsetMm: 1, markLengthMm: 20, arrowMm: 8, minPitch: true, hugInk: true };
 let rollGrid = null;
 const loadGrid = async () => (rollGrid ||= await import(new URL(assets + "roll-grid.js", base).href));
-export const blockForm = (cfg) => ({ on: 1, len: cfg?.lengthMm ?? 1000, across: cfg?.columns ?? 1, sp: cfg?.gapMm ?? 20, pad: cfg?.paddingMm ?? 7, mk: cfg?.markOffsetMm ?? 1 });
+/* what the page asks: how many blocks across (nx) and along (ny), or pieces in one block (px, py), and the distance between crop marks (gx, gy).
+   The size of a block is a result. by: the number that holds along the feed, "n" blocks or "p" pieces */
+export const blockForm = () => ({ on: 1, nx: 1, ny: null, px: null, py: null, by: "p", gx: 20, gy: 30, pad: BLOCK.paddingMm });
+const CUT = BLOCK.markOffsetMm, TIP = BLOCK.arrowMm; // the mark sits this far inside the block; the reading triangle stands before it
+export const MARK_GAP = { x: 2 * CUT, y: 2 * CUT + TIP };
+function blockSize(s, E, m) {
+  const k = s.blk, d = s.ds[0], [, , r, l] = E.mg, usable = m.width_mm - l - r, q = Math.max(1, Math.round(+d.q)), nx = Math.max(1, Math.min(20, Math.round(+k.nx || 1)));
+  const across = Math.max(0, +k.gx - MARK_GAP.x), along = Math.max(0, +k.gy - MARK_GAP.y), pad = Math.max(1, +k.pad), inset = pad + CUT, B = sidesOf(d.bl ?? E.bl), sx = d.bm === "outer" || d.bm === "h", sy = d.bm === "outer" || d.bm === "v";
+  const p = pitch({ b: B, g: E.gap, sx, sy }), dir = turnOf(d), up = +d.w > +d.h;
+  let best = null;
+  for (const way of dir === "auto" ? [up ? "horizontal" : "vertical", up ? "vertical" : "horizontal"] : [dir]) {
+    const plain = (way === "horizontal") === up || +d.w === +d.h, w = plain ? +d.w : +d.h, h = plain ? +d.h : +d.w, ink = { x: B.left + B.right, y: B.top + B.bottom };
+    const most = Math.floor(((usable - across * (nx - 1)) / nx - 2 * inset - ink.x + p.x + 1e-6) / (w + p.x));
+    if (most < 1) continue;
+    const a = k.px ? Math.min(most, k.px) : most, len = (b) => Math.max(50, r4(TIP + 2 * inset + ink.y + b * (h + p.y) - p.y));
+    const b = Math.min(Math.ceil(q / (nx * a)), k.by === "n" ? Math.ceil(q / (nx * a * Math.max(1, k.ny || 1))) : k.py || Math.max(1, Math.floor((1000 - len(0)) / (h + p.y))));
+    const wide = 2 * inset + ink.x + a * (w + p.x) - p.x, lines = Math.ceil(Math.ceil(q / (a * b)) / nx), feed = lines * len(b) + (lines - 1) * along;
+    if (!best || feed < best.feed - 0.01) best = { feed, a, b, w, h, t: plain ? 0 : 1, p, lines, wide, cfg: { ...BLOCK, enabled: true, widthMode: "custom", edges: [], columns: nx, widthMm: Math.min(usable - across * (nx - 1), r4(nx * wide)), lengthMm: len(b), acrossGap: across, gapMm: along, paddingMm: pad,
+      markLengthMm: Math.max(1, Math.min(BLOCK.markLengthMm, Math.floor((Math.min(wide, len(b) - TIP) - 2 * CUT) / 3))), manualGrid: { cols: a, rows: b, span: r4(wide - 2 * inset), orientation: way, autoLength: len(b) } } };
+  }
+  let can = 0;
+  if (!best) for (let n = nx - 1; n > 0 && !can; n--) if (Math.min(+d.w, +d.h) + B.left + B.right + 2 * inset <= (usable - across * (n - 1)) / n && !blockSize({ ...s, blk: { ...k, nx: n, px: null } }, E, m).err) can = n;
+  if (!best) return { err: `${nx > 1 ? `لا يتسع عرض الخامة لـ ${nx} بلوكات متجاورة` : "القطعة لا تتسع في البلوك"}.`, fix: [...(can ? [fix(`اجعلها ${can} على العرض`, (x) => { x.blk = { ...x.blk, nx: can, px: null }; })] : []), fix("ألغِ التقسيم", (x) => { x.blk = { ...x.blk, on: 0 }; })] };
+  // a plain grid: every block full, the last one takes what is left
+  const { cfg, a, b, w, h, t, lines, wide } = best, left = l + (usable - across * (nx - 1) - cfg.widthMm) / 2, L = [], blocks = [], full = a * b;
+  for (let n = 0; n * full < q; n++) {
+    const x = left + (n % nx) * (cfg.widthMm / nx + across), y = E.mg[0] + Math.floor(n / nx) * (cfg.lengthMm + along);
+    blocks.push({ x, y, w: cfg.widthMm / nx, h: cfg.lengthMm });
+    for (let i = 0; i < Math.min(full, q - n * full); i++) L.push({ d: 0, x: x + (cfg.widthMm / nx - wide) / 2 + inset + B.left + (i % a) * (w + p.x), y: y + TIP + inset + B.top + Math.floor(i / a) * (h + p.y), w, h, t, b: B });
+  }
+  return { cfg, made: { L, W: m.width_mm, H: r4(E.mg[0] + lines * cfg.lengthMm + (lines - 1) * along + E.mg[1]), blocks } };
+}
+/* the numbers of the blocks as they came out, and where their crop marks stand */
+function readBlocks(R, cfg) {
+  const lines = new Set(R.blocks.map((k) => k.y)).size, nx = cfg.columns || 1, k = R.blocks[0], arrow = cfg.arrowMm || 0, off = Math.max(1, cfg.markOffsetMm || 0), inset = (cfg.paddingMm || 0) + (cfg.markOffsetMm || 0);
+  const L = R.L.filter((p) => p.x >= k.x - 0.01 && p.x < k.x + k.w && p.y >= k.y - 0.01 && p.y < k.y + k.h), low = (f) => Math.min(...L.map(f)), ys = new Set(L.map((p) => p.y)).size;
+  const dx = cfg.hugInk ? Math.max(0, low((p) => p.x - p.b.left) - k.x - inset) : 0, dy = cfg.hugInk ? Math.max(0, low((p) => p.y - p.b.top) - k.y - inset - arrow) : 0;
+  const size = { x: dx + off, y: dy + off + arrow, w: k.w - 2 * (dx + off), h: k.h - 2 * (dy + off) - arrow, len: cfg.markLengthMm || BLOCK.markLengthMm }, next = R.blocks[1], under = R.blocks[nx];
+  return { nx, ny: lines, px: Math.round(L.length / ys), py: ys, w: r4(size.w), h: r4(size.h), gx: next && next.y === k.y ? r4(next.x - k.x - size.w) : null, gy: under ? r4(under.y - k.y - size.h) : null, pad: cfg.paddingMm, mark: size };
+}
 /* small labels in an order or an offer are cut in blocks without being asked, as the studio always did */
 const autoBlocks = (s, D) => s.kind === "roll" && s.blk == null && s.ds.length === 1 && D.auto && (D.auto.cut || (D.auto.grid && +s.ds[0].q >= 1000));
 async function blocksFor(s, E, m, D) {
   if (s.kind !== "roll" || s.ds.length !== 1) return null;
-  if (s.blk) return s.blk.on ? { ...BLOCK, ...s.blk.raw, enabled: true, widthMode: "machine", edges: [], widthMm: m.width_mm, columns: Math.max(1, Math.round(s.blk.across)), lengthMm: +s.blk.len, gapMm: +s.blk.sp, acrossGap: +s.blk.sp, paddingMm: +s.blk.pad, markOffsetMm: +s.blk.mk } : null;
+  if (s.blk) return s.blk.on ? { ...BLOCK, ...s.blk.raw, enabled: true } : null;
   if (!autoBlocks(s, D)) return null;
   const d = s.ds[0], [t, b, r, l] = E.mg, long = Math.max(d.w, d.h), usable = m.width_mm - l - r;
   if (D.auto.grid && +d.q >= 1000 && long <= 150 && usable >= long + 60) {
@@ -156,7 +195,7 @@ function question(s, E, m, blocks, { turn, full } = {}) {
     rollBlocks: blocks || { ...BLOCK, widthMm: m.width_mm },
     stickers: s.ds.map((d) => ({
       ...(full ? { bleedLinked: false, ...d.raw, name: d.n } : { name: "" }), id: d.id, widthMm: +d.w, heightMm: +d.h, bleed: sidesOf(d.bl ?? E.bl), bleedLinked: false,
-      bleedLayoutMode: SHARE[d.bm], quantity: full ? +d.q : enough(+d.q, s), orientation: turnOf(d, turn), intraGapMm: E.gap,
+      bleedLayoutMode: SHARE[d.bm], quantity: full ? +d.q : enough(+d.q, s), orientation: turnOf(d, turn || (s.blk?.on && !s.blk.raw && blocks?.manualGrid?.orientation)), intraGapMm: E.gap,
       ...(d.gs != null && { groupGapMm: +d.gs }), ...(s.fixOn && !roll && { copiesPerSheet: Math.max(1, Math.round(+d.fx || 1)) }),
     })),
   };
@@ -347,6 +386,12 @@ async function layout(s, E, m, D, u, quick) {
     const r = room(big, E, m, s.kind, +s.gut || 0), name = s.ds.length > 1 && big.n ? "«" + big.n + "»" : "القطعة";
     return { err: s.kind === "roll" ? `${name} أعرض من اللفّة: المتاح للطباعة ${size(r.W)}.` : `${name} أكبر من مساحة الطباعة ${size(r.W, r.H)}${big.o === "auto" ? "، حتى بعد التدوير" : ""}.`, fix: wayOut(s, E, m, D) };
   }
+  if (s.kind === "roll" && s.blk?.on && !s.blk.raw && s.ds.length === 1) {
+    const { err, fix: way, cfg, made } = blockSize(s, E, m);
+    if (err) return { err, fix: way };
+    const R = totals(made, s, E, m);
+    return withLength(Object.assign(R, { alts: [], blockCfg: cfg, blk: readBlocks(R, cfg) }), s, m, u);
+  }
   const roll = s.kind === "roll", blocks = await blocksFor(s, E, m, D);
   if (roll && blocks) E = { ...E, mg: s.mg || !autoBlocks(s, D) ? E.mg : [E.mg[0], E.mg[1], Math.max(20, E.mg[2]), Math.max(20, E.mg[3])] };
   if (roll && !blocks) { // plain rows are easier to cut: they stay unless the search saves real length
@@ -368,7 +413,7 @@ async function layout(s, E, m, D, u, quick) {
     if (calc.late) return { err: "احتاج هذا التوزيع وقتًا أطول من المعتاد.", fix: [fix("حاول من جديد", () => {}, "again")] };
     if (calc.broken) return { err: "لم يعمل محرك الحساب. حدّث الصفحة ثم أعد المحاولة.", fix: [fix("حاول من جديد", () => {}, "again")] };
     if (s.fixOn) { const best = calc.failure?.suggestion?.perGroup; return { err: s.ds.length > 1 ? "الأعداد التي حددتها لا تتسع على الورقة." : "العدد الذي حددته لا يتسع على الورقة.", fix: [...(best && Object.keys(best).length === s.ds.length ? [fix("اجعلها " + s.ds.map((d) => best[d.id]).join(" · "), (x) => x.ds.forEach((d) => { d.fx = best[d.id] || 1; }))] : []), fix("ارجع إلى الحساب التلقائي", (x) => { x.fixOn = 0; })] }; }
-    if (blocks) return { err: calc.message || "القطعة لا تتسع في البلوك.", fix: [fix("ألغِ التقسيم", (x) => { x.blk = { ...blockForm(blocks), on: 0 }; }), fix("ضاعف طول البلوك", (x) => { x.blk = { ...blockForm(blocks), len: blocks.lengthMm * 2, across: 1 }; })] };
+    if (blocks) return { err: calc.message || "القطعة لا تتسع في البلوك.", fix: [fix("ألغِ التقسيم", (x) => { x.blk = { ...blockForm(), on: 0 }; }), fix("اترك مقاس البلوك للنظام", (x) => { x.blk = blockForm(); })] };
     return { err: calc.message || (s.ds.length > 1 ? "التصاميم معًا لا تتسع على خامة واحدة." : "لا يتسع هذا العمل على الخامة المختارة."), fix: wayOut(s, E, m, D) };
   }
   // fewer sheets wins; at the same number the studio's layout stays, it is the simpler one to cut
@@ -381,7 +426,7 @@ async function layout(s, E, m, D, u, quick) {
   const shape = (a) => a.L.length + ":" + a.L.map((p) => p.t).sort().join(""), seen = new Set();
   const list = alts.map((a) => totals({ ...a }, s, E, m)).filter((a) => { const k = shape(a) + a.need; if (a.miss && a.key !== "auto") return false; return !seen.has(k) && seen.add(k); });
   const R = list.find((a) => a.key === s.alt) || list[0];
-  return withLength(Object.assign({ ...R }, { alts: list, blockCfg: blocks }), s, m, u);
+  return withLength(Object.assign({ ...R }, { alts: list, blockCfg: blocks, ...(blocks && R.blocks && { blk: readBlocks(R, blocks) }) }), s, m, u);
 }
 /* a feed longer than the roll itself cannot be approved: say it here, before the server does */
 function withLength(R, s, m, u) {
@@ -450,7 +495,7 @@ export async function ideas(s, R, D, u, words) {
       if (over && over / q <= 0.03 && R.need > 1) add(`اجعل الكمية ${q - over}`, `${over} أقل توفّر ورقة كاملة`, (c) => { c.ds[0].q = q - over; });
       else if (extra > 0 && extra / q >= 0.01) add(`اجعل الكمية ${R.got}`, `${extra} زيادة على نفس الأوراق`, (c) => { c.ds[0].q = R.got; });
     }
-    if (R.kind === "roll" && one && s.ds[0].q >= 300 && R.H > 2000) add("قسّم السحب إلى بلوكات 1 م", "أسهل في القص والحمل", (c) => { c.blk = blockForm(null); });
+    if (R.kind === "roll" && one && s.ds[0].q >= 300 && R.H > 2000) add("قسّم السحب إلى بلوكات 1 م", "أسهل في القص والحمل", (c) => { c.blk = blockForm(); });
   }
   return out.slice(0, 3);
 }
@@ -502,7 +547,7 @@ export function fromJob(input, D) {
     ds: (input.designs || []).map((d, i) => { const k = stickers[i] || {}; return newDesign({ ...(k.id && { id: k.id }), n: k.name || "", w: d[0], h: d[1], q: d[2], o: ({ horizontal: d[0] > d[1] ? "plain" : "turn", vertical: d[0] > d[1] ? "turn" : "plain" })[k.orientation] || "auto",
       bl: k.bleed ? (oneBleed(k.bleed) ?? k.bleed) : null, gs: k.groupGapMm ?? null, bm: UNSHARE[k.bleedLayoutMode || state.bleedLayoutMode] || "per", fx: k.copiesPerSheet ?? null, raw: k }); }),
     mg: g ? [g.top || 0, g.bottom || 0, g.right || 0, g.left || 0] : null, pn: input.kind === "offset" ? state.pinceMm ?? null : null, fixOn: state.calcMode === "fixed" ? 1 : 0,
-    short: Math.round((input.shortfall || 0) * 1000) / 10, over: extra.over ?? null, gap: stickers[0]?.intraGapMm ?? null, blk: roll ? (blocks?.enabled ? { ...blockForm(blocks), raw: blocks } : { ...blockForm(null), on: 0 }) : null,
+    short: Math.round((input.shortfall || 0) * 1000) / 10, over: extra.over ?? null, gap: stickers[0]?.intraGapMm ?? null, blk: roll ? (blocks?.enabled ? { ...blockForm(), raw: blocks } : { ...blockForm(), on: 0 }) : null,
   });
   if (!s.ds.length) s.ds = [newDesign()];
   if (book && input.book) { const B = input.book; s.bk = { p: B.pageCount, w: B.pageWidthMm, h: B.pageHeightMm, q: B.copies, side: B.binding, cover: input.cover_code || "" }; s.bl = B.bleedMm; s.mg = [B.margins.top, B.margins.bottom, B.margins.right, B.margins.left]; s.pn = 0; }
@@ -510,6 +555,38 @@ export function fromJob(input, D) {
   const { execution, cover_code, ...job } = input;
   s.hand = { id: ++handNo, job };
   return s;
+}
+/* ---- a saved montage: the draft as it was typed, or the approved layout ---- */
+export function toSaved(s) {
+  const same = s.hand?.job?.state?.stickers?.length === s.ds.length; // the files are already in the kept layout: once is enough
+  return { s: same ? { ...s, ds: s.ds.map((d) => ({ ...d, raw: null })) } : s };
+}
+export function fromSavedJob(content, D, way) {
+  if (content.job) { const s = fromJob(content.job, D); if (way && D.ways.some((w) => w.name === way && w.engine === s.kind)) s.way = way; return s; }
+  const old = content.s, files = old.hand?.job?.state?.stickers || [], s = newJob({ ...old, sm: [...(old.sm || [320, 450])], bk: { ...newJob().bk, ...old.bk }, hand: old.hand ? { id: ++handNo, job: old.hand.job } : null });
+  s.ds = old.ds.map((d, i) => newDesign({ ...d, raw: d.raw || files[i] || null, id: d.raw?.id || files[i]?.id || "d" + ++designNo }));
+  // lists change while a draft waits
+  if (way) s.way = way;
+  if (!D.ways.some((w) => w.name === s.way && w.engine === s.kind)) s.way = D.ways.find((w) => w.engine === s.kind)?.name || "";
+  if (s.where === "in" && !D.presses.some((p) => p.id === s.mach && !p.archived)) s.mach = usualMachine(D.ways.find((w) => w.name === s.way) || { engine: s.kind, name: "" }, D)?.id || "";
+  if (!s.hand && s.media && !D.groupOf[s.media]) s.media = "";
+  if (!s.hand && s.mt && !D.groups.some((g) => g.key === s.mt)) s.mt = "";
+  return s;
+}
+/* figures and pieces for the list; the server reduces them, and works them out itself on approval */
+export function toInfo(s, R, names) {
+  const book = s.kind === "book", d = s.ds[0], base = { kind: s.kind, way: s.way, press: s.where === "in" ? s.mach : "", place: names.place, designs: s.ds.length, w: +(book ? s.bk.w : d.w), h: +(book ? s.bk.h : d.h), want: book ? +s.bk.q : sum(s.ds, (x) => +x.q) };
+  if (!R || R.err) return { ...base, error: R?.err || "لم يكتمل الحساب" };
+  return { ...base, item: names.item, flip: R.E.flip, width: R.W, height: R.H, per: R.per, use: R.use, cov: R.cov || 0, got: R.got, length: s.kind === "roll" ? R.H : 0, area: R.area, blocks: R.blocks?.length || 0,
+    pages: R.P || 0, blank: R.blank || 0, bleed: R.input?.bleedMm || 0, waste: +(R.waste * 100).toFixed(1), pieces: R.L.filter((p) => p.y < 2.4 * R.W).slice(0, 5000).map((p) => [p.d, p.x, p.y, p.w, p.h]) };
+}
+export function drawLook(k, bw, bh) {
+  if (!k?.w || !k.h) return "";
+  const K = Math.min((bw - 2) / k.w, (bh - 2) / k.h), f = (n) => n.toFixed(1), W = k.w * K, H = k.h * K;
+  let g = `<rect x="1" y="1" width="${f(W)}" height="${f(H)}" fill="#fff" stroke="#33475B"/>`;
+  for (const [d, x, y, w, h, n, dx, dy] of k.p) for (let i = 0; i < n; i++) g += `<rect x="${f(1 + (x + i * dx) * K)}" y="${f(1 + (y + i * dy) * K)}" width="${f(w * K)}" height="${f(Math.max(0.5, Math.min(h, k.h - y - i * dy) * K))}" fill="${colorOf(d)}2E" stroke="#0B1F2E" stroke-width="${Math.min(w, h) * K < 5 ? 0.12 : bw < 100 ? 0.5 : 1}"/>`;
+  if (k.cut) g += `<path d="M1 ${f(1 + H)}h${f(W)}" stroke="#fff" stroke-width="3"/><path d="M1 ${f(1 + H)}h${f(W)}" stroke="#D9730D" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  return `<svg width="${(W + 2).toFixed(0)}" height="${(H + 2).toFixed(0)}" direction="ltr" aria-hidden="true">${g}</svg>`;
 }
 /* values equal to the automatic ones are automatic: they follow the machine and the method again */
 function tidy(s, D) {
@@ -535,6 +612,7 @@ function fromSaved(s, D) {
   const R = totals({ L, W: job.sheet_width, H: job.sheet_height, blocks: job.block_count ? savedBlocks(job, L) : null }, s, E, m);
   if (s.kind !== "roll") { R.need = job.runs; R.use = job.runs; R.made = R.ct.map((c) => c * job.runs); R.got = sum(R.made); R.area = (job.runs * R.W * R.H) / 1e6; R.waste = Math.max(0, 1 - sum(s.ds, (d, i) => d.w * d.h * R.made[i]) / 1e6 / R.area); }
   R.hand = 1; R.alts = []; R.blockCfg = job.state?.rollBlocks;
+  if (R.blocks) R.blk = readBlocks(R, R.blockCfg);
   return R;
 }
 
@@ -584,6 +662,7 @@ export function draw(R, s, bw, bh, u, o = {}) {
     const most = mini ? (blocks ? 300 : 120) : blocks ? 3000 : MOST;
     if (L.length > most) L = [...L].sort((a, c) => a.y - c.y).slice(0, most);
     if (o.back) L = L.map((p) => ({ ...p, x: W - p.x - p.w, b: { ...p.b, left: p.b.right, right: p.b.left } }));
+    if (blocks && R.blk) for (const q of blocks) { const k = R.blk.mark, a = X + (q.x + k.x) * K, b2 = X + (q.x + k.x + k.w) * K, c = Y + (q.y - from + k.y) * K, d = Y + (q.y - from + k.y + k.h) * K, n = Math.max(3, k.len * K); g += `<path d="M${f1(a)} ${f1(c + n)}V${f1(c)}h${f1(n)}M${f1(b2 - n)} ${f1(c)}H${f1(b2)}v${f1(n)}M${f1(a)} ${f1(d - n)}V${f1(d)}h${f1(n)}M${f1(b2 - n)} ${f1(d)}H${f1(b2)}v${f1(-n)}" fill="none" stroke="#0B1F2E" stroke-width="${mini ? 0.8 : 2}"/>`; }
     if (ly.bleed) for (const p of L) if (p.b.left || p.b.right || p.b.top || p.b.bottom) g += rect(p.x - p.b.left, p.y - p.b.top, p.w + p.b.left + p.b.right, p.h + p.b.top + p.b.bottom, `fill="${colorOf(p.d)}14" ${blue}`);
     for (const p of L) {
       const shared = E.flip === "bas" || E.flip === "dp", front = wide === (E.flip === "bas") ? p.x + p.w / 2 < W / 2 : p.y + p.h / 2 < H / 2;

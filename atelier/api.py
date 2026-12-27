@@ -2109,6 +2109,8 @@ from atelier.simple import project_reminder, client_followups, add_card, add_com
 from atelier.simple import money as money_simple  # noqa: E402, F401
 from atelier.folders import pull_files, save_settings as save_folders, sync_all as sync_folders  # noqa: E402, F401
 from atelier.montage import calculate_montage, montage_data, save_montage_machine  # noqa: E402, F401
+from atelier.montage_saved import (approve_montage, copy_montage, delete_montage, mark_montage_printed, montage_versions,  # noqa: E402, F401
+	open_montage, rename_montage, restore_montage_version, save_montage, saved_montages)
 from atelier.layout_library import layout_library, revise_layout, preview_layout, advise_workshop  # noqa: E402, F401
 from atelier.study_settings import ai_models, ai_status, save_ai_settings, test_ai_connection  # noqa: E402, F401
 from atelier.pricing_followup import ink_profile, cost_links

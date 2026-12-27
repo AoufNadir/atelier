@@ -130,7 +130,7 @@ async function request(method, args, post) {
     location.href = `/atelier-login?redirect-to=${encodeURIComponent(location.pathname)}`;
   }
   if (res.status === 403) throw { message: t("error_perm"), status: 403 };
-  if (!res.ok) throw { message: serverMessage(data), errors: data.errors, status: res.status };
+  if (!res.ok) throw { message: serverMessage(data), errors: data.errors, status: res.status, type: data.exc_type };
   return data.message;
 }
 
@@ -13475,7 +13475,8 @@ const PurchaseRequestsPage = {
   </div>`,
 };
 
-const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage, toast });
+const MontagePage = makeMontagePage({ Icon, call, num, money, date, draft: draftFromMontage, toast,
+  openUsed: (used) => { if (used.type === "order") go("/orders/" + encodeURIComponent(used.name)); else state.sheet = { type: "order", offerMode: true, offerName: used.name }; } });
 const App = {
   components: { QuoteMontage, MontagePage, ContextGuide, AskLayer, CapitalSheet, CorrectionSheet, SalesOffers, TodayPage, ProjectsPage, PurchaseRequestsPage, TourLayer, GuidePage, SizeControl, BoardPanel, StockPage, QuoteChat, CalcPage, CostSetup, MaterialsSheet, OutsourceSheet, CollectSheet, PartyPaySheet, CancelSheet, ReturnSheet, PartialSheet, OpeningSheet, Icon, SearchBox, PaymentSheet, ExpenseSheet, ItemSheet, Board, SimpleCustomers, SimpleMoney, BoxPage, ServicesPage, CustomerSheet2, SettingsPage, ReportsPage2, SuppliersPage },
   setup() {

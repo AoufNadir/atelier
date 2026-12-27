@@ -299,6 +299,8 @@ def quick_order(data):
 	if d.get("proofs"):
 		from atelier.layout_library import initial
 		initial("Sales Order",so,d["proofs"])
+	from atelier.montage_saved import sync_order
+	sync_order(so, source=frappe.flags.get("montage_offer"))
 	return res
 
 
@@ -1360,6 +1362,8 @@ def update_lines(name, lines, revision=None):
 	snapshot_materials(name)
 	from atelier.labour import remap
 	remap(name,frappe.parse_json(lines))
+	from atelier.montage_saved import sync_order
+	sync_order(name)
 	_log(name, _("عدّل البنود"))
 	return card(name)
 
@@ -1378,6 +1382,8 @@ def delete_card(name):
 	project = so.project
 	for ce in frappe.get_all("Cost Estimate", filters={"sales_order": name}, pluck="name"):
 		frappe.delete_doc("Cost Estimate", ce, force=1, ignore_permissions=True)
+	from atelier.montage_saved import forget
+	forget("Sales Order", name)
 	frappe.delete_doc("Sales Order", name, force=1, ignore_permissions=True)
 	if project and not frappe.db.exists("Sales Order", {"project": project}):
 		for t in frappe.get_all("Task", filters={"project": project}, pluck="name"):
@@ -1435,7 +1441,15 @@ def copy_card(name):
 	src.check_permission("read")
 	cfg = get_config()
 	col = cfg["columns"][0]["id"]
-	lines = [{k: v for k, v in l.items() if k not in ("row", "amount", "item_name")} for l in _card_lines(src)]
+	from atelier.montage import read_plan, saved
+
+	plans = {i.name: i.get("atelier_montage") for i in src.items}
+	lines = []
+	for l in _card_lines(src):
+		if l.get("montage"):  # the approved inputs, for the server to work out again on the new order
+			plan, old = read_plan(plans[l["row"]]), saved(plans[l["row"]])
+			l["montage"] = plan["input"] if plan else {**old["options"], "roll_width": old["roll_width"]}
+		lines.append({k: v for k, v in l.items() if k not in ("row", "amount", "item_name")})
 	res = quick_order(json.dumps({"customer": src.customer, "what": f"{src.atelier_subject or src.name} (نسخة)", "subject": f"{src.atelier_subject or src.name} (نسخة)",
 		"lines": lines or None, "price": None,
 		"delivery_date": max(str(src.delivery_date), nowdate()) if src.delivery_date else add_days(nowdate(), 3)}, ensure_ascii=False))
@@ -3312,6 +3326,8 @@ def _rename_value(key, old, new):
 		for dt in ("Sales Order Item", "Quotation Item", "Delivery Note Item", "Sales Invoice Item"):
 			if frappe.db.has_column(dt, "atelier_way"):
 				frappe.db.sql(f"update `tab{dt}` set atelier_way=%s where atelier_way=%s", (new, old))
+		from atelier.montage_saved import way_renamed
+		way_renamed(old, new)
 		jobs = custom_list("montage_jobs")
 		if any(x.get("way") == old for x in jobs):
 			save_list("montage_jobs", json.dumps([{**x, "way": new if x.get("way") == old else x.get("way")} for x in jobs], ensure_ascii=False))

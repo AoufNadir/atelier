@@ -414,6 +414,9 @@ def manage_studio_option(action, info=None, press_id=None):
 			for dt, field in (("Sales Order Item", "atelier_montage"), ("Quotation", "atelier_offer")):
 				if frappe.db.has_column(dt, field) and frappe.db.exists(dt, {field: ["like", "%" + press_id + "%"]}):
 					frappe.throw(_("الماكينة مرتبطة بمستند سابق. استخدم التعطيل لحفظ سجله."))
+			from atelier.montage_saved import uses_press
+			if uses_press(press_id):
+				frappe.throw(_("الماكينة مستعملة في مونتاج محفوظ. أوقفها بدل حذفها."))
 			rows.remove(row)
 		elif action == "restore":
 			row.pop("archived", None)

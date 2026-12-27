@@ -1,0 +1,17 @@
+{
+ "doctype": "DocType",
+ "name": "Atelier Montage Version",
+ "module": "Atelier",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "field_order": ["montage", "version", "info", "plan"],
+ "fields": [
+  {"fieldname": "montage", "label": "المونتاج", "fieldtype": "Data", "reqd": 1, "search_index": 1},
+  {"fieldname": "version", "label": "رقم الاعتماد", "fieldtype": "Int", "reqd": 1},
+  {"fieldname": "info", "label": "الملخص", "fieldtype": "Long Text"},
+  {"fieldname": "plan", "label": "المخطط المعتمد", "fieldtype": "Long Text"}
+ ],
+ "permissions": [{"role": "System Manager", "read": 1, "report": 1}],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}
