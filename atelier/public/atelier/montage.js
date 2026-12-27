@@ -1,7 +1,7 @@
 import { computed, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "./vendor/vue.esm-browser.prod.js";
 const version = new URL(import.meta.url).search;
 const engine = await import(`./montage_engine.js${version}`);
-const { compute, compare, ideas, better, draw, drawnAll, blockRows, colorOf, eff, feeds, newJob, newDesign, copyJob, layoutKey, jobKey, fromJob, toJob, toGiven, toSimple, money: withCost,
+const { compute, compare, ideas, quantities, better, draw, drawnAll, blockRows, colorOf, eff, feeds, newJob, newDesign, copyJob, layoutKey, jobKey, fromJob, toJob, toGiven, toSimple, money: withCost,
   materialGroups, machinesFor, usualMachine, techOf, toSaved, fromSavedJob, toInfo, drawLook, ownMaterial, blockForm, measureBlock, blockParts, drawBlock, drawCorner, MARK_LINE, MARK_GAP, machineEdges, machinePince, machineGrip, oneBleed, dropPending, closeEngine, forget, sum, FAMILY, LAYERS } = engine;
 
 const STUDIO = "/assets/atelier/atelier/printflow-studio/index.html", UNIT_KEY = "raqmi-studio-display-unit", LAST_KEY = "raqmi-montage-last-material";
@@ -97,7 +97,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       const cost = computed(() => !!data.value?.cost);
 
       /* ---- the job, with undo ---- */
-      const s = shallowRef(newJob()), R = shallowRef(null), working = ref(false), slow = ref(false), refining = ref(false), hints = shallowRef([]), note = ref("");
+      const s = shallowRef(newJob()), R = shallowRef(null), working = ref(false), slow = ref(false), refining = ref(false), hints = shallowRef([]), fit = shallowRef(null), note = ref("");
       const past = shallowRef([]), future = shallowRef([]);
       let round = 0, slowTimer, noteTimer, drawn = null; // drawn: the job that the layout on screen belongs to
       const say = (text) => { note.value = text; clearTimeout(noteTimer); if (text) noteTimer = setTimeout(() => { note.value = ""; }, 9000); };
@@ -122,7 +122,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
 
       async function solve() {
         const mine = ++round, job = s.value;
-        dropPending(); hints.value = []; working.value = true;
+        dropPending(); hints.value = []; fit.value = null; working.value = true;
         clearTimeout(slowTimer); slow.value = false; slowTimer = setTimeout(() => { slow.value = true; }, 250);
         let out;
         refining.value = false;
@@ -138,8 +138,23 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         if (job !== s.value && !out.err) withCost(out, s.value, D.value);
         R.value = out; drawn = s.value; page.value = Math.min(page.value, Math.max(0, (out.sig || 1) - 1)); band.value = 0;
         if (out.err || viewOnly.value) return;
-        try { const list = await ideas(job, out, D.value, u.value, words); if (mine === round) hints.value = list; } catch (e) { console.error(e); }
+        try { const near = await quantities(job, out, D.value, u.value, near10.value / 100); if (mine !== round) return; fit.value = near; } catch (e) { console.error(e); }
+        try { const list = await ideas(job, out, D.value, u.value, words); if (mine === round) hints.value = list.filter((x) => !x.rows || !fit.value?.list.some((k) => k.dir >= 0 && k.rows !== fit.value.rows)); } catch (e) { console.error(e); }
       }
+      /* the nearest quantities, in words: how many to add or to take off, and what that gives */
+      const near10 = ref(+localStorage.getItem("raqmi-montage-near") || 10);
+      const setNear = (v) => { near10.value = Math.min(50, Math.max(1, +v || 10)); localStorage.setItem("raqmi-montage-near", near10.value); if (D.value && R.value && !R.value.err) void solve(); };
+      const nearest = computed(() => (fit.value?.list || []).map((x) => {
+        const k = fit.value, roll = s.value.kind === "roll", len = (v) => grouped(v / 1000, 2) + " م", saved = k.size - x.size, many = s.value.ds.length > 1;
+        const name = (i) => s.value.ds[i]?.n || "تصميم " + (i + 1), sign = (n) => iso((n > 0 ? "+" : "−") + grouped(Math.abs(n)));
+        return { ...x, t: x.dir ? (x.dir > 0 ? "أضف " : "أنقص ") + grouped(x.by) : "أبقِ الكمية", to: x.dir ? "لتصبح " + grouped(x.total) : "وغيّر البلوك", lines: [
+          many ? x.parts.map((p) => name(p.i) + " " + sign(p.by)).join("، ") : "",
+          x.rows && x.rows !== k.rows ? `طول البلوك: ${words(x.rows, "piece")} بدل ${grouped(k.rows)}` : "",
+          x.blocks && x.blocks !== k.blocks ? `${words(x.blocks, "block")} بدل ${grouped(k.blocks)}` : "",
+          roll ? (saved > 1 ? `السحب ${grouped(x.size / 1000, 2)} بدل ${len(k.size)}` : `على طول السحب نفسه، ${len(k.size)}`) : saved > 0 ? `${words(x.size, "sheet")} بدل ${grouped(k.size)}` : `على ${k.size === 1 ? "الورقة نفسها" : "الأوراق نفسها"}`,
+          cost.value && x.each != null && k.each != null && x.each.toFixed(2) !== k.each.toFixed(2) ? `القطعة ${x.each.toFixed(2)} بدل ${money(k.each)}` : "",
+        ].filter(Boolean) };
+      }));
 
       const enoughNow = () => { round++; dropPending(); clearTimeout(slowTimer); working.value = refining.value = slow.value = false; };
 
@@ -673,7 +688,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       onMounted(() => { addEventListener("message", receive); document.addEventListener("click", outside); document.addEventListener("keydown", key); addEventListener("beforeunload", unsaved); void load(); });
       onBeforeUnmount(() => { if (stores && (pend.state || pend.title)) void flush(); clearTimeout(timer); clearTimeout(typing); removeEventListener("beforeunload", unsaved); round++; removeEventListener("message", receive); document.removeEventListener("click", outside); document.removeEventListener("keydown", key); watcher?.disconnect(); clearTimeout(slowTimer); clearTimeout(noteTimer); closeEngine(); });
 
-      return { ctx, calculator, readOnly, viewOnly, canAccept, manager, canVendor, data, D, error, busy, suppliers, unit, u, setUnit, cost, s, R, E, working, slow, refining, enoughNow, hints, note, past, future, edit, set, setD, setB, undo, redo,
+      return { ctx, calculator, readOnly, viewOnly, canAccept, manager, canVendor, data, D, error, busy, suppliers, unit, u, setUnit, cost, s, R, E, working, slow, refining, enoughNow, hints, fit, nearest, near10, setNear, note, past, future, edit, set, setD, setB, undo, redo,
         ways, wayIcon, pickWay, machines, pickMachine, groups, pickGroup, covers, savedRate, pickSupplier, pickWhere, rate, blocks, setBlk, blockMiss, MARK_GAP, iso, addDesign, dropDesign, sizes, pageSize, pickPage, setEdge, linkEdges, startCount, custom, allAuto,
         limit, setLimit, checks, stop, figures, sizeText, labelOf, summary, area, svg, zoom, page, backSide, band, wide, layers, menu, twoSided, bands, setZoom, wheel, mini, altName, pair, dlg, pro, opened, open, close, applyFix,
         cmpAll, cmpRows, comparing, startCompare, cmpTop, cmpLow, inUse, pickSize, form, machineRows, edgeNames, newMachine, editMachine, setKind, useModel, saveMachine, machineAct, removing, rows, addRow, dropRow, jobWay, saveList, keepJob, keep,
@@ -828,6 +843,9 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       <section v-if="R && R.err"><h3>{{ R.soft ? 'ينتظر البيانات' : 'يحتاج تعديلًا' }}</h3><p class="nt big" :class="{bd: !R.soft}">{{ R.err }}</p></section>
       <template v-else-if="R">
         <section><h3>{{ viewOnly ? 'ملاحظات' : 'قبل الطباعة' }}</h3><div v-for="c in checks" :key="c.t" class="ck"><b :class="c.c">{{ c.w }}</b><span>{{ c.t }} <button v-if="c.a" type="button" class="l" @click="c.f">{{ c.a }}</button></span></div></section>
+        <section v-if="fit"><h3>الكمية الأنسب</h3><p v-if="fit.full || !nearest.length" class="nt">{{ fit.full ? 'كميتك تملأ الخامة. لا داعي لتغييرها.' : 'لا كمية أوفر ضمن هذا الفرق.' }}</p>
+          <div v-for="x in nearest" :key="x.dir" class="id nq" :class="{on: x.best}"><b><span>{{ x.t }} <em>{{ x.to }}</em></span><i v-if="x.best">الأفضل</i></b><span v-for="l in x.lines" :key="l">{{ l }}</span><button type="button" class="b" :aria-label="x.t + ' ' + x.to" @click="edit(x.f)">طبّق</button></div>
+          <label class="nt lim">ابحث حتى فرق <input class="in" type="number" min="1" max="50" :value="near10" aria-label="أقصى فرق في الكمية بالمئة" @change="setNear($event.target.value); $event.target.value = near10"> %</label></section>
         <section v-if="hints.length"><h3>اقتراحات</h3><div v-for="x in hints" :key="x.t" class="id"><b>{{ x.t }}</b><span>{{ x.d.save ? 'يوفّر ' + money(x.d.save) + ' من نفس الخامة' : x.d }}</span><button type="button" class="b" @click="edit(x.f)">طبّق</button></div></section>
         <section v-if="R.alts && R.alts.length > 1 && !viewOnly"><h3>توزيعات أخرى</h3><div class="g3"><button v-for="a in R.alts.slice(0, 6)" :key="a.key" type="button" class="alt" :aria-pressed="a.key === R.key" :title="words(a.need, 'sheet')" @click="set('alt', a.key)"><span v-html="mini(a)"></span><b>{{ s.ds.length > 1 ? words(a.need, 'sheet') : a.per }}</b><small>{{ altName(a) }}</small></button></div></section>
         <section v-if="R.kind === 'book'"><h3>ترتيب الصفحات</h3><div class="bp"><div><b>الورقة</b><b>الوجه</b><b>الظهر</b></div><button v-for="(p, i) in R.book.sheets" :key="i" type="button" :aria-pressed="i === page" @click="page = i"><span>{{ !i && s.bk.cover ? 'الغلاف' : i + 1 }}</span><span class="n">{{ pair(p.front) }}</span><span class="n">{{ pair(p.back) }}</span></button></div></section>

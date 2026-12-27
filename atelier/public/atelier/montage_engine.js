@@ -494,29 +494,80 @@ export async function ideas(s, R, D, u, words) {
   const now = roll ? await compute(copyJob(s), D, u, true) : R; // rolls are compared with the same quick rows on both sides
   const spent = (x) => (roll ? x.H / 1000 : x.need), less = (x) => (roll ? `${(spent(now) - spent(x)).toFixed(2)} م أقل` : `${words(R.need - x.need, "sheet")} أقل`);
   const attempt = async (f) => { const c = copyJob(s); f(c); const r = await compute(c, D, u, true); return r.err || r.stale ? null : r; };
-  const add = (t, d, f) => out.push({ t, d, f });
+  const add = (t, d, f, more) => out.push({ t, d, f, ...more });
   if (s.media && !ownMaterial(s)) { const f = (c) => { c.media = ""; }, r = await attempt(f); if (r && r.m !== R.m && r.cost != null && R.cost != null && r.cost < R.cost * 0.99) add("اترك المقاس للنظام", { save: R.cost - r.cost }, f); }
   if (s.kind !== "book") {
     if (s.ds.some((d) => d.o !== "auto")) { const f = (c) => c.ds.forEach((d) => { d.o = "auto"; }), r = await attempt(f); if (r && spent(r) < spent(now) * 0.99) add("اترك الاتجاه للنظام", less(r), f); }
     if (R.kind !== "blk" && s.ds.every((d, i) => d.bm === "per" && Object.values(sidesOf(d.bl ?? R.E.bl)).some(Boolean))) { const f = (c) => c.ds.forEach((d) => { d.bm = "outer"; }), r = await attempt(f); if (r && spent(r) < spent(now) * 0.985) add("قص مشترك بين النسخ", less(r) + ". يصلح إن كان لون الحواف واحدًا", f); }
     if (R.E.flip === "rv" && R.E.off) { const f = (c) => { c.flip = "bas"; }, r = await attempt(f); if (r && r.need <= R.need * 1.15) add("انقلاب على الوسط", "4 لوحات بدل 8، بنفس الجودة", f); }
     if (R.E.off && R.kind === "sheet" && !s.fixOn && !(R.E.mc && !feeds(R.m, R.E.mc, other(R.E.grip)))) { const f = (c) => { c.media = c.media || (c.src === "stock" || c.where === "in" ? R.m.item_code : ""); c.grip = other(R.E.grip); }, r = await attempt(f); if (r && r.need < R.need) add("المسكة على الضلع " + (R.E.grip === "long" ? "القصير" : "الطويل"), less(r) + ". تأكد أن ماكينتك تقبلها", f); }
-    if (R.kind === "sheet" && one && !D.linked && !s.fixOn && !s.short) {
-      const q = +s.ds[0].q, over = q % R.per, extra = R.got - q;
-      if (over && over / q <= 0.03 && R.need > 1) add(`اجعل الكمية ${q - over}`, `${over} أقل توفّر ورقة كاملة`, (c) => { c.ds[0].q = q - over; });
-      else if (extra > 0 && extra / q >= 0.01) add(`اجعل الكمية ${R.got}`, `${extra} زيادة على نفس الأوراق`, (c) => { c.ds[0].q = R.got; });
-    }
     if (R.kind === "blk" && one && s.blk?.on && !s.blk.raw) { // a slightly longer block often saves whole gaps
       let best = null;
       for (let n = Math.max(1, Math.floor(R.blk.py * 0.7)); n <= Math.ceil(R.blk.py * 1.4); n++) {
         const blk = { ...s.blk, by: "p", py: n }, z = n === R.blk.py ? {} : blockSize({ ...s, blk }, R.E, R.m);
         if (z.made && z.cfg.lengthMm <= Math.max(1000, R.blk.h) && z.made.H < (best ? best.H - 1 : R.H * 0.98)) best = { H: z.made.H, n, blk };
       }
-      if (best) add(`${best.n} قطع على طول البلوك بدل ${R.blk.py}`, `${((R.H - best.H) / 1000).toFixed(2)} م أقل في السحب`, (c) => { c.blk = best.blk; });
+      if (best) add(`${best.n} قطع على طول البلوك بدل ${R.blk.py}`, `${((R.H - best.H) / 1000).toFixed(2)} م أقل في السحب`, (c) => { c.blk = best.blk; }, { rows: best.n });
     }
     if (R.kind === "roll" && one && s.ds[0].q >= 300 && R.H > 2000) add("قسّم السحب إلى بلوكات 1 م", "أسهل في القص والحمل", (c) => { c.blk = blockForm(); });
   }
   return out.slice(0, 3);
+}
+
+/* ---- the nearest quantities that leave nothing unused: a little more, or a little less ----
+   "more" fills the media this job takes anyway. "less" (at most `max`, a share of the order) saves a sheet or a row.
+   With blocks, other numbers of pieces along the block are tried too. Each answer is laid out again before it is shown. */
+export async function quantities(s, R, D, u, max = 0.1) {
+  if (R.err || s.hand || D.fixed || s.kind === "book" || s.short > 0 || !(max > 0)) return null;
+  const roll = s.kind === "roll", q = s.ds.map((d) => Math.max(1, Math.round(+d.q))), sheets = R.kind === "sheet", one = s.ds.length === 1, size = (r) => (roll ? r.H : r.need), step = roll ? 1 : 0.5, all = sum(q, (n) => n);
+  const change = (to, blk) => (c) => { c.ds.forEach((d, i) => { d.q = to[i]; }); if (blk) c.blk = { ...blk }; };
+  const trial = async (to, blk, quick = true) => { const c = copyJob(s); change(to, blk)(c); if (!ownMaterial(s)) c.media = R.m.item_code; const r = await compute(c, D, u, quick); return r.err || r.stale ? null : r; };
+  // laid out with that quantity, and really no longer (or really shorter) than now
+  const made = async (dir, to, blk) => {
+    if (to.some((n) => n < 1 || n > 1e6) || to.every((n, i) => n === q[i]) || (dir < 0 && to.some((n, i) => q[i] - n > q[i] * max))) return null;
+    for (const quick of [true, false]) { const r = await trial(to, blk, quick); if (r && (dir < 0 ? size(r) <= size(R) - step : size(r) <= size(R) + 0.01) && (r.kind === "blk" && one ? r.got === to[0] : r.got >= sum(to, (n) => n))) return { dir, to, blk, R: r }; }
+    return null;
+  };
+  let up = null, down = null;
+  if (R.kind === "blk" && s.ds.length === 1 && s.blk?.on && !s.blk.raw) {
+    const now = R.blk.py, list = [], most = Math.max(1000, R.blk.h);
+    for (const n of [now, ...Array.from({ length: Math.ceil(now * 1.4) }, (_, i) => i + 1).filter((n) => n !== now && n >= Math.floor(now * 0.7))]) {
+      const blk = { ...s.blk, by: "p", py: n, ny: null, full: 1 }, z = blockSize({ ...s, blk }, R.E, R.m), g = z.cfg?.manualGrid;
+      if (z.err || g.rows !== n || (n !== now && z.cfg.lengthMm > most)) continue;
+      const row = g.cols * n * z.cfg.columns, lines = z.made.blocks.length / z.cfg.columns, line = z.cfg.lengthMm + z.cfg.gapMm;
+      for (let k = lines; k > 0 && q[0] - row * k <= q[0] * max; k--) list.push({ n, blk: { ...s.blk, by: "p", py: n, ny: null }, q: row * k, H: z.made.H - (lines - k) * line });
+    }
+    const other = (x) => (x.n === now ? 1 : 0.98), sorted = (a, cost) => a.map((x) => [cost(x), x]).sort((x, y) => x[0] - y[0]).map((x) => x[1]); // another block only for a real gain
+    const more = sorted(list.filter((x) => x.q >= q[0] && (x.n === now || x.q - q[0] <= q[0] * max) && x.H <= R.H + 0.5), (x) => x.H / other(x) + x.q * 1e-6);
+    const less = sorted(list.filter((x) => x.q < q[0] && x.H < Math.min(R.H, more[0]?.H ?? R.H) - 1), (x) => x.H / x.q / (R.H / q[0]) / other(x) + (q[0] - x.q) / q[0]);
+    const use = async (dir, x) => { const kept = x.n === now && s.blk.by !== "n" ? await made(dir, [x.q]) : null; return kept && kept.R.blk.py === now ? kept : made(dir, [x.q], x.blk); };
+    const same = async (x) => { const r = await trial(q, x.blk); return r && r.got === q[0] && r.H < R.H ? { dir: 0, to: q, blk: x.blk, R: r } : null; }; // the ordered quantity itself fills another block
+    // another quantity may turn the pieces, so the next best is tried when one does not come out as counted
+    const first = async (dir, a) => { for (const x of a.slice(0, 8)) { if (x.q === q[0] && x.n === now) return null; const m = x.q === q[0] ? await same(x) : await use(dir, x); if (m) return m; } return null; };
+    up = await first(1, more); down = await first(-1, less);
+  } else if (sheets) {
+    let per = R.ct;
+    if (s.ds.length === 1 && !s.fixOn) { const r = await trial([1e6]); if (r && r.per > per[0]) per = [r.per]; } // what a full sheet holds
+    up = await made(1, per.map((n) => n * R.need));
+    if (s.ds.length > 1 && !s.fixOn) for (const part of [max, max / 2]) { // several designs: is there still room for more of each?
+      const r = await trial(q.map((n) => Math.ceil(n * (1 + part))));
+      if (r && r.need <= R.need && r.got > sum(up ? up.to : R.made, (n) => n)) { up = await made(1, r.ct.map((n) => n * R.need)) || up; break; }
+    }
+    if (R.need > 1) down = await made(-1, q.map((n, i) => Math.min(n, per[i] * (R.need - 1))));
+  } else {
+    const at = {}, wide = q.map(() => 1); // pieces side by side in a full row
+    for (const p of R.L) { const k = p.d + ":" + Math.round(p.y * 10); at[k] = (at[k] || 0) + 1; wide[p.d] = Math.max(wide[p.d], at[k]); }
+    up = await made(1, q.map((n, i) => Math.ceil(n / wide[i]) * wide[i])); down = await made(-1, q.map((n, i) => Math.floor(n / wide[i]) * wide[i] || n));
+  }
+  const filled = R.got === all; // nothing to repair: only a clear gain is worth recommending
+  const out = [up, down].filter((x) => x && (x.dir >= 0 || x.R.area / sum(x.to, (n) => n) < (R.area / all) * 0.9999)).map((x) => {
+    const total = sum(x.to, (n) => n), by = Math.abs(total - all);
+    return { dir: x.dir, by, total, parts: x.to.map((n, i) => ({ i, by: n - q[i], to: n })).filter((p) => p.by), rows: x.R.kind === "blk" ? x.R.blk.py : 0, blocks: x.R.blocks?.length || 0, size: size(x.R), waste: x.R.waste, each: x.R.cost == null ? null : x.R.cost / total,
+      worth: (x.R.area / total) / (R.area / all) + (0.5 * by) / all, f: change(x.to, x.blk) };
+  });
+  const best = out.reduce((a, x) => (x.by <= all * max && x.worth < (a?.worth ?? (filled ? 0.97 : 0.9999)) ? x : a), null);
+  if (best) best.best = true;
+  return { list: out, size: size(R), rows: R.kind === "blk" ? R.blk.py : 0, blocks: R.blocks?.length || 0, each: R.cost == null ? null : R.cost / all, full: filled };
 }
 
 /* ---- the plan the server checks and keeps ---- */
