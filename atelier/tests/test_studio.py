@@ -677,3 +677,31 @@ class TestStudioConsumption(unittest.TestCase):
 		offset["pieces"][0][1] = 205
 		with self.assertRaises(frappe.ValidationError):
 			studio.plan(offset, self.company)
+
+	def test_the_gripped_edge_is_at_the_bottom_and_the_bar_at_the_top(self):
+		def plan(y, W=320, H=450, x=5, **raqmi):
+			raw = self.flat("offset")
+			state = {"pinceMm": 0, "margins": {"left": 2, "right": 2, "top": 10, "bottom": 14}, "raqmi": {"grip": "short", "pn": 12, "bar": 8, **raqmi}}
+			state.update(state["raqmi"].pop("state", {}))
+			raw["pieces"][0][1:3] = [x, y]
+			return studio.plan({**raw, "sheet_width": W, "sheet_height": H, "state": state,
+				"pieces": [raw["pieces"][0], [0, 105, 65, 90, 50, 3, 3, False], [1, 105, 125, 100, 90, 3, 3, False]]}, self.company)
+
+		refused = lambda *a, **k: self.assertRaises(frappe.ValidationError, plan, *a, **k)
+		self.assertEqual(plan(383)["stock"][0]["need"], 25)  # 450 - 14 - 50 - 3
+		refused(384)  # in the grippers
+		self.assertTrue(plan(10))
+		refused(9)  # over the colour bar
+		refused(20, grip="long")  # an upright sheet is held by its short edge
+		refused(20, W=450, H=320)
+		self.assertTrue(plan(20, W=450, H=320, grip="long"))
+		refused(20, grip="left")
+		refused(20, pn=15)  # the margins do not hold the grippers
+		refused(20, bar=11)
+		# folded over its width: the cut stands in the middle of the gripped edge
+		self.assertTrue(plan(200, state={"method": "bascule", "gutterMm": 10, "margins": {"left": 2, "right": 2, "top": 10, "bottom": 14}}, W=450, H=320, grip="long"))
+		refused(200, x=180, state={"method": "bascule", "gutterMm": 10}, W=450, H=320, grip="long")
+		# gripped at both ends: the bar stands clear of the grippers of the second pass
+		turned = {"method": "double-pince", "gripMm": 12}
+		self.assertTrue(plan(20, state=turned))
+		refused(19, state=turned)

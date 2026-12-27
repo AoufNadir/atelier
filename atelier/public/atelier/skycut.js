@@ -159,6 +159,35 @@ export async function studioBlockPDF(block,items,designs,mode,showMarks){
   return printBlock(template,block,cells,designs);
 }
 
+/* One block of the montage page. Printing without artwork gives a calibration sheet: the same marks and frames that show any drift. */
+export async function montageBlockPDF(block,cells,design,mode){
+  const {traceFor}=await import('./printflow-studio/assets/roll-art.js?v=19');
+  const trace=traceFor(design),art=design.printMaster||design.printImage;
+  const rows=cells.map(c=>({...c,trace,groupId:design.id,bleed:c.bleed.left}));
+  if(mode==='cut')return pdf(block.w,block.h,rows,null,'cut',{block});
+  if(!art)return pdf(block.w,block.h,rows,null,'print',{block});
+  if(cells.some(c=>['right','top','bottom'].some(k=>c.bleed[k]!==c.bleed.left)))throw Error('امتداد اللون مختلف بين الجهات. اختر «امتداد لكل نسخة» ثم أعد التصدير.');
+  const {printBlock}=await import('./printflow-studio/assets/auto-trace.js?v=19');
+  return printBlock(pdf(block.w,block.h,[],null,'print',{block}),block,rows,[design]);
+}
+/* The whole run: each block is drawn once and placed where the layout puts it. A page holds whole rows and stays under the 5 m that PDF readers accept. */
+export async function montageRunPDF(W,H,places,files,most=5000){
+  const {PDFDocument}=await import('./printflow-studio/assets/pdf-lib-1.17.1.js');
+  const doc=await PDFDocument.create(),k=72/25.4,parts=new Map();
+  for(const [key,blob] of files)parts.set(key,(await doc.embedPdf(await blob.arrayBuffer(),[0]))[0]);
+  const tops=[...new Set(places.map(p=>p.y))].sort((a,b)=>a-b);
+  let from=0;
+  tops.forEach((y,i)=>{
+    const end=tops[i+1]??H,start=tops[from]===tops[0]?0:tops[from];
+    if(i<tops.length-1&&(tops[i+2]??H)-start<=most)return;
+    if(end-start>most+80)throw Error('البلوك أطول من 5 أمتار. قلّل طوله للتصدير.');
+    const page=doc.addPage([W*k,(end-start)*k]);
+    for(const p of places)if(p.y>=start&&p.y<end)page.drawPage(parts.get(p.key),{x:p.x*k,y:(end-p.y-p.h)*k});
+    from=i+1;
+  });
+  return {blob:new Blob([await doc.save()],{type:'application/pdf'}),pages:doc.getPageCount()};
+}
+
 export async function blockFile(plan,group,qty,file,mode){
   if(mode!=='cut'&&frameError(plan,plan.registration))throw Error(frameError(plan,plan.registration));
   const cells=positions(plan,group,qty),W=plan.roll,H=group.pitch;

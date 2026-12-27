@@ -14,7 +14,10 @@ def presses(company):
 	return [{"id": "roll", "kind": "roll", **montage._machine(company)}, *rows]
 
 
-def _defaults(kind, margins, pince):
+GRIPS = ("long", "short")  # the edge of the sheet that the grippers hold
+
+
+def _defaults(kind, margins, pince, bar=None, grip=None):
 	"""What a machine cannot print on. A job starts from these values; missing ones keep the studio's own."""
 	out = {}
 	if margins is not None:
@@ -22,8 +25,15 @@ def _defaults(kind, margins, pince):
 		if not isinstance(raw, dict):
 			frappe.throw(_("راجع هوامش الماكينة."))
 		out["margins"] = {k: montage._number(raw.get(k) or 0, "هوامش الماكينة", 0, 1000) for k in ("top", "bottom", "right", "left")}
-	if kind == "offset" and pince is not None:
-		out["pince"] = montage._number(pince or 0, "مسكة الورق", 0, 1000)
+	if kind == "offset":
+		if pince is not None:
+			out["pince"] = montage._number(pince or 0, "مسكة الورق", 0, 1000)
+		if bar is not None:
+			out["bar"] = montage._number(bar or 0, "شريط الألوان", 0, 1000)
+		if grip is not None:
+			if grip not in GRIPS:
+				frappe.throw(_("اختر جهة المسكة."))
+			out["grip"] = grip
 	return out
 
 
@@ -47,7 +57,7 @@ def _store(company, rows):
 
 
 @frappe.whitelist(methods=["POST"])
-def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margins=None, pince=None, main=None):
+def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margins=None, pince=None, main=None, bar=None, grip=None):
 	from atelier.simple import _manager_only
 
 	company = montage._company()
@@ -67,7 +77,7 @@ def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margi
 		old = next((r for r in rows if r["id"] == press_id), None) if press_id else {}
 		if old is None:
 			frappe.throw(_("الماكينة غير متوفرة."))
-		row = {**old, **_defaults(kind, margins, pince), "id": press_id or frappe.generate_hash(length=12), "kind": kind, "name": name.strip()[:80],
+		row = {**old, **_defaults(kind, margins, pince, bar, grip), "id": press_id or frappe.generate_hash(length=12), "kind": kind, "name": name.strip()[:80],
 			"width_mm": montage._number(width_mm, "عرض التغذية", 1, 10000)}
 		if kind != "roll":
 			row["height_mm"] = montage._number(height_mm, "طول الورقة", 1, 10000)
@@ -79,11 +89,20 @@ def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margi
 	return presses(company)
 
 
-def accepts(machine, width, height):
+def job_grip(raw):
+	"""The gripped edge that a saved offset job names, or None for the machine's own."""
+	state = raw.get("state")
+	extra = state.get("raqmi") if isinstance(state, dict) else None
+	return extra.get("grip") if isinstance(extra, dict) else None
+
+
+def accepts(machine, width, height, grip=None):
 	if machine["kind"] == "roll":
 		return width <= machine["width_mm"]
 	a, b = sorted((width, height))
 	x, y = sorted((machine["width_mm"], machine["height_mm"]))
+	if machine["kind"] == "offset" and grip in GRIPS and grip != machine.get("grip", "long"):
+		return a <= y and b <= x  # the sheet enters by its other edge
 	return a <= x and b <= y
 
 
@@ -99,7 +118,7 @@ def execution(raw, company):
 		frappe.throw(_("راجع تقنية الطباعة."))
 	if mode == "inside":
 		press = next((p for p in presses(company) if p["id"] == info.get("press") and p["kind"] == tech), None)
-		if not press or not accepts(press, raw["sheet_width"], raw["sheet_height"]):
+		if not press or not accepts(press, raw["sheet_width"], raw["sheet_height"], job_grip(raw)):
 			frappe.throw(_("مقاس الخامة يتجاوز تغذية الماكينة المختارة."))
 		return {"mode": mode, "tech": tech, "press": press["id"], "source": "stock"}, press
 	if mode != "outside" or info.get("source") not in ("supplier", "stock"):
@@ -146,6 +165,7 @@ def recommend_studio_media(
 	press = next((p for p in presses(company) if p["id"] == press_id), None)
 	if not press:
 		frappe.throw(_("اختر ماكينة للمقارنة."))
+	short_grip = press["kind"] == "offset" and press.get("grip") == "short"
 	if item_code and not base:
 		frappe.throw(_("الخامة المختارة لم تعد متاحة."))
 	form = montage._options({"item_code": item_code or "stock", "rotation": rotation, "width_mm": width_mm, "height_mm": height_mm,
@@ -154,6 +174,8 @@ def recommend_studio_media(
 	pince = montage._number(pince_mm, "مسكة الورق", 0, 1000) if press["kind"] == "offset" else 0
 	gutter = montage._number(gutter_mm, "مساحة القلب", 0, 1000) if method == "bascule" else 0
 	grip = montage._number(grip_mm, "مسكتا الورق", 0, 1000) if method == "double-pince" else 0
+	if press["kind"] == "offset":
+		form["lead_mm"] += flt(press.get("bar"))  # the colour bar stands at the end of the sheet
 	orientations = [(a, b) for key, a, b in (("fixed", w, h), ("rotated", h, w)) if rotation in ("auto", key)]
 	choices, short, length_limited = [], [], []
 	price_access = montage.can_view_cost()
@@ -180,7 +202,7 @@ def recommend_studio_media(
 		if (base and item["group"] != base["group"] and not (block_spec and _same_roll(base, item))) or (press["kind"] == "roll") != (item["kind"] == "roll") or not accepts(press, W, H):
 			continue
 		if press["kind"] == "offset":
-			W, H = max(W, H), min(W, H)
+			W, H = sorted((W, H), reverse=not short_grip)  # the grippers hold the bottom edge
 		usable = W - 2 * form["side_mm"]
 		if item["kind"] == "roll":
 			if not any(a <= usable for a, _b in orientations):
@@ -211,7 +233,7 @@ def recommend_studio_media(
 				usable = W / 2 - gutter - max(form["side_mm"], 0)
 				usable_h -= pince
 			elif method == "double-pince":
-				if W <= H:
+				if W <= H and not short_grip:
 					usable = W / 2 - max(form["side_mm"], grip)
 					usable_h -= pince
 				else:

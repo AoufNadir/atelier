@@ -33,6 +33,31 @@ class TestMontagePage(unittest.TestCase):
 		with self.assertRaises(frappe.ValidationError):
 			studio_production.save_studio_press("Montage offset", "offset", 520, 370, press["id"], margins={"top": 5000})
 
+	def test_a_press_keeps_its_gripped_edge_and_colour_bar(self):
+		save = studio_production.save_studio_press
+		press = save("Montage grip", "offset", 520, 370, pince=11, bar=6, grip="short")[-1]
+		self.assertEqual((press["grip"], press["bar"], press["pince"]), ("short", 6, 11))
+		kept = save("Montage grip 2", "offset", 520, 370, press["id"])[-1]
+		self.assertEqual((kept["grip"], kept["bar"]), ("short", 6))
+		self.assertNotIn("bar", save("Montage digital grip", "digital", 330, 488, bar=6, grip="short")[-1])
+		with self.assertRaises(frappe.ValidationError):
+			save("Montage grip", "offset", 520, 370, press["id"], grip="left")
+
+	def test_a_sheet_turned_on_the_press_is_measured_by_its_other_edge(self):
+		press = {"kind": "offset", "width_mm": 520, "height_mm": 370}
+		self.assertTrue(studio_production.accepts(press, 370, 520))
+		self.assertTrue(studio_production.accepts(press, 370, 520, "long"))
+		self.assertFalse(studio_production.accepts(press, 370, 520, "short"))  # 520 is too long behind the grippers
+		self.assertTrue(studio_production.accepts(press, 320, 370, "short"))
+		self.assertTrue(studio_production.accepts({**press, "grip": "short"}, 370, 520, "short"))
+		self.assertFalse(studio_production.accepts({**press, "grip": "short"}, 370, 520, "long"))
+
+	def test_a_paper_keeps_the_direction_of_its_grain(self):
+		code = self.paper("QA montage grain", "A3", gsm=350, grain="short")
+		read = lambda: studio.catalog(self.company, [code])[code]["grain"]
+		self.assertEqual(read(), "short")
+		self.assertEqual(materials.material_cfg(json.dumps({"grain": "sideways"}))["grain"], "")
+
 	def test_the_roll_machine_keeps_its_margins_too(self):
 		before = montage._machine(self.company)
 		rows = studio_production.save_studio_press("Montage roll", "roll", 3200, press_id="roll", margins={"top": 20, "bottom": 20, "right": 15, "left": 15})

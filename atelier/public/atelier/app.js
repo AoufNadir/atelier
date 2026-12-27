@@ -12377,7 +12377,7 @@ const StockPage = {
       const c = item?.cfg || {};
       const sec = item ? secOf(item) : way.value !== "all" ? way.value : "";
       sheet.value = { kind, item, section: sec, name: item?.item_name || "", way: item ? wayOf(item) : (sections.value.find((x) => x.name === sec)?.way || "roll"), uom: item?.uom || "ورقة", min_qty: item?.safety_stock || 0,
-        widthUnit:"m", width: c.width || "", length: c.length || "", print_grade: c.print_grade || "", pack: c.pack || "", color: c.color || "", ptype: c.kind || "", gsm: c.gsm || "", size: c.size || "", autoName: !item, min_n: item ? +((item.safety_stock || 0) / (c.pack_qty > 0 ? c.pack_qty : 1)).toFixed(2) || "" : "", pack_qty: c.pack_qty || "", waste: c.waste || "",
+        widthUnit:"m", width: c.width || "", length: c.length || "", print_grade: c.print_grade || "", pack: c.pack || "", color: c.color || "", ptype: c.kind || "", gsm: c.gsm || "", grain: c.grain || "", size: c.size || "", autoName: !item, min_n: item ? +((item.safety_stock || 0) / (c.pack_qty > 0 ? c.pack_qty : 1)).toFixed(2) || "" : "", pack_qty: c.pack_qty || "", waste: c.waste || "",
         qty: "", n: "", price: "", rate: "", supplier: "", order: "", note: "", issueReason: "", bill: "", by: "pack", open_n: "", open_price: "", closed: "", part: null, measured: "",
         len: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", len0: item && c.width > 0 ? +(item.qty / c.width).toFixed(2) : "", packs: item && c.pack_qty > 0 ? Math.floor(item.qty / c.pack_qty) : "", loose: item && c.pack_qty > 0 ? +(item.qty % c.pack_qty).toFixed(3) : "" };
       if (kind === "issue") issueReasonChanged("order");
@@ -12523,7 +12523,7 @@ const StockPage = {
       busy.value = true; err.value = null;
       try {
         const cfg = JSON.stringify({ width: widthMeters(f), length: n2(f.length), print_grade: f.way === "roll" ? f.print_grade.trim() : "", pack: f.way === "roll" ? "لفّة" : f.pack, pack_qty: f.way === "roll" ? rollArea.value : n2(f.pack_qty), waste: n2(f.waste),
-          color: f.way === "bottle" ? f.color : "", kind: f.way === "count" ? f.ptype.trim() : "", gsm: f.way === "count" ? n2(f.gsm) : 0, size: f.way === "count" ? f.size.trim() : "", section: f.section || "" });
+          color: f.way === "bottle" ? f.color : "", kind: f.way === "count" ? f.ptype.trim() : "", gsm: f.way === "count" ? n2(f.gsm) : 0, size: f.way === "count" ? f.size.trim() : "", grain: f.way === "count" ? f.grain : "", section: f.section || "" });
         if (f.kind === "add" || f.kind === "edit") {
           if (!f.name.trim()) throw new Error("اكتب اسم المادة");
           if (f.way === "count" && isNumericStockUnit(f.uom) && f.uom !== f.item?.uom) throw new Error("اختر اسم وحدة مثل «قطعة» أو «ورقة». تُكتب الكمية في حقلها.");
@@ -12796,7 +12796,8 @@ const StockPage = {
         <div class="field"><label>القسم</label><ListPicker v-model="sheet.section" :list="sections" list-key="stock_sections" empty-label="تلقائي حسب النوع" noun="قسم" title="أقسام المخزون" with-way with-color/></div>
         <template v-if="sheet.way === 'count'"><div class="stk-row3"><div class="field"><label>النوع</label><ListPicker v-model="sheet.ptype" :list="kinds" list-key="paper_kinds" noun="نوع" title="أنواع الورق" placeholder="اختر النوع"/></div>
           <div class="field"><label for="st-g">الوزن غ</label><input id="st-g" class="input" inputmode="decimal" v-model="sheet.gsm" placeholder="135"></div>
-          <div class="field"><label>المقاس</label><ListPicker v-model="sheet.size" :list="sizes" list-key="paper_sizes" noun="مقاس" title="مقاسات الورق" placeholder="اختر المقاس"/></div></div></template>
+          <div class="field"><label>المقاس</label><ListPicker v-model="sheet.size" :list="sizes" list-key="paper_sizes" noun="مقاس" title="مقاسات الورق" placeholder="اختر المقاس"/></div></div>
+          <div v-if="sheet.size" class="field"><label for="st-grain">اتجاه ألياف الورق</label><select id="st-grain" class="input" v-model="sheet.grain"><option value="">غير معروف</option><option value="long">مع الضلع الطويل</option><option value="short">مع الضلع القصير</option></select></div></template>
         <div class="field"><label for="st-name">الاسم</label><input id="st-name" class="input" autocomplete="off" v-model="sheet.name" :placeholder="sheet.way === 'roll' ? 'Bâche 440g 1.05' : sheet.way === 'bottle' ? 'حبر Magenta' : 'كوشيه 135 غ A3'" @input="sheet.autoName = false"></div>
         <div v-if="sheet.way === 'roll'" class="stk-g3">
           <div class="field"><label for="st-w">العرض</label><div class="roll-width"><input id="st-w" class="input" dir="ltr" inputmode="decimal" v-model="sheet.width"><select class="input" aria-label="وحدة عرض اللفّة" :value="sheet.widthUnit" @change="switchWidth(sheet,$event.target)"><option value="m">م</option><option value="cm">سم</option></select></div></div>

@@ -96,7 +96,7 @@ def material_cfg(raw):
 	return {"width": flt(v.get("width")), "length": flt(v.get("length")), "pack": (v.get("pack") or "")[:40],
 		"pack_qty": flt(v.get("pack_qty")), "waste": flt(v.get("waste")),
 		"color": color if isinstance(color, str) and color.startswith("#") and len(color) in (4, 7) else "",
-		"kind": (v.get("kind") or "")[:40], "gsm": flt(v.get("gsm")), "size": (v.get("size") or "")[:30], "section": (v.get("section") or "")[:60],
+		"kind": (v.get("kind") or "")[:40], "gsm": flt(v.get("gsm")), "grain": v.get("grain") if v.get("grain") in ("long", "short") else "", "size": (v.get("size") or "")[:30], "section": (v.get("section") or "")[:60],
 		"checked": str(v.get("checked") or "")[:10], "print_grade": " ".join(str(v.get("print_grade") or "").split())[:80],
 		"parked": v.get("parked") or {}, "roll_id": v.get("roll_id"), "closed": cint(v.get("closed")), "opens": (v.get("opens") or [])[-12:] if isinstance(v.get("opens"), list) else []}
 
@@ -152,7 +152,7 @@ def _set_units(item_code, family=None, packs=None):
 	if packs is not None and _has("atelier_packs"):
 		p = frappe.parse_json(packs)
 		if isinstance(p, dict):
-			c = material_cfg(json.dumps({"print_grade": old["print_grade"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"], "roll_id": old["roll_id"], "parked": old["parked"], "checked": old["checked"]}))
+			c = material_cfg(json.dumps({"print_grade": old["print_grade"], "grain": old["grain"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"], "roll_id": old["roll_id"], "parked": old["parked"], "checked": old["checked"]}))
 			if family == "roll" and c["width"] > 0 and c["length"] > 0:
 				c["pack"], c["pack_qty"] = c["pack"] or "لفّة", round(c["width"] * c["length"], 9)
 			if old["parked"] and any(old[k] != c[k] for k in ("width", "length", "pack_qty", "closed")):

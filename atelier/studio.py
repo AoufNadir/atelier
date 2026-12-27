@@ -52,7 +52,7 @@ def catalog(company, codes=None):
 		if size:
 			item = {"item_code": row.name, "item_name": row.item_name, "kind": kind, "uom": row.stock_uom,
 				"group": (kind, cfg["print_grade"].casefold() or cfg["kind"].casefold() or row.name, cfg["gsm"], cfg["color"]),
-				"width_mm": size[0], "height_mm": size[1],
+				"width_mm": size[0], "height_mm": size[1], "grain": cfg["grain"] if kind == "sheet" else "",
 				"available": max(0, flt(row.actual_qty) - max(0, flt(row.reserved_qty)))}
 			if kind == "roll":
 				active = materials.open_roll_length(cfg, flt(row.actual_qty))
@@ -113,6 +113,17 @@ def _check_trims(rectangles):
 		heapq.heappush(edges, (bottom, interval))
 
 
+def _grip(raw, width, height):
+	"""The gripped edge of an offset job, always drawn at the bottom. Jobs saved before this choice name none."""
+	grip = studio_production.job_grip(raw)
+	if grip is None or (raw.get("execution") or {}).get("tech", raw.get("kind")) != "offset":
+		return None, 0, 0
+	if grip not in studio_production.GRIPS or (width > height if grip == "short" else width < height):
+		_invalid()
+	extra = raw["state"]["raqmi"]
+	return grip, _amount(extra.get("pn", 0), 0, 1000), _amount(extra.get("bar", 0), 0, 1000)
+
+
 def _geometry(raw, width, height, bands=()):
 	groups = raw.get("designs")
 	pieces = raw.get("pieces")
@@ -140,20 +151,25 @@ def _geometry(raw, width, height, bands=()):
 	gutter = 0
 	if raw.get("kind") == "offset" and (raw.get("execution") or "pinceMm" in state):
 		pince = _amount(state.get("pinceMm", 12), 0, 1000)
-		if width >= height:
+		held, depth, bar = _grip(raw, width, height)
+		if held or width >= height:
 			bottom_margin += pince
 		else:
 			right_margin += pince
+		if held and (bottom_margin < depth - 0.004 or top_margin < bar - 0.004):
+			_invalid()
 		method = state.get("method", "recto")
 		if method == "double-pince":
 			grip = _amount(state.get("gripMm", 10), 0, 1000)
-			axis = "width" if width <= height else "height"
+			if bar:  # both ends are gripped, and the colour bar stands clear of them
+				grip = max(grip, depth + bar)
+			axis = "height" if held else "width" if width <= height else "height"
 			if axis == "width":
 				left_margin, right_margin = max(grip, left_margin), max(grip, right_margin)
 			else:
 				top_margin, bottom_margin = max(grip, top_margin), max(grip, bottom_margin)
 		elif method == "bascule":
-			axis = "width" if width >= height else "height"
+			axis = "width" if held or width >= height else "height"
 			gutter = _amount(state.get("gutterMm", 10), 0, 1000)
 	band_starts = [first for first, _last in bands]
 	used_bands = set()
@@ -292,6 +308,9 @@ def _booklet(raw, width, height, item, cover):
 	if not isinstance(margins, dict) or book.get("binding") not in ("left", "right"):
 		_invalid()
 	left, right, top, bottom = (_amount(margins.get(key)) for key in ("left", "right", "top", "bottom"))
+	_held, depth, bar = _grip(raw, width, height)
+	if bottom < depth - 0.004 or top < bar - 0.004:
+		_invalid()
 	usable_w, usable_h = width - left - right, height - top - bottom
 	spread_w, spread_h = w * 2 + bleed * 2, h + bleed * 2
 	if not ((spread_w <= usable_w + 0.002 and spread_h <= usable_h + 0.002)
@@ -457,7 +476,7 @@ def plan(raw, company):
 	return {"input": raw, **({"execution": execution, "supplier_fee": fee} if execution else {}), "kind": kind, "item_name": item["item_name"], "machine": machine,
 		"width_mm": w, "height_mm": h, "qty": qty, "length_mm": length, "feed_count": feeds,
 		"consumed_m2": rows[0].get("draw"), "stock": [
-			{k: v for k, v in row.items() if k != "available"} for row in rows if not supplied]}
+			{k: v for k, v in row.items() if k not in ("available", "grain")} for row in rows if not supplied]}
 
 
 def purchase(plan, company):
@@ -503,7 +522,7 @@ def stock_fits_plan(plan, row, current, company):
 	setup = plan.get("execution")
 	if setup and setup["mode"] == "inside":
 		press = next((p for p in studio_production.presses(company) if p["id"] == setup["press"] and p["kind"] == setup["tech"]), None)
-		if not press or not studio_production.accepts(press, current["width_mm"], current["height_mm"]):
+		if not press or not studio_production.accepts(press, current["width_mm"], current["height_mm"], studio_production.job_grip(plan["input"])):
 			return False
 	if plan["kind"] != "roll":
 		return True

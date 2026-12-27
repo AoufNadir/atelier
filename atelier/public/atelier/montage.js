@@ -2,7 +2,7 @@ import { computed, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, shall
 const version = new URL(import.meta.url).search;
 const engine = await import(`./montage_engine.js${version}`);
 const { compute, compare, ideas, better, draw, drawnAll, blockRows, colorOf, eff, feeds, newJob, newDesign, copyJob, layoutKey, jobKey, fromJob, toJob, toGiven, toSimple, money: withCost,
-  materialGroups, machinesFor, usualMachine, techOf, toSaved, fromSavedJob, toInfo, drawLook, ownMaterial, blockForm, MARK_GAP, machineEdges, machinePince, oneBleed, dropPending, closeEngine, forget, sum, FAMILY, LAYERS } = engine;
+  materialGroups, machinesFor, usualMachine, techOf, toSaved, fromSavedJob, toInfo, drawLook, ownMaterial, blockForm, measureBlock, blockParts, drawBlock, drawCorner, MARK_LINE, MARK_GAP, machineEdges, machinePince, machineGrip, oneBleed, dropPending, closeEngine, forget, sum, FAMILY, LAYERS } = engine;
 
 const STUDIO = "/assets/atelier/atelier/printflow-studio/index.html", UNIT_KEY = "raqmi-studio-display-unit", LAST_KEY = "raqmi-montage-last-material";
 const UNITS = { mm: [1, 1, "مم"], cm: [10, 2, "سم"], m: [1000, 3, "م"] };
@@ -150,7 +150,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       const lastOf = () => { try { return JSON.parse(localStorage.getItem(LAST_KEY)) || {}; } catch { return {}; } };
       function toWay(x, way) {
         const was = x.kind;
-        Object.assign(x, { way: way.name, kind: way.engine, mach: usualMachine(way, D.value)?.id || "", bl: null, gap: null, mg: null, pn: null, flip: "rv", fixOn: 0, alt: "auto" });
+        Object.assign(x, { way: way.name, kind: way.engine, mach: usualMachine(way, D.value)?.id || "", bl: null, gap: null, mg: null, pn: null, bar: null, grip: null, flip: "rv", fixOn: 0, alt: "auto" });
         if (was === way.engine) return;
         x.blk = null; x.media = "";
         if ((was === "roll") !== (way.engine === "roll")) { const last = lastOf()[way.name]; x.mt = !ctx && D.value.groups.some((g) => g.key === last) ? last : ""; x.bk.cover = ""; x.sm = way.engine === "roll" ? [1370, 0] : [320, 450]; if (x.b === "sheet" && way.engine === "roll") x.b = "job"; }
@@ -158,7 +158,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       }
       const pickWay = (w) => w.name !== s.value.way && edit((x) => toWay(x, w));
       const machines = computed(() => (D.value && s.value.where === "in" ? machinesFor(s.value.kind, D.value, s.value.mach).filter((p) => !calculator || p.id === "roll") : []));
-      const pickMachine = (id) => edit((x) => { x.mach = id; x.mg = x.pn = null; x.media = ""; });
+      const pickMachine = (id) => edit((x) => { x.mach = id; x.mg = x.pn = x.bar = x.grip = null; x.media = ""; });
       const groups = computed(() => (D.value?.groups || []).filter((g) => (g.kind === "roll") === (s.value.kind === "roll")));
       const pickGroup = (key) => { edit((x) => { x.mt = key; x.media = ""; if (key && D.value.groupOf[x.bk.cover] === key) x.bk.cover = ""; }); if (!ctx) localStorage.setItem(LAST_KEY, JSON.stringify({ ...lastOf(), [s.value.way]: key })); };
       const covers = computed(() => { const m = R.value?.m; if (s.value.kind !== "book" || !m || m.virt) return []; const a = [m.width_mm, m.height_mm].sort().join(); return D.value.media.filter((x) => x.kind === "sheet" && x.item_code !== m.item_code && [x.width_mm, x.height_mm].sort().join() === a); });
@@ -175,7 +175,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       const blocks = computed(() => { // what holds, then what came out for the rest
         const k = s.value.blk || { ...blockForm(), on: R.value?.kind === "blk" ? 1 : 0 }, r = R.value?.blk, read = k.raw || !s.value.blk;
         if (!r) return k;
-        return { ...k, by: read ? "p" : k.by, nx: read ? r.nx : k.nx, ny: r.ny, px: r.px, py: r.py, gx: read ? r.gx ?? k.gx : k.gx, gy: read ? r.gy ?? k.gy : k.gy, pad: read ? r.pad : k.pad };
+        return { ...k, full: read ? +!!R.value.blockCfg?.fillLast : k.full, by: read ? "p" : k.by, nx: read ? r.nx : k.nx, ny: r.ny, px: r.px, py: r.py, gx: read ? r.gx ?? k.gx : k.gx, gy: read ? r.gy ?? k.gy : k.gy, pad: read ? r.pad : k.pad };
       });
       const setBlk = (k, v) => edit((x) => {
         const { raw, ...now } = blocks.value, own = x.blk && !x.blk.raw ? x.blk : null, next = { ...now, px: own ? own.px : null, [k]: v };
@@ -187,6 +187,51 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         if (!k?.on || k.raw || !r || working.value) return "";
         return k.by === "n" && k.ny && k.ny !== r.ny ? `طلبت ${k.ny} على الطول. أقرب عدد بصفوف كاملة هو ${r.ny}.` : k.by === "p" && k.py && k.py > r.py ? `يكفي ${r.py} من القطع على طول البلوك لهذه الكمية.` : k.px && k.px > r.px ? `يتسع عرض البلوك لـ ${r.px} قطع على الأكثر.` : "";
       });
+      /* one block, large, to check before cutting. Its measures are read back from the layout */
+      const blkNo = ref(0), blkZoom = ref(0);
+      const blk1 = computed(() => { const r = R.value; if (dlg.value !== "blk" || r?.kind !== "blk" || !r.blk) return null; const i = Math.min(blkNo.value, r.blocks.length - 1); return { ...measureBlock(r, i), of: r.blocks.length, svg: (blkZoom.value ? drawCorner : drawBlock)(r, i, 540, 430, u.value) }; });
+      const blkRows = computed(() => {
+        const z = blk1.value, k = blocks.value, f = u.value.f, near = (a, b) => b == null || Math.abs(a - b) < 0.02, bled = z && Object.values(z.bleed).some(Boolean);
+        if (!z) return [];
+        const pads = [...new Set([z.top, z.left, ...(z.n === z.full ? [z.bottom, z.right] : [])])], ok = (t, v, good = true) => ({ t, v: iso(v + " " + u.value.n), good });
+        return [
+          ok("الطول والعرض بين العلامات", f(z.w) + "×" + f(z.h)), { t: "القطع فيه", v: z.n === z.full ? iso(z.cols + "×" + z.rows) + " = " + grouped(z.n) : `${grouped(z.n)} من ${grouped(z.full)}`, good: z.n === z.full },
+          ok("مقاس القطعة", f(z.piece[0]) + "×" + f(z.piece[1])), ...(bled ? [ok("امتداد اللون", f(Math.max(...Object.values(z.bleed))))] : []),
+          ...(z.px != null ? [ok("بين القطع على العرض X", f(z.px))] : []), ...(z.py != null ? [ok("بين القطع على الطول Y", f(z.py))] : []),
+          pads.length === 1 ? ok(bled ? "من العلامة إلى امتداد اللون" : "من العلامة إلى الملصقات", f(pads[0]), near(pads[0], k.pad)) : ok(z.n === z.full ? "من العلامة (أعلى · أسفل · يمين · يسار)" : "من العلامة (أعلى · يسار)", (z.n === z.full ? [z.top, z.bottom, z.right, z.left] : [z.top, z.left]).map(f).join(" · "), z.n !== z.full || pads.every((v) => near(v, k.pad))),
+          ...(z.gx != null ? [ok("إلى علامة البلوك المجاور X", f(z.gx), near(z.gx, k.gx))] : []), ...(z.gy != null ? [ok("إلى علامة البلوك التالي Y", f(z.gy), near(z.gy, k.gy))] : []),
+          ok("من حافتي الخامة إلى العلامة", f(z.x) + " · " + f(z.edge)), ok("طول العلامة وسمك خطها", f(z.len) + " · " + f(MARK_LINE)),
+        ];
+      });
+      /* its files. The artwork stays in this browser: it is not sent or saved */
+      const art = ref(null), exporting = ref(""), exportError = ref(""), exportNote = ref("");
+      const signPos = computed(() => (blk1.value ? u.value.f(blk1.value.left + blk1.value.bleed.left) : ""));
+      const pickArt = async (e) => {
+        const file = e.target.files?.[0]; e.target.value = ""; if (!file) return;
+        exporting.value = "art"; exportError.value = "";
+        try { const { importArt } = await import(new URL("./printflow-studio/assets/auto-trace.js?v=19", import.meta.url).href); art.value = { ...(await importArt(file)), name: file.name }; art.value.cutShape ||= "rect"; }
+        catch (x) { exportError.value = x.message; } finally { exporting.value = ""; }
+      };
+      const exportBlock = async (mode) => {
+        const r = R.value, i = blk1.value.i, design = { id: "d", cutShape: "rect", ...art.value };
+        exporting.value = mode; exportError.value = exportNote.value = "";
+        try {
+          const cut = await import(new URL("./skycut.js" + version, import.meta.url).href);
+          let blob, name = `بلوك ${i + 1}`;
+          if (mode === "run") {
+            const files = new Map(), places = [];
+            for (let j = 0; j < r.blocks.length; j++) { const { block, cells, key } = blockParts(r, j); if (!files.has(key)) files.set(key, await cut.montageBlockPDF(block, cells, design, "print")); places.push({ key, ...r.blocks[j] }); }
+            const out = await cut.montageRunPDF(r.W, r.H, places, files); blob = out.blob; name = "السحب كاملًا";
+            if (out.pages > 1) exportNote.value = `السحب أطول من 5 م، فخرج في ${out.pages} صفحات. اطبعها بالترتيب.`;
+          } else { const { block, cells } = blockParts(r, i); blob = await cut.montageBlockPDF(block, cells, design, mode); }
+          const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+          a.download = `${(s.value.name || "مونتاج").replace(/[\\/:*?"<>|]+/g, " ").trim()} - ${name} - ${mode === "cut" ? "قص" : art.value ? "طباعة" : "تجربة"}.pdf`;
+          a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+        } catch (x) { exportError.value = x.message; } finally { exporting.value = ""; }
+      };
+      watch(() => [s.value.ds?.[0]?.w, s.value.ds?.[0]?.h].join(), () => { art.value = null; exportError.value = exportNote.value = ""; });
+      const openBlock = (i) => { blkNo.value = i; blkZoom.value = 0; open("blk"); };
+      const blkPick = (e) => { const g = e.target.closest?.("[data-blk]"); if (g && R.value?.blk) openBlock(+g.dataset.blk); };
       const addDesign = () => edit((x) => { x.ds.push(newDesign({ w: 60, h: 60, q: 100 })); x.fixOn = 0; if (x.blk?.on) x.blk = { ...x.blk, on: 0 }; });
       const dropDesign = (i) => edit((x) => { x.ds.splice(i, 1); });
       const sizes = computed(() => (props.boot.lists?.montage_jobs || []).filter((j) => j.engine !== "book" && (s.value.kind !== "book")));
@@ -195,12 +240,16 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       const pickPage = (k) => { const p = PAGES.find((x) => x[0] === k); if (p) edit((x) => { x.bk.w = p[1]; x.bk.h = p[2]; }); };
       const setEdge = (i, v) => edit((x) => { if (v == null) { x.mg = null; return; } const now = [...eff(x, D.value).mg]; x.mg = linkEdges.value ? [v, v, v, v] : now.map((o, k) => (k === i ? v : o)); });
       const linkEdges = ref(true);
+      const EDGE_NAME = { long: "الضلع الطويل", short: "الضلع القصير" };
+      const setGrip = (k) => edit((x) => { x.grip = k === E.value.auto.grip ? null : k; });
+      /* fibres of the chosen paper on the drawing: "x" across, "y" along the feed, "" when the stock card does not say */
+      const grain = computed(() => { const r = R.value; if (!r || r.err || !r.m.grain || r.kind === "roll" || r.kind === "blk") return ""; return (r.m.grain === "long") === (r.W >= r.H) ? "x" : "y"; });
       const startCount = (on) => edit((x) => { x.fixOn = +on; if (+on) x.ds.forEach((d, i) => { d.fx = d.fx || R.value?.ct?.[i] || 1; }); });
 
       /* everything moved away from automatic, each with its way back */
       const custom = computed(() => {
         const x = s.value, out = [], one = x.ds.length === 1, add = (on, t, f) => on && out.push({ t, f });
-        add(x.bl != null, "امتداد اللون", (c) => { c.bl = null; }); add(x.gap != null, "الفاصل", (c) => { c.gap = null; }); add(x.mg, "هوامش الماكينة", (c) => { c.mg = null; }); add(x.pn != null, "مسكة الورق", (c) => { c.pn = null; });
+        add(x.bl != null, "امتداد اللون", (c) => { c.bl = null; }); add(x.gap != null, "الفاصل", (c) => { c.gap = null; }); add(x.mg, "هوامش الماكينة", (c) => { c.mg = null; }); add(x.pn != null, "مسكة الورق", (c) => { c.pn = null; }); add(x.bar != null, "شريط الألوان", (c) => { c.bar = null; }); add(x.grip, "جهة المسكة", (c) => { c.grip = null; });
         add(x.kind === "sheet" && x.faces === 2 && E.value?.off && x.flip !== "rv", "طريقة الوجه الثاني", (c) => { c.flip = "rv"; });
         add(x.kind === "sheet" && x.fixOn, "عدد النسخ على الورقة", (c) => { c.fixOn = 0; }); add(x.kind === "sheet" && x.short > 0, "نقص مسموح", (c) => { c.short = 0; }); add(x.over != null, "حد الزيادة", (c) => { c.over = null; });
         if (x.kind !== "book") x.ds.forEach((d, i) => { const z = one ? "" : ` · تصميم ${i + 1}`; add(d.o !== "auto", "الاتجاه" + z, (c) => { c.ds[i].o = "auto"; }); add(d.bl != null, "امتداد خاص" + z, (c) => { c.ds[i].bl = null; }); add(d.gs != null, "تباعد خاص" + z, (c) => { c.ds[i].gs = null; }); add(d.bm !== "per", "قص مشترك" + z, (c) => { c.ds[i].bm = "per"; }); });
@@ -225,6 +274,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         if (x.over != null && r.want && ((r.got - r.want) / r.want) * 100 > x.over) add("wt", "انتبه", `الزيادة فوق ${x.over}%.`);
         if (x.kind === "sheet" && !viewOnly.value && x.ds.some((d) => !Object.values(typeof (d.bl ?? E.value.bl) === "object" ? d.bl ?? E.value.bl : { a: d.bl ?? E.value.bl }).some(Boolean))) add("wt", "انتبه", "بلا امتداد لون قد يظهر بياض على الحافة.", `أضف ${u.value.f(2)} ${u.value.ar}`, () => edit((c) => { c.bl = 2; c.ds.forEach((d) => { d.bl = null; }); }));
         if (x.kind === "book" && r.P > 64) add("wt", "انتبه", "أكثر من 64 صفحة يصعب تدبيسها من الوسط.");
+        if (r.kind === "book" && grain.value && (grain.value === "x") !== !!r.book.turn) add("wt", "انتبه", "الطي عكس ألياف الورق، فقد يتشقق الظهر.");
+        else if (E.value.off && grain.value && !r.E.side && grain.value === "y") add("wt", "انتبه", "ألياف الورق عمودية على المسكة، فقد يتغيّر مقاسه قليلًا بين الألوان.");
         if (x.where === "out" && !x.sup) add("wt", "ينتظر", "اختر المورد.");
         if (x.where === "out" && canVendor.value && !(x.r > 0)) add("wt", "ينتظر", "اكتب سعر المورد.");
         if (r.hand && !viewOnly.value) add("ok", "محفوظ", "هذا التوزيع معتمد سابقًا أو من المحرر الكامل.", "توزيع النظام", () => edit((c) => { c.hand = null; }));
@@ -296,14 +347,14 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       }
       const cmpTop = computed(() => cmpRows.value.find((x) => !x.no && !x.R.short)), cmpLow = computed(() => cmpRows.value.filter((x) => !x.no).sort((a, b) => a.R.waste - b.R.waste)[0]);
       const inUse = (x) => !!R.value?.m && x.m.item_code === R.value.m.item_code && (s.value.where === "out" || x.mc?.id === s.value.mach);
-      function pickSize(x) { dlg.value = ""; edit((c) => { c.src = "stock"; c.mt = D.value.groupOf[x.m.item_code]; c.media = x.m.item_code; if (x.mc && x.mc.id !== c.mach) { c.mach = x.mc.id; c.mg = c.pn = null; } if (c.bk.cover === x.m.item_code) c.bk.cover = ""; }); }
+      function pickSize(x) { dlg.value = ""; edit((c) => { c.src = "stock"; c.mt = D.value.groupOf[x.m.item_code]; c.media = x.m.item_code; if (x.mc && x.mc.id !== c.mach) { c.mach = x.mc.id; c.mg = c.pn = c.bar = c.grip = null; } if (c.bk.cover === x.m.item_code) c.bk.cover = ""; }); }
 
       /* machines */
       const form = ref(null), kindName = TECH;
       const machineRows = computed(() => [...(data.value?.presses || [])].sort((a, b) => !!a.archived - !!b.archived));
       const edgeNames = (k) => (k === "roll" ? ["البداية", "النهاية", "يمين", "يسار"] : ["أعلى", "أسفل", "يمين", "يسار"]);
-      const newMachine = (kind = s.value.kind === "roll" ? "roll" : "digital") => { form.value = { id: "", kind, name: "", w: "", h: "", mg: [...machineEdges(null, kind)], pn: 12, main: false }; };
-      const editMachine = (p, copy) => { form.value = { id: copy ? "" : p.id, kind: p.kind, name: p.name + (copy ? " (نسخة)" : ""), w: p.width_mm, h: p.height_mm || "", mg: [...machineEdges(p, p.kind)], pn: machinePince(p), main: !copy && !!p.main }; };
+      const newMachine = (kind = s.value.kind === "roll" ? "roll" : "digital") => { form.value = { id: "", kind, name: "", w: "", h: "", mg: [...machineEdges(null, kind)], pn: 12, bar: 0, grip: "long", main: false }; };
+      const editMachine = (p, copy) => { form.value = { id: copy ? "" : p.id, kind: p.kind, name: p.name + (copy ? " (نسخة)" : ""), w: p.width_mm, h: p.height_mm || "", mg: [...machineEdges(p, p.kind)], pn: machinePince(p), bar: p.bar || 0, grip: machineGrip(p), main: !copy && !!p.main }; };
       const setKind = (k) => { form.value = { ...form.value, kind: k, mg: [...machineEdges(null, k)] }; };
       const useModel = ([name, w, hh]) => { Object.assign(form.value, { name, w, h: hh || "" }); };
       async function presses(name, args) {
@@ -319,7 +370,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       async function saveMachine() {
         const f = form.value;
         if (!f.name.trim() || !(+f.w > 0) || (f.kind !== "roll" && !(+f.h > 0))) return toast("اكتب الاسم وأقصى مقاس.", "error");
-        const ok = await presses("save_studio_press", { name: f.name.trim(), kind: f.kind, width_mm: +f.w, height_mm: f.kind === "roll" ? null : +f.h, press_id: f.id || null, margins: JSON.stringify({ top: +f.mg[0] || 0, bottom: +f.mg[1] || 0, right: +f.mg[2] || 0, left: +f.mg[3] || 0 }), ...(f.kind === "offset" && { pince: +f.pn || 0 }), main: f.main ? 1 : 0 });
+        const ok = await presses("save_studio_press", { name: f.name.trim(), kind: f.kind, width_mm: +f.w, height_mm: f.kind === "roll" ? null : +f.h, press_id: f.id || null, margins: JSON.stringify({ top: +f.mg[0] || 0, bottom: +f.mg[1] || 0, right: +f.mg[2] || 0, left: +f.mg[3] || 0 }), ...(f.kind === "offset" && { pince: +f.pn || 0, bar: +f.bar || 0, grip: f.grip }), main: f.main ? 1 : 0 });
         if (ok) { form.value = null; toast("حُفظت الماكينة."); }
       }
       const machineAct = (p, action) => presses("manage_studio_option", { action, press_id: p.id });
@@ -406,13 +457,19 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
 
       /* ---- the full editor: PrintFlow in a frame, for what this page does not do yet ---- */
       const frame = ref(null), full = shallowRef(null);
-      const fullReady = computed(() => !calculator && R.value?.m && !R.value.stale && !R.value.m.gone && !working.value && !(s.value.kind === "book" && E.value.tech !== "digital") && (!R.value.err || (s.value.kind !== "book" && !R.value.m.virt)));
+      const noFull = computed(() => E.value?.grip === "short" && ["bas", "dp"].includes(E.value.flip)); // it folds a sheet by its shape
+      const fullReady = computed(() => !calculator && R.value?.m && !R.value.stale && !R.value.m.gone && !working.value && !(s.value.kind === "book" && E.value.tech !== "digital") && !noFull.value && (!R.value.err || (s.value.kind !== "book" && !R.value.m.virt)));
       function openFull() {
         const x = s.value, r = R.value, m = r.m, job = r.err ? null : toJob(x, r);
         const src = STUDIO + "?" + new URLSearchParams({ ...(new URLSearchParams(version).get("v") && { v: new URLSearchParams(version).get("v") }), linked: "1" });
         menu.value = ""; error.value = "";
         full.value = { src, m, context: { job: { ...(job || {}), width_mm: +x.ds[0].w, height_mm: +x.ds[0].h, qty: +x.ds[0].q, gap_mm: E.value.gap }, tech: x.kind === "book" ? "digital" : E.value.tech,
-          media: { ...m, height_mm: m.height_mm || 50000, available: undefined }, machine: { name: E.value.mc?.name || supplierName.value || "الماكينة المسجّلة", width_mm: Math.max(m.width_mm, E.value.mc?.width_mm || 0) }, target: "order", readOnly: viewOnly.value, saved: job, given: job && toGiven(x, r, job) } };
+          media: { ...m, ...(x.kind === "sheet" && !r.err && { width_mm: r.W, height_mm: r.H }), height_mm: (x.kind === "sheet" && !r.err ? r.H : m.height_mm) || 50000, available: undefined }, machine: { name: E.value.mc?.name || supplierName.value || "الماكينة المسجّلة", width_mm: Math.max(m.width_mm, E.value.mc?.width_mm || 0) }, target: "order", readOnly: viewOnly.value, saved: job, given: job && toGiven(x, r, job) } };
+      }
+      function held(job) { // the full editor knows margins only: say again which part of them is grippers and bar
+        const e = E.value, g = job.state?.margins || {};
+        if (!e.off || (e.grip === "short" ? job.sheet_width > job.sheet_height : job.sheet_width < job.sheet_height)) return {};
+        return { grip: e.grip, pn: e.grip === "short" ? Math.min(e.pn, g.bottom || 0) : job.state?.pinceMm ?? e.pn, bar: Math.min(e.bar, g.top || 0) };
       }
       const reply = (type, value) => frame.value?.contentWindow?.postMessage(JSON.parse(JSON.stringify({ type, ...value })), location.origin);
       function receive(event) {
@@ -422,7 +479,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         else if (m?.type === "raqmi-studio-ready") reply("raqmi-studio-job", { context: full.value.context });
         else if (m?.type === "raqmi-studio-close") full.value = null;
         else if (m?.type === "raqmi-studio-adopt" && m.job && !viewOnly.value) {
-          const x = s.value, back = fromJob({ ...m.job, item_code: R.value.m.item_code, execution: execution(), cover_code: x.bk.cover || null, state: { ...m.job.state, raqmi: { ...m.job.state?.raqmi, way: x.way, over: x.over } } }, D.value);
+          const x = s.value, back = fromJob({ ...m.job, item_code: R.value.m.item_code, execution: execution(), cover_code: x.bk.cover || null, state: { ...m.job.state, raqmi: { ...m.job.state?.raqmi, way: x.way, over: x.over, ...held(m.job) } } }, D.value);
           past.value = [...past.value.slice(-49), x]; future.value = []; full.value = null; say(""); place(back, true); queue();
         }
       }
@@ -620,10 +677,10 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         ways, wayIcon, pickWay, machines, pickMachine, groups, pickGroup, covers, savedRate, pickSupplier, pickWhere, rate, blocks, setBlk, blockMiss, MARK_GAP, iso, addDesign, dropDesign, sizes, pageSize, pickPage, setEdge, linkEdges, startCount, custom, allAuto,
         limit, setLimit, checks, stop, figures, sizeText, labelOf, summary, area, svg, zoom, page, backSide, band, wide, layers, menu, twoSided, bands, setZoom, wheel, mini, altName, pair, dlg, pro, opened, open, close, applyFix,
         cmpAll, cmpRows, comparing, startCompare, cmpTop, cmpLow, inUse, pickSize, form, machineRows, edgeNames, newMachine, editMachine, setKind, useModel, saveMachine, machineAct, removing, rows, addRow, dropRow, jobWay, saveList, keepJob, keep,
-        startJob, startFree, frame, full, fullReady, openFull, checked, useError, goal, canDraft, canOffer, verify, finish, priceOf, load, undoNote: () => { undo(); note.value = ""; },
+        startJob, startFree, frame, full, fullReady, noFull, openFull, checked, useError, goal, canDraft, canOffer, verify, finish, priceOf, load, undoNote: () => { undo(); note.value = ""; },
         stores, view, rec, title, rename, saving, saveText, saveError, flush, toList, leave, openSaved, keepCopy, used, canUse, locked, list, tab, figure, q, sel, many, cur, pickTab, pickFigure, search, showAll, more, setListLimit, listFigures, stateOf, usedText, usedLong, sizeLine, outLine, infoRows,
         printed, copy, use, drop, versions, showVersions, restore, openUsed, drawLook,
-        TECH, BASIS, MODELS, LAYERS, FAMILY, colorOf, words, grouped, money, num, date, ownMaterial, drawnAll, machineEdges, machinePince, kindName, oneBleed, supplierName };
+        TECH, BASIS, MODELS, LAYERS, FAMILY, colorOf, words, grouped, money, num, date, ownMaterial, drawnAll, machineEdges, machinePince, machineGrip, blk1, blkNo, blkZoom, blkPick, blkRows, art, exporting, exportError, exportNote, signPos, pickArt, exportBlock, openBlock, MARK_LINE, grain, EDGE_NAME, setGrip, kindName, oneBleed, supplierName };
     },
     template: `
 <section class="money-page prices-page stp jv mg" aria-label="المونتاج الذكي">
@@ -677,7 +734,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
     <span class="nt gr" role="status"><template v-if="slow">جارٍ الحساب…</template><template v-else-if="refining">يبحث النظام عن توزيع أوفر… <button type="button" class="l" @click="enoughNow">يكفي هذا</button></template><template v-else-if="note">{{ note }} <button v-if="past.length" type="button" class="l" @click="undoNote">تراجع</button></template></span>
     <template v-if="!viewOnly"><button type="button" class="b i" :disabled="!past.length" title="تراجع (Ctrl+Z)" aria-label="تراجع" @click="undo"><Ic n="undo" :s="16"/></button><button type="button" class="b i" :disabled="!future.length" title="إعادة (Ctrl+Y)" aria-label="إعادة" @click="redo"><Ic n="redo" :s="16"/></button></template>
     <Seg :value="unit" :of="[['mm','مم'],['cm','سم'],['m','م']]" label="وحدة القياس" @set="setUnit"/>
-    <button v-if="!calculator" type="button" class="b" :disabled="!fullReady" :title="fullReady ? 'رفع الملفات والتعديل اليدوي وتنزيل PDF' : 'اختر الخامة أولًا'" @click="openFull"><Ic n="tool" :s="16"/>المحرر الكامل</button>
+    <button v-if="!calculator" type="button" class="b" :disabled="!fullReady" :title="fullReady ? 'رفع الملفات والتعديل اليدوي وتنزيل PDF' : noFull ? 'المحرر الكامل لا يعرف انقلاب ورقة تُمسك من ضلعها القصير' : 'اختر الخامة أولًا'" @click="openFull"><Ic n="tool" :s="16"/>المحرر الكامل</button>
   </div>
   <div class="wk" :class="{wd: wide, ro: viewOnly}">
     <div v-if="!viewOnly" class="sc">
@@ -734,10 +791,11 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
           <template v-if="s.kind === 'sheet'"><div class="f">النسخ على الورقة<Seg :value="s.fixOn" :of="[[0,'يحسبها النظام'],[1,'أحددها أنا']]" label="النسخ على الورقة" @set="startCount"/></div>
           <div v-if="s.fixOn" class="g2"><label v-for="(d, i) in s.ds" :key="d.id" class="f">{{ s.ds.length > 1 ? d.n || 'تصميم ' + (i + 1) : 'العدد' }}<Num :value="d.fx || 1" whole label="العدد على الورقة" @set="setD(i, 'fx', $event)"/></label></div>
           <div class="g2"><label class="f">نقص مسموح (%)<Num :value="s.short" max="10" label="نقص مسموح" @set="set('short', $event)"/></label><Auto t="أقصى زيادة (%)" :value="s.over" :auto="null" @set="set('over', $event)"/></div><p class="nt">النقص المسموح قد يوفّر ورقًا. الأصل صفر: الكمية كاملة.</p></template></div></details>
-        <details class="st" :open="opened.mach" @toggle="opened.mach = $event.target.open"><summary><Ic n="printer" :s="20"/><span><b>{{ E.off ? 'الهوامش والمسكة' : 'الهوامش' }}</b><small>{{ s.mg || s.pn != null ? 'معدّلة لهذا العمل' : E.mc ? 'من ' + E.mc.name : 'القيم المعتادة' }}</small></span><i></i></summary><div>
+        <details class="st" :open="opened.mach" @toggle="opened.mach = $event.target.open"><summary><Ic n="printer" :s="20"/><span><b>{{ E.off ? 'الهوامش والمسكة' : 'الهوامش' }}</b><small>{{ s.mg || s.pn != null || s.bar != null || s.grip ? 'معدّلة لهذا العمل' : E.mc ? 'من ' + E.mc.name : 'القيم المعتادة' }}</small></span><i></i></summary><div>
           <div class="g4"><label v-for="(t, i) in edgeNames(s.kind === 'roll' ? 'roll' : 'sheet')" :key="t" class="f">{{ t }}<Num :value="s.mg ? s.mg[i] : null" :auto="E.auto.mg[i]" :unit="u" :label="'هامش ' + t" @set="setEdge(i, $event)"/></label></div>
           <div class="row lks"><label class="cb gr"><input type="checkbox" v-model="linkEdges">نفس القيمة للجهات</label><button v-if="s.mg" type="button" class="l" @click="set('mg', null)">تلقائي</button></div>
-          <Auto v-if="E.off" t="مسكة الورق" :value="s.pn" :auto="E.auto.pn" :unit="u" hint="الحافة التي تمسكها ماكينة الأوفست" @set="set('pn', $event)"/>
+          <template v-if="E.off"><div class="f"><span class="lbt">جهة المسكة<button v-if="s.grip" type="button" class="l" title="الرجوع إلى القيمة التلقائية" @click="set('grip', null)">تلقائي</button></span><Seg :value="E.grip" :of="Object.entries(EDGE_NAME)" label="جهة المسكة" @set="setGrip"/><small>الورقة مرسومة كما تدخل الماكينة، والمسكة أسفلها.</small></div>
+          <div class="g2"><Auto t="عمق المسكة" :value="s.pn" :auto="E.auto.pn" :unit="u" @set="set('pn', $event)"/><Auto t="شريط الألوان" :value="s.bar" :auto="E.auto.bar" :unit="u" @set="set('bar', $event)"/></div></template>
           <template v-if="E.off && s.faces === 2 && s.kind === 'sheet'"><div class="f">الوجه الثاني<div class="g3"><button v-for="[k, t, l] in [['rv','لوحتان','Recto/Verso'],['bas','انقلاب','Bascule'],['dp','مسكتان','Double pince']]" :key="k" type="button" class="op sm" :title="l" :aria-pressed="s.flip === k" @click="set('flip', k)">{{ t }}</button></div><small>{{ {rv: '8 لوحات: أربع لكل وجه.', bas: '4 لوحات للوجهين. تُقلب الورقة على وسطها.', dp: '4 لوحات للوجهين. تُقلب الورقة من رأسها.'}[s.flip] }}</small></div>
           <label v-if="s.flip === 'bas'" class="f">فراغ على جانبي الوسط ({{ u.ar }})<Num :value="s.gut" :unit="u" label="فراغ الوسط" @set="set('gut', $event)"/></label></template></div></details>
         <details v-if="s.kind === 'roll' && !calculator" class="st" :open="opened.blk" @toggle="opened.blk = $event.target.open"><summary><Ic n="roll" :s="20"/><span><b>البلوكات</b><small>{{ blocks.on || R && R.kind === 'blk' ? (R && R.blocks ? words(R.blocks.length, 'block') + ' · ' : '') + (R && R.blk ? R.blk.nx + ' على العرض · ' + R.blk.ny + ' على الطول' : '') : 'سحب واحد متصل' }}</small></span><i></i></summary><div>
@@ -748,6 +806,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
             <span>بين علامات القص ({{ u.ar }})</span><Num :value="blocks.gx" :unit="u" :min="MARK_GAP.x" label="بين علامات القص على العرض" @set="setBlk('gx', $event)"/><Num :value="blocks.gy" :unit="u" :min="MARK_GAP.y" label="بين علامات القص على الطول" @set="setBlk('gy', $event)"/></div>
             <p v-if="blockMiss" class="nt wt" role="status">{{ blockMiss }}</p>
             <dl v-if="R && R.blk" class="kv res"><div><dt>مقاس البلوك (بين علاماته)</dt><dd>{{ iso(u.f(R.blk.w) + '×' + u.f(R.blk.h) + ' ' + u.n) }}</dd></div><div><dt>قطع البلوك الكامل</dt><dd>{{ grouped(R.blk.px * R.blk.py) }}</dd></div><div><dt>طول السحب</dt><dd>{{ grouped(R.H / 1000, 2) }} م</dd></div></dl>
+            <button v-if="R && R.kind === 'blk' && R.blk" type="button" class="b" @click="openBlock(0)"><Ic n="eye" :s="16"/>معاينة بلوك واحد</button>
+            <label class="cb"><input type="checkbox" :checked="blocks.full !== 0" @change="setBlk('full', $event.target.checked ? 1 : 0)">املأ آخر صف: كل البلوكات كاملة</label>
             <label class="f">بين القطع وعلامة القص ({{ u.ar }})<Num :value="blocks.pad" :unit="u" min="1" label="بين القطع وعلامة القص" @set="setBlk('pad', $event)"/></label></template></div></details>
       </template>
     </div>
@@ -761,15 +821,15 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         <button type="button" class="b i" title="تصغير" aria-label="تصغير" @click="setZoom(-0.25)"><Ic n="minus" :s="16"/></button><button type="button" class="b zz" title="ملء المساحة" @click="setZoom(0)"><span class="n">{{ Math.round(zoom * 100) }}%</span></button><button type="button" class="b i" title="تكبير" aria-label="تكبير" @click="setZoom(0.25)"><Ic n="plus" :s="16"/></button>
         <button type="button" class="b i" :aria-pressed="wide" :title="wide ? 'إظهار الجوانب (F)' : 'المخطط وحده (F)'" aria-label="المخطط وحده" @click="wide = !wide"><Ic n="expand" :s="16"/></button>
       </div>
-      <div ref="area" class="ar" :class="{dim: slow}" tabindex="0" aria-label="المخطط" @wheel="wheel"><div v-if="R && R.err" class="em"><p>{{ R.err }}</p><template v-if="!viewOnly"><button v-for="f in R.fix || []" :key="f.t" type="button" class="b p" @click="applyFix(f)">{{ f.t }}</button></template></div><div v-else-if="!R" class="em"><p>جارٍ الحساب…</p></div><div v-else class="dr" v-html="svg"></div></div>
-      <div class="lg"><template v-if="R && !R.err"><span v-if="R.kind === 'book'"><i></i>الصفحة</span><span v-if="R.kind === 'book'"><i class="fo2"></i>خط الطي</span><span v-else><i></i>حد القص</span><span v-if="layers.bleed"><i class="bl"></i>امتداد اللون</span><span v-if="layers.area"><i class="pr"></i>حدود الطباعة</span><span v-if="!drawnAll(R)">يظهر أول 900 قطعة</span></template></div>
+      <div ref="area" class="ar" :class="{dim: slow}" tabindex="0" aria-label="المخطط" @wheel="wheel"><div v-if="R && R.err" class="em"><p>{{ R.err }}</p><template v-if="!viewOnly"><button v-for="f in R.fix || []" :key="f.t" type="button" class="b p" @click="applyFix(f)">{{ f.t }}</button></template></div><div v-else-if="!R" class="em"><p>جارٍ الحساب…</p></div><div v-else class="dr" v-html="svg" @click="blkPick"></div></div>
+      <div class="lg"><template v-if="R && !R.err"><span v-if="R.kind === 'book'"><i></i>الصفحة</span><span v-if="R.kind === 'book'"><i class="fo2"></i>خط الطي</span><span v-else><i></i>حد القص</span><span v-if="layers.bleed"><i class="bl"></i>امتداد اللون</span><span v-if="layers.area"><i class="pr"></i>حدود الطباعة</span><span v-if="R.E.off && R.E.pn"><i class="gp"></i>مسكة الورق</span><span v-if="R.E.off && R.E.bar"><i class="cb4"></i>شريط الألوان</span><span v-if="grain"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path :d="grain === 'x' ? 'M2 9h14M5 6 2 9l3 3M13 6l3 3-3 3' : 'M9 2v14M6 5l3-3 3 3M6 13l3 3 3-3'"/></svg>ألياف الورق</span><span v-if="!drawnAll(R)">يظهر أول 900 قطعة</span></template></div>
     </div>
     <div class="sc sd">
       <section v-if="R && R.err"><h3>{{ R.soft ? 'ينتظر البيانات' : 'يحتاج تعديلًا' }}</h3><p class="nt big" :class="{bd: !R.soft}">{{ R.err }}</p></section>
       <template v-else-if="R">
         <section><h3>{{ viewOnly ? 'ملاحظات' : 'قبل الطباعة' }}</h3><div v-for="c in checks" :key="c.t" class="ck"><b :class="c.c">{{ c.w }}</b><span>{{ c.t }} <button v-if="c.a" type="button" class="l" @click="c.f">{{ c.a }}</button></span></div></section>
         <section v-if="hints.length"><h3>اقتراحات</h3><div v-for="x in hints" :key="x.t" class="id"><b>{{ x.t }}</b><span>{{ x.d.save ? 'يوفّر ' + money(x.d.save) + ' من نفس الخامة' : x.d }}</span><button type="button" class="b" @click="edit(x.f)">طبّق</button></div></section>
-        <section v-if="R.alts && R.alts.length > 1 && !viewOnly"><h3>توزيعات أخرى</h3><div class="g3"><button v-for="a in R.alts.slice(0, 6)" :key="a.key" type="button" class="alt" :aria-pressed="a.key === R.key" :title="words(a.need, 'sheet')" @click="set('alt', a.key)"><span v-html="mini(a)"></span><b>{{ a.per }}</b><small>{{ altName(a) }}</small></button></div></section>
+        <section v-if="R.alts && R.alts.length > 1 && !viewOnly"><h3>توزيعات أخرى</h3><div class="g3"><button v-for="a in R.alts.slice(0, 6)" :key="a.key" type="button" class="alt" :aria-pressed="a.key === R.key" :title="words(a.need, 'sheet')" @click="set('alt', a.key)"><span v-html="mini(a)"></span><b>{{ s.ds.length > 1 ? words(a.need, 'sheet') : a.per }}</b><small>{{ altName(a) }}</small></button></div></section>
         <section v-if="R.kind === 'book'"><h3>ترتيب الصفحات</h3><div class="bp"><div><b>الورقة</b><b>الوجه</b><b>الظهر</b></div><button v-for="(p, i) in R.book.sheets" :key="i" type="button" :aria-pressed="i === page" @click="page = i"><span>{{ !i && s.bk.cover ? 'الغلاف' : i + 1 }}</span><span class="n">{{ pair(p.front) }}</span><span class="n">{{ pair(p.back) }}</span></button></div></section>
         <section><h3>{{ cost ? 'المخزون والتكلفة' : 'المخزون' }}</h3><dl class="kv">
           <template v-if="!R.m.virt"><div><dt>يُخصم</dt><dd>{{ grouped(R.use, 2) }} {{ s.kind === 'roll' ? 'م²' : 'ورقة' }}</dd></div><div v-if="!viewOnly && !R.m.gone"><dt>يبقى منه</dt><dd :class="{bd: R.short}">{{ R.short ? 'لا يكفي' : grouped(R.m.available - R.use, 2) + (s.kind === 'roll' ? ' م²' : ' ورقة') }}</dd></div><div v-if="R.cov"><dt>ورق الغلاف</dt><dd>{{ words(R.cov, 'sheet') }}</dd></div><div v-if="cost"><dt>تكلفة الخامة</dt><dd>{{ R.mcost == null ? 'لا سعر شراء' : money(R.mcost) }}</dd></div></template>
@@ -795,6 +855,20 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       <tr v-for="x in cmpRows" :key="x.m.item_code" :class="{on: inUse(x), no: x.no}"><td class="nw"><b>{{ labelOf(x.m) }}</b> <small>{{ sizeText(x.m) }}</small></td><td v-if="x.no" :colspan="5 + (s.where === 'in') + cost">{{ x.no }}</td><template v-else><td v-if="s.where === 'in'"><bdi>{{ x.mc.name }}</bdi></td><td>{{ s.kind === 'roll' ? grouped(x.R.H / 1000, 2) + ' م' : words(x.R.per, s.kind === 'book' ? 'book' : 'copy') }}</td><td>{{ grouped(x.R.use, 1) }} {{ s.kind === 'roll' ? 'م²' : 'ورقة' }}</td><td :class="{bd: x.R.short}">{{ grouped(x.m.available, 1) }}{{ x.R.short ? ' · ينقص' : '' }}</td><td>{{ (x.R.waste * 100).toFixed(1) }}%</td><td v-if="cost"><b>{{ x.R.cost == null ? 'لا سعر' : money(x.R.cost) }}</b></td><td><span v-if="inUse(x)" class="ok">المستعمل</span><button v-else type="button" class="b" @click="pickSize(x)">{{ x === cmpTop && x.R.cost != null ? 'الأرخص' : x === cmpLow ? 'أقل هدر' : 'اختر' }}</button></td></template></tr>
       <tr v-if="!cmpRows.length && !comparing"><td colspan="8">لا مقاس من هذه الخامة. جرّب «كل الخامات».</td></tr></tbody></table>
     <template #foot><button type="button" class="b" @click="close">إغلاق</button></template>
+  </Win>
+
+  <Win v-if="dlg === 'blk' && blk1" :title="'بلوك ' + (blk1.i + 1) + ' من ' + blk1.of" icon="eye" size="w" @close="close">
+    <div class="bk1"><div class="bkl"><Seg :value="blkZoom" :of="[[0,'البلوك كله'],[1,'زاوية القص مكبّرة']]" label="ما يُعرض" @set="blkZoom = +$event"/><div class="bkd" v-html="blk1.svg"></div></div><div><dl class="kv"><div v-for="x in blkRows" :key="x.t"><dt>{{ x.t }}</dt><dd :class="{wt: !x.good}">{{ x.v }}</dd></div></dl>
+      <p v-if="blkRows.some(x => !x.good)" class="nt wt">{{ blk1.n < blk1.full ? 'هذا البلوك ناقص. فعّل «املأ آخر صف» ليكتمل.' : blk1.h < 45 ? 'أقصر بلوك مسموح 50 مم، فزاد الفراغ أسفل القطع. زد القطع على الطول.' : 'القيمة الملوّنة تختلف عما كتبته.' }}</p>
+      <p class="nt">المسافة تُقاس من وسط خط العلامة إلى وسط خط العلامة. الخط {{ u.f(MARK_LINE) }} {{ u.ar }}، فالبياض بين خطين أقل من الرقم بهذا القدر. السهم فوق البلوك يذكّرك باتجاه الإدخال، ومكانه داخل المسافة Y.</p>
+      <p v-if="blk1.left < 7.5" class="nt wt">العلامة قريبة من الطباعة. دليل SignMaster يجرّب 8 مم فأكثر، وما دونها قد لا تقرؤه الكاميرا.</p>
+      <p v-if="blk1.w > 1200" class="nt wt">عرض البلوك يتجاوز 1200 مم، وهو أقصى عرض للقص بالكاميرا في Skycut V48.</p></div></div>
+    <div class="bkx"><b>التصدير</b><label class="b"><Ic n="image" :s="16"/>{{ exporting === 'art' ? 'يُقرأ الملف…' : art ? 'تغيير التصميم' : 'أرفق التصميم' }}<input type="file" hidden accept=".pdf,.ai,.svg,.png,.jpg,.jpeg,.tif,.tiff" :disabled="!!exporting" @change="pickArt"></label>
+      <select v-if="art" class="in" aria-label="شكل القص" v-model="art.cutShape"><option value="rect">قص مستطيل</option><option value="ellipse">قص دائري</option><option v-if="art.trace" value="trace">مسار التصميم</option></select>
+      <span class="gr"></span><button type="button" class="b" :disabled="!!exporting" @click="exportBlock('print')">{{ art ? 'طباعة البلوك' : 'ورقة تجربة' }}</button><button type="button" class="b" :disabled="!!exporting" @click="exportBlock('cut')">قص البلوك</button><button type="button" class="b" :disabled="!!exporting" @click="exportBlock('run')">السحب كاملًا</button></div>
+    <p v-if="exportError" class="nt wt" role="alert">{{ exportError }}</p><p v-if="exportNote" class="nt">{{ exportNote }}</p>
+    <p class="nt">{{ art ? 'التصميم: ' + art.name + '. يبقى في هذا المتصفح ولا يُحفظ.' : 'بلا تصميم تخرج إطارات وعلامات لتجربة القص قبل الطباعة.' }} </p><p class="nt">في SignMaster: افتح ملف القص، واختر نوع العلامة <bdi>L-Shape</bdi>، والمسافة <bdi>Mark Position</bdi> بقيمة {{ iso(signPos + " " + u.n) }}، ثم اضغط <bdi>Skip</bdi> لأن الطباعة جاهزة. أدخل الورق والسهم نحوك، وضع رأس القص فوق العلامة اليمنى السفلى.</p>
+    <template #foot><button type="button" class="b p" @click="close">تم</button><button type="button" class="b" :disabled="!blk1.i" @click="blkNo = blk1.i - 1"><Ic n="prev" :s="16"/>السابق</button><button type="button" class="b" :disabled="blk1.i >= blk1.of - 1" @click="blkNo = blk1.i + 1">التالي<Ic n="next" :s="16"/></button><button type="button" class="b" :disabled="blk1.i >= blk1.of - 1" @click="blkNo = blk1.of - 1">آخر بلوك</button></template>
   </Win>
 
   <Win v-if="dlg === 'hidden'" title="خامات لا تظهر في المونتاج" icon="alert" @close="close"><p class="nt">صحّح بطاقة الخامة من صفحة المخزون، فتظهر هنا بعد إعادة فتح المونتاج.</p><table class="mt"><tbody><tr v-for="x in D.hidden" :key="x.item_code"><td><b>{{ x.item_name }}</b></td><td>{{ x.why }}</td></tr></tbody></table><template #foot><button type="button" class="b" @click="close">إغلاق</button></template></Win>
@@ -827,7 +901,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
     <template #foot><button type="button" class="b p" :disabled="busy" @click="saveList">حفظ القائمة</button><button type="button" class="b" @click="addRow">إضافة طريقة</button><button type="button" class="b" @click="close">إلغاء</button></template></Win>
 
   <Win v-if="dlg === 'mach' && !form" title="الماكينات" icon="printer" size="w" @close="close">
-    <table class="mt"><thead><tr><th>الماكينة</th><th>النوع</th><th>أقصى مقاس (مم)</th><th>الهوامش (مم)</th><th>المسكة</th><th v-if="manager"></th></tr></thead><tbody><tr v-for="p in machineRows" :key="p.id" :class="{no: p.archived}"><td><b><bdi>{{ p.name }}</bdi></b> <span v-if="p.archived" class="wt">متوقفة</span><span v-else-if="p.main" class="ok">المعتادة</span></td><td>{{ TECH[p.kind] }}</td><td><span class="n">{{ p.width_mm }}{{ p.height_mm ? ' × ' + p.height_mm : '' }}</span></td><td><span class="n">{{ new Set(machineEdges(p, p.kind)).size === 1 ? machineEdges(p, p.kind)[0] : machineEdges(p, p.kind).join(' · ') }}</span></td><td>{{ p.kind === 'offset' ? machinePince(p) : '—' }}</td>
+    <table class="mt"><thead><tr><th>الماكينة</th><th>النوع</th><th>أقصى مقاس (مم)</th><th>الهوامش (مم)</th><th>المسكة</th><th v-if="manager"></th></tr></thead><tbody><tr v-for="p in machineRows" :key="p.id" :class="{no: p.archived}"><td><b><bdi>{{ p.name }}</bdi></b> <span v-if="p.archived" class="wt">متوقفة</span><span v-else-if="p.main" class="ok">المعتادة</span></td><td>{{ TECH[p.kind] }}</td><td><span class="n">{{ p.width_mm }}{{ p.height_mm ? ' × ' + p.height_mm : '' }}</span></td><td><span class="n">{{ new Set(machineEdges(p, p.kind)).size === 1 ? machineEdges(p, p.kind)[0] : machineEdges(p, p.kind).join(' · ') }}</span></td><td><template v-if="p.kind === 'offset'"><span class="n">{{ machinePince(p) }}</span> مم · {{ EDGE_NAME[machineGrip(p)] }}<template v-if="p.bar"> · شريط {{ p.bar }}</template></template><template v-else>—</template></td>
       <td v-if="manager"><div v-if="removing === p.id" class="row end"><span class="nt">حذفها نهائيًا؟</span><button type="button" class="l red" :disabled="busy" @click="machineAct(p, 'remove').then(() => { removing = ''; })">نعم، احذف</button><button type="button" class="l" @click="removing = ''">لا</button></div><div v-else class="row end"><button type="button" class="l" @click="editMachine(p)">تعديل</button><button type="button" class="l" @click="editMachine(p, true)">نسخ</button><template v-if="p.id !== 'roll'"><button type="button" class="l" :disabled="busy" @click="machineAct(p, p.archived ? 'restore' : 'archive')">{{ p.archived ? 'تشغيل' : 'إيقاف' }}</button><button type="button" class="l red" @click="removing = p.id">حذف</button></template></div></td></tr></tbody></table>
     <p v-if="!manager" class="nt">إضافة الماكينات وتعديلها لمدير المطبعة.</p>
     <template #foot><button v-if="manager" type="button" class="b p" @click="newMachine()">إضافة ماكينة</button><button type="button" class="b" @click="close">إغلاق</button></template></Win>
@@ -837,14 +911,15 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
     <label class="f">الاسم<input class="in" v-model="form.name" dir="auto" maxlength="100"></label>
     <div class="g2"><label class="f">أقصى عرض (مم)<input class="in" type="number" min="1" max="10000" step="any" v-model.number="form.w"></label><label v-if="form.kind !== 'roll'" class="f">أقصى طول (مم)<input class="in" type="number" min="1" max="10000" step="any" v-model.number="form.h"></label></div>
     <div class="f">هوامش لا تطبع عليها (مم)<div class="g4"><label v-for="(t, i) in edgeNames(form.kind)" :key="t" class="f">{{ t }}<input class="in" type="number" min="0" step="any" v-model.number="form.mg[i]"></label></div></div>
-    <label v-if="form.kind === 'offset'" class="f">مسكة الورق (مم)<input class="in" type="number" min="0" step="any" v-model.number="form.pn"></label>
+    <template v-if="form.kind === 'offset'"><div class="f">جهة المسكة<Seg :value="form.grip" :of="Object.entries(EDGE_NAME)" label="جهة المسكة" @set="form.grip = $event"/><small>ضلع الورقة الذي تمسكه الماكينة. أسفل = المسكة، أعلى = آخر الورقة.</small></div>
+    <div class="g2"><label class="f">عمق المسكة (مم)<input class="in" type="number" min="0" step="any" v-model.number="form.pn"></label><label class="f">شريط الألوان (مم)<input class="in" type="number" min="0" step="any" v-model.number="form.bar"></label></div></template>
     <label class="cb"><input type="checkbox" v-model="form.main">الماكينة المعتادة لهذا النوع</label>
     <template #foot><button type="button" class="b p" :disabled="busy" @click="saveMachine">حفظ الماكينة</button><button type="button" class="b" @click="form = null">رجوع</button></template></Win>
 
   <Win v-if="dlg === 'help'" title="شرح المونتاج الذكي" icon="list" @close="close">
     <ol class="hl"><li><b>القائمة</b> تحفظ كل مونتاج وحده. المرتبط بطلب أو عرض يُعدَّل من بنده.</li><li><b>ماذا تطبع؟</b> اكتب المقاس والكمية.</li><li><b>كيف تُطبع؟</b> اختر الطريقة. الماكينة وهوامشها والامتداد تُملأ وحدها.</li><li><b>على أي خامة؟</b> اختر النوع. النظام يختار المقاس الأقل تكلفة.</li><li>راجع «قبل الطباعة» يسارًا، ثم اضغط زر الاعتماد أعلى الصفحة.</li></ol>
     <p class="nt big">«المحرر الكامل» لرفع ملفات التصميم، والتعديل اليدوي، وتنزيل PDF. عند الاعتماد فيه ترجع إلى هنا ومعك التوزيع.</p>
-    <dl class="kv"><div v-for="[a, b] in [['امتداد اللون (Bleed)','لون زائد حول القطعة حتى لا يظهر بياض بعد القص'],['مسكة الورق (Prise de pince)','حافة تمسكها ماكينة الأوفست فلا تُطبع'],['انقلاب (Bascule)','الوجهان بلوحة واحدة'],['قص مشترك','قصّة واحدة بين نسختين متلاصقتين'],['بلوك','جزء من السحب يُقص ويُحمل وحده'],['الهدر','نسبة الخامة التي لا تخرج في القطع'],['مسودة','محفوظة ولم تُعتمد بعد'],['معدّل بعد الاعتماد','يحتاج اعتمادًا جديدًا قبل الطباعة'],['تراجع / إعادة','Ctrl+Z / Ctrl+Y'],['تكبير وتصغير','Ctrl + عجلة الفأرة'],['المخطط وحده','F']]" :key="a"><dt>{{ a }}</dt><dd>{{ b }}</dd></div></dl>
+    <dl class="kv"><div v-for="[a, b] in [['امتداد اللون (Bleed)','لون زائد حول القطعة حتى لا يظهر بياض بعد القص'],['مسكة الورق (Prise de pince)','حافة تمسكها ماكينة الأوفست فلا تُطبع'],['شريط الألوان (Gamme)','مساحة في آخر الورقة لمراقبة الحبر'],['ألياف الورق','اتجاهها من بطاقة الخامة في المخزون'],['انقلاب (Bascule)','الوجهان بلوحة واحدة'],['قص مشترك','قصّة واحدة بين نسختين متلاصقتين'],['بلوك','جزء من السحب يُقص ويُحمل وحده'],['الهدر','نسبة الخامة التي لا تخرج في القطع'],['مسودة','محفوظة ولم تُعتمد بعد'],['معدّل بعد الاعتماد','يحتاج اعتمادًا جديدًا قبل الطباعة'],['تراجع / إعادة','Ctrl+Z / Ctrl+Y'],['تكبير وتصغير','Ctrl + عجلة الفأرة'],['المخطط وحده','F']]" :key="a"><dt>{{ a }}</dt><dd>{{ b }}</dd></div></dl>
     <template #foot><button type="button" class="b" @click="close">إغلاق</button></template></Win>
 
   <div v-if="full" class="ov fe" role="dialog" aria-modal="true" aria-label="المحرر الكامل"><div class="feb"><header><Ic n="tool" :s="20"/><b>المحرر الكامل</b><small>{{ viewOnly ? 'للعرض فقط' : 'عند الاعتماد ترجع إلى المونتاج ومعك هذا التوزيع' }}</small><div class="pf-actions" data-studio-actions></div><button type="button" class="b" @click="full = null">{{ viewOnly ? 'إغلاق' : 'العودة دون تغيير' }}</button></header><iframe ref="frame" :src="full.src" title="المحرر الكامل"></iframe></div></div>
