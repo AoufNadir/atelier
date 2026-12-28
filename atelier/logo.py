@@ -218,6 +218,6 @@ def brand(p):
 	from frappe.utils import get_url
 	url = preview_url(p.get("logo"))
 	opts = preferences(p)
-	scale = 0.9 * opts["logo_size"] / 100
+	scale = 0.76 * opts["logo_size"] / 100
 	return {"logo":get_url(url) if url and url.startswith("/") else url,
 		"logo_style":f"display:block;width:auto;height:auto;max-height:{66*scale:.2f}px;max-width:{128*scale:.2f}px;position:relative;left:{opts['logo_x']}px;top:{5 + opts['logo_y']}px"}

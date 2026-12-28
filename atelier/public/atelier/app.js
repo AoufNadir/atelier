@@ -725,7 +725,8 @@ function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, p
         body{display:flow-root;background:#eff4f8;margin:0;padding:16px;box-sizing:border-box}
         body .print-format{min-height:0!important;height:auto!important;padding:0!important;margin:0!important}
         body .atl{margin:0 auto;max-width:210mm;background:#fff;padding:clamp(18px,4vw,11mm);box-sizing:border-box;border:1px solid #d8e3ee}
-        body .atl .muted{font-weight:600}
+        body .atl:has(~#footer-html){border-bottom:0;padding-bottom:0}
+        body #footer-html .atl{display:flow-root;border-top:0;padding-top:0}
       }</style>`;
       download.href=url.href;
       download.download=name+"-"+(lang||"client")+".pdf";
@@ -7540,7 +7541,7 @@ const SimpleMoney = {
       ];
     });
     const menuAction = (run) => { closeActions(); run(); };
-    return { clearSearch,countWord,mainFund,lateOnly,lateTotal,chief,book,board,follow,readBook,readPhotos,addCapital,partnerAccess,showCancelled,dueCustomers,dueSuppliers,debtNote,supplierNote,onlyMissing,missing,openTab,figure,figures,menuAction,pdHue,page,tabs,s, load, d, offset, month, kind, q, fundSel, debtTab, dueQuery, kindLabels, funds, fundLabel, fundNote,
+    return { pdfUrl,clearSearch,countWord,mainFund,lateOnly,lateTotal,chief,book,board,follow,readBook,readPhotos,addCapital,partnerAccess,showCancelled,dueCustomers,dueSuppliers,debtNote,supplierNote,onlyMissing,missing,openTab,figure,figures,menuAction,pdHue,page,tabs,s, load, d, offset, month, kind, q, fundSel, debtTab, dueQuery, kindLabels, funds, fundLabel, fundNote,
       movementTotals, dayLabel, date, signed, moveAmount, dateTime, exportMoves, moves, cancelledCount, totalOf, owed, owe, chequeTotal, incomeChange,
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, selectedMovement, panelTitle, openMovement, chooseMovementKind, movementFrom, movementTo, movementAmount, sameMovementAccount,
@@ -7614,7 +7615,7 @@ const SimpleMoney = {
                 <div class="fm-act"><template v-if="canCancel(m)">
                   <button type="button" class="cl-btn icon ghost" :aria-label="'إجراءات ' + m.voucher_no" :popovertarget="'move-'+m.voucher_no" @click="positionActions($event)"><Icon name="more" :size="17"/></button>
                   <div popover="auto" :id="'move-'+m.voucher_no" class="move-options">
-                    <a v-if="canEditPayment(m)" target="_blank" rel="noopener" :href="'/api/method/frappe.utils.print_format.download_pdf?doctype=Payment%20Entry&name='+encodeURIComponent(m.voucher_no)">وصل PDF</a>
+                    <a v-if="canEditPayment(m)" target="_blank" rel="noopener" :href="pdfUrl('Payment Entry', m.voucher_no)">وصل PDF</a>
                     <button v-if="canEditPayment(m)" type="button" @click="$event.currentTarget.parentElement.hidePopover(); editPayment(m)">تعديل الدفعة</button>
                     <button type="button" class="bad" @click="$event.currentTarget.parentElement.hidePopover(); openCancelPayment(m)">إلغاء الدفعة</button>
                   </div></template></div>
@@ -9598,7 +9599,7 @@ const LIST_DEFS = [
 // settings search: the fields of each section as they are written on the page (a third entry = other words people type)
 const SETTINGS_FIELDS = {
   profile: ["الشعار|logo", "اسم المطبعة", "الاسم بالفرنسية", "العنوان", "المدينة", "الهاتف|رقم", "هاتف ثانٍ", "البريد|email", "السجل التجاري RC", "الرقم الجبائي NIF", "NIS", "المادة AI", "الحساب البنكي RIB"],
-  docs: ["الضريبة|TVA", "صلاحية عرض السعر|Devis", "مهلة الدفع|استحقاق", "نص الوثائق|أسفل الفاتورة", "إظهار وصف البطاقة"],
+  docs: ["الضريبة|TVA", "صلاحية عرض السعر|Devis", "مهلة الدفع|استحقاق", "نص الوثائق|أسفل الفاتورة", "إظهار وصف البطاقة", "شروط الوثائق|conditions تسبيق مدة الإنجاز", "النسخة الورقية|ختم توقيع cachet signature نسختان وصل"],
   setup: ["عند الدخول|إخفاء المعالج"],
   team: ["الشخص|اسم عامل موظف إضافة شخص", "الدور", "الصلاحية|مدير بائع مصمم طباعة", "بريد الدخول|حساب", "كلمة السر"],
   columns: ["العمود|عمود التسليم", "الحد"], statuses: ["الحالات|En attente", "الوسوم"],
@@ -10079,6 +10080,14 @@ const AISettings = {
 };
 
 // how the header of a document looks with what is typed now
+const DOC_KINDS = [["devis", "عرض السعر"], ["proforma", "الشكلية"], ["bon", "بون الطلب"], ["bl", "بون التسليم"], ["facture", "الفاتورة"], ["recu", "وصل الدفع"]];
+const TERM_KINDS = DOC_KINDS.filter(([k]) => k !== "recu"); // a receipt states a fact: it carries no conditions
+// only offered while a list is empty; the manager takes them, rewrites them or leaves the document without conditions
+const TERM_EXAMPLES = {
+  devis: { ar: ["الإنجاز في 5 أيام بعد الموافقة على التصميم", "تسبيق 50% عند الطلب، والباقي عند الاستلام", "موافقتك برسالة تكفي لبدء العمل"], fr: ["Réalisation sous 5 jours après validation du BAT", "Acompte de 50 % à la commande, solde à la livraison", "Votre accord par message vaut commande"] },
+  bon: { ar: ["الباقي يُدفع عند الاستلام"], fr: ["Solde à régler à la livraison"] },
+  bl: { ar: ["أي ملاحظة على الكمية تُرسل يوم الاستلام"], fr: ["Toute réserve sur les quantités est à signaler le jour de la réception"] },
+};
 const DocStrip = {
   props: ["p", "docs", "logo", "logoStyle", "sample"], setup: () => ({ money, num }),
   template: `<div class="st-doc" role="img" aria-label="رأس الفاتورة ومجموعها"><header><div class="st-lg"><img v-if="logo" :src="logo" :style="logoStyle" alt=""><i v-else>الشعار</i></div><div><b>{{ p.name_ar || 'اسم المطبعة' }}</b><span dir="ltr">{{ p.name_fr }}</span></div>
@@ -10139,7 +10148,7 @@ const SettingsPage = {
       { k: "backup", icon: "layers", label: "آخر نسخة احتياطية", v: s.data ? backText.value : "—", cls: s.data && !(backAge.value < 7 && backAge.value !== null) ? "f4" : "" }]);
 
     const p = reactive({}), docs = reactive({}), alerts = reactive({});
-    watch(() => s.data, (v) => { if (v) { Object.assign(p, v.profile); Object.assign(docs, v.docs); Object.assign(alerts, v.alerts); } });
+    watch(() => s.data, (v) => { if (v) { Object.assign(p, v.profile); Object.assign(docs, termsIn(v.docs)); Object.assign(alerts, v.alerts); } });
     const busy = ref(null);
     const run = async (key, fn, msg) => { busy.value = key; err.value = null; try { const r = await fn(); if (msg) toast(msg); return r; } catch (e) { err.value = e.message; } finally { busy.value = null; } };
     const saveProfile = () => run("profile", async () => { if (!String(p.name_ar || "").trim()) throw Error("اكتب اسم المطبعة"); Object.assign(p, await call("save_profile", { profile: JSON.stringify(p) }, true)); state.boot.workshop_logo = p.logo || ""; state.boot.workshop_name = p.name_ar; state.boot.company_label = p.name_ar || state.boot.company_label; });
@@ -10150,7 +10159,7 @@ const SettingsPage = {
       return s.data?.profile?.logo === p.logo ? s.data.logo_preview || p.logo : p.logo;
     });
     const logoStyle = computed(() => ({
-      maxWidth: 115.2 * (p.logo_size || 100) / 100 + "px", maxHeight: 59.4 * (p.logo_size || 100) / 100 + "px",
+      maxWidth: 97.3 * (p.logo_size || 100) / 100 + "px", maxHeight: 50.2 * (p.logo_size || 100) / 100 + "px",
       transform: "translate(" + (p.logo_x || 0) + "px," + (5 + Number(p.logo_y || 0)) + "px)",
     }));
     const resetLogo = () => Object.assign(p, { logo_size: 100, logo_x: 0, logo_y: 0 });
@@ -10168,7 +10177,14 @@ const SettingsPage = {
         if (uploaded.vector === false) toast("حُفظت معاينة عالية الدقة لأن الشعار يحتوي على عناصر مركبة.");
       });
     };
-    const saveDocs = () => run("docs", async () => { Object.assign(docs, await call("save_doc_settings", { docs: JSON.stringify(docs) }, true)); state.boot.tva_rate = docs.tva ? +docs.tva_rate || 0 : 0; });
+    // the conditions of each document are rows here (the list edits rows) and plain lines on the server
+    const termsIn = (d) => ({ ...d, terms: Object.fromEntries(DOC_KINDS.map(([k]) => [k, Object.fromEntries(["ar", "fr"].map((l) => [l, (d.terms?.[k]?.[l] || []).map((x) => ({ x }))]))])) });
+    const docsOut = () => JSON.stringify({ ...docs, terms: Object.fromEntries(Object.entries(docs.terms || {}).map(([k, v]) => [k, { ar: v.ar.map((r) => r.x), fr: v.fr.map((r) => r.x) }])) });
+    const termKind = ref("devis"), termLang = ref("fr");
+    const termRows = computed(() => docs.terms?.[termKind.value]?.[termLang.value] || []);
+    const termExamples = computed(() => (termRows.value.length ? null : TERM_EXAMPLES[termKind.value]?.[termLang.value]));
+    const useExamples = () => termRows.value.push(...termExamples.value.map((x) => ({ x })));
+    const saveDocs = () => run("docs", async () => { Object.assign(docs, termsIn(await call("save_doc_settings", { docs: docsOut() }, true))); state.boot.tva_rate = docs.tva ? +docs.tva_rate || 0 : 0; });
     const saveAlerts = () => run("alerts", async () => Object.assign(alerts, await call("save_alerts", { alerts: JSON.stringify(alerts) }, true)));
     // password window: set it now (tell it to the employee) or send a link to choose it
     const pw = ref(null);
@@ -10181,9 +10197,17 @@ const SettingsPage = {
     const backup = () => run("backup", async () => { s.data.backups = await call("backup_now", {}, true); }, "أُنشئت نسخة احتياطية");
     const size = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.round(b / 1024) + " KB");
     const sample = computed(() => { const net = 18000, tax = docs.tva ? net * (+docs.tva_rate || 0) / 100 : 0; return { net, tax, total: net + tax }; });
-    const invoiceFr = ref(true), preview = ref(false), previewClose = ref(null);
-    const fig = (n) => Number(n).toLocaleString(invoiceFr.value ? "fr-FR" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    watch(preview, async (open) => { if (open) { await nextTick(); previewClose.value?.focus(); } });
+    // the same template that prints, with what is on the screen now
+    const preview = ref(false), previewClose = ref(null), paperKind = ref("facture"), paperLang = ref("fr"), paper = ref(""), paperErr = ref("");
+    const loadPaper = async () => {
+      const kind = paperKind.value, lang = paperLang.value; paperErr.value = "";
+      try {
+        const html = await call("doc_preview", { kind, lang, profile: JSON.stringify(p), docs: docsOut() }, true);
+        if (kind === paperKind.value && lang === paperLang.value) paper.value = `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#E9EEF2}main{box-sizing:border-box;display:flex;flex-direction:column;width:794px;max-width:100%;min-height:${kind === "recu" && !docs.two_receipts ? 559 : 1123}px;margin:14px auto;padding:30px 42px 26px;background:#fff}#footer-html{margin-top:auto}</style><main>${html}</main>`;
+      } catch (e) { paperErr.value = e.message; }
+    };
+    watch([preview, paperKind, paperLang], ([open]) => { if (open) loadPaper(); });
+    watch(preview, async (open) => { if (open) { if (tab.value === "docs") { paperKind.value = termKind.value; paperLang.value = termLang.value; } await nextTick(); previewClose.value?.focus(); } });
     const mail = reactive({ email_id: "", smtp_server: "", smtp_port: 587, security: "tls", login_id: "", password: "" }), mailTo = ref("");
     watch(() => s.data, (v) => { if (v && v.email) Object.assign(mail, { ...v.email, password: "" }); }, { immediate: true });
     const MAIL_PRESETS = [["Gmail", "smtp.gmail.com", 587, "tls"], ["Outlook", "smtp.office365.com", 587, "tls"], ["Yahoo", "smtp.mail.yahoo.com", 465, "ssl"]];
@@ -10198,7 +10222,7 @@ const SettingsPage = {
     const loaded = (v) => JSON.parse(JSON.stringify(v));
     let base = {};
     const own = [["profile", p, saveProfile], ["docs", docs, saveDocs], ["alerts", alerts, saveAlerts], ["mail", mail, saveMail], ["folders", fold, saveFolders]];
-    const ownForms = own.map(([id, obj, fn]) => useSettingsForm("own:" + id, () => obj, () => Object.assign(obj, base[id] || {}), async () => {
+    const ownForms = own.map(([id, obj, fn]) => useSettingsForm("own:" + id, () => obj, () => Object.assign(obj, loaded(base[id] || {})), async () => {
       await fn();
       if (err.value) return false;
       base[id] = loaded(obj);
@@ -10264,7 +10288,7 @@ const SettingsPage = {
     onMounted(() => { guardNavigation = guard; window.addEventListener("beforeunload", onUnload); });
     onBeforeUnmount(() => { if (guardNavigation === guard) guardNavigation = null; window.removeEventListener("beforeunload", onUnload); });
     return { s, load, state, tab, group, nav, figs, missing, q, hits, openTab, openGroup, openStep, want, importKind, err, dirtyForms, saving, saveAll, undoAll, leaveTo, leave, stayButton, body, heading, onEdit, onFocus, keepDialogFocus,
-      title: computed(() => SETTINGS_SECTIONS[tab.value][0]), SETTINGS_GROUPS, SETTINGS_SECTIONS, p, docs, alerts, busy, logoInput, logoCamera, logoZoom, logoSrc, logoStyle, resetLogo, onLogo, sample, invoiceFr, preview, previewClose, fig,
+      title: computed(() => SETTINGS_SECTIONS[tab.value][0]), SETTINGS_GROUPS, SETTINGS_SECTIONS, p, docs, alerts, busy, logoInput, logoCamera, logoZoom, logoSrc, logoStyle, resetLogo, onLogo, sample, preview, previewClose, paperKind, paperLang, paper, paperErr, DOC_KINDS, TERM_KINDS, termKind, termLang, termRows, termExamples, useExamples,
       openPw, pw, setPw, makeLink, pwWa, copy, mail, mailTo, MAIL_PRESETS, testMail, fold, foldDone, syncFolders, foldPath, backup, size, num, backAge, backText, KIND: { data: "البيانات", files: "الملفات", private: "الملفات الخاصة" } };
   },
   template: `
@@ -10283,7 +10307,7 @@ const SettingsPage = {
         <button v-else v-for="x in nav" :key="x.id" type="button" :disabled="x.locked" :aria-current="tab === x.id ? 'page' : null" @click="openTab(x.id)"><Icon :name="x.icon"/><span><b>{{ x.title }}</b><small :title="x.value">{{ x.value }}</small></span><em v-if="x.flag">{{ x.flag }}</em></button>
       </nav>
       <section class="pl-card st-f" aria-labelledby="st-title">
-        <header class="settings-detail-title"><h2 id="st-title" ref="heading" tabindex="-1">{{ title }}</h2><button v-if="tab === 'profile' || tab === 'docs'" type="button" class="pl-lnk" :disabled="!s.data" @click="preview = true">معاينة الفاتورة كاملة</button></header>
+        <header class="settings-detail-title"><h2 id="st-title" ref="heading" tabindex="-1">{{ title }}</h2><button v-if="tab === 'profile' || tab === 'docs'" type="button" class="pl-lnk" :disabled="!s.data" @click="preview = true">معاينة الوثائق</button></header>
         <div v-if="!s.data" class="st-nt" role="status">{{ s.error || 'جارٍ التحميل…' }} <button v-if="s.error" type="button" class="pl-lnk" @click="load">إعادة المحاولة</button></div>
         <div v-else ref="body" class="st-form" :key="tab" :data-guide-settings="tab" :inert="saving" @focusin="onFocus" @input="onEdit" @change="onEdit">
           <template v-if="tab === 'profile'">
@@ -10305,6 +10329,10 @@ const SettingsPage = {
               <div v-if="docs.tva" class="r3"><label>النسبة<span class="st-u"><input class="input" dir="ltr" v-model="docs.tva_rate" inputmode="decimal"><i>٪</i></span></label></div></StPart>
             <StPart t="المهل"><div class="r3"><label>صلاحية عرض السعر<span class="st-u"><input class="input" dir="ltr" v-model="docs.quote_days" inputmode="numeric"><i>يوم</i></span></label><label>مهلة الدفع<span class="st-u"><input class="input" dir="ltr" v-model="docs.payment_days" inputmode="numeric"><i>يوم</i></span></label></div></StPart>
             <StPart t="نص الوثائق" h="يُطبع أسفل كل بون وفاتورة."><label>النص<input class="input" v-model="docs.footer"></label><label class="st-c"><input type="checkbox" :checked="!!docs.show_description" @change="docs.show_description = $event.target.checked ? 1 : 0"><span>إظهار وصف البطاقة في البون والعرض</span></label><p>الطابع الجبائي على الدفع نقدًا غير مفعّل بعد.</p></StPart>
+            <StPart t="شروط الوثائق" h="تُطبع تحت المجموع، سطر لكل شرط. القائمة الفارغة لا تطبع شيئًا."><div class="st-tk"><nav class="fm-tabs" aria-label="الوثيقة"><button v-for="k in TERM_KINDS" :key="k[0]" type="button" :aria-pressed="termKind === k[0]" @click="termKind = k[0]">{{ k[1] }}</button></nav><nav class="fm-tabs" aria-label="لغة الوثيقة"><button type="button" :aria-pressed="termLang === 'fr'" @click="termLang = 'fr'">Français</button><button type="button" :aria-pressed="termLang === 'ar'" @click="termLang = 'ar'">العربية</button></nav></div>
+              <StTable :key="termKind + termLang" :rows="termRows" :cols="[{ k: 'x', t: 'الشرط' }]" add="شرط جديد" :blank="() => ({ x: '' })" :order="true"><template #x="{ r }"><input class="input" v-model="r.x" :dir="termLang === 'fr' ? 'ltr' : 'rtl'" maxlength="200" aria-label="الشرط"></template></StTable>
+              <button v-if="termExamples" type="button" class="pl-lnk" @click="useExamples">استعمل أمثلة جاهزة وعدّلها</button></StPart>
+            <StPart t="النسخة الورقية" h="للوثائق التي تُسلَّم باليد. الوثائق المرسلة لا تحتاج إليها."><label class="st-c"><input type="checkbox" :checked="!!docs.sign" @change="docs.sign = $event.target.checked ? 1 : 0"><span>مكان للختم والتوقيع</span></label><label class="st-c"><input type="checkbox" :checked="!!docs.two_receipts" @change="docs.two_receipts = $event.target.checked ? 1 : 0"><span>وصل الدفع نسختان في ورقة A4: للعميل وللمطبعة</span></label></StPart>
             <StPart t="على الفاتورة" h="يتغير مع ما تكتبه."><DocStrip :p="p" :docs="docs" :logo="logoSrc" :logo-style="logoStyle" :sample="sample"/></StPart></template>
           <SetupPanel v-else-if="tab === 'setup'" @open="openStep" @saved="load"/>
           <TeamPage v-else-if="tab === 'team'" :users="s.data.users" @password="openPw"/>
@@ -10380,23 +10408,11 @@ const SettingsPage = {
     </div>
     <Teleport to="body">
     <div v-if="preview" class="overlay tm-overlay settings-overlay" @keydown.tab="keepDialogFocus" @click.self="preview = false" @keydown.esc.stop="preview = false">
-      <div class="st2-preview dialog-surface" role="dialog" aria-modal="true" aria-label="معاينة الفاتورة" data-guide-window="invoice-preview">
-        <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="invoice" :size="19"/></span><h2>معاينة الفاتورة</h2><button ref="previewClose" type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="preview = false"><Icon name="x" :size="18"/></button></header>
-        <div class="inv-tools"><span>نموذج تجريبي</span><button class="cl-btn" type="button" @click="invoiceFr=!invoiceFr">{{invoiceFr?'العربية':'Français'}}</button></div>
-        <article class="inv-sheet" :dir="invoiceFr?'ltr':'rtl'" :lang="invoiceFr?'fr':'ar'">
-          <div class="inv-head"><div><h2>{{invoiceFr?'Facture':'فاتورة'}}</h2><bdi>ACC-SINV-2026-00007</bdi></div>
-            <img v-if="p.logo" :src="p.logo" :alt="p.name_ar"><b v-else>{{invoiceFr?p.name_fr||p.name_ar:p.name_ar||p.name_fr}}</b></div>
-          <div>{{[p.address,p.city,p.phone,p.phone2].filter(Boolean).join(' · ')}}</div>
-          <div dir="ltr">{{[p.rc && 'RC '+p.rc,p.nif && 'NIF '+p.nif,p.nis && 'NIS '+p.nis,p.ai && 'AI '+p.ai].filter(Boolean).join(' · ')}}</div>
-          <p>{{invoiceFr?'Client':'العميل'}}　<b>{{invoiceFr?'Boulangerie El Saada':'مخبزة السعادة'}}</b></p>
-          <table><thead><tr><th v-for="h in invoiceFr?['Article','Quantité','Prix unitaire','Total (DA)']:['البند','الكمية','سعر الوحدة','المجموع (دج)']">{{h}}</th></tr></thead>
-          <tbody><tr><td>{{invoiceFr?'Bâche 3 × 1 m':'لافتة ٣ × ١ م'}}</td><td>1</td><td>{{fig(6000)}}</td><td>{{fig(6000)}}</td></tr>
-          <tr><td>{{invoiceFr?'Sacs':'أكياس'}}</td><td>2000</td><td>{{fig(6)}}</td><td>{{fig(12000)}}</td></tr>
-          <template v-if="docs.tva"><tr><td colspan="3">{{invoiceFr?'Total HT':'المجموع خارج الرسم'}}</td><td>{{fig(sample.net)}}</td></tr>
-          <tr><td colspan="3">TVA {{docs.tva_rate}}%</td><td>{{fig(sample.tax)}}</td></tr></template>
-          <tr><td colspan="3">{{invoiceFr?'Total facture':'إجمالي الفاتورة'}}</td><td>{{fig(sample.total)}} {{invoiceFr?'DA':'دج'}}</td></tr></tbody></table>
-          <footer>{{invoiceFr && docs.footer?.includes('لثقتكم')?'Merci de votre confiance':docs.footer}} <bdi v-if="p.rib">RIB {{p.rib}}</bdi></footer>
-        </article>
+      <div class="st2-preview dialog-surface" role="dialog" aria-modal="true" aria-label="معاينة الوثائق" data-guide-window="invoice-preview">
+        <header class="sh-head"><span class="pay-icon" aria-hidden="true"><Icon name="invoice" :size="19"/></span><h2>معاينة الوثائق</h2><small>بيانات تجريبية وإعداداتك الحالية</small><button ref="previewClose" type="button" class="cl-btn icon ghost" aria-label="إغلاق" @click="preview = false"><Icon name="x" :size="18"/></button></header>
+        <div class="inv-tools"><nav class="fm-tabs" aria-label="نوع الوثيقة"><button v-for="k in DOC_KINDS" :key="k[0]" type="button" :aria-pressed="paperKind === k[0]" @click="paperKind = k[0]">{{ k[1] }}</button></nav><button class="cl-btn" type="button" @click="paperLang = paperLang === 'fr' ? 'ar' : 'fr'">{{ paperLang === 'fr' ? 'العربية' : 'Français' }}</button></div>
+        <p v-if="paperErr" class="st-al" role="alert">{{ paperErr }}</p>
+        <iframe v-else class="inv-frame" :srcdoc="paper" sandbox="allow-same-origin" title="الوثيقة كما ستُطبع"></iframe>
       </div>
     </div>
     </Teleport>

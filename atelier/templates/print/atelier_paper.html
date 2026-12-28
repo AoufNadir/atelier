@@ -1,0 +1,90 @@
+{#- The one look of every printed document: style, header, party box, footer. Tables only and no CSS newer than
+    wkhtmltopdf's engine. Four text sizes: title 22, names and totals 15, text and tables 13, secondary 12. -#}
+{%- macro paper_style(fr, half=False, engine="wkhtmltopdf") -%}
+{#- wkhtmltopdf counts the footer inside the bottom margin; the other engines add it to the margin -#}
+{%- set foot = "8mm" if engine != "wkhtmltopdf" else "17mm" if half else "20mm" -%}
+{%- set s, e = ("left", "right") if fr else ("right", "left") -%}
+<style>
+.print-format { margin-top: 8mm; margin-bottom: {{ foot }}; margin-left: 11mm; margin-right: 11mm;{% if half %} page-size: A5; orientation: Landscape;{% endif %} }
+{# the PDF engine reads the page margins above; on the page itself they are zero -#}
+@media print { body, .print-format { padding: 0 !important; margin: 0 !important; } }
+.atl, .atl * { font-family: "Cairo", "DejaVu Sans", sans-serif !important; letter-spacing: normal !important; word-break: normal; box-sizing: border-box; }
+.atl { direction: {{ "ltr" if fr else "rtl" }}; text-align: {{ s }}; font-size: 13px; line-height: 1.6; color: #16323F; }
+.atl table { width: 100%; border-collapse: collapse; margin: 0; }
+.atl td, .atl th { padding: 0; text-align: {{ s }}; vertical-align: top; font-weight: 400; line-height: 1.6 !important; border: 0; color: inherit; font-size: 13px; }
+.atl b { font-weight: 700; }
+.atl .num { direction: ltr; unicode-bidi: isolate; display: inline-block; white-space: nowrap; }
+.atl .e, .atl td.e, .atl th.e { text-align: {{ e }}; }
+.atl .muted, .atl td.muted { color: #50677A; font-size: 12px; }
+.atl .cmyk { display: table; direction: ltr; table-layout: fixed; width: 100%; height: 4px; margin-bottom: 14px; }
+.atl .cmyk i { display: table-cell; height: 4px; }
+.atl .demo { background: #FFF3DC; color: #7A4B00; text-align: center; padding: 3px; margin-bottom: 10px; font-size: 12px; }
+.atl .head img { margin: 0; margin-{{ e }}: auto; }
+.atl .brand, .atl .name, .atl .no { font-size: 15px; font-weight: 700; color: #04304A; }
+.atl .title { font-size: 22px; font-weight: 700; color: #04304A; line-height: 1.35; white-space: nowrap; }
+.atl .no { color: #0B6B78; }
+.atl .party { border: 1px solid #D3DFE7; border-radius: 8px; background: #F7FAFB; margin: 14px 0 16px; page-break-inside: avoid; }
+.atl .party td.who, .atl .party td.facts { padding: 10px 14px; width: 50%; }
+.atl .party td.facts { border-{{ s }}: 1px solid #D3DFE7; }
+.atl .party .text { margin-top: 4px; white-space: pre-line; }
+.atl .kv td { padding: 1px 0; font-weight: 600; }
+.atl .kv td.k { color: #50677A; font-weight: 400; white-space: nowrap; width: 1%; padding-{{ e }}: 14px; }
+.atl .lines { margin-bottom: 12px; border-collapse: separate; border-spacing: 0; }
+.atl .lines thead { display: table-header-group; }
+.atl .lines tr { page-break-inside: avoid; }
+.atl .lines th { background: #04304A; color: #fff; font-weight: 600; padding: 7px 9px; white-space: nowrap; }
+.atl .lines th.first { border-top-{{ s }}-radius: 6px; }
+.atl .lines th.last { border-top-{{ e }}-radius: 6px; }
+.atl .lines td { padding: 8px 9px; border-bottom: 1px solid #DCE5EA; overflow-wrap: anywhere; }
+.atl .lines .i { width: 34px; color: #50677A; white-space: nowrap; overflow-wrap: normal; }
+.atl .lines th.i { color: #fff; }
+.atl .lines .n { text-align: {{ e }}; white-space: nowrap; width: 1%; }
+.atl .lines .u { white-space: nowrap; width: 1%; }
+.atl .pending { color: #7A4B00; font-weight: 600; }
+.atl .foot-row { page-break-inside: avoid; }
+.atl .foot-row td.words { padding-{{ e }}: 26px; }
+.atl .foot-row td.sum { width: 318px; }
+.atl .words b { color: #04304A; }
+.atl .totals td { padding: 4px 10px; }
+.atl .totals td.e { white-space: nowrap; }
+.atl .totals .grand td { background: #E4F3F1; border-top: 2px solid #04304A; border-bottom: 1px solid #0B6B78; font-size: 15px; font-weight: 700; color: #075D58; padding: 7px 10px; }
+.atl .totals .left td { font-weight: 700; color: #04304A; border-top: 1px solid #DCE5EA; }
+.atl .terms { margin-top: 9px; }
+.atl .terms div { color: #50677A; font-size: 12px; }
+.atl .terms i { display: inline-block; width: 4px; height: 4px; background: #0B6B78; margin-{{ e }}: 8px; vertical-align: 3px; }
+.atl .sign { margin-top: 18px; border-collapse: separate; border-spacing: 0; table-layout: fixed; page-break-inside: avoid; }
+.atl .sign td { height: 96px; border: 1px solid #C3D2DB; border-radius: 8px; padding: 7px 12px; font-weight: 600; color: #04304A; }
+.atl .signbox { margin-top: 8px; height: 58px; border: 1px solid #C3D2DB; border-radius: 8px; padding: 5px 12px; font-size: 12px; color: #50677A; }
+.atl .sign td.gap { width: 16px; border: 0; padding: 0; }
+.atl .sign td.none { border: 0; }
+.atl .bottom { border-top: 1px solid #D3DFE7; padding-top: 6px; margin-top: 14px; text-align: center; font-size: 12px; color: #50677A; }
+</style>
+{%- endmacro -%}
+
+{%- macro num(v) %}<bdi dir="ltr" class="num">{{ v | e }}</bdi>{% endmacro -%}
+
+{%- macro paper_head(c, title, number=None, lines=()) %}
+  <div class="cmyk"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#04304A"></i></div>
+  {%- if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
+  <table class="head"><tr><td>
+    {%- if c.company.logo %}<img src="{{ c.company.logo }}" alt="" style="{{ c.company.logo_style }};margin-bottom:6px">{% else %}<div class="brand">{{ c.company.name | e }}</div>{% if c.company.name_fr %}<div class="muted">{{ num(c.company.name_fr) }}</div>{% endif %}{% endif %}
+    {%- if c.company.address %}<div class="muted">{{ c.company.address | e }}</div>{% endif %}
+    {%- if c.company.phone or c.company.email %}<div class="muted">{% if c.company.phone %}{{ num(c.company.phone) }}{% endif %}{% if c.company.phone and c.company.email %} · {% endif %}{% if c.company.email %}{{ num(c.company.email) }}{% endif %}</div>{% endif %}
+  </td><td class="e">
+    <div class="title e">{{ title }}</div>
+    {%- if number %}<div class="no e">{{ c.t.no }} {{ num(number) }}</div>{% endif %}
+    {%- for k, v in lines %}<div class="muted e">{{ k }} : {{ num(v) }}</div>{% endfor %}
+  </td></tr></table>
+{%- endmacro -%}
+
+{#- facts: [(label, html)], already escaped by the caller -#}
+{%- macro facts_table(facts) %}<table class="kv">{% for k, v in facts %}<tr><td class="k">{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table>{% endmacro -%}
+
+{%- macro paper_bottom(c) %}
+  {%- set ids = [("RC", c.company.rc), ("NIF", c.company.tax_id), ("NIS", c.company.nis), ("AI", c.company.ai)] | selectattr(1) | list %}
+  {%- set thanks = "Merci de votre confiance" if c.lang == "fr" and c.footer and "لثقتكم" in c.footer else c.footer %}
+  {%- if ids or c.company.rib or thanks %}<div class="bottom">
+    {%- if ids %}<div>{% for k, v in ids %}{{ num(k ~ " " ~ v) }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+    {%- if c.company.rib or thanks %}<div>{% if c.company.rib %}{{ num("RIB " ~ c.company.rib) }}{% endif %}{% if c.company.rib and thanks %} · {% endif %}{{ (thanks or "") | e }}</div>{% endif %}
+  </div>{% endif %}
+{%- endmacro -%}

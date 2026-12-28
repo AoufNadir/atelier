@@ -407,20 +407,13 @@ html body :is(.sheet.order-operation,.sheet.quote-list,.tb-archive,.orders-works
 .od-ov .od .od-side .order-status .od-o2b{white-space:normal;overflow-wrap:anywhere}
 .od-ov .od .od-side .order-status:has(.lp-ed) .od-opts2{grid-template-columns:1fr}
 @media(max-width:950px){.od-ov .od .order-row .lb-mat:has(.lb-matinfo){grid-template-columns:minmax(0,1fr)}}
-.settings-overlay .st2-preview.dialog-surface{width:min(760px,96vw);overflow:auto;max-height:92vh;background:white}
-.st2-preview .inv-tools,.inv-sheet .inv-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.st2-preview .inv-tools{margin:10px 20px}
-.inv-sheet{margin:0 20px 18px;color:#132640;font-weight:600;overflow-wrap:anywhere}
-.inv-sheet:before{content:"";display:block;height:4px;background:linear-gradient(to right,#0E2F44 25%,#d00072 25% 50%,#ffc600 50% 75%,#191919 75%)}
-.inv-sheet img{width:190px;height:110px;object-fit:contain}
-.inv-sheet h2{font-size:22px;font-weight:800;margin:10px 0 4px}
-.inv-sheet p{border:1px solid #d3dee9;padding:10px}
-.inv-sheet table{width:100%;border-collapse:collapse}
-.inv-sheet :is(th,td){padding:10px;text-align:start;border-bottom:1px solid #d3dee9}
-.inv-sheet :is(th,td):last-child{text-align:end}
-.inv-sheet th{background:#f2f5f9}
-.inv-sheet tbody tr:last-child{background:#eaf6f4;color:#00614e;font-weight:800}
-.inv-sheet footer{text-align:center;padding-top:12px}
+.settings-overlay .st2-preview.dialog-surface{width:min(880px,96vw);overflow:auto;max-height:92vh;background:white}
+.st2-preview .inv-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 20px}
+.st2-preview .inv-tools .fm-tabs{display:flex;gap:2px;padding:2px;border:1px solid #D3DEE8;border-radius:8px;background:#fff}
+.st2-preview .inv-tools .fm-tabs button{border:0;background:none;border-radius:6px;padding:5px 12px;font:500 13px Cairo,sans-serif;color:#0B3B4A;cursor:pointer;white-space:nowrap}
+.st2-preview .inv-tools .fm-tabs button:hover{background:#EAF3F8}.st2-preview .inv-tools .fm-tabs button[aria-pressed=true]{background:#0B6B78;color:#fff;font-weight:700}
+.st2-preview .sh-head small{font-size:12px;opacity:.85}
+.st2-preview .inv-frame{display:block;width:100%;height:min(74vh,1160px);border:0;background:#E9EEF2}
 
 .od-ov .od .order-contact:not(:focus-within) .r3-recent{display:none}
 .od-ov .od .order-contact .r3-recent{margin-top:8px}
@@ -3265,7 +3258,7 @@ html body .stk-win.stk-win.stk-win>.sh-foot{display:flex;gap:8px;justify-content
 #main#main#main .stp .st-f>header{justify-content:flex-start;min-height:52px;padding-block:8px}#main#main#main .stp .st-f>header .ctx-help{margin:0;width:28px;height:28px;min-width:0;min-height:0!important;padding:0}
 #main#main#main .stp .st-f input[type=number]{appearance:textfield;-moz-appearance:textfield}#main#main#main .stp .st-f input[type=number]::-webkit-inner-spin-button{appearance:none;margin:0}
 #main#main#main .stp .st-f input[type=number]:placeholder-shown{direction:rtl}
-.settings-overlay .st2-preview.dialog-surface{padding:0;border-radius:12px;overflow:hidden auto}.settings-overlay .st2-preview .inv-sheet{margin:0 20px 20px}#main#main#main .stp .pw-dlg.dialog-surface{border-radius:12px}
+.settings-overlay .st2-preview.dialog-surface{padding:0;border-radius:12px;overflow:hidden auto}#main#main#main .stp .st-tk{display:flex;flex-wrap:wrap;gap:8px}#main#main#main .stp .pw-dlg.dialog-surface{border-radius:12px}
 @media(max-width:1360px){#main#main#main#main#main#main#main .stp .st-t :is(td,th):not(:first-child):not(:last-child){padding-inline:4px}#main#main#main .stp .pl-grid{grid-template-columns:248px minmax(0,1fr)}#main#main#main .stp .st-ls{grid-template-columns:minmax(0,1fr)}#main#main#main .stp .st-ls nav{border-inline-end:0;border-bottom:1px solid #E2E8EF;display:flex;flex-wrap:wrap;gap:4px}#main#main#main .stp .st-ls nav button{width:auto;height:32px;gap:6px}}
 #main#main#main .stp .st-x svg{width:16px;height:16px}
 #main#main#main#main#main#main#main .stp .pq-f label .lp,#main#main#main#main#main#main#main .stp .pq-f .lp{height:34px!important;min-height:34px!important;margin:0}#main#main#main#main#main#main#main .stp .pq-f .lp .lp-box{--ns-field-size:34px!important}

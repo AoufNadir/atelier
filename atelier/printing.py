@@ -1,5 +1,7 @@
 """Jinja helpers for the Arabic print formats (templates/print/atelier_doc.html)."""
 
+import re
+
 import frappe
 from frappe.utils import flt, formatdate, get_url
 
@@ -111,6 +113,10 @@ WORDS = {
 		"credit": "رصيد للعميل عندنا", "to_pay": "الباقي للدفع", "incomplete": "الإجمالي النهائي لم يكتمل: {0} بند بانتظار التسعير.",
 		"stop_invoice": "أُوقفت هذه الفاتورة على مبلغ", "stop_credit": "أُوقفت هذه الفاتورة الدائنة على مبلغ", "pay_info": "معلومات الدفع",
 		"sign_receiver": "توقيع المستلم", "sign_quote": "موافقة العميل وتوقيعه", "sign_customer": "توقيع العميل", "stamp": "الختم والتوقيع",
+		"grand_ttc": "الإجمالي مع الرسم", "ht": "المجموع دون الرسم", "since": "دُفع أو خُصم بعدها", "left_after": "الباقي إلى",
+		"paid_to": "دفعنا إلى", "paid_out": "المبلغ المدفوع", "pay_to": "الدفع إلى", "order_ref": "بون الطلب", "cheque": "رقم الصك", "copy_label": "النسخة", "copy_client": "نسخة العميل",
+		"copy_shop": "نسخة المطبعة", "ordered": "المطلوب", "delivered": "المسلَّم", "before": "سُلّم قبلها:", "settles": "دفعة عن", "on_account": "تسبيق غير مخصص لوثيقة",
+		"doc_names": {"Sales Invoice": "فاتورة", "Sales Order": "بون الطلب", "Purchase Invoice": "فاتورة المورد", "Purchase Order": "أمر الشراء"},
 		"modes": {"Cash": "نقدًا", "Wire Transfer": "تحويل بنكي", "Cheque": "صك"}, "units": {"Nos": "قطعة", "Feuille": "ورقة"}},
 	"fr": {"demo": "Document de démonstration — noms et chiffres fictifs", "phone": "Tél", "no": "N°", "against": "Sur la facture", "date": "Date",
 		"due": "Échéance", "devis_band": "DEVIS", "devis_note": "Proposition au client — ni facture ni preuve de paiement",
@@ -124,6 +130,10 @@ WORDS = {
 		"stop_invoice": "Arrêtée la présente facture à la somme de", "stop_credit": "Arrêté le présent avoir à la somme de",
 		"pay_info": "Informations de paiement", "sign_receiver": "Signature du réceptionnaire", "sign_quote": "Bon pour accord — signature du client",
 		"sign_customer": "Signature du client", "stamp": "Cachet et signature",
+		"grand_ttc": "Total TTC", "ht": "Total HT", "since": "Réglé ou déduit depuis", "left_after": "Reste à payer au",
+		"paid_to": "Payé à", "paid_out": "Montant réglé", "pay_to": "Règlement au", "order_ref": "Bon de commande", "cheque": "N° du chèque", "copy_label": "Exemplaire", "copy_client": "Client",
+		"copy_shop": "Atelier", "ordered": "Commandé", "delivered": "Livré", "before": "Déjà livré :", "settles": "Règlement —", "on_account": "Avance non affectée",
+		"doc_names": {"Sales Invoice": "Facture", "Sales Order": "Bon", "Purchase Invoice": "Facture fournisseur", "Purchase Order": "Commande fournisseur"},
 		"modes": {"Cash": "Espèces", "Wire Transfer": "Virement", "Cheque": "Chèque", "CCP": "CCP", "BaridiMob": "BaridiMob"},
 		"units": {"Nos": "pièce", "Feuille": "feuille", "قطعة": "pièce", "ورقة": "feuille", "م²": "m²", "متر": "m", "ساعة": "heure", "خدمة": "forfait", "تصميم كامل": "forfait", "رزمة": "rame", "لفّة": "rouleau"}},
 }
@@ -144,24 +154,149 @@ def item_name(row, lang):
 	return row.item_name
 
 
+def size_text(size, lang="ar"):
+	"""The size of a line as simple._measure wrote it (3×1 م · 2 قطعة), in the document's language."""
+	size = size or ""
+	if lang != "fr":
+		return size
+	for ar, fr in ((r"\bسم\b", "cm"), (r"\bم\b", "m"), (r"\b1 قطعة", "1 pièce"), ("قطعة", "pièces")):
+		size = re.sub(ar, fr, size)
+	return size
+
+
+def pdf_engine():
+	"""The engine this PDF is made with, as Frappe picks it for a plain print format."""
+	from frappe.utils.print_utils import resolve_pdf_generator
+
+	try:
+		return resolve_pdf_generator(None, frappe.form_dict.get("pdf_generator"))
+	except Exception:
+		return "wkhtmltopdf"
+
+
+def short_ref(name):
+	"""The one number a document carries on paper: SAL-ORD-2026-00057 → 2026-00057; a credit note keeps its own mark (RET-2026-00003)."""
+	return re.sub(r"^(?!.*RET-)[A-Za-z][A-Za-z-]*-(?=\d)|^[A-Za-z-]*(?=RET-\d)", "", name or "")
+
+
+TERM_KINDS = ("devis", "proforma", "bon", "bl", "facture")  # the documents whose conditions the workshop writes itself
+
+
+def term_kind(doc):
+	if doc.doctype == "Quotation":
+		return "proforma" if doc.get("atelier_kind") == "proforma" else "devis"
+	return {"Sales Order": "bon", "Delivery Note": "bl", "Sales Invoice": "facture"}.get(doc.doctype)
+
+
+def _paper(doc, words, docs, lang, paid_out):
+	"""What each kind of document says besides its lines: references, conditions, where to sign."""
+	dt, fr = doc.doctype, lang == "fr"
+	out = {"engine": pdf_engine(), "ref": short_ref(doc.get("name")), "party_label": words["paid_to"] if paid_out else words["received_from"] if dt == "Payment Entry" else words["customer"],
+		"sign": bool(docs.get("sign")), "two_copies": bool(docs.get("two_receipts")), "terms": [], "signs": [words["stamp"]],
+		"order_ref": None, "delivery": {}, "before_total": [], "settled": [], "left_after": None, "show_reference": doc.get("mode_of_payment") == "Cheque"}
+	kind = term_kind(doc)
+	if kind and not doc.get("is_return"):
+		out["terms"] = ((docs.get("terms") or {}).get(kind) or {}).get(lang) or []
+	client = {"Quotation": "Bon pour accord" if fr else "موافقة العميل", "Sales Order": "Accord du client" if fr else "موافقة العميل", "Delivery Note": words["sign_receiver"]}.get(dt)
+	if client and kind != "proforma":
+		out["signs"].append(client)
+	items = doc.get("items") or []
+	out["sizes"] = {i.name: size_text(i.get("atelier_size"), lang) for i in items}
+	if dt in ("Delivery Note", "Sales Invoice"):
+		orders = {i.get("against_sales_order") or i.get("sales_order") for i in items} - {None, ""}
+		out["order_ref"] = " · ".join(sorted(short_ref(o) for o in orders)) if len(orders) <= 3 else None
+	if dt == "Delivery Note" and not doc.get("is_return"):
+		out["delivery"] = _delivery(doc)
+	if dt in ("Quotation", "Sales Order", "Sales Invoice"):
+		out["before_total"] = _before_total(doc, words)
+	if dt == "Sales Order":
+		row = None if doc.get("sample") else _order_row(doc.name)
+		out["paid"] = flt(row.paid) if row else flt(doc.get("advance_paid"))
+	if dt == "Payment Entry":
+		out["settled"], out["left_after"] = _settled(doc, words)
+	return out
+
+
+def _delivery(doc):
+	"""{row: ordered, delivered by earlier notes, left after this one}, so that a part delivery reads on the note itself."""
+	links = {i.name: i.so_detail for i in doc.get("items") or [] if i.get("so_detail")}
+	if not links:
+		return {}
+	names = list(set(links.values()))
+	ordered = dict(frappe.get_all("Sales Order Item", filters={"name": ["in", names]}, fields=["name", "qty"], as_list=True))
+	before = {}
+	for row in frappe.db.sql("""select dni.so_detail, dni.qty from `tabDelivery Note Item` dni join `tabDelivery Note` dn on dn.name=dni.parent
+			where dn.docstatus=1 and dn.name!=%s and dn.creation<%s and dni.so_detail in %s""", (doc.name, doc.creation, names)):
+		before[row[0]] = before.get(row[0], 0) + flt(row[1])
+	here = {}
+	for i in doc.get("items") or []:
+		here[i.get("so_detail")] = here.get(i.get("so_detail"), 0) + flt(i.qty)
+	return {name: frappe._dict(ordered=flt(ordered[so]), before=flt(before.get(so)), left=max(0, flt(flt(ordered[so]) - flt(before.get(so)) - here[so], 3)))
+		for name, so in links.items() if so in ordered}
+
+
+def _before_total(doc, words):
+	"""The rows above the total. The discount is taken on the total with tax, so with TVA it is told before tax: the rows then add up."""
+	rows, taxes = [], [(tx.description, tx.tax_amount_after_discount_amount if tx.get("tax_amount_after_discount_amount") else tx.tax_amount) for tx in doc.get("taxes") or []]
+	if flt(doc.get("discount_amount")):
+		cut = flt(doc.total) - flt(doc.net_total) if taxes else flt(doc.discount_amount)
+		rows += [(words["total"], doc.total), (words["discount"], -cut)]
+	if taxes:
+		rows += [(words["ht"], doc.net_total), *[(frappe.utils.strip_html(k or ""), v) for k, v in taxes]]
+	return rows
+
+
+def _settled(doc, words):
+	"""What a payment is for, and what is still owed on those documents today: the same figure as in the app (None when not
+	known). The outstanding that ERPNext stores in the payment is taken before it or after it, so it cannot be printed."""
+	rows, left = [], 0
+	for r in doc.get("references") or []:
+		rows.append(frappe._dict(label=f"{words['settles']} {words['doc_names'].get(r.reference_doctype, '')}".strip(), ref=short_ref(r.reference_name), amount=r.allocated_amount))
+		owed = _owed(r.reference_doctype, r.reference_name)
+		left = None if left is None or owed is None else left + owed
+	if flt(doc.get("unallocated_amount")) > 0:
+		rows.append(frappe._dict(label=words["on_account"], ref="", amount=doc.unallocated_amount))
+	return rows, doc.get("sample_left") or (left if doc.get("references") else None)
+
+
+def _order_row(name):
+	"""An order with what was paid on it, wherever the payment was recorded: the figure the order window shows."""
+	from atelier import api
+
+	row = next(iter(api._order_rows({"name": name}, limit=1)), None) if frappe.db.exists("Sales Order", name) else None
+	return row if row and row.grand_total is not None else None
+
+
+def _owed(doctype, name):
+	if doctype == "Sales Order":
+		row = _order_row(name)
+		return max(0, flt(row.grand_total) - flt(row.paid)) if row and not row.price_pending else None
+	if doctype in ("Sales Invoice", "Purchase Invoice"):
+		return max(0, flt(frappe.db.get_value(doctype, name, "outstanding_amount")))
+	return None
+
+
 def print_context(doc):
 	company = frappe.get_cached_doc("Company", doc.company)
 	party = {"Payment Entry": doc.get("party"), "Quotation": doc.get("party_name")}.get(doc.doctype) or doc.get("customer")
 	customer = frappe.db.get_value("Customer", party, ["customer_name", "customer_type", "mobile_no", "tax_id", "atelier_rc", "atelier_nis", "atelier_ai"], as_dict=True) or {}
 	from atelier.simple import doc_settings, workshop_profile
-	prof, docs = workshop_profile(), doc_settings()
+	prof, docs = frappe.flags.get("atelier_paper") or (workshop_profile(), doc_settings())
+	paid_out = doc.doctype == "Payment Entry" and doc.get("payment_type") == "Pay"
 	from atelier.logo import brand
 	logo = brand(dict(prof,logo=prof.get("logo") or company.company_logo))
 	address = "، ".join(x for x in (prof.get("address"), prof.get("city")) if x) or _address("Company", company.name)
 	lang = doc_lang(doc)
 	fr = lang == "fr"
+	words = {**WORDS[lang], **({"received": WORDS[lang]["paid_out"]} if paid_out else {})}
 	return {
-		"lang": lang, "t": WORDS[lang],
-		"title": ("Facture pro forma" if fr else "فاتورة شكلية Pro forma") if doc.get("atelier_kind") == "proforma"
+		"lang": lang, "t": words, **_paper(doc, words, docs, lang, paid_out),
+		"title": ("Facture pro forma" if fr else "فاتورة شكلية") if doc.get("atelier_kind") == "proforma"
 			else ("Avoir" if fr else "فاتورة دائنة (Avoir)") if doc.doctype == "Sales Invoice" and doc.get("is_return")
+			else ("Bon de paiement" if fr else "سند دفع") if paid_out
 			else (TITLES_FR if fr else TITLES).get(doc.doctype, doc.doctype),
-		"against": (doc.get("atelier_waiver_invoice") or doc.get("return_against")) if doc.get("is_return") else None,
-		"show_description": _show_description(),
+		"against": short_ref(doc.get("atelier_waiver_invoice") or doc.get("return_against")) if doc.get("is_return") else None,
+		"show_description": docs.get("show_description", 1),
 		"designs": _designs(doc, lang),
 		"date": formatdate(doc.get("posting_date") or doc.get("transaction_date"), "dd/MM/yyyy"),
 		# the demo banner only while the workshop has not given its own name in Settings → بيانات المطبعة
@@ -235,12 +370,6 @@ def _designs(doc, lang):
 	return {name: text for name, (plan, qty) in _plans(doc).items() if (text := designs_text(line_designs(plan, qty), lang))}
 
 
-def _show_description():
-	from atelier import simple
-
-	return simple.doc_settings().get("show_description", 1)
-
-
 @frappe.whitelist()
 def trade_preview(doctype, name):
 	from atelier import api
@@ -263,6 +392,53 @@ def trade_preview(doctype, name):
 	page = '<!doctype html><meta charset="utf-8"><style>' + get_print_style(print_format=fmt) + '</style>' + html
 	return Response(page, content_type="text/html; charset=utf-8", headers={
 		"Cache-Control": "private, no-store", "Content-Security-Policy": "script-src 'none'; object-src 'none'; base-uri 'none'"})
+
+
+def _sample(kind):
+	"""An unsaved document of each kind for the settings preview; the client in it does not exist."""
+	from atelier import api
+
+	date, order = frappe.utils.nowdate(), "SAL-ORD-2026-00057"
+	fr = doc_lang() == "fr"
+	lines = [("Flyers A5, couché 135 g, recto verso" if fr else "مطويات A5، ورق لمّاع 135 غ، وجهان", 1000, 12, "قطعة", ""),
+		("Bâche 440 g, œillets sur le pourtour" if fr else "لافتة 440 غ مع حلقات", 6, 900, "م²", "3×1 م · 2 قطعة")]
+	total = sum(q * r for _n, q, r, _u, _s in lines)
+	dt = {"bon": "Sales Order", "bl": "Delivery Note", "facture": "Sales Invoice", "recu": "Payment Entry"}.get(kind, "Quotation")
+	name = {"Quotation": "SAL-QTN-2026-00018", "Sales Order": order, "Delivery Note": "MAT-DN-2026-00041", "Sales Invoice": "ACC-SINV-2026-00036", "Payment Entry": "ACC-PAY-2026-00044"}[dt]
+	client = "SARL Exemple Services" if fr else "شركة المثال للخدمات"
+	doc = {"doctype": dt, "name": name, "company": api._company(), "docstatus": 1, "posting_date": date, "transaction_date": date}
+	if dt == "Payment Entry":
+		return frappe._dict(doc, payment_type="Receive", party_type="Customer", party=client, paid_amount=5000, mode_of_payment="Cash", unallocated_amount=0,
+			sample_left=total - 5000,
+			references=[frappe._dict(reference_doctype="Sales Order", reference_name=order, allocated_amount=5000)])
+	taxes, (_prof, docs) = [], frappe.flags.atelier_paper
+	if flt(docs.get("tva")):
+		taxes = [frappe._dict(description=f"TVA {flt(docs.get('tva_rate')):g}%", tax_amount=total * flt(docs.get("tva_rate")) / 100)]
+	grand = total + sum(x.tax_amount for x in taxes)
+	return frappe._dict(doc, sample=1, customer=client, party_name=client, atelier_kind="proforma" if kind == "proforma" else "devis", taxes=taxes,
+		atelier_subject="Supports d’ouverture" if fr else "مطبوعات الافتتاح", valid_till=frappe.utils.add_days(date, int(flt(docs.get("quote_days"))) or 15),
+		delivery_date=frappe.utils.add_days(date, 7), due_date=frappe.utils.add_days(date, int(flt(docs.get("payment_days")))),
+		total=total, net_total=total, grand_total=grand, advance_paid=5000, total_advance=5000, outstanding_amount=grand - 5000, discount_amount=0,
+		items=[frappe._dict(name=f"row{k}", idx=k, item_name=n, description=n, qty=q, rate=r, amount=q * r, atelier_unit=u, uom="Nos", atelier_size=s,
+			against_sales_order=order, sales_order=order) for k, (n, q, r, u, s) in enumerate(lines, 1)])
+
+
+@frappe.whitelist(methods=["POST"])
+def doc_preview(kind, lang, profile, docs):
+	"""Settings: a document as it will print with what is on the screen, saved or not."""
+	from atelier import simple
+
+	simple._manager_only()
+	if kind not in (*TERM_KINDS, "recu") or lang not in WORDS:
+		frappe.throw("نوع مستند غير صالح")
+	prof = {**simple.workshop_profile(), **{k: v for k, v in (frappe.parse_json(profile) or {}).items() if k in simple.PROFILE_KEYS or k.startswith("logo_")}}
+	given = frappe.parse_json(docs) or {}
+	frappe.form_dict.lang = lang
+	frappe.flags.atelier_paper = (prof, {**simple.doc_settings(), **given, "terms": simple._clean_terms(given.get("terms"))})
+	try:
+		return frappe.render_template("templates/print/atelier_doc.html", {"doc": _sample(kind)})
+	finally:
+		frappe.flags.pop("atelier_paper", None)
 
 
 @frappe.whitelist()

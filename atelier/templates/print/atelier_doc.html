@@ -1,186 +1,113 @@
-{#- One layout, Arabic or French (c.lang), for quotation, order, delivery note, invoice and payment receipt. -#}
+{#- Quotation, order, delivery note, invoice and payment receipt, in Arabic or French (c.lang). The look is atelier_paper.html. -#}
+{%- from "templates/print/atelier_paper.html" import paper_style, paper_head, paper_bottom, facts_table, num -%}
 {%- set c = print_context(doc) -%}
-{%- set dt = doc.doctype -%}
-{%- set compact = dt in ("Sales Order","Quotation") -%}
+{%- set dt, t, fr = doc.doctype, c.t, c.lang == "fr" -%}
 {%- set priced = dt in ("Quotation", "Sales Order", "Sales Invoice") -%}
+{%- set receipt = dt == "Payment Entry" -%}
+{%- set proforma = dt == "Quotation" and doc.get("atelier_kind") == "proforma" -%}
+{%- set two = receipt and c.two_copies -%}
+{%- macro day(v) %}{{ num(frappe.utils.formatdate(v, "dd/MM/yyyy")) }}{% endmacro -%}
+{%- macro signs() %}{% if c.sign and c.signs %}
+  <table class="sign"><tr>{% for x in c.signs %}{% if not loop.first %}<td class="gap"></td>{% endif %}<td>{{ x }}</td>{% endfor %}{% if c.signs | length == 1 %}<td class="gap"></td><td class="none"></td>{% endif %}</tr></table>{% endif %}{% endmacro -%}
+{%- macro terms() %}{% if c.terms %}<div class="terms">{% for x in c.terms %}<div><i></i>{{ x | e }}</div>{% endfor %}</div>{% endif %}{% endmacro -%}
+
+{%- macro party(copy=None) %}
+  {%- set facts = [] %}
+  {%- if doc.get("atelier_subject") %}{% set _ = facts.append((t.subject, doc.atelier_subject | e)) %}{% endif %}
+  {%- if proforma and doc.get("valid_till") %}{% set _ = facts.append((t.valid, day(doc.valid_till))) %}{% elif dt == "Quotation" and doc.get("valid_till") %}{% set _ = facts.append((t.valid, day(doc.valid_till))) %}{% endif %}
+  {%- if proforma and c.company.rib %}{% set _ = facts.append((t.pay_to, num("RIB " ~ c.company.rib))) %}{% endif %}
+  {%- if dt == "Sales Order" %}{% set _ = facts.append((t.pickup, (day(doc.delivery_date) ~ (" · " ~ num(doc.atelier_due_time) if doc.get("atelier_due_time") else "")) if doc.delivery_date else t.later)) %}{% endif %}
+  {%- if c.against %}{% set _ = facts.append((t.against, num(c.against))) %}{% endif %}
+  {%- if c.order_ref %}{% set _ = facts.append((t.order_ref, num(c.order_ref))) %}{% endif %}
+  {%- if dt == "Sales Invoice" and doc.due_date and not doc.is_return %}{% set _ = facts.append((t.due, day(doc.due_date))) %}{% endif %}
+  {%- if receipt %}{% set _ = facts.append((t.method, t.modes.get(doc.mode_of_payment, doc.mode_of_payment or "—") | e)) %}
+    {%- if doc.reference_no and c.show_reference %}{% set _ = facts.append((t.cheque, num(doc.reference_no | e))) %}{% endif %}{% endif %}
+  {%- if copy %}{% set _ = facts.append((t.copy_label, copy)) %}{% endif %}
+  <div class="party"><table><tr><td class="who">
+    <div class="muted">{{ c.party_label }}</div>
+    <div class="name"><bdi>{{ c.customer.name | e }}</bdi></div>
+    {%- if c.customer.address or c.customer.phone %}<div class="muted">{{ (c.customer.address or "") | e }}{% if c.customer.address and c.customer.phone %} · {% endif %}{% if c.customer.phone %}{{ num(c.customer.phone) }}{% endif %}</div>{% endif %}
+    {%- set ids = [("RC", c.customer.rc), ("NIF", c.customer.tax_id), ("NIS", c.customer.nis), ("AI", c.customer.ai)] | selectattr(1) | list %}
+    {%- if ids %}<div class="muted">{% for k, v in ids %}{{ num(k ~ " " ~ v) }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+    {%- if c.show_description and doc.get("atelier_description") %}<div class="muted text">{{ doc.atelier_description | e }}</div>{% endif %}
+  </td>{% if facts %}<td class="facts">{{ facts_table(facts) }}</td>{% endif %}</tr></table></div>
+{%- endmacro -%}
+
+{%- macro receipt_body(copy=None) %}
+  {{ paper_head(c, c.title, c.ref, [(t.date, c.date)]) }}
+  {{ party(copy) }}
+  <table class="lines">
+    <thead><tr><th class="i first">#</th><th>{{ t.desc }}</th><th class="n last">{{ t.amount }}</th></tr></thead>
+    <tbody>{% for r in c.settled %}<tr><td class="i">{{ loop.index }}</td><td><b>{{ r.label }}{% if r.ref %} {{ num(r.ref) }}{% endif %}</b></td><td class="n">{{ dz_money(r.amount, c.lang) }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <table class="foot-row"><tr>
+    <td class="words">{{ t.in_words }}<br><b>{{ tafqit(doc.paid_amount, c.lang) }}</b>{% if c.sign %}<div class="signbox">{{ t.stamp }}</div>{% endif %}</td>
+    <td class="sum"><table class="totals">
+      <tr class="grand"><td>{{ t.received }}</td><td class="e">{{ dz_money(doc.paid_amount, c.lang) }}</td></tr>
+      {%- if c.left_after is not none %}<tr class="left"><td>{{ t.left_after }} {{ day(frappe.utils.nowdate()) }}</td><td class="e">{{ dz_money(c.left_after, c.lang) }}</td></tr>{% endif %}
+    </table></td></tr></table>
+{%- endmacro -%}
+
 <link href="{{ c.font_url }}" rel="stylesheet">
-<style>
-  .print-format .atl, .atl { direction: rtl; font-family: "Cairo", "Noto Sans Arabic", "DejaVu Sans", sans-serif; font-size: 12px; color: #014B6C; line-height: 1.6; }
-  .atl .head td, .atl .lines td, .atl .doc-party td, .atl .totals td { color: #014B6C; }
-  .atl table { width: 100%; border-collapse: collapse; }
-  .atl .num { direction: ltr; unicode-bidi: isolate; display: inline-block; white-space: nowrap; }
-  .atl .head td { vertical-align: top; }
-  .atl .brand { font-size: 18px; font-weight: 700; color: #014B6C; }
-  .atl .muted { color: #5F6872; font-size: 12px; }
-  .atl .title { font-size: 20px; font-weight: 600; text-align: left; }
-  .atl .box { border: 1px solid #D5D9DE; border-radius: 0; padding: 8px 10px; }
-  .atl .lines th { background: #F5F6F8; font-weight: 600; font-size: 12px; color: #48525C; padding: 6px 8px; border-bottom: 1px solid #D5D9DE; text-align: right; }
-  .atl .lines td { padding: 7px 8px; border-bottom: 1px solid #E6E9EC; vertical-align: top; }
-  .atl .lines .n { text-align: left; white-space: nowrap; }
-  .atl .totals td { padding: 4px 8px; }
-  .atl .totals .grand td { font-size: 14px; font-weight: 700; border-top: 2px solid #014B6C; }
-  .atl .totals .grand td.e { color: #014B6C; }
-  .atl .pending { color: #8A5100; font-weight: 600; }
-  .atl .band { margin: 12px 0 0; padding: 8px 0; border-top: 2px solid #014B6C; border-bottom: 1px solid #E3E6EB; color: #014B6C; font-weight: 700; font-size: 14px; }
-  .atl .band.proforma { border-top-color: #9A4A06; color: #9A4A06; }
-  .atl .band small { display: block; font-weight: 400; font-size: 12px; color: #5B6678; }
-  /* print identity: a thin CMYK strip on top of every document */
-  .atl .cmyk { display: table; width: 100%; height: 4px; margin-bottom: 14px; table-layout: fixed; }
-  .atl .cmyk i { display: table-cell; height: 4px; }
-  .atl .valid { font-weight: 600; color: #014B6C; }
-  .atl .e { text-align: left; }
-  /* French: the same page mirrored (left to right), amounts on the right */
-  .atl.fr { direction: ltr; }
-  .atl.fr .title, .atl.fr .e, .atl.fr .lines .n { text-align: right; }
-  .atl.fr .lines th { text-align: left; }
-  .atl.fr .lines th.n { text-align: right; }
-  .atl .demo { background: #FFF2D9; color: #8A5100; text-align: center; padding: 4px; margin-bottom: 10px; font-size: 12px; }
-  .atl .sign td { height: 70px; vertical-align: top; border: 1px dashed #C4C9CF; padding: 6px 8px; width: 50%; }
-  .lines thead { display: table-header-group; }
-  .lines tr, .totals, .due, .closing { page-break-inside: avoid; }
-  .lines td, .totals td { font-variant-numeric: tabular-nums; }
-  .lines th { background: #edf3f8; color: #014B6C; }
-  .lines tr.doc { page-break-after: avoid; }
-  .lines .what { overflow-wrap: anywhere; }
-{% if compact or dt in ("Payment Entry", "Sales Invoice") %}
-  .atl .totals .grand td {background:#e6f4f3;color:#075d58;font-size:19px;padding:10px 14px;border-bottom:2px solid #08756d}
-  .atl .totals td {padding:6px 12px}
-  .atl .head {margin-bottom:12px}
-  .atl .muted {color:#46576c}
-{% endif %}
-  .atl .doc-party {border:1px solid #d0dbe6;table-layout:fixed}
-  .atl .doc-party td {vertical-align:middle!important;padding:10px;word-wrap:break-word}
-  .atl .doc-party .box {border:none;padding:0}
-  .atl .cmyk {direction:ltr}
-  .atl .head td {padding-left:0!important;padding-right:0!important}
-  .atl .doc-party td,.atl .lines td,.atl .lines th,.atl .totals td,.atl .sign td {
-    padding-left:10px!important;padding-right:10px!important
-  }
-  .atl .doc-party,.atl .lines,.atl .totals,.atl .sign,.atl .head {width:100%!important;box-sizing:border-box}
-  .atl .head img {margin-right:0;margin-left:auto}
-  .atl.fr .head img {margin-left:0;margin-right:auto}
-  .atl p {padding:0 10px}
-.print-format .atl, .atl, .atl * {font-family:"Cairo","DejaVu Sans",sans-serif!important;letter-spacing:normal!important;word-break:normal;}
- .atl tr,.atl .box,.atl .totals {page-break-inside:avoid} .atl th,.atl td {line-height:1.65!important}
-{% if dt=="Sales Order" %}
-.atl .head img{width:143px!important;max-width:143px!important;height:auto!important;max-height:100px!important}
-.atl .head td{vertical-align:middle!important;padding:18px 0!important}
-.atl .title{font-size:28px!important;white-space:nowrap}
-.atl .doc-party td{padding:15px 10px!important}
-.atl .lines{margin-top:28px}
-.atl .lines th{background:#004c6b!important;color:#fff!important;padding:10px 6px!important}
-.atl .lines td{padding:13px 6px!important;border-bottom:1px solid #dbe4e9}
-.atl .totals .grand td{background:#e5f5f2!important;color:#00665f!important;border-top:2px solid #004b68;border-bottom:1px solid #00665f}
-{% endif %}</style>
-<div class="atl{{ ' fr' if c.lang == 'fr' else '' }}" {{ 'dir="ltr"' if c.lang == 'fr' else '' }}>
-  <div class="cmyk" dir="ltr"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#014B6C"></i></div>
-  {%- if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
-  <table class="head"><tr>
-    <td style="width:{{40 if dt=="Sales Order" else 60}}%">
-      {%- if c.company.logo %}<img src="{{ c.company.logo }}" style="{{ c.company.logo_style }};margin-bottom:6px">{% endif %}
-      {% if not c.company.logo %}<div class="brand">{{ c.company.name }}</div>{% endif %}
-      {%- if c.company.address %}<div class="muted">{{ c.company.address }}</div>{% endif %}
-      <div class="muted">{% if c.company.phone %}{{ c.t.phone }}: <bdi dir="ltr" class="num">{{ c.company.phone }}</bdi>{% endif %}{% if c.company.email %} · <bdi dir="ltr" class="num">{{ c.company.email }}</bdi>{% endif %}</div>
-      {%- if c.company.name_fr and (not c.company.logo) %}<div class="muted"><bdi dir="ltr" class="num">{{ c.company.name_fr }}</bdi></div>{% endif %}
-      {%- set ids = [("RC", c.company.rc), ("NIF", c.company.tax_id), ("NIS", c.company.nis), ("AI", c.company.ai)] | selectattr(1) | list %}
-      {%- if ids %}<div class="muted">{% for k, v in ids %}<bdi dir="ltr" class="num">{{ k }}: {{ v }}</bdi>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
-    </td>
-    <td>
-      <div class="title">{{ "فاتورة شكلية" if compact and dt == "Quotation" and doc.get("atelier_kind") == "proforma" and c.lang == "ar" else c.title }}</div>
-      {% if not compact %}<div class="e" style="font-size:15px;font-weight:600">{{ c.t.no }} <bdi dir="ltr" class="num">{{ c.number }}</bdi></div>{% endif %}
-      {%- if c.against %}<div class="muted e">{{ c.t.against }} <bdi dir="ltr" class="num">{{ c.against }}</bdi></div>{% endif %}
-      <div class="muted e"><bdi dir="ltr" class="num">{{ doc.name }}</bdi></div>
-      <div class="muted e">{{ c.t.date }}: <bdi dir="ltr" class="num">{{ c.date }}</bdi></div>
-      {%- if dt == "Sales Invoice" and doc.due_date %}<div class="muted e">{{ c.t.due }}: <bdi dir="ltr" class="num">{{ frappe.utils.formatdate(doc.due_date, "dd/MM/yyyy") }}</bdi></div>{% endif %}
-    </td>
-  </tr></table>
-  {%- if dt == "Quotation" %}
-  {%- set proforma = doc.get("atelier_kind") == "proforma" %}
-  {%- endif %}
-
-  <table style="margin:12px 0" class="doc-party"><tr><td style="vertical-align:top">
-  <div class="box" style="height:100%">
-    <div class="muted">{{ c.t.received_from if dt == "Payment Entry" else c.t.customer }}</div>
-    <div style="font-weight:600;font-size:14px"><bdi>{{ c.customer.name }}</bdi></div>
-    {%- if c.customer.address %}<div class="muted">{{ c.customer.address }}</div>{% endif %}
-    {%- if c.customer.phone %}<div class="muted">{{ c.t.phone }}: <bdi dir="ltr" class="num">{{ c.customer.phone }}</bdi></div>{% endif %}
-    {%- if c.customer.tax_id or c.customer.rc %}<div class="muted"><bdi dir="ltr" class="num">{% if c.customer.rc %}RC: {{ c.customer.rc }} · {% endif %}{% if c.customer.tax_id %}NIF: {{ c.customer.tax_id }}{% endif %}{% if c.customer.nis %} · NIS: {{ c.customer.nis }}{% endif %}{% if c.customer.ai %} · AI: {{ c.customer.ai }}{% endif %}</bdi></div>{% endif %}
-    {%- if not compact and doc.get("atelier_subject") %}<div style="margin-top:4px">{{ c.t.subject }}: {{ doc.atelier_subject }}</div>{% endif %}
-    {%- if c.show_description and doc.get("atelier_description") %}<div class="muted" style="margin-top:4px;white-space:pre-line">{{ doc.atelier_description }}</div>{% endif %}
-  </div></td>
-  {% if compact and doc.get("atelier_subject") %}
-    <td style="width:28%"><span class="muted">{{ c.t.subject }}</span><br><bdi><b>{{ doc.atelier_subject | e }}</b></bdi></td>
-  {% endif %}
-  {% if dt == "Quotation" and doc.get("valid_till") %}
-    <td style="width:25%"><span class="muted">{{ c.t.valid }}</span><br><bdi dir="ltr" class="num"><b>{{ frappe.utils.formatdate(doc.valid_till, "dd/MM/yyyy") }}</b></bdi></td>
-  {% endif %}
-  {%- if dt == "Sales Order" %}
-  <td style="width:34%;vertical-align:top;padding-inline-start:10px"><div class="box" style="height:100%">
-    <div class="muted">{{ c.t.pickup }}</div>
-    <div style="font-weight:600;font-size:14px">{% if doc.delivery_date %}<bdi dir="ltr" class="num">{{ frappe.utils.formatdate(doc.delivery_date, "dd/MM/yyyy") }}</bdi>{% if doc.get("atelier_due_time") %} <bdi dir="ltr" class="num">{{ doc.atelier_due_time }}</bdi>{% endif %}{% else %}{{ c.t.later }}{% endif %}</div>
-    {%- if c.company.phone %}<div class="muted" style="margin-top:6px">{{ c.t.ask }}: <bdi dir="ltr" class="num">{{ c.company.phone }}</bdi></div>{% endif %}
-  </div></td>
-  {%- endif %}
-  </tr></table>
-
-  {%- if dt == "Payment Entry" %}
-    <table class="totals">
-      <tr class="grand"><td>{{ c.t.received }}</td><td class="e">{{ dz_money(doc.paid_amount, c.lang) }}</td></tr>
-      <tr><td>{{ c.t.method }}</td><td class="e">{{ c.t.modes.get(doc.mode_of_payment, doc.mode_of_payment or "—") }}</td></tr>
-      {%- for r in doc.references %}<tr><td class="muted">{{ {"Sales Invoice": c.t.for_invoice, "Sales Order": c.t.for_order}.get(r.reference_doctype, r.reference_doctype) }}</td><td class="muted e"><bdi dir="ltr" class="num">{{ r.reference_name }}</bdi> — {{ dz_money(r.allocated_amount, c.lang) }}</td></tr>{% endfor %}
-      {%- if doc.unallocated_amount %}<tr><td class="muted">{{ "Part non affectée de ce paiement" if c.lang == "fr" else "من هذه الدفعة لم يُخصّص لفاتورة" }}</td><td class="muted e">{{ dz_money(doc.unallocated_amount, c.lang) }}</td></tr>{% endif %}
-    </table>
-    <p style="margin-top:10px">{{ c.t.in_words }} : <b>{{ tafqit(doc.paid_amount, c.lang) }}</b></p>
-  {%- else %}
-    <table class="lines">
-      <thead><tr><th style="width:24px">#</th><th>{{ c.t.desc }}</th><th class="n">{{ c.t.qty }}</th><th>{{ c.t.unit }}</th>
-        {%- if priced %}<th class="n">{{ c.t.rate }}</th><th class="n">{{ c.t.amount }}</th>{% endif %}</tr></thead>
-      <tbody>
-      {%- for i in doc.items %}
-        {%- set pending = i.get("atelier_price_pending") %}
-        <tr><td>{{ loop.index }}</td>
-          {%- set d = frappe.utils.strip_html(i.description or "") %}{% set free = i.item_code == "SRV-GENERAL" and d %}
-          {%- set iname = item_name(i, c.lang) %}
-          <td><b>{{ d if free else iname }}</b>{% if i.get("atelier_size") %}<div class="muted">{{ i.atelier_size }}</div>{% endif %}{% if d and not free and d != i.item_name and d != iname %}<div class="muted">{{ d }}</div>{% endif %}{% if c.designs.get(i.name) %}<div class="muted">{{ c.designs[i.name] }}</div>{% endif %}</td>
-          <td class="n">{{ dz_qty(i.qty, c.lang) }}</td>{%- set u = i.get("atelier_unit") or i.uom %}<td>{{ c.t.units.get(u, u) if c.lang == "fr" else (i.get("atelier_unit") or c.t.units.get(i.uom, i.uom)) }}</td>
-          {%- if priced %}
-            {%- if pending %}<td class="n pending" colspan="2">{{ c.t.waiting }}</td>
-            {%- else %}<td class="n">{{ dz_money(i.rate, c.lang) }}</td><td class="n">{{ dz_money(i.amount, c.lang) }}</td>{% endif %}
-          {%- endif %}</tr>
-      {%- endfor %}
-      </tbody>
-    </table>
-    {%- if priced %}
-      {%- set any_pending = doc.items | selectattr("atelier_price_pending") | list | length %}
-      <table class="totals" style="width:{{ 100 if compact or dt == "Sales Invoice" else 55 }}%;margin-inline-start:auto;margin-top:8px">
-        {%- if doc.discount_amount %}<tr><td>{{ c.t.total }}</td><td class="e">{{ dz_money(doc.total, c.lang) }}</td></tr>
-          <tr><td>{{ c.t.discount }}</td><td class="e">− {{ dz_money(doc.discount_amount, c.lang) }}</td></tr>{% endif %}
-        {%- for tx in doc.taxes %}<tr><td>{{ tx.description }}</td><td class="e">{{ dz_money(tx.tax_amount, c.lang) }}</td></tr>{% endfor %}
-        <tr class="grand"><td>{{ c.t.grand_part if any_pending else c.t.grand }}</td><td class="e">{{ dz_money(doc.grand_total, c.lang) }}</td></tr>
-        {%- if dt == "Sales Order" and not any_pending %}
-          <tr><td>{{ c.t.paid }}</td><td class="e">{{ dz_money(doc.advance_paid or 0, c.lang) }}</td></tr>
-          <tr><td><b>{{ c.t.left }}</b></td><td class="e"><b>{{ dz_money((doc.grand_total or 0) - (doc.advance_paid or 0), c.lang) }}</b></td></tr>
-        {%- endif %}
-        {%- if dt == "Sales Invoice" %}
-          {%- if doc.total_advance %}<tr><td>{{ c.t.advance }}</td><td class="e">− {{ dz_money(doc.total_advance, c.lang) }}</td></tr>{% endif %}
-          {%- if doc.is_return %}<tr><td><b>{{ c.t.credit }}</b></td><td class="e"><b>{{ dz_money(-doc.outstanding_amount if doc.outstanding_amount < 0 else 0, c.lang) }}</b></td></tr>
-          {%- else %}<tr><td><b>{{ c.t.to_pay }}</b></td><td class="e"><b>{{ dz_money(doc.outstanding_amount, c.lang) }}</b></td></tr>{% endif %}
-        {%- endif %}
-      </table>
-      {%- if any_pending %}<p class="pending">{{ c.t.incomplete.format(any_pending) }}</p>
-      {%- else %}<p style="margin-top:10px">{{ (c.t.stop_credit if doc.is_return else c.t.stop_invoice) if dt == "Sales Invoice" else c.t.in_words }} : <b>{{ tafqit(doc.grand_total, c.lang) }}</b></p>{% endif %}
-    {%- endif %}
-  {%- endif %}
-
-  {% if dt == "Quotation" %}<p class="muted">{{ c.t.pf_note if proforma else c.t.devis_note }}</p>{% endif %}
-  {%- if dt == "Quotation" and doc.get("atelier_kind") == "proforma" and c.company.rib %}
-    <div class="box" style="margin-top:14px"><b>{{ c.t.pay_info }} :</b> RIB <bdi dir="ltr" class="num">{{ c.company.rib }}</bdi></div>
-  {%- endif %}
-  {%- if dt == "Delivery Note" %}
-    <table class="sign" style="margin-top:24px"><tr>
-      <td>{{ c.t.sign_receiver if dt == "Delivery Note" else (c.t.sign_quote if dt == "Quotation" else c.t.sign_customer) }}</td><td>{{ c.t.stamp }}</td></tr></table>
-  {%- endif %}
-  {% if dt=="Sales Order" %}<table class="sign" style="margin:58px 0 38px;border-top:1px solid #b9cdd6"><tr><td>{{"Cachet et signature" if c.lang=="fr" else "الختم والتوقيع"}}</td><td class="e">{{"Accord du client" if c.lang=="fr" else "موافقة العميل"}}</td></tr></table>{% endif %}
-  {%- set foot = [("Merci de votre confiance" if c.lang == "fr" and c.footer and "لثقتكم" in c.footer else c.footer), (c.t.phone ~ " : " ~ c.company.phone) if c.company.phone else None, c.company.address] | select | list %}
-  {%- if foot or c.company.rib %}<div class="muted" style="margin-top:14px;border-top:1px solid #D9DDE2;padding-top:6px;text-align:center">{{ foot | join(" · ") }}{% if c.company.rib %} · <bdi dir="ltr" class="num">RIB: {{ c.company.rib }}</bdi>{% endif %}</div>{% endif %}
+{{ paper_style(fr, receipt and not two, "none" if two else c.engine) }}
+{%- if two %}<style>.atl .half { height: 512px; overflow: hidden; } .atl .cut { border-top: 1px dashed #8FA5B2; margin: 0 0 16px; }</style>{% endif %}
+<div class="atl">
+{%- if two %}
+  <div class="half">{{ receipt_body(t.copy_client) }}{{ paper_bottom(c) }}</div><div class="cut"></div><div class="half">{{ receipt_body(t.copy_shop) }}{{ paper_bottom(c) }}</div>
+{%- elif receipt %}
+  {{ receipt_body() }}
+{%- else %}
+  {{ paper_head(c, c.title, c.ref, [(t.date, c.date)]) }}
+  {{ party() }}
+  {%- set delivery = c.delivery %}
+  <table class="lines">
+    <thead><tr><th class="i first">#</th><th>{{ t.desc }}</th>
+      {%- if priced %}<th class="n">{{ t.qty }}</th><th class="u">{{ t.unit }}</th><th class="n">{{ t.rate }}</th><th class="n last">{{ t.amount }}</th>
+      {%- elif delivery %}<th class="u">{{ t.unit }}</th><th class="n">{{ t.ordered }}</th><th class="n">{{ t.delivered }}</th><th class="n last">{{ t.left }}</th>
+      {%- else %}<th class="u">{{ t.unit }}</th><th class="n last">{{ t.qty }}</th>{% endif %}</tr></thead>
+    <tbody>
+    {%- for i in doc.get("items") %}
+      {%- set pending = i.get("atelier_price_pending") %}
+      {%- set d = frappe.utils.strip_html(i.description or "") %}{% set free = i.item_code == "SRV-GENERAL" and d %}
+      {%- set iname = item_name(i, c.lang) %}
+      {%- set u = i.get("atelier_unit") or i.uom %}
+      {%- set unit = t.units.get(u, u) if fr else (i.get("atelier_unit") or t.units.get(i.uom, i.uom)) %}
+      <tr><td class="i">{{ loop.index }}</td>
+        <td><b>{% if free %}{{ d }}{% else %}{{ iname | e }}{% endif %}</b>{% if i.get("atelier_size") %}<div class="muted">{{ c.sizes[i.name] | e }}</div>{% endif %}{% if d and not free and d != i.item_name and d != iname %}<div class="muted">{{ d }}</div>{% endif %}{% if c.designs.get(i.name) %}<div class="muted">{{ c.designs[i.name] }}</div>{% endif %}</td>
+        {%- if priced %}<td class="n">{{ dz_qty(i.qty, c.lang) }}</td><td class="u">{{ unit | e }}</td>
+          {%- if pending %}<td class="n pending" colspan="2">{{ t.waiting }}</td>
+          {%- else %}<td class="n">{{ dz_money(i.rate, c.lang) }}</td><td class="n">{{ dz_money(i.amount, c.lang) }}</td>{% endif %}
+        {%- elif delivery %}{% set x = delivery.get(i.name) %}<td class="u">{{ unit | e }}</td>
+          <td class="n">{{ dz_qty(x.ordered, c.lang) if x else "—" }}</td><td class="n"><b>{{ dz_qty(i.qty, c.lang) }}</b>{% if x and x.before %}<div class="muted">{{ t.before }} {{ dz_qty(x.before, c.lang) }}</div>{% endif %}</td>
+          <td class="n">{% if x and x.left %}<b class="pending">{{ dz_qty(x.left, c.lang) }}</b>{% else %}—{% endif %}</td>
+        {%- else %}<td class="u">{{ unit | e }}</td><td class="n"><b>{{ dz_qty(i.qty, c.lang) }}</b></td>{% endif %}</tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {%- if priced %}
+    {%- set any_pending = doc.get("items") | selectattr("atelier_price_pending") | list | length %}
+    <table class="foot-row"><tr><td class="words">
+      {%- if any_pending %}<span class="pending">{{ t.incomplete.format(any_pending) }}</span>
+      {%- else %}{{ (t.stop_credit if doc.is_return else t.stop_invoice) if dt == "Sales Invoice" else t.in_words }}<br><b>{{ tafqit(doc.grand_total, c.lang) }}</b>{% endif %}
+      {%- if dt == "Quotation" %}<div class="muted" style="margin-top:9px">{{ t.pf_note if proforma else t.devis_note }}</div>{% endif %}
+      {{ terms() }}
+    </td><td class="sum"><table class="totals">
+      {%- for k, v in c.before_total %}<tr><td>{{ k }}</td><td class="e">{{ dz_money(v, c.lang) }}</td></tr>{% endfor %}
+      <tr class="grand"><td>{{ t.grand_part if any_pending else (t.grand_ttc if doc.taxes else t.grand) }}</td><td class="e">{{ dz_money(doc.grand_total, c.lang) }}</td></tr>
+      {%- if dt == "Sales Order" and not any_pending %}
+        <tr><td>{{ t.paid }}</td><td class="e">{{ dz_money(c.paid, c.lang) }}</td></tr>
+        <tr class="left"><td>{{ t.left }}</td><td class="e">{{ dz_money([(doc.grand_total or 0) - c.paid, 0] | max, c.lang) }}</td></tr>
+      {%- elif dt == "Sales Invoice" and doc.is_return %}
+        {%- if doc.outstanding_amount < 0 %}<tr class="left"><td>{{ t.credit }}</td><td class="e">{{ dz_money(-doc.outstanding_amount, c.lang) }}</td></tr>{% endif %}
+      {%- elif dt == "Sales Invoice" %}
+        {%- if doc.total_advance %}<tr><td>{{ t.advance }}</td><td class="e">{{ dz_money(-doc.total_advance, c.lang) }}</td></tr>{% endif %}
+        {%- set since = (doc.grand_total or 0) - (doc.total_advance or 0) - (doc.outstanding_amount or 0) %}
+        {%- if doc.docstatus == 1 and since > 0.009 %}<tr><td>{{ t.since }}</td><td class="e">{{ dz_money(-since, c.lang) }}</td></tr>{% endif %}
+        <tr class="left"><td>{{ t.to_pay }}</td><td class="e">{{ dz_money(doc.outstanding_amount, c.lang) }}</td></tr>
+      {%- endif %}
+    </table></td></tr></table>
+  {%- else %}{{ terms() }}{% endif %}
+  {{ signs() }}
+{%- endif %}
 </div>
+{%- if not two %}<div id="footer-html"><div class="atl">{{ paper_bottom(c) }}</div></div>{% endif %}

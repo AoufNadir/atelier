@@ -2311,7 +2311,8 @@ def demo_customers_2():
 
 # ---------------------------------------------------------------- settings: workshop profile, documents and TVA, accounts, funds, alerts, backups
 PROFILE_KEYS = ["name_ar", "name_fr", "address", "city", "phone", "phone2", "email", "rc", "nif", "nis", "ai", "rib", "logo"]
-DOC_DEFAULTS = {"tva": 0, "tva_rate": 19, "footer": "شكرًا لثقتكم", "payment_days": 0, "quote_days": 15, "show_description": 1}
+DOC_DEFAULTS = {"tva": 0, "tva_rate": 19, "footer": "شكرًا لثقتكم", "payment_days": 0, "quote_days": 15, "show_description": 1,
+	"sign": 0, "two_receipts": 0, "terms": {}}
 ALERT_DEFAULTS = {"assign": 1, "mention": 1, "due": 1}
 TVA_TEMPLATE = "TVA (atelier)"
 
@@ -2441,6 +2442,19 @@ def _tva_template(rate):
 	return doc.name
 
 
+def _clean_terms(terms):
+	"""{kind: {language: [line, …]}}: the conditions printed under each document, as the manager wrote them."""
+	from atelier.printing import TERM_KINDS
+
+	out = {}
+	for kind in TERM_KINDS:
+		both = (terms or {}).get(kind) or {}
+		lines = {lang: [x for x in (str(line or "").strip()[:200] for line in (both.get(lang) or [])[:12]) if x] for lang in ("ar", "fr")}
+		if any(lines.values()):
+			out[kind] = lines
+	return out
+
+
 @frappe.whitelist(methods=["POST"])
 def save_doc_settings(docs):
 	_manager_only()
@@ -2448,6 +2462,10 @@ def save_doc_settings(docs):
 	clean = {"tva": cint(d.get("tva")), "tva_rate": min(100, max(0, flt(d.get("tva_rate") or 19))), "footer": str(d.get("footer") or "")[:300],
 		"payment_days": max(0, cint(d.get("payment_days"))), "quote_days": max(1, cint(d.get("quote_days")) or 15),
 		"show_description": 1 if d.get("show_description") else 0}
+	saved = doc_settings()
+	for key in ("sign", "two_receipts"):
+		clean[key] = cint(bool(d.get(key))) if key in d else saved[key]
+	clean["terms"] = _clean_terms(d["terms"]) if "terms" in d else saved["terms"]
 	if clean["tva"]:
 		clean["tva_template"] = _tva_template(clean["tva_rate"])
 	frappe.db.set_default("atelier_docs", json.dumps(clean, ensure_ascii=False))

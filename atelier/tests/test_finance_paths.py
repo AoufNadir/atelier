@@ -14,6 +14,7 @@ import frappe
 from frappe.utils import flt
 
 from atelier import api, returns, simple
+from atelier.printing import short_ref
 from atelier.tests import rollback
 
 
@@ -369,7 +370,8 @@ class TestFinancePaths(unittest.TestCase):
 			with self.subTest(lang=lang):
 				html = frappe.get_print("Sales Invoice", r["credit_note"], print_format="الورشة — عربي — Sales Invoice")
 				self.assertIn(title, html)
-				self.assertIn(inv, html)
+				self.assertIn(f">{short_ref(r['credit_note'])}<", html)  # RET-2026-00003: never the number of an invoice
+				self.assertIn(f">{short_ref(inv)}<", html)
 
 	def test_return_of_a_paid_part_settles_the_other_invoice(self):
 		so = self._two_lines(advance=400)

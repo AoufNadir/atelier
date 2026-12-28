@@ -53,10 +53,11 @@ def card_quote(order, kind="devis"):
 		frappe.throw(_("حدّد سعر الطلب أولًا"))
 	current = _active(order, kind)
 	if current and flt(current[0].grand_total) == flt(so.grand_total) and getdate(current[0].valid_till) >= getdate(nowdate()):
-		same = frappe.get_all("Quotation Item", filters={"parent": current[0].name}, fields=["item_code", "qty", "rate", "description"], order_by="idx")
+		same = frappe.get_all("Quotation Item", filters={"parent": current[0].name}, fields=["item_code", "qty", "rate", "description", "atelier_size"], order_by="idx")
 		items = [(i.item_code, flt(i.qty), flt(i.rate), i.description) for i in so.items]
 		text = frappe.db.get_value("Quotation", current[0].name, ["atelier_subject", "atelier_description"])
-		if items == [(i.item_code, flt(i.qty), flt(i.rate), i.description) for i in same] and tuple(text) == (so.get("atelier_subject"), so.get("atelier_description")):
+		if items == [(i.item_code, flt(i.qty), flt(i.rate), i.description) for i in same] and all(
+				not old.atelier_size or old.atelier_size == i.get("atelier_size") for old, i in zip(same, so.items)) and tuple(text) == (so.get("atelier_subject"), so.get("atelier_description")):
 			return current[0].name
 	for old in current:
 		frappe.get_doc("Quotation", old.name).cancel()
@@ -65,7 +66,8 @@ def card_quote(order, kind="devis"):
 		"transaction_date": nowdate(), "valid_till": add_days(nowdate(), days), "selling_price_list": so.selling_price_list,
 		"order_type": "Sales", "atelier_order": so.name, "atelier_kind": kind, "atelier_subject": so.get("atelier_subject"),
 		"atelier_description": so.get("atelier_description"), "taxes_and_charges": so.taxes_and_charges,
-		"items": [{"item_code": i.item_code, "qty": i.qty, "uom": i.uom, "rate": i.rate, "description": i.description} for i in so.items],
+		"items": [{"item_code": i.item_code, "qty": i.qty, "uom": i.uom, "rate": i.rate, "description": i.description,
+			"atelier_unit": i.get("atelier_unit"), "atelier_size": i.get("atelier_size")} for i in so.items],
 		"taxes": [{"charge_type": t.charge_type, "account_head": t.account_head, "description": t.description, "rate": t.rate} for t in so.taxes]})
 	doc.insert()
 	doc.submit()
