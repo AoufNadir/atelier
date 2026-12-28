@@ -1870,40 +1870,56 @@ def create_item(data):
 
 
 def _statement_detail(vtype, vno, lang="ar"):
-	"""What a statement line was, in the customer's words: the job and its items with their prices, or the payment."""
-	from frappe.utils import strip_html
+	"""What a statement line was, in the reader's words: the job and its items with their prices, or the payment. The number is
+	the one printed on that document."""
+	from atelier.printing import WORDS, paper_lines, short_ref
 
-	from atelier.printing import WORDS, item_name
-
-	fr = lang == "fr"
-	w = WORDS[lang]
-	num = (vno.rsplit("-", 1)[-1].lstrip("0") or vno) if "-" in vno else vno
-	if vtype == "Sales Invoice":
-		inv = frappe.db.get_value("Sales Invoice", vno, ["is_return"], as_dict=True) or {}
-		items = frappe.get_all("Sales Invoice Item", filters={"parent": vno}, fields=["item_code", "item_name", "description", "qty", "uom", "rate", "amount", "sales_order"],
-			order_by="idx asc")
-		orders = list(dict.fromkeys(i.sales_order for i in items if i.sales_order))
-		subject = ", ".join(filter(None, (frappe.db.get_value("Sales Order", o, "atelier_subject") for o in orders)))
-		lines = []
-		for i in items:
-			what = item_name(i, lang) if fr else ""
-			what = what if fr and what != i.item_name else (strip_html(i.description or "").strip() or i.item_name)
-			lines.append({"what": what[:160], "qty": abs(flt(i.qty)), "uom": w["units"].get(i.uom, i.uom or ""), "rate": flt(i.rate), "amount": abs(flt(i.amount))})
-		kind = ("Avoir" if inv.get("is_return") else "Facture") if fr else ("فاتورة دائنة" if inv.get("is_return") else "فاتورة")
-		return {"piece": f"{kind} {num}", "label": subject or kind, "lines": lines}
-	if vtype == "Payment Entry":
-		pe = frappe.db.get_value("Payment Entry", vno, ["mode_of_payment", "payment_type"], as_dict=True) or {}
+	fr, w = lang == "fr", WORDS[lang]
+	out = {"piece": "", "number": short_ref(vno), "label": "", "lines": []}
+	if vtype in ("Sales Invoice", "Purchase Invoice"):
+		inv = frappe.db.get_value(vtype, vno, ["is_return", *(["bill_no"] if vtype == "Purchase Invoice" else [])], as_dict=True) or {}
+		items = frappe.get_all(f"{vtype} Item", filters={"parent": vno}, fields=["*"], order_by="idx asc")
+		out["piece"] = ("Avoir" if inv.get("is_return") else "Facture") if fr else ("فاتورة دائنة" if inv.get("is_return") else "فاتورة")
+		out["lines"] = paper_lines(items, lang)
+		if vtype == "Purchase Invoice":
+			out["number"] = inv.get("bill_no") or out["number"]
+		else:
+			orders = list(dict.fromkeys(i.sales_order for i in items if i.sales_order))
+			out["label"] = ", ".join(filter(None, (frappe.db.get_value("Sales Order", o, "atelier_subject") for o in orders)))
+		if not out["label"] and len(out["lines"]) == 1:
+			out["label"] = out["lines"][0].what
+	elif vtype == "Payment Entry":
+		pe = frappe.db.get_value("Payment Entry", vno, ["mode_of_payment", "payment_type", "party_type"], as_dict=True) or {}
 		m = pe.get("mode_of_payment") or ""
 		mode = w["modes"].get(m) or (m if fr else dict(all_modes()).get(m, m))
-		back = pe.get("payment_type") == "Pay"
+		out_going = pe.get("payment_type") == "Pay"
+		out["piece"] = ("Bon" if out_going else "Reçu") if fr else ("سند" if out_going else "وصل")
+		back = out_going != (pe.get("party_type") == "Supplier")
 		word = ("Remboursement" if back else "Règlement") if fr else ("ردّ مبلغ" if back else "دفعة")
-		return {"piece": f"{'Reçu' if fr else 'وصل'} {num}", "label": word + (f" — {mode}" if mode else ""), "lines": []}
-	if vtype == "Journal Entry":
+		out["label"] = word + (f" — {mode}" if mode else "")
+	elif vtype == "Journal Entry":
 		remark = (frappe.db.get_value("Journal Entry", vno, "user_remark") or "").strip()[:140]
 		if fr:
 			remark = "Solde antérieur" if remark.startswith(("عمل سابق", "دين سابق", "رصيد افتتاحي")) else ("Correction" if remark.startswith("تصحيح") else (remark if remark.isascii() else "Écriture"))
-		return {"piece": f"{'Écr.' if fr else 'قيد'} {num}", "label": remark or ("Écriture" if fr else "قيد"), "lines": []}
-	return {"piece": vno, "label": "", "lines": []}
+		out["piece"], out["label"] = ("Écriture" if fr else "قيد"), remark
+	return out
+
+
+def _account_rows(party_type, party, company, lang, start=None, end=None, skip=(), opening=0):
+	"""The movements of a customer or a supplier with the balance after each: one row for each document. ERPNext writes one
+	entry for every invoice that a payment settles, but there is only one receipt."""
+	sign, rows, balance = 1 if party_type == "Customer" else -1, [], flt(opening)
+	filters = {"party_type": party_type, "party": party, "company": company, "is_cancelled": 0, "posting_date": ["between", [start, end]] if start else ["<=", end]}
+	for e in frappe.get_all("GL Entry", filters=filters, fields=["posting_date", "voucher_type", "voucher_no", "debit", "credit"], order_by="posting_date asc, creation asc, name asc"):
+		if e.voucher_type == "Journal Entry" and e.voucher_no in skip:
+			continue
+		balance = flt(balance + sign * (flt(e.debit) - flt(e.credit)), 2)
+		last = rows[-1] if rows else None
+		if last and (last.voucher_type, last.voucher_no) == (e.voucher_type, e.voucher_no) and bool(last.debit) == bool(e.debit):
+			last.debit, last.credit, last.balance = flt(last.debit + e.debit, 2), flt(last.credit + e.credit, 2), balance
+		else:
+			rows.append(frappe._dict(e, balance=balance, **_statement_detail(e.voucher_type, e.voucher_no, lang)))
+	return rows, balance
 
 
 def _commercial_balance(customer, company, cutoff, ledger):
@@ -1947,24 +1963,22 @@ def supplier_statement_pdf(name, lang="fr"):
 	supplier = frappe.get_doc("Supplier", name)
 	supplier.check_permission("read")
 	company = _company()
-	kinds = ({"Purchase Invoice":"Facture fournisseur","Payment Entry":"Paiement","Journal Entry":"Régularisation"}
-		if lang == "fr" else {"Purchase Invoice":"فاتورة شراء","Payment Entry":"دفعة","Journal Entry":"تسوية"})
-	rows = frappe.get_all("GL Entry", filters={"party_type":"Supplier", "party": name, "company": company,
-		"is_cancelled":0, "posting_date":["<=",nowdate()]}, fields=["posting_date","voucher_type","voucher_no","debit","credit"],
-		order_by="posting_date asc, creation asc, name asc")
-	total = 0
-	for row in rows:
-		total = flt(total + flt(row.credit) - flt(row.debit), 2)
-		row.balance = total
-		row.kind = kinds.get(row.voucher_type,row.voucher_type)
-	from atelier.logo import brand
-	from atelier.simple import workshop_profile
-	profile = workshop_profile()
-	label = profile.get("name_fr" if lang == "fr" else "name_ar") or company
-	html = frappe.render_template("templates/print/supplier_account.html", dict(fr=lang == "fr", brand=brand(profile), company=label, supplier=supplier.supplier_name,
-		rows=rows,total=total,day=nowdate()))
-	frappe.local.response.filename = "Supplier-account.pdf"
-	frappe.local.response.filecontent = get_pdf(html, {"footer-right":"[page] / [topage]","margin-bottom":"16mm"})
+	from atelier.printing import WORDS, print_context
+
+	lang = lang if lang in WORDS else "fr"
+	frappe.form_dict["lang"] = lang  # the heading and words follow the same language
+	today = getdate(nowdate())
+	rows, total = _account_rows("Supplier", name, company, lang, end=today)
+	ctx = print_context(frappe._dict(doctype="Statement", name="", company=company, supplier=name, posting_date=today))
+	w = ctx["t"]
+	html = frappe.render_template("templates/print/atelier_statement.html", {
+		"c": ctx, "rows": rows, "opening": 0, "from_date": rows[0].posting_date if rows else today, "to_date": today,
+		"debit": sum(r.debit for r in rows), "credit": sum(r.credit for r in rows), "heads": (w["we_paid"], w["billed"]),
+		"grand": (w["we_owe"] if total > 0 else w["their_credit"] if total < 0 else w["settled"], abs(total)),
+		"signs": [w["stamp"], w["visa_supplier"]],
+	})
+	frappe.local.response.filename = (f"Releve fournisseur {supplier.supplier_name}.pdf" if lang == "fr" else f"كشف حساب المورد {supplier.supplier_name}.pdf")
+	frappe.local.response.filecontent = get_pdf(html)
 	frappe.local.response.type = "pdf"
 
 
@@ -1983,19 +1997,15 @@ def _statement_scope(name, from_date, to_date, mode):
 	return doc, company, from_date, to_date
 
 
-def _statement_order_lines(order):
-	return [dict(label=frappe.utils.strip_html(i.description or i.item_name), qty=flt(i.qty), unit=i.get("atelier_unit") or i.uom, rate=flt(i.rate), amount=flt(i.amount)) for i in order.items]
-
-
 @frappe.whitelist(methods=["POST"])
 def situation_pdf(name, orders, lang="ar"):
 	"""One row per submitted order. References never contribute a second amount."""
 	from frappe.utils.pdf import get_pdf
-	from atelier.printing import print_context
+	from atelier.printing import paper_lines, print_context, short_ref
 	from atelier.simple import no_worker
 
 	no_worker()
-	customer, company, _, today = _statement_scope(name, None, None, "commercial")
+	_customer, company, _, today = _statement_scope(name, None, None, "commercial")
 	selected = frappe.parse_json(orders)
 	if not isinstance(selected, list) or not 1 <= len(selected) <= 100 or not all(isinstance(n, str) for n in selected):
 		frappe.throw(_("اختر من عمل واحد إلى 100 عمل."))
@@ -2013,20 +2023,19 @@ def situation_pdf(name, orders, lang="ar"):
 	for row in rows:
 		source = frappe.get_doc("Sales Order", row.name)
 		source.check_permission("print")
-		row.detail_lines = _statement_order_lines(source)
+		row.lines = paper_lines(source.items, lang)
 		if row.price_pending or row.grand_total is None or row.grand_total < 0 or row.paid is None or row.paid > row.grand_total + 0.005:
 			frappe.throw(_("راجع سعر العمل أو رصيده قبل إصدار الكشف."))
 		row.amount = round(row.grand_total * 100)
 		row.covered = round(row.paid * 100)
-		row.number = row.name.rsplit("-", 1)[-1].lstrip("0") or row.name
+		row.number = short_ref(row.name)
 		row.day = row.transaction_date.strftime("%d/%m/%Y")
 		total += row.amount
 		covered += row.covered
 	frappe.form_dict["lang"] = lang
 	ctx = print_context(frappe._dict(doctype="Statement", name="", company=company, customer=name, posting_date=today))
 	page = frappe.render_template("templates/print/atelier_situation.html", {
-		"c": ctx, "fr": lang == "fr", "customer": customer.customer_name, "issued": today.strftime("%d/%m/%Y"),
-		"rows": list(reversed(rows)), "total": total, "covered": covered,
+		"c": ctx, "rows": list(reversed(rows)), "total": total, "covered": covered,
 	})
 	from base64 import b64encode
 	return {"html": page, "pdf": b64encode(get_pdf(page)).decode("ascii")}
@@ -2045,53 +2054,43 @@ def statement_preview(name, from_date=None, to_date=None, mode="commercial"):
 
 @frappe.whitelist()
 def statement_pdf(name, from_date=None, to_date=None, mode="commercial"):
-	"""Customer statement (opening balance, every movement, closing balance) as an Arabic PDF."""
+	"""Customer statement as a PDF: opening balance, every movement, works not invoiced yet, and what is owed."""
 	from frappe.utils import formatdate
 	from frappe.utils.pdf import get_pdf
 
 	doc, company, from_date, to_date = _statement_scope(name, from_date, to_date, mode)
-	from atelier.printing import doc_lang
+	from atelier.printing import doc_lang, paper_lines, print_context, short_ref
 
 	lang = doc_lang()
 	opening = flt(frappe.db.sql("""select sum(debit - credit) from `tabGL Entry` where party_type='Customer' and party=%s
 		and company=%s and is_cancelled=0 and posting_date < %s""", (name, company, from_date))[0][0])
-	rows, running = [], opening
 	internal = set(frappe.get_all("Sales Invoice", filters={"customer":name,"company":company,"docstatus":1,
 		"atelier_waiver_journal_ref":["is","set"]}, pluck="atelier_waiver_journal_ref")) if frappe.db.has_column("Sales Invoice","atelier_waiver_journal_ref") else set()
-	for e in frappe.get_all("GL Entry", filters={"party_type": "Customer", "party": name, "company": company, "is_cancelled": 0,
-			"posting_date": ["between", [from_date, to_date]]}, fields=["posting_date", "voucher_type", "voucher_no", "debit", "credit"],
-			order_by="posting_date asc, creation asc"):
-		if e.voucher_type=="Journal Entry" and e.voucher_no in internal:
-			continue
-		running += flt(e.debit) - flt(e.credit)
-		rows.append({**e, "balance": running, **_statement_detail(e.voucher_type, e.voucher_no, lang)})
-	account, unbilled = _commercial_balance(name, company, to_date, running) if mode != "ledger" else ({}, [])
-	from hashlib import sha256
-	ref = "RC-" + sha256(f"{company}|{name}|{from_date}|{to_date}|{mode}".encode()).hexdigest()[:10].upper()
-	last_paid = next((r for r in reversed(rows) if r["voucher_type"]=="Payment Entry" and r["credit"]>0), None)
+	rows, closing = _account_rows("Customer", name, company, lang, from_date, to_date, internal, opening)
+	account, unbilled = _commercial_balance(name, company, to_date, closing) if mode != "ledger" else ({}, [])
 	for row in unbilled:
 		source = frappe.get_doc("Sales Order", row["name"])
-		row["detail_lines"] = _statement_order_lines(source) if source.has_permission("print") and not source.per_billed and abs(source.grand_total-row["amount"])<0.005 else []
-		number = row["name"].rsplit("-", 1)[-1]
-		row["piece"] = ("Commande " if lang == "fr" else "طلب ") + (str(int(number)) if number.isdigit() else row["name"])
-		row["date"] = formatdate(row["date"], "dd/MM/yyyy")
-	from atelier.printing import TITLES, print_context
-
+		row["lines"] = paper_lines(source.items, lang) if source.has_permission("print") and not source.per_billed and abs(source.grand_total-row["amount"])<0.005 else []
+		row["number"], row["label"] = short_ref(row["name"]), source.atelier_subject or ""
 	frappe.form_dict["lang"] = lang  # the heading and words follow the same language
 	ctx = print_context(frappe._dict(doctype="Statement", name="", company=company, customer=name, posting_date=to_date))  # a statement has no number
+	w, summary = ctx["t"], mode == "summary"
+	debit, credit = sum(r.debit for r in rows), sum(r.credit for r in rows)
+	due = account["total"] if unbilled else flt(closing, 2)
+	# "now" is true only of today; an account without the open orders says that it is about the invoices
+	owes = "owes_invoices" if mode == "ledger" else "owes"
+	owes = w[owes] if to_date >= getdate(nowdate()) else f"{w[owes + '_at']} {formatdate(to_date, 'dd/MM/yyyy')}"
+	before = [(w["opening"], opening), (w["total_debit"], debit), (w["total_credit"], -credit)] if summary else []
+	if unbilled:
+		before += [(w["on_invoices"], closing), (w["unbilled"], account["unbilled"])]
 	html = frappe.render_template("templates/print/atelier_statement.html", {
-		"ref": ref, "issued": formatdate(nowdate(), "dd/MM/yyyy"), "last_paid": last_paid,
-		"c": ctx, "rows": rows, "opening": opening, "closing": running, "titles": TITLES,
-		"from_date": formatdate(from_date, "dd/MM/yyyy"), "to_date": formatdate(to_date, "dd/MM/yyyy"),
-		"debit": sum(flt(r["debit"]) for r in rows), "credit": sum(flt(r["credit"]) for r in rows),
-		"unbilled": unbilled, "unbilled_total": account["unbilled"] if unbilled else 0, "summary_only": mode == "summary",
+		"c": ctx, "rows": rows, "opening": opening, "from_date": from_date, "to_date": to_date, "debit": debit, "credit": credit,
+		"heads": (w["debit"], w["credit_side"]), "unbilled": unbilled, "with_unbilled": bool(unbilled), "summary_only": summary, "before_total": before,
+		"last_paid": next((r for r in reversed(rows) if r.voucher_type == "Payment Entry" and r.credit > 0), None) if summary else None,
+		"grand": (owes if due > 0 else w["credit"] if due < 0 else w["settled"], abs(due)), "signs": [w["stamp"]],
 	})
 	frappe.local.response.filename = (f"Releve de compte {doc.customer_name}.pdf" if lang == "fr" else f"كشف حساب {doc.customer_name}.pdf")
-	frappe.local.response.filecontent = get_pdf(html, {
-		"orientation": "Portrait", "margin-bottom": "17mm", "footer-spacing": "4",
-		"footer-font-size": "9", "footer-left": ref + "   |   " + doc.customer_name,
-		"footer-right": ("Page " if lang == "fr" else "صفحة ") + "[page] / [topage]",
-	})
+	frappe.local.response.filecontent = get_pdf(html)
 	frappe.local.response.type = "pdf"
 
 

@@ -30,12 +30,12 @@ class TestStatementUnbilled(unittest.TestCase):
 			api.statement_pdf(self.cust, mode="summary")
 			summary = captured.pop("html")
 			self.assertNotIn("Carousel", summary)
-			self.assertIn("Total prévisionnel", summary)
+			self.assertIn("Travaux non encore facturés", summary)
 			api.statement_pdf(self.cust)
 			self.assertIn("Carousel", captured["html"])
 		finally:
 			pdf.get_pdf = orig
 		html = captured["html"]
-		self.assertIn("Commandes non encore factur", html)
-		self.assertIn("Total prévisionnel", html)
-		self.assertIn("6", html)
+		self.assertIn("Travaux non encore facturés", html)
+		self.assertIn("Solde dû", html)
+		self.assertIn("6\u202f000,00", html)

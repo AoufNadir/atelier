@@ -14,6 +14,7 @@
 .atl td, .atl th { padding: 0; text-align: {{ s }}; vertical-align: top; font-weight: 400; line-height: 1.6 !important; border: 0; color: inherit; font-size: 13px; }
 .atl b { font-weight: 700; }
 .atl .num { direction: ltr; unicode-bidi: isolate; display: inline-block; white-space: nowrap; }
+.atl .one { display: inline-block; white-space: nowrap; }
 .atl .e, .atl td.e, .atl th.e { text-align: {{ e }}; }
 .atl .muted, .atl td.muted { color: #50677A; font-size: 12px; }
 .atl .cmyk { display: table; direction: ltr; table-layout: fixed; width: 100%; height: 4px; margin-bottom: 14px; }
@@ -41,6 +42,8 @@
 .atl .lines .n { text-align: {{ e }}; white-space: nowrap; width: 1%; }
 .atl .lines .u { white-space: nowrap; width: 1%; }
 .atl .pending { color: #7A4B00; font-weight: 600; }
+.atl .lines .op td { background: #F7FAFB; color: #50677A; }
+.atl .lines .all td { background: #F7FAFB; font-weight: 700; color: #04304A; border-bottom: 1px solid #C3D2DB; }
 .atl .foot-row { page-break-inside: avoid; }
 .atl .foot-row td.words { padding-{{ e }}: 26px; }
 .atl .foot-row td.sum { width: 318px; }
@@ -58,6 +61,7 @@
 .atl .sign td.gap { width: 16px; border: 0; padding: 0; }
 .atl .sign td.none { border: 0; }
 .atl .bottom { border-top: 1px solid #D3DFE7; padding-top: 6px; margin-top: 14px; text-align: center; font-size: 12px; color: #50677A; }
+@media screen { .atl .pages { display: none; } } {# only the PDF engine knows the page numbers -#}
 </style>
 {%- endmacro -%}
 
@@ -80,11 +84,32 @@
 {#- facts: [(label, html)], already escaped by the caller -#}
 {%- macro facts_table(facts) %}<table class="kv">{% for k, v in facts %}<tr><td class="k">{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table>{% endmacro -%}
 
-{%- macro paper_bottom(c) %}
+{#- signs: where to sign, only when the workshop asked for it in its settings -#}
+{%- macro sign_row(c, signs) %}{% if c.sign and signs %}
+  <table class="sign"><tr>{% for x in signs %}{% if not loop.first %}<td class="gap"></td>{% endif %}<td>{{ x }}</td>{% endfor %}{% if signs | length == 1 %}<td class="gap"></td><td class="none"></td>{% endif %}</tr></table>{% endif %}{% endmacro -%}
+
+{#- the works of a statement line, in small text: what : 2 000 pièces × 8,00 DA. What the line already says is not said again:
+    the name of its only work, and the price when there is one piece of it -#}
+{%- macro works(lines, lang, said="") %}{% for l in lines %}
+  {%- set alone = lines | length == 1 %}{% set named = not (alone and l.what == said) %}{% set priced = not (alone and l.qty == 1) %}
+  {%- if named or priced or l.size %}<div class="muted">{% if named %}<bdi>{{ l.what | e }}</bdi>{% endif %}{% if l.size %} <span class="one">({{ l.size | e }})</span>{% endif %}{% if priced %}{% if named or l.size %} : {% endif %}<span class="one">{{ dz_qty(l.qty, lang) }} {{ l.unit | e }} × {{ dz_money(l.rate, lang) }}</span>{% endif %}</div>{% endif %}
+{%- endfor %}{% endmacro -%}
+
+{#- a whole page of its own (statements): the documents get theirs from the print format -#}
+{%- macro paper_page(c) %}{% set fr = c.lang == "fr" -%}
+<!doctype html><html lang="{{ c.lang }}" dir="{{ "ltr" if fr else "rtl" }}"><head><meta charset="utf-8">
+<link href="{{ c.font_url }}" rel="stylesheet">
+{{ paper_style(fr) }}
+<style>@media screen { body { margin: 0; padding: 20px; background: #EEF4FA; } .print-format { max-width: 794px; margin: 0 auto !important; padding: 30px 42px; box-sizing: border-box; background: #fff; } }</style>
+</head><body><div class="print-format"><div class="atl">{{ caller() }}</div><div id="footer-html"><div class="atl">{{ paper_bottom(c, True) }}</div></div></div></body></html>
+{%- endmacro -%}
+
+{%- macro paper_bottom(c, pages=False) %}
   {%- set ids = [("RC", c.company.rc), ("NIF", c.company.tax_id), ("NIS", c.company.nis), ("AI", c.company.ai)] | selectattr(1) | list %}
   {%- set thanks = "Merci de votre confiance" if c.lang == "fr" and c.footer and "لثقتكم" in c.footer else c.footer %}
-  {%- if ids or c.company.rib or thanks %}<div class="bottom">
+  {%- if ids or c.company.rib or thanks or pages %}<div class="bottom">
     {%- if ids %}<div>{% for k, v in ids %}{{ num(k ~ " " ~ v) }}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
     {%- if c.company.rib or thanks %}<div>{% if c.company.rib %}{{ num("RIB " ~ c.company.rib) }}{% endif %}{% if c.company.rib and thanks %} · {% endif %}{{ (thanks or "") | e }}</div>{% endif %}
+    {%- if pages %}<div class="pages">{{ c.t.page }} <bdi dir="ltr" class="num"><span class="page"></span> / <span class="topage"></span></bdi></div>{% endif %}
   </div>{% endif %}
 {%- endmacro -%}

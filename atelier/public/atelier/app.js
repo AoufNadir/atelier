@@ -5706,7 +5706,7 @@ const SimpleCustomers = {
     const stTo=ref(todayISO()), stFrom=ref(""), stLang=ref("fr"), stMode=ref("commercial");
     const stPeriod=ref("q"), stAmounts=ref(null), stError=ref("");
     const ST_PERIODS=[{id:"m",label:"هذا الشهر"},{id:"q",label:"3 أشهر"},{id:"y",label:"هذه السنة"},{id:"custom",label:"مخصصة"}];
-    const stHelp={commercial:"الفواتير والدفعات، مع الطلبات المفتوحة غير المفوترة في قسم منفصل.",ledger:"الحركات المحاسبية والرصيد فقط، دون الطلبات المفتوحة.",summary:"الإجماليات والرصيد المتوقع دون تفاصيل الحركات."};
+    const stHelp={commercial:"الفواتير والدفعات، مع الطلبات المفتوحة غير المفوترة في قسم منفصل.",ledger:"الحركات المحاسبية والرصيد فقط، دون الطلبات المفتوحة.",summary:"الإجماليات والرصيد دون تفاصيل الحركات."};
     const setPeriod=id=>{
       stPeriod.value=id;
       if(id==="custom")return;
@@ -6110,10 +6110,10 @@ const SimpleCustomers = {
                     <span v-if="stError" class="bad">{{stError}}</span>
                     <span v-else-if="!stAmounts">جارٍ حساب الرصيد…</span>
                     <template v-else>
-                      <div><span>{{stAmounts.ledger<0?'رصيد لصالح العميل':'الرصيد المحاسبي'}}</span><b>{{money(Math.abs(stAmounts.ledger))}}</b></div>
+                      <div><span>{{stAmounts.ledger<0?'رصيد للعميل عندنا':'رصيد الفواتير والدفعات'}}</span><b>{{money(Math.abs(stAmounts.ledger))}}</b></div>
                       <template v-if="stAmounts.unbilled">
-                        <div>غير مفوتر <b>{{money(stAmounts.unbilled)}}</b></div>
-                        <div>الإجمالي المتوقع <b>{{money(stAmounts.total)}}</b></div>
+                        <div>أعمال لم تُفوتر بعد <b>{{money(stAmounts.unbilled)}}</b></div>
+                        <div>{{stAmounts.total<0?'رصيد للعميل عندنا':'المبلغ في الكشف'}} <b>{{money(Math.abs(stAmounts.total))}}</b></div>
                       </template>
                     </template>
                   </div></div>
@@ -10332,7 +10332,7 @@ const SettingsPage = {
             <StPart t="شروط الوثائق" h="تُطبع تحت المجموع، سطر لكل شرط. القائمة الفارغة لا تطبع شيئًا."><div class="st-tk"><nav class="fm-tabs" aria-label="الوثيقة"><button v-for="k in TERM_KINDS" :key="k[0]" type="button" :aria-pressed="termKind === k[0]" @click="termKind = k[0]">{{ k[1] }}</button></nav><nav class="fm-tabs" aria-label="لغة الوثيقة"><button type="button" :aria-pressed="termLang === 'fr'" @click="termLang = 'fr'">Français</button><button type="button" :aria-pressed="termLang === 'ar'" @click="termLang = 'ar'">العربية</button></nav></div>
               <StTable :key="termKind + termLang" :rows="termRows" :cols="[{ k: 'x', t: 'الشرط' }]" add="شرط جديد" :blank="() => ({ x: '' })" :order="true"><template #x="{ r }"><input class="input" v-model="r.x" :dir="termLang === 'fr' ? 'ltr' : 'rtl'" maxlength="200" aria-label="الشرط"></template></StTable>
               <button v-if="termExamples" type="button" class="pl-lnk" @click="useExamples">استعمل أمثلة جاهزة وعدّلها</button></StPart>
-            <StPart t="النسخة الورقية" h="للوثائق التي تُسلَّم باليد. الوثائق المرسلة لا تحتاج إليها."><label class="st-c"><input type="checkbox" :checked="!!docs.sign" @change="docs.sign = $event.target.checked ? 1 : 0"><span>مكان للختم والتوقيع</span></label><label class="st-c"><input type="checkbox" :checked="!!docs.two_receipts" @change="docs.two_receipts = $event.target.checked ? 1 : 0"><span>وصل الدفع نسختان في ورقة A4: للعميل وللمطبعة</span></label></StPart>
+            <StPart t="النسخة الورقية" h="للوثائق والكشوف التي تُسلَّم باليد. ما يُرسل لا يحتاج إليها."><label class="st-c"><input type="checkbox" :checked="!!docs.sign" @change="docs.sign = $event.target.checked ? 1 : 0"><span>مكان للختم والتوقيع</span></label><label class="st-c"><input type="checkbox" :checked="!!docs.two_receipts" @change="docs.two_receipts = $event.target.checked ? 1 : 0"><span>وصل الدفع نسختان في ورقة A4: للعميل وللمطبعة</span></label></StPart>
             <StPart t="على الفاتورة" h="يتغير مع ما تكتبه."><DocStrip :p="p" :docs="docs" :logo="logoSrc" :logo-style="logoStyle" :sample="sample"/></StPart></template>
           <SetupPanel v-else-if="tab === 'setup'" @open="openStep" @saved="load"/>
           <TeamPage v-else-if="tab === 'team'" :users="s.data.users" @password="openPw"/>

@@ -1,139 +1,44 @@
-{%- set fr = c.lang == "fr" -%}
-<!doctype html>
-<html lang="{{ 'fr' if fr else 'ar' }}" dir="{{ 'ltr' if fr else 'rtl' }}">
-<head>
-<meta charset="utf-8">
-<link href="{{ c.font_url }}" rel="stylesheet">
-<style>
-  body { direction: {{ 'ltr' if fr else 'rtl' }}; font-family: "Cairo", "Noto Sans Arabic", "DejaVu Sans", sans-serif; font-size: 11px; color: #014B6C; margin: 22px; line-height: 1.5; }
-  table { width: 100%; border-collapse: collapse; }
-  .num { direction: ltr; unicode-bidi: embed; white-space: nowrap; }
-  .brand { font-size: 17px; font-weight: 700; }
-  .cmyk { display: table; width: 100%; height: 4px; margin-bottom: 14px; table-layout: fixed; } .cmyk i { display: table-cell; height: 4px; }
-  .muted { color: #5B6680; font-size: 10.5px; }
-  .title { font-size: 20px; font-weight: 700; text-align: {{ 'right' if fr else 'left' }}; }
-  .period { text-align: {{ 'right' if fr else 'left' }}; }
-  .box { border: 1px solid #DCD9D2; border-radius: 0; padding: 8px 12px; margin: 12px 0; }
-  .kpis td { width: 33.33%; border: 1px solid #DCD9D2; padding: 7px 10px; vertical-align: top; }
-  .kpis .k { display: block; color: #5B6680; font-size: 10px; }
-  .kpis b { font-size: 13px; }
-  .lines { margin-top: 12px; }
-  .lines th:not(:nth-child(3)), .lines td:not(:nth-child(3)) { width: 1%; white-space: nowrap; }
-  .kpis b, .kpis .num { white-space: nowrap; }
-  .lines th { background: #F2F1ED; font-weight: 700; font-size: 10px; color: #38425A; padding: 6px 6px; border-bottom: 1px solid #D8D5CE; text-align: {{ 'left' if fr else 'right' }}; white-space: nowrap; }
-  .lines td { padding: 5px 6px; vertical-align: top; }
-  .lines .n { text-align: {{ 'right' if fr else 'left' }}; white-space: nowrap; }
-  .lines tr.doc td { border-top: 1px solid #E7E5E0; padding-top: 4px; }
-  .lines tr.doc .what { font-weight: 700; }
-  .lines tr.item td { color: #38425A; padding-top: 2px; padding-bottom: 2px; }
-  .lines tr.item .what { padding-{{ 'left' if fr else 'right' }}: 16px; }
-  .lines tr.open td, .lines tr.sum td { font-weight: 700; background: #FAF9F7; }
-  .lines tr.sum td { border-top: 2px solid #014B6C; }
-  .demo { background: #FFF4E5; color: #8A4B00; text-align: center; padding: 4px; margin-bottom: 10px; font-size: 10.5px; }
-  .closing { font-size: 14px; font-weight: 700; margin-top: 12px; }
-  .lines tr { page-break-inside: avoid; }
-  .lines.main tbody tr:last-child td { border-bottom: 2px solid #014B6C; }
-  .sub, .sub-note { page-break-after: avoid; }
-  .sub { font-size: 13px; font-weight: 700; margin: 18px 0 2px; }
-  .sub-note { color: #5B6680; font-size: 10.5px; margin-bottom: 4px; }
-  .due td { border: 1px solid #DCD9D2; padding: 8px 10px; }
-  .due .grand td { border-top: 2px solid #014B6C; font-weight: 700; font-size: 13px; background: #FAF9F7; }
-  .lines thead { display: table-header-group; }
-  .lines tr, .totals, .due, .closing { page-break-inside: avoid; }
-  .lines td, .totals td { font-variant-numeric: tabular-nums; }
-  .lines th { background: #edf3f8; color: #014B6C; }
-  .lines tr.doc { page-break-inside: avoid; }
-  .lines .what { overflow-wrap: anywhere; }
-  body {font-size:12px;margin:6px 0;color:#014B6C}
-  .title{font-size:25px}.muted,.kpis .k,.lines th{font-size:11px}
-  .lines th{background:#014B6C;color:white}
-  .lines td{padding:4px 7px}
-  .lines .payment td{color:#00634f;background:#ecf8f3;font-weight:bold}
-  .identity {background:#f1f6fa;margin:10px 0}
-  .identity td {padding:10px 14px}
-  .amount{text-align:{{'right' if fr else 'left'}};color:#006553}
-  .amount b{font-size:21px}
-  .lines .detail{font-size:11px;color:#46576b}
-  .finish{page-break-inside:avoid;margin-top:10px}
-  .signature{padding-top:26px;border-bottom:1px solid #a9bbca;height:28px}
-  .lines.main tbody tr:last-child td{border-bottom:1px solid #ccd6df}
-  .mast td {padding-left:0;padding-right:0}
-  .mast img {margin-{{'left' if fr else 'right'}}:0;margin-{{'right' if fr else 'left'}}:auto}
-  .identity td,.lines td,.lines th,.due td,.kpis td {padding-left:10px;padding-right:10px}
-body,body * {font-family:"Cairo","DejaVu Sans",sans-serif!important;letter-spacing:normal!important;word-break:normal;}
- tr {page-break-inside:avoid} th,td {line-height:1.6}
-</style>
-{% include "templates/print/atelier_account_style.html" %}<style>.mast img{width:146px!important;height:auto!important;max-width:146px!important;max-height:100px!important}.mast td{padding:14px 0!important}.mast .title{font-size:28px;white-space:nowrap;font-weight:600}.due td{border:none;border-bottom:1px solid #dbe4e9}.due td:last-child{text-align:{{'right' if fr else 'left'}}}.finish{margin-top:24px}.sub{font-size:18px}.work{margin-top:8px}</style></head>{% from "templates/print/atelier_order_lines.html" import money, detail with context %}
-<body>
-{%- set L = {
-  "title": "Relevé de compte" if fr else "كشف حساب", "from": "Du" if fr else "من", "to": "au" if fr else "إلى",
-  "customer": "Client" if fr else "العميل", "phone": "Tél" if fr else "الهاتف",
-  "open": "Solde initial" if fr else "الرصيد الافتتاحي", "billed": "Total facturé" if fr else "مجموع الفواتير",
-  "paid": "Total crédit" if fr else "إجمالي الدائن", "close": "Solde comptable" if fr else "الرصيد المحاسبي",
-  "date": "Date" if fr else "التاريخ", "piece": "Pièce" if fr else "المستند", "desc": "Désignation" if fr else "البيان",
-  "qty": "Qté" if fr else "الكمية", "pu": "P.U." if fr else "سعر الوحدة", "amount": "Montant" if fr else "المبلغ",
-  "debit": "Débit" if fr else "عليه", "credit": "Crédit" if fr else "له", "bal": "Solde" if fr else "الرصيد",
-  "total": "Total de la période" if fr else "مجموع الفترة",
-  "unb": "Commandes non encore facturées" if fr else "طلبات لم تُفوتر بعد",
-  "unb_note": "Commandes ouvertes, y compris les travaux en cours. Les acomptes versés sont déjà déduits du solde ci-dessus." if fr else "طلبات مفتوحة تشمل الأعمال قيد التنفيذ. التسبيقات المدفوعة مخصومة من الرصيد أعلاه.",
-  "order": "Commande" if fr else "الطلب", "unb_total": "Total non facturé" if fr else "مجموع غير المفوتر",
-  "due_title": "Total prévisionnel" if fr else "الإجمالي المتوقع", "due_ledger": "Solde comptable" if fr else "الرصيد المحاسبي",
-  "owes": "à régler par le client" if fr else "على العميل", "credit_word": "en faveur du client" if fr else "للعميل عندنا", "clear": "compte soldé" if fr else "الحساب خالص",
-} -%}
-{%- macro m(v) -%}<span class="num">{{ dz_money(v, c.lang) }}</span>{%- endmacro -%}
-<div class="cmyk"><i style="background:#00A0DC"></i><i style="background:#D6006F"></i><i style="background:#F5C400"></i><i style="background:#014B6C"></i></div>
-{% if c.is_demo %}<div class="demo">{{ c.t.demo }}</div>{% endif %}
-<table class="mast"><tr>
-  <td style="width:37%;vertical-align:middle">
-    {% if c.company.logo %}<img src="{{ c.company.logo }}" alt="{{ c.company.name|e }}" style="{{ c.company.logo_style }}">
-    {% else %}<div class="brand">{{ c.company.name|e }}</div>{% endif %}
-    {% if c.company.address %}<div class="muted">{{ c.company.address }}</div>{% endif %}
-    {% if c.company.phone %}<div class="muted">{{ L.phone }} : <span class="num">{{ c.company.phone }}</span></div>{% endif %}
-    {%- set ids = [("RC", c.company.rc), ("NIF", c.company.tax_id), ("NIS", c.company.nis), ("AI", c.company.ai)] | selectattr(1) | list %}
-      {%- if ids %}<div class="muted">{% for k, v in ids %}<span class="num">{{ k }} : {{ v }}</span>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
-  </td>
-  <td style="vertical-align:middle">
-    <div class="title">{{ L.title }}</div>
-    <div class="muted period">{{ L.from }} <span class="num">{{ from_date }}</span> {{ L.to }} <span class="num">{{ to_date }}</span></div>
-    <div class="period muted">{{"Émis le" if fr else "تاريخ الإصدار"}} <span class="num">{{issued}}</span> · <span class="num">{{ref}}</span></div>
-  </td>
-</tr></table>
-<table class="identity"><tr><td><span class="muted">{{ L.customer }}</span><div style="font-weight:700;font-size:14px">{{ c.customer.name|e }}</div>
-  {% if c.customer.address %}<div class="muted">{{ c.customer.address|e }}</div>{% endif %}
-  {% if c.customer.phone %}<div class="muted">{{ L.phone }} : <span class="num">{{ c.customer.phone }}</span></div>{% endif %}</td><td class="amount">
-  <div>{{ ("Reste à payer sur factures" if fr else "المتبقي على الفواتير") if closing>0 else (L.credit_word if closing<0 else L.clear) }}</div>
-  <b>{{m(closing|abs)}}</b></td></tr></table>
-<table class="kpis"><tr>
-  <td><span class="k">{{ L.open }}</span><b>{{ m(opening) }}</b></td>
-  <td><span class="k">{{ L.billed }}</span><b>{{ m(debit) }}</b></td>
-  <td><span class="k">{{ L.paid }}</span><b>{{ m(credit) }}</b></td>
-</tr></table>
-{% if last_paid %}<p class="muted">{{"Dernier règlement de la période" if fr else "آخر دفعة خلال الفترة"}} · {{frappe.utils.formatdate(last_paid.posting_date,"dd/MM/yyyy")}} · {{last_paid.piece}} · {{m(last_paid.credit)}}</p>{% endif %}
-{% if not summary_only %}
-{% if rows %}<table class="lines main">
-<thead><tr>{% for label in [L.date,L.piece,L.desc,L.debit,L.credit,L.bal] %}<th class="{{'n' if loop.index>3 else ''}}">{{label}}</th>{% endfor %}</tr></thead>
-<tbody>
-{% for r in rows %}
-<tr class="doc {{'payment' if r.voucher_type=='Payment Entry' else ''}}">
-<td><span class="num">{{frappe.utils.formatdate(r.posting_date,"dd/MM/yyyy")}}</span></td><td>{{r.piece}}</td>
-<td><b>{{r.label|e}}</b>
-{% for l in r.lines %}<div class="detail"><span dir="auto">{{l.what|e}}</span> · <span dir="ltr">{{l.qty|int if l.qty==l.qty|int else l.qty}} {{l.uom|e}} × {{m(l.rate)}}{% if l.qty!=1 %} = {{m(l.amount)}}{% endif %}</span></div>{% endfor %}</td>
-<td class="n">{{m(r.debit) if r.debit else ""}}</td><td class="n">{{m(r.credit) if r.credit else ""}}</td><td class="n">{{m(r.balance)}}</td></tr>
-{% endfor %}
-</tbody></table>
-{% endif %}{% if unbilled %}
-<div class="sub">{{L.unb}}</div><div class="sub-note">{{L.unb_note}}</div>
-{% for u in unbilled %}<h3>{{u.piece|e}} · {{u.label|e}} · {{u.date}}</h3><small>{{("Livrée" if fr else "تم التسليم") if u.delivered else ("Livraison non terminée" if fr else "لم يكتمل التسليم")}}</small>
-{% if u.detail_lines %}{{detail(u.detail_lines)}}{% endif %}{% if not u.detail_lines or unbilled|length>1 %}<p>{{L.unb_total}} · {{money(u.amount)}}</p>{% endif %}{% endfor %}
-{% endif %}{% endif %}
-<div class="finish">{% if unbilled %}
-<table class="due">
-<tr><td>{{L.due_ledger}}</td><td>{{m(closing)}}</td></tr>
-<tr><td>{{L.unb_total}}</td><td>{{m(unbilled_total)}}</td></tr>
-<tr class="grand"><td>{{L.due_title}}</td><td>{{m(closing+unbilled_total)}}</td></tr></table>
-<p class="muted">{{"Le total prévisionnel inclut les commandes non facturées." if fr else "يشمل الإجمالي المتوقع الطلبات التي لم تُفوتر بعد."}}</p>
-{% endif %}
-<table class="sign"><tr><td><b>{{"Cachet et signature" if fr else "الختم والتوقيع"}}</b></td><td class="e">{{"Visa du client" if fr else "توقيع العميل"}}</td></tr></table>
-<div class="muted">{{c.company.name|e}} {% if c.company.phone %} · <span class="num">{{c.company.phone|e}}</span>{% endif %}</div>
-{% if c.footer %}<div class="muted">{{("Merci pour votre confiance." if fr and c.footer.startswith("شكر") else c.footer)|e}}</div>{% endif %}</div>
-</body></html>
+{#- The account of a customer or of a supplier (api.statement_pdf, api.supplier_statement_pdf). The look is atelier_paper.html. -#}
+{%- from "templates/print/atelier_paper.html" import paper_page, paper_head, facts_table, sign_row, works, num with context -%}
+{%- set t = c.t -%}
+{%- macro day(v) %}{{ num(frappe.utils.formatdate(v, "dd/MM/yyyy")) }}{% endmacro -%}
+{%- macro cash(v) %}{{ dz_money(v, c.lang) if v else "" }}{% endmacro -%}
+{%- call paper_page(c) %}
+  {{ paper_head(c, c.title, None, [(t.date, frappe.utils.formatdate(frappe.utils.nowdate(), "dd/MM/yyyy"))]) }}
+  {%- set facts = [(t.period, day(from_date) ~ " — " ~ day(to_date)), (grand[0], dz_money(grand[1], c.lang))] %}
+  {%- if last_paid %}{% set _ = facts.append((t.last_paid, day(last_paid.posting_date) ~ " · " ~ dz_money(last_paid.credit, c.lang))) %}{% endif %}
+  <div class="party"><table><tr><td class="who">
+    <div class="muted">{{ c.party_label }}</div>
+    <div class="name"><bdi>{{ c.customer.name | e }}</bdi></div>
+    {%- if c.customer.address or c.customer.phone %}<div class="muted">{{ (c.customer.address or "") | e }}{% if c.customer.address and c.customer.phone %} · {% endif %}{% if c.customer.phone %}{{ num(c.customer.phone) }}{% endif %}</div>{% endif %}
+  </td><td class="facts">{{ facts_table(facts) }}</td></tr></table></div>
+  {%- if not summary_only %}
+  {%- if rows or opening %}
+  <table class="lines">
+    <thead><tr><th class="first">{{ t.date }}</th><th>{{ t.piece }}</th><th>{{ t.desc }}</th><th class="n">{{ heads[0] }}</th><th class="n">{{ heads[1] }}</th><th class="n last">{{ t.balance }}</th></tr></thead>
+    <tbody>
+    {%- if opening %}<tr class="op"><td></td><td></td><td>{{ t.opening }}</td><td></td><td></td><td class="n">{{ dz_money(opening, c.lang) }}</td></tr>{% endif %}
+    {%- for r in rows %}
+      <tr><td class="u">{{ day(r.posting_date) }}</td><td class="u">{{ r.piece | e }}<div>{{ num(r.number) }}</div></td>
+        <td>{% if r.label %}<bdi>{{ r.label | e }}</bdi>{% endif %}{{ works(r.lines, c.lang, r.label) }}</td>
+        <td class="n">{{ cash(r.debit) }}</td><td class="n">{{ cash(r.credit) }}</td><td class="n"><b>{{ dz_money(r.balance, c.lang) }}</b></td></tr>
+    {%- endfor %}
+    {%- if rows | length > 1 %}<tr class="all"><td colspan="3">{{ t.period_total }}</td><td class="n">{{ dz_money(debit, c.lang) }}</td><td class="n">{{ dz_money(credit, c.lang) }}</td><td></td></tr>{% endif %}
+    </tbody></table>
+  {%- else %}<p class="muted">{{ t.no_moves }}</p>{% endif %}
+  {%- if unbilled %}
+  <table class="lines">
+    <thead><tr><th class="first">{{ t.unbilled }}</th><th class="u">{{ t.date }}</th><th class="n last">{{ t.amount }}</th></tr></thead>
+    <tbody>{% for u in unbilled %}<tr><td><b>{{ t.doc_names["Sales Order"] }} {{ num(u.number) }}{% if u.label %} · <bdi>{{ u.label | e }}</bdi>{% endif %}</b>{% if u.delivered %} · {{ t.handed }}{% endif %}{{ works(u.lines, c.lang, u.label) }}</td>
+      <td class="u">{{ day(u.date) }}</td><td class="n">{{ dz_money(u.amount, c.lang) }}</td></tr>{% endfor %}</tbody></table>
+  {%- endif %}
+  {%- endif %}
+  <table class="foot-row"><tr>
+    <td class="words">{% if grand[1] %}{{ t.in_words }}<br><b>{{ tafqit(grand[1], c.lang) }}</b>{% endif %}
+      {%- if with_unbilled %}<div class="muted" style="margin-top:9px">{{ t.advances_in }}</div>{% endif %}</td>
+    <td class="sum"><table class="totals">
+      {%- for k, v in before_total %}<tr><td>{{ k }}</td><td class="e">{{ dz_money(v, c.lang) }}</td></tr>{% endfor %}
+      <tr class="grand"><td>{{ grand[0] }}</td><td class="e">{{ dz_money(grand[1], c.lang) }}</td></tr>
+    </table></td></tr></table>
+  {{ sign_row(c, signs) }}
+{%- endcall %}

@@ -115,7 +115,12 @@ WORDS = {
 		"sign_receiver": "توقيع المستلم", "sign_quote": "موافقة العميل وتوقيعه", "sign_customer": "توقيع العميل", "stamp": "الختم والتوقيع",
 		"grand_ttc": "الإجمالي مع الرسم", "ht": "المجموع دون الرسم", "since": "دُفع أو خُصم بعدها", "left_after": "الباقي إلى",
 		"paid_to": "دفعنا إلى", "paid_out": "المبلغ المدفوع", "pay_to": "الدفع إلى", "order_ref": "بون الطلب", "cheque": "رقم الصك", "copy_label": "النسخة", "copy_client": "نسخة العميل",
-		"copy_shop": "نسخة المطبعة", "ordered": "المطلوب", "delivered": "المسلَّم", "before": "سُلّم قبلها:", "settles": "دفعة عن", "on_account": "تسبيق غير مخصص لوثيقة",
+		"copy_shop": "نسخة المطبعة", "page": "صفحة", "supplier": "المورد", "period": "الفترة", "piece": "الوثيقة", "balance": "الرصيد", "opening": "رصيد سابق",
+		"debit": "عليه", "credit_side": "له", "we_paid": "دفعنا", "billed": "الفاتورة", "period_total": "مجموع الفترة", "total_debit": "مجموع ما عليه", "total_credit": "مجموع ما له",
+		"no_moves": "لا حركات في هذه الفترة.", "last_paid": "آخر دفعة", "unbilled": "أعمال لم تُفوتر بعد", "handed": "سُلّم", "on_invoices": "رصيد الفواتير والدفعات",
+		"advances_in": "التسبيقات المدفوعة محسوبة في رصيد الفواتير والدفعات.", "owes": "عليه الآن", "owes_at": "عليه إلى", "owes_invoices": "الباقي على الفواتير", "owes_invoices_at": "الباقي على الفواتير إلى",
+		"settled": "الحساب خالص", "we_owe": "الباقي للمورد", "their_credit": "لنا عند المورد", "visa_client": "توقيع العميل", "visa_supplier": "توقيع المورد",
+		"situation": "كشف أعمال", "works": "عدد الأعمال", "work": "العمل", "situation_note": "يشمل الأعمال المختارة فقط، وليس فاتورة جديدة.", "ordered": "المطلوب", "delivered": "المسلَّم", "before": "سُلّم قبلها:", "settles": "دفعة عن", "on_account": "تسبيق غير مخصص لوثيقة",
 		"doc_names": {"Sales Invoice": "فاتورة", "Sales Order": "بون الطلب", "Purchase Invoice": "فاتورة المورد", "Purchase Order": "أمر الشراء"},
 		"modes": {"Cash": "نقدًا", "Wire Transfer": "تحويل بنكي", "Cheque": "صك"}, "units": {"Nos": "قطعة", "Feuille": "ورقة"}},
 	"fr": {"demo": "Document de démonstration — noms et chiffres fictifs", "phone": "Tél", "no": "N°", "against": "Sur la facture", "date": "Date",
@@ -132,7 +137,12 @@ WORDS = {
 		"sign_customer": "Signature du client", "stamp": "Cachet et signature",
 		"grand_ttc": "Total TTC", "ht": "Total HT", "since": "Réglé ou déduit depuis", "left_after": "Reste à payer au",
 		"paid_to": "Payé à", "paid_out": "Montant réglé", "pay_to": "Règlement au", "order_ref": "Bon de commande", "cheque": "N° du chèque", "copy_label": "Exemplaire", "copy_client": "Client",
-		"copy_shop": "Atelier", "ordered": "Commandé", "delivered": "Livré", "before": "Déjà livré :", "settles": "Règlement —", "on_account": "Avance non affectée",
+		"copy_shop": "Atelier", "page": "Page", "supplier": "Fournisseur", "period": "Période", "piece": "Pièce", "balance": "Solde", "opening": "Solde antérieur",
+		"debit": "Débit", "credit_side": "Crédit", "we_paid": "Réglé", "billed": "Facturé", "period_total": "Total de la période", "total_debit": "Total débit", "total_credit": "Total crédit",
+		"no_moves": "Aucun mouvement sur la période.", "last_paid": "Dernier règlement", "unbilled": "Travaux non encore facturés", "handed": "livré", "on_invoices": "Solde factures et règlements",
+		"advances_in": "Les acomptes versés sont déjà comptés dans le solde factures et règlements.", "owes": "Solde dû", "owes_at": "Solde dû au", "owes_invoices": "Reste dû sur factures", "owes_invoices_at": "Reste dû sur factures au",
+		"settled": "Compte soldé", "we_owe": "Reste dû au fournisseur", "their_credit": "Notre avoir chez le fournisseur", "visa_client": "Visa du client", "visa_supplier": "Visa du fournisseur",
+		"situation": "Situation des travaux", "works": "Travaux", "work": "Travail", "situation_note": "Travaux sélectionnés uniquement ; ce document n’est pas une facture.", "ordered": "Commandé", "delivered": "Livré", "before": "Déjà livré :", "settles": "Règlement —", "on_account": "Avance non affectée",
 		"doc_names": {"Sales Invoice": "Facture", "Sales Order": "Bon", "Purchase Invoice": "Facture fournisseur", "Purchase Order": "Commande fournisseur"},
 		"modes": {"Cash": "Espèces", "Wire Transfer": "Virement", "Cheque": "Chèque", "CCP": "CCP", "BaridiMob": "BaridiMob"},
 		"units": {"Nos": "pièce", "Feuille": "feuille", "قطعة": "pièce", "ورقة": "feuille", "م²": "m²", "متر": "m", "ساعة": "heure", "خدمة": "forfait", "تصميم كامل": "forfait", "رزمة": "rame", "لفّة": "rouleau"}},
@@ -164,6 +174,24 @@ def size_text(size, lang="ar"):
 	return size
 
 
+def paper_lines(items, lang="ar"):
+	"""The works of an invoice or an order as a statement tells them, in the words of the document itself."""
+	units, out = WORDS[lang]["units"], []
+	for i in items:
+		name = item_name(i, lang)
+		what = name if name != i.item_name else (frappe.utils.strip_html(i.get("description") or "").strip() or i.item_name)
+		u = i.get("atelier_unit") or i.uom
+		if lang == "fr":
+			unit = units.get(u, u) or ""
+			if abs(flt(i.qty)) >= 2 and unit in units.values() and not unit.startswith("m"):
+				unit += "x" if unit.endswith("eau") else "s"
+		else:
+			unit = i.get("atelier_unit") or units.get(i.uom, i.uom or "")
+		out.append(frappe._dict(what=(what or "")[:160], size=size_text(i.get("atelier_size"), lang), qty=abs(flt(i.qty)),
+			unit=unit, rate=flt(i.rate), amount=abs(flt(i.amount))))
+	return out
+
+
 def pdf_engine():
 	"""The engine this PDF is made with, as Frappe picks it for a plain print format."""
 	from frappe.utils.print_utils import resolve_pdf_generator
@@ -191,7 +219,7 @@ def term_kind(doc):
 def _paper(doc, words, docs, lang, paid_out):
 	"""What each kind of document says besides its lines: references, conditions, where to sign."""
 	dt, fr = doc.doctype, lang == "fr"
-	out = {"engine": pdf_engine(), "ref": short_ref(doc.get("name")), "party_label": words["paid_to"] if paid_out else words["received_from"] if dt == "Payment Entry" else words["customer"],
+	out = {"engine": pdf_engine(), "ref": short_ref(doc.get("name")), "party_label": words["paid_to"] if paid_out else words["received_from"] if dt == "Payment Entry" else words["supplier"] if doc.get("supplier") else words["customer"],
 		"sign": bool(docs.get("sign")), "two_copies": bool(docs.get("two_receipts")), "terms": [], "signs": [words["stamp"]],
 		"order_ref": None, "delivery": {}, "before_total": [], "settled": [], "left_after": None, "show_reference": doc.get("mode_of_payment") == "Cheque"}
 	kind = term_kind(doc)
@@ -276,10 +304,19 @@ def _owed(doctype, name):
 	return None
 
 
+def _party(doc):
+	"""Who the document is for: a customer, or a supplier we pay or whose account we print."""
+	name = {"Payment Entry": doc.get("party"), "Quotation": doc.get("party_name")}.get(doc.doctype) or doc.get("customer") or doc.get("supplier")
+	if doc.get("supplier") or doc.get("party_type") == "Supplier":
+		s = frappe.db.get_value("Supplier", name, ["supplier_name", "atelier_phone", "atelier_address", "tax_id", "atelier_rc"], as_dict=True) or {}
+		return {"name": s.get("supplier_name") or name, "phone": s.get("atelier_phone"), "address": s.get("atelier_address"), "tax_id": s.get("tax_id"), "rc": s.get("atelier_rc")}
+	s = frappe.db.get_value("Customer", name, ["customer_name", "customer_type", "mobile_no", "tax_id", "atelier_rc", "atelier_nis", "atelier_ai"], as_dict=True) or {}
+	ids = {"tax_id": s.get("tax_id"), "rc": s.get("atelier_rc"), "nis": s.get("atelier_nis"), "ai": s.get("atelier_ai")} if s.get("customer_type") == "Company" else {"tax_id": None}
+	return {"name": s.get("customer_name") or name, "phone": s.get("mobile_no"), "address": _address("Customer", name), **ids}
+
+
 def print_context(doc):
 	company = frappe.get_cached_doc("Company", doc.company)
-	party = {"Payment Entry": doc.get("party"), "Quotation": doc.get("party_name")}.get(doc.doctype) or doc.get("customer")
-	customer = frappe.db.get_value("Customer", party, ["customer_name", "customer_type", "mobile_no", "tax_id", "atelier_rc", "atelier_nis", "atelier_ai"], as_dict=True) or {}
 	from atelier.simple import doc_settings, workshop_profile
 	prof, docs = frappe.flags.get("atelier_paper") or (workshop_profile(), doc_settings())
 	paid_out = doc.doctype == "Payment Entry" and doc.get("payment_type") == "Pay"
@@ -294,6 +331,7 @@ def print_context(doc):
 		"title": ("Facture pro forma" if fr else "فاتورة شكلية") if doc.get("atelier_kind") == "proforma"
 			else ("Avoir" if fr else "فاتورة دائنة (Avoir)") if doc.doctype == "Sales Invoice" and doc.get("is_return")
 			else ("Bon de paiement" if fr else "سند دفع") if paid_out
+			else ("Relevé fournisseur" if fr else "كشف حساب المورد") if doc.get("supplier")
 			else (TITLES_FR if fr else TITLES).get(doc.doctype, doc.doctype),
 		"against": short_ref(doc.get("atelier_waiver_invoice") or doc.get("return_against")) if doc.get("is_return") else None,
 		"show_description": docs.get("show_description", 1),
@@ -310,10 +348,7 @@ def print_context(doc):
 			"rc": prof.get("rc"), "nis": prof.get("nis"), "ai": prof.get("ai"), "rib": prof.get("rib"),
 			**logo, "address": address},
 		"footer": docs.get("footer"),
-		"customer": {"name": customer.get("customer_name") or party, "phone": customer.get("mobile_no"),
-			"tax_id": customer.get("tax_id") if customer.get("customer_type") == "Company" else None,
-			**({"rc": customer.get("atelier_rc"), "nis": customer.get("atelier_nis"), "ai": customer.get("atelier_ai")} if customer.get("customer_type") == "Company" else {}),
-			"address": _address("Customer", party)},
+		"customer": _party(doc),
 		"font_url": get_url("/assets/atelier/atelier/fonts/cairo.css"),  # bundled: prints the same without internet
 	}
 

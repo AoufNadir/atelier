@@ -1,5 +1,5 @@
 {#- Quotation, order, delivery note, invoice and payment receipt, in Arabic or French (c.lang). The look is atelier_paper.html. -#}
-{%- from "templates/print/atelier_paper.html" import paper_style, paper_head, paper_bottom, facts_table, num -%}
+{%- from "templates/print/atelier_paper.html" import paper_style, paper_head, paper_bottom, facts_table, sign_row, num -%}
 {%- set c = print_context(doc) -%}
 {%- set dt, t, fr = doc.doctype, c.t, c.lang == "fr" -%}
 {%- set priced = dt in ("Quotation", "Sales Order", "Sales Invoice") -%}
@@ -7,8 +7,6 @@
 {%- set proforma = dt == "Quotation" and doc.get("atelier_kind") == "proforma" -%}
 {%- set two = receipt and c.two_copies -%}
 {%- macro day(v) %}{{ num(frappe.utils.formatdate(v, "dd/MM/yyyy")) }}{% endmacro -%}
-{%- macro signs() %}{% if c.sign and c.signs %}
-  <table class="sign"><tr>{% for x in c.signs %}{% if not loop.first %}<td class="gap"></td>{% endif %}<td>{{ x }}</td>{% endfor %}{% if c.signs | length == 1 %}<td class="gap"></td><td class="none"></td>{% endif %}</tr></table>{% endif %}{% endmacro -%}
 {%- macro terms() %}{% if c.terms %}<div class="terms">{% for x in c.terms %}<div><i></i>{{ x | e }}</div>{% endfor %}</div>{% endif %}{% endmacro -%}
 
 {%- macro party(copy=None) %}
@@ -107,7 +105,7 @@
       {%- endif %}
     </table></td></tr></table>
   {%- else %}{{ terms() }}{% endif %}
-  {{ signs() }}
+  {{ sign_row(c, c.signs) }}
 {%- endif %}
 </div>
-{%- if not two %}<div id="footer-html"><div class="atl">{{ paper_bottom(c) }}</div></div>{% endif %}
+{%- if not two %}<div id="footer-html"><div class="atl">{{ paper_bottom(c, (doc.get("items") or []) | length > 14) }}</div></div>{% endif %}

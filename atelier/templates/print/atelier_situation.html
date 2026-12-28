@@ -1,12 +1,26 @@
-<!doctype html>
-<html dir="{{ 'ltr' if fr else 'rtl' }}" lang="{{ 'fr' if fr else 'ar' }}"><head><meta charset="utf-8">
-<link href="{{ c.font_url }}" rel="stylesheet">
-{% include "templates/print/atelier_account_style.html" %}</head><body>{% from "templates/print/atelier_order_lines.html" import money, detail with context %}
-<table class="band" dir="ltr"><tr>{% for color in ['00adee','e50069','ffca00','004a69'] %}<td style="background:#{{color}}"></td>{% endfor %}</tr></table>
-<table class="head"><tr><td>{% if c.company.logo %}<img src="{{c.company.logo}}">{% else %}{{c.company.name|e}}{% endif %}</td><td class="e"><div class="title">{{'Situation détaillée' if fr else 'كشف الأعمال المفصل'}}</div>{{issued}}</td></tr></table>
-<table class="info"><tr><td><small>{{'Client' if fr else 'العميل'}}</small><b>{{customer|e}}</b>{% if c.customer.phone %}<small dir="ltr">{{c.customer.phone|e}}</small>{% endif %}</td><td><small>{{'Sélection' if fr else 'الطلبات'}}</small>{{rows|length}} {{('commande' if rows|length==1 else 'commandes') if fr else 'طلب'}}</td></tr></table>
-{% for r in rows %}<h3>{{r.atelier_subject|e}} · N° {{r.number}} · {{r.day}}</h3>{{detail(r.detail_lines)}}
-{% if rows|length>1 %}<p>{{'Montant' if fr else 'المبلغ'}} {{money(r.amount/100)}} · {{'Réglé' if fr else 'المسدد'}} {{money(r.covered/100)}} · {{'Reste' if fr else 'الباقي'}} {{money((r.amount-r.covered)/100)}}</p>{% endif %}{% endfor %}
-<div class="end"><table class="total">{% for k,v in [(('Montant des travaux' if fr else 'قيمة الأعمال'),total),(('Règlements et ajustements' if fr else 'الدفعات والتسويات'),covered),(('Reste sur la sélection' if fr else 'الباقي'),total-covered)] %}<tr class="{{'grand' if loop.last else ''}}"><td>{{k}}</td><td class="e">{{money(v/100)}}</td></tr>{% endfor %}</table>
-<p>{{'Cette situation couvre uniquement les travaux sélectionnés et ne constitue pas une nouvelle facture.' if fr else 'يشمل الكشف الأعمال المختارة فقط ولا يمثل فاتورة جديدة.'}}</p>
-<table class="sign"><tr><td>{{'Cachet et signature' if fr else 'الختم والتوقيع'}}</td><td class="e">{{'Visa du client' if fr else 'توقيع العميل'}}</td></tr></table></div></body></html>
+{#- The chosen works of a customer, what was paid on each and what is left (api.situation_pdf). The look is atelier_paper.html. -#}
+{%- from "templates/print/atelier_paper.html" import paper_page, paper_head, facts_table, sign_row, works, num with context -%}
+{%- set t = c.t -%}
+{%- call paper_page(c) %}
+  {{ paper_head(c, t.situation, None, [(t.date, c.date)]) }}
+  <div class="party"><table><tr><td class="who">
+    <div class="muted">{{ c.party_label }}</div>
+    <div class="name"><bdi>{{ c.customer.name | e }}</bdi></div>
+    {%- if c.customer.address or c.customer.phone %}<div class="muted">{{ (c.customer.address or "") | e }}{% if c.customer.address and c.customer.phone %} · {% endif %}{% if c.customer.phone %}{{ num(c.customer.phone) }}{% endif %}</div>{% endif %}
+  </td><td class="facts">{{ facts_table([(t.works, num(rows | length)), (t.left, dz_money((total - covered) / 100, c.lang))]) }}</td></tr></table></div>
+  <table class="lines">
+    <thead><tr><th class="first">{{ t.doc_names["Sales Order"] }}</th><th>{{ t.date }}</th><th>{{ t.work }}</th><th class="n">{{ t.amount }}</th><th class="n">{{ t.paid }}</th><th class="n last">{{ t.left }}</th></tr></thead>
+    <tbody>{% for r in rows %}
+      <tr><td class="u"><b>{{ num(r.number) }}</b></td><td class="u">{{ num(r.day) }}</td>
+        <td>{% if r.atelier_subject %}<b><bdi>{{ r.atelier_subject | e }}</bdi></b>{% endif %}{{ works(r.lines, c.lang, r.atelier_subject) }}</td>
+        <td class="n">{{ dz_money(r.amount / 100, c.lang) }}</td><td class="n">{{ dz_money(r.covered / 100, c.lang) if r.covered else "—" }}</td><td class="n"><b>{{ dz_money((r.amount - r.covered) / 100, c.lang) }}</b></td></tr>
+    {%- endfor %}</tbody></table>
+  <table class="foot-row"><tr>
+    <td class="words"><div class="muted">{{ t.situation_note }}</div></td>
+    <td class="sum"><table class="totals">
+      <tr class="grand"><td>{{ t.grand }}</td><td class="e">{{ dz_money(total / 100, c.lang) }}</td></tr>
+      <tr><td>{{ t.paid }}</td><td class="e">{{ dz_money(covered / 100, c.lang) }}</td></tr>
+      <tr class="left"><td>{{ t.left }}</td><td class="e">{{ dz_money((total - covered) / 100, c.lang) }}</td></tr>
+    </table></td></tr></table>
+  {{ sign_row(c, [t.stamp, t.visa_client]) }}
+{%- endcall %}
