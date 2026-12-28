@@ -148,7 +148,7 @@ export async function studioBlockPDF(block,items,designs,mode,showMarks){
     }
     const entry=selected.get(design);
     if(mode==='print'&&['left','right','top','bottom'].some(k=>(p.bleed?.[k]||0)!==entry.bleed))
-      throw Error('يجب توحيد امتداد اللون على جوانب كل تصميم.');
+      throw Error('يجب توحيد زيادة القص على جوانب كل تصميم.');
     nodes+=entry.trace.length;
     if(mode==='cut'&&nodes>1200000)throw Error('بسّط المسار أو قلّل عدد القطع في البلوك.');
     cells.push({...entry,groupId:p.groupId,x:p.x-block.x,y:p.y-block.y,w:p.w,h:p.h,rotated:p.rotated});
@@ -166,7 +166,7 @@ export async function montageBlockPDF(block,cells,design,mode){
   const rows=cells.map(c=>({...c,trace,groupId:design.id,bleed:c.bleed.left}));
   if(mode==='cut')return pdf(block.w,block.h,rows,null,'cut',{block});
   if(!art)return pdf(block.w,block.h,rows,null,'print',{block});
-  if(cells.some(c=>['right','top','bottom'].some(k=>c.bleed[k]!==c.bleed.left)))throw Error('امتداد اللون مختلف بين الجهات. اختر «امتداد لكل نسخة» ثم أعد التصدير.');
+  if(cells.some(c=>['right','top','bottom'].some(k=>c.bleed[k]!==c.bleed.left)))throw Error('زيادة القص مختلف بين الجهات. اختر «زيادة لكل نسخة» ثم أعد التصدير.');
   const {printBlock}=await import('./printflow-studio/assets/auto-trace.js?v=19');
   return printBlock(pdf(block.w,block.h,[],null,'print',{block}),block,rows,[design]);
 }

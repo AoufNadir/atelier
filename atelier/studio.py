@@ -259,8 +259,8 @@ def _paper(item, width, height):
 	return item and item["kind"] == "sheet" and sorted((width, height)) == sorted((item["width_mm"], item["height_mm"]))
 
 
-def _sheet_row(item, qty):
-	return {**item, "need": qty}
+def _sheet_row(item, qty, loss=None, sets=1):
+	return {**item, **(studio_production.sheet_draw(qty, loss, sets) if loss else {"need": qty})}
 
 
 def _roll_feed(raw, width, height):
@@ -296,7 +296,7 @@ def _roll_feed(raw, width, height):
 	return primary, round(consumed, 3), feeds
 
 
-def _booklet(raw, width, height, item, cover):
+def _booklet(raw, width, height, item, cover, loss=None):
 	book = raw.get("book")
 	if not isinstance(book, dict):
 		_invalid()
@@ -317,13 +317,15 @@ def _booklet(raw, width, height, item, cover):
 			or (spread_h <= usable_w + 0.002 and spread_w <= usable_h + 0.002)):
 		_invalid()
 	per_book = math.ceil(pages / 4)
+	sets = studio_production.plate_sets(raw)
 	rows = []
 	if cover:
 		if not _paper(cover, width, height) or cover["item_code"] == item["item_code"] or per_book < 2:
 			_invalid()
 		per_book -= 1
-		rows.append(_sheet_row(cover, copies))
-	return (w, h, copies), [_sheet_row(item, per_book * copies), *rows]
+		rows.append(_sheet_row(cover, copies, loss, sets))
+	# every sheet of an offset booklet has its own plates; a digital press is tried once on each paper
+	return (w, h, copies), [_sheet_row(item, per_book * copies, loss, sets * (per_book if sets > 1 else 1)), *rows]
 
 
 def _check_trace(sticker):
@@ -436,32 +438,36 @@ def plan(raw, company):
 			frappe.throw(_("اختر خامة نشطة من المخزون لها مقاس محدد."))
 	length = None
 	feeds = None
+	# Plans approved before losses were counted name none, and keep the quantities they had.
+	loss = None if supplied or "loss" not in raw else studio_production.clean_loss(raw["loss"], kind == "roll")
+	ends = loss["start"] + loss["end"] if loss and kind == "roll" else 0
 	if kind == "roll":
 		machine = machine or montage._machine(company)
 		if item["kind"] != "roll" or width != item["width_mm"] or ("width_mm" in machine and width > machine["width_mm"]):
 			_invalid()
 		if raw.get("roll_feed_version") == 1:
 			primary, length, feeds = _roll_feed(raw, width, height)
-			if item["height_mm"] and length > item["height_mm"] + 0.006:
+			if item["height_mm"] and length + ends > item["height_mm"] + 0.006:
 				frappe.throw(_("الطول المطلوب يتجاوز طول اللفّة المحددة. راجع الخامة."))
 		else:
 			primary, runs, bottom = _geometry(raw, width, height)
 			block_end = _amount(raw.get("block_end") or 0, 0, height)
 			end = block_end or min(height, bottom + _amount(raw.get("tail") or 0))
-			if end + 0.002 < bottom or (item["height_mm"] and end > item["height_mm"] + 0.002):
+			if end + 0.002 < bottom or (item["height_mm"] and end + ends > item["height_mm"] + 0.002):
 				_invalid()
 			length = end * runs
 		area = width * length / 1_000_000
-		rows = [{**item, "need": math.ceil(round(area * 1000, 8)) / 1000, "draw": round(area, 9)}]
+		row = studio_production.roll_draw(area, width, loss) if loss else {"draw": round(area, 9)}
+		rows = [{**item, "need": math.ceil(round(row["draw"] * 1000, 8)) / 1000, **row}]
 	else:
 		if not _paper(item, width, height):
 			_invalid()
 		machine = machine or {"name": str(raw.get("machine") or "")[:100]}
 		if kind == "booklet":
-			primary, rows = _booklet(raw, width, height, item, items.get(cover_code))
+			primary, rows = _booklet(raw, width, height, item, items.get(cover_code), loss)
 		else:
 			primary, runs, _bottom = _geometry(raw, width, height)
-			rows = [_sheet_row(item, runs)]
+			rows = [_sheet_row(item, runs, loss, studio_production.plate_sets(raw))]
 	w, h, qty = primary
 	if kind == "roll" and raw.get("roll_design_version") == 2 and all(
 		d[0] == w and d[1] == h for d in raw["designs"]
@@ -470,11 +476,12 @@ def plan(raw, company):
 	fee = None
 	if execution and execution["mode"] == "outside":
 		pieces = qty if kind == "booklet" else sum(g[2] for g in raw["designs"])
-		sheets = sum(row["need"] for row in rows) if kind != "roll" else 0
+		sheets = sum(row["loss"]["good"] if "loss" in row else row["need"] for row in rows) if kind != "roll" else 0  # printed sheets
 		area = area if kind == "roll" else sheets * width * height / 1e6
 		fee = studio_production.supplier_fee(execution, pieces, sheets, area)
 	return {"input": raw, **({"execution": execution, "supplier_fee": fee} if execution else {}), "kind": kind, "item_name": item["item_name"], "machine": machine,
 		"width_mm": w, "height_mm": h, "qty": qty, "length_mm": length, "feed_count": feeds,
+		**({"ends_mm": ends} if ends else {}),
 		"consumed_m2": rows[0].get("draw"), "stock": [
 			{k: v for k, v in row.items() if k not in ("available", "grain")} for row in rows if not supplied]}
 
@@ -483,7 +490,9 @@ def purchase(plan, company):
 	prices = []
 	for row in plan["stock"]:
 		last = montage._purchase(row["item_code"], company)
-		prices.append({"item_code": row["item_code"], "date": str(last.posting_date) if last else None,
+		lost = row.get("loss") or {}
+		prices.append({"lost": round(flt(last.rate) * (lost.get("setup", 0) + lost.get("spoil", 0)), 2) if last else 0,
+			"item_code": row["item_code"], "date": str(last.posting_date) if last else None,
 			"rate": flt(last.rate) if last else None,
 			"cost": round(flt(last.rate) * row.get("draw", row["need"]), 2) if last else None})
 	return prices
@@ -528,4 +537,4 @@ def stock_fits_plan(plan, row, current, company):
 		return True
 	if not setup and row["width_mm"] > montage._machine(company)["width_mm"]:
 		return False
-	return not current["height_mm"] or plan["length_mm"] / plan["input"]["runs"] <= current["height_mm"] + 0.002
+	return not current["height_mm"] or plan["length_mm"] / plan["input"]["runs"] + plan.get("ends_mm", 0) <= current["height_mm"] + 0.002

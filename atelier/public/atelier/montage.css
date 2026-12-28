@@ -52,7 +52,10 @@
   dl.kv div{display:flex;justify-content:space-between;gap:12px;min-height:32px;align-items:center;border-bottom:1px solid #EDF1F5;font:500 13px Cairo,sans-serif}
   dl.kv div:last-child{border:0}
   dl.kv dt{color:#53617A;font-weight:500}
-  dl.kv dd{margin:0;font-weight:600;text-align:end}
+  dl.kv dt small{display:block;font:500 12px/1.5 Cairo,sans-serif;color:#53617A}
+  dl.kv .tt{border-bottom-color:#B9C7D3}
+  dl.kv .tt dt,dl.kv .tt dd{color:#0E1730;font-weight:700}
+  dl.kv dd{margin:0;font-weight:600;text-align:end;white-space:nowrap}
   .row{display:flex;gap:8px;align-items:center;flex-wrap:nowrap}
   .row .gr{flex:1;min-width:0}
   .wk{display:grid;grid-template-columns:316px minmax(0,1fr) 252px;gap:12px;height:calc(100vh - 172px);min-height:480px}
@@ -68,6 +71,7 @@
   details.st>summary i{width:8px;height:8px;border-inline-end:2px solid #4B6272;border-block-end:2px solid #4B6272;transform:rotate(45deg);flex:none;transition:none}
   details.st[open]>summary i{transform:rotate(-45deg) translate(2px,-2px)}
   details.st[open]>summary{background:#F4F8FA}
+  details.st[open]>summary small{display:none}
   .st>div{padding:12px 14px 14px;display:grid;gap:10px}
   .ds{border:1px solid #D9E1EA;border-radius:8px;padding:10px;display:grid;gap:8px}
   .ds .dot,.dot{width:11px;height:11px;border-radius:3px;display:inline-block;flex:none}
@@ -161,6 +165,14 @@
   .nq em{font:500 13px/1.6 Cairo,sans-serif;color:#53617A}
   .nq i{flex:none;padding:0 7px;border-radius:5px;background:#0B6B78;color:#fff;font:600 12px/1.7 Cairo,sans-serif}
   .nq .b{position:absolute;grid-area:auto;inset-inline-end:9px;bottom:8px;padding:0 6px}
+  .alts{border-bottom:1px solid #E2E8EF;padding:0 14px}
+  .alts>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+  .alts>summary::-webkit-details-marker{display:none}
+  .alts>summary b{font:700 14px/1.6 Cairo,sans-serif}
+  .alts>summary small{font:600 12px/1.6 Cairo,sans-serif;color:#53617A;flex:1}
+  .alts>summary i{width:8px;height:8px;border-inline-end:2px solid #4B6272;border-block-end:2px solid #4B6272;transform:rotate(45deg);flex:none}
+  .alts[open]>summary i{transform:rotate(-45deg) translate(2px,-2px)}
+  .alts>div{padding-bottom:12px}
   .alt{all:unset;box-sizing:border-box;display:grid;justify-items:center;padding:6px 2px;border:1px solid #D9E1EA;border-radius:8px;cursor:pointer;font:500 12px/1.4 Cairo,sans-serif;color:#53617A}
   .alt b{font:700 14px/1.6 Cairo,sans-serif;color:#0E1730}
   .alt[aria-pressed=true]{border-color:#0B6B78;background:#E8F3F5}

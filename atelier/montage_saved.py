@@ -99,17 +99,18 @@ def _plan_info(plan):
 		"place": _text((frappe.db.get_value("Supplier", supplier, "supplier_name") or supplier) if supplier else (plan.get("machine") or {}).get("name")),
 		"item": _text(plan.get("item_name")), "flip": flip, "width": width, "height": height,
 		"w": flt(plan["width_mm"]), "h": flt(plan["height_mm"]), "designs": len(raw.get("designs") or []), "cov": 0, "length": 0, "blocks": 0, "pages": 0, "blank": 0}
+	taken = [flt(r["need"]) for r in plan.get("stock") or [] if "loss" in r]  # with what the make-ready and the spoilage take
 	if kind == "book":
 		book, cover = raw["book"], bool(raw.get("cover_code"))
 		pages, copies = int(book["pageCount"]), int(book["copies"])
 		sheets = (math.ceil(pages / 4) - cover) * copies
-		return {**out, "per": 1, "use": sheets, "cov": copies if cover else 0, "want": copies, "got": copies, "pages": math.ceil(pages / 4) * 4, "blank": -pages % 4,
+		return {**out, "per": 1, "use": taken[0] if taken else sheets, "cov": taken[1] if len(taken) > 1 else copies if cover else 0, "want": copies, "got": copies, "pages": math.ceil(pages / 4) * 4, "blank": -pages % 4,
 			"area": round((sheets + (copies if cover else 0)) * width * height / 1e6, 4),
 			"waste": round(max(0, 100 - 200 * out["w"] * out["h"] / (width * height)), 1), "look": _book_look(width, height, out["w"], out["h"], flt(book.get("bleedMm")))}
 	designs, pieces, runs = raw["designs"], raw["pieces"], 1 if kind == "roll" else int(raw["runs"])
 	area = width * height * runs
 	printed = sum(flt(designs[p[0]][0]) * flt(designs[p[0]][1]) for p in pieces) * runs
-	return {**out, "per": len(pieces), "use": flt(plan["stock"][0]["need"]) if kind == "roll" and plan.get("stock") else round(area / 1e6, 3) if kind == "roll" else runs,
+	return {**out, "per": len(pieces), "use": flt(plan["stock"][0]["need"]) if kind == "roll" and plan.get("stock") else round(area / 1e6, 3) if kind == "roll" else taken[0] if taken else runs,
 		"want": sum(int(d[2]) for d in designs), "got": len(pieces) * runs, "length": flt(plan.get("length_mm")) if kind == "roll" else 0, "area": round(area / 1e6, 4),
 		"blocks": cint(raw.get("block_count")), "waste": round(max(0, 100 - 100 * printed / area), 1) if area else 0, "look": _look(width, height, pieces)}
 

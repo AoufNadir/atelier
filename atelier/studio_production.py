@@ -17,7 +17,53 @@ def presses(company):
 GRIPS = ("long", "short")  # the edge of the sheet that the grippers hold
 
 
-def _defaults(kind, margins, pince, bar=None, grip=None):
+LOSS = {"sheets": "ورق الضبط", "percent": "نسبة التالف", "start": "ما يضيع أول السحب", "end": "ما يضيع آخر السحب"}
+
+
+def clean_loss(raw, roll):
+	"""What a job spends besides its printed media: make-ready sheets for each set of plates (for each paper on a digital
+	press), a share of the run that comes out spoiled, and the length lost at both ends of a roll feed."""
+	if not isinstance(raw, dict):
+		frappe.throw(_("راجع أرقام الضبط والتالف."))
+	return {k: montage._number(raw.get(k) or 0, LOSS[k], 0, {"percent": 100}.get(k, 10000), integer=k == "sheets")
+		for k in (("percent", "start", "end") if roll else ("sheets", "percent"))}
+
+
+def plate_sets(raw):
+	"""How many times the press is made ready for one sheet: another set of plates for its other side."""
+	if (raw.get("execution") or {}).get("tech", raw.get("kind")) != "offset":
+		return 1
+	state = raw.get("state") if isinstance(raw.get("state"), dict) else {}
+	if state.get("method") in ("bascule", "double-pince"):
+		return 1
+	extra = state.get("raqmi") if isinstance(state.get("raqmi"), dict) else {}
+	return 2 if raw.get("kind") == "booklet" or state.get("method") == "recto-verso" or extra.get("faces") == 2 else 1
+
+
+def job_sets(raw):
+	"""The same for the whole job: each sheet of an offset booklet has its own plates."""
+	return plate_sets(raw) * (math.ceil(raw["book"]["pageCount"] / 4) if raw.get("kind") == "booklet" else 1)
+
+
+def plate_cost(raw, company, stocked=None):
+	"""Plates and fixed make-ready of a job on our own offset press, at today's plate price. None: nothing is set for it.
+	A plan made before losses were counted has no "loss", and keeps the figures it had."""
+	from atelier.materials import offset_profile
+
+	run = raw.get("execution") or {}
+	if "loss" not in raw or run.get("mode") != "inside" or run.get("tech") != "offset":
+		return None
+	profile = offset_profile(company, run["press"])
+	if not profile:
+		return None
+	sets = job_sets(raw)
+	plates = profile["plates"] * sets if stocked is None else stocked
+	rate = profile["rate"]
+	return {"sets": sets, "plates": plates, "item": profile["item"], "rate": rate, "base": profile["base"],
+		"cost": None if plates and rate is None else round(profile["base"] + plates * flt(rate), 2)}
+
+
+def _defaults(kind, margins, pince, bar=None, grip=None, loss=None):
 	"""What a machine cannot print on. A job starts from these values; missing ones keep the studio's own."""
 	out = {}
 	if margins is not None:
@@ -25,6 +71,8 @@ def _defaults(kind, margins, pince, bar=None, grip=None):
 		if not isinstance(raw, dict):
 			frappe.throw(_("راجع هوامش الماكينة."))
 		out["margins"] = {k: montage._number(raw.get(k) or 0, "هوامش الماكينة", 0, 1000) for k in ("top", "bottom", "right", "left")}
+	if loss is not None:
+		out["loss"] = clean_loss(frappe.parse_json(loss), kind == "roll")
 	if kind == "offset":
 		if pince is not None:
 			out["pince"] = montage._number(pince or 0, "مسكة الورق", 0, 1000)
@@ -57,7 +105,7 @@ def _store(company, rows):
 
 
 @frappe.whitelist(methods=["POST"])
-def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margins=None, pince=None, main=None, bar=None, grip=None):
+def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margins=None, pince=None, main=None, bar=None, grip=None, loss=None):
 	from atelier.simple import _manager_only
 
 	company = montage._company()
@@ -67,7 +115,7 @@ def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margi
 	if press_id == "roll":
 		if kind != "roll":
 			frappe.throw(_("ماكينة اللفّات مخصّصة للرولو."))
-		extra = _defaults(kind, margins, pince)
+		extra = _defaults(kind, margins, pince, loss=loss)
 		montage.save_montage_machine(name, width_mm)
 		if extra:
 			roll, *others = presses(company)
@@ -77,7 +125,7 @@ def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margi
 		old = next((r for r in rows if r["id"] == press_id), None) if press_id else {}
 		if old is None:
 			frappe.throw(_("الماكينة غير متوفرة."))
-		row = {**old, **_defaults(kind, margins, pince, bar, grip), "id": press_id or frappe.generate_hash(length=12), "kind": kind, "name": name.strip()[:80],
+		row = {**old, **_defaults(kind, margins, pince, bar, grip, loss), "id": press_id or frappe.generate_hash(length=12), "kind": kind, "name": name.strip()[:80],
 			"width_mm": montage._number(width_mm, "عرض التغذية", 1, 10000)}
 		if kind != "roll":
 			row["height_mm"] = montage._number(height_mm, "طول الورقة", 1, 10000)
@@ -133,6 +181,18 @@ def execution(raw, company):
 		"basis": basis, "rate": montage._number(info.get("rate"), "سعر المورد", 0.001, 1e12)}, {"name": supplier}
 
 
+def sheet_draw(good, loss, sets=1):
+	"""Sheets to take from stock: the run, what each set of plates spends to be made ready, and what is spoiled."""
+	setup, spoil = int(loss["sheets"]) * sets, math.ceil(round(good * loss["percent"] / 100, 6))
+	return {"need": good + setup + spoil, "loss": {"good": good, "setup": setup, "spoil": spoil}}
+
+
+def roll_draw(area, width, loss):
+	"""The same for a roll, in square metres."""
+	setup, spoil = width * (loss["start"] + loss["end"]) / 1e6, area * loss["percent"] / 100
+	return {"draw": round(area + setup + spoil, 9), "loss": {"good": round(area, 9), "setup": round(setup, 9), "spoil": round(spoil, 9)}}
+
+
 def supplier_fee(info, quantity, sheets, area):
 	units = {"job": 1, "piece": quantity, "sheet": sheets, "area": area}[info["basis"]]
 	return round(info["rate"] * units, 2)
@@ -178,6 +238,7 @@ def recommend_studio_media(
 		form["lead_mm"] += flt(press.get("bar"))  # the colour bar stands at the end of the sheet
 	orientations = [(a, b) for key, a, b in (("fixed", w, h), ("rotated", h, w)) if rotation in ("auto", key)]
 	choices, short, length_limited = [], [], []
+	loss = {"sheets": 0, "percent": 0, "start": 0, "end": 0, **(press.get("loss") or {})}
 	price_access = montage.can_view_cost()
 	rates = None
 	if block_spec and press["kind"] == "roll":
@@ -210,9 +271,10 @@ def recommend_studio_media(
 			layout = regular_roll(form, W, grid) if block_spec else montage._layout(form, W, press["width_mm"])
 			if not layout:
 				continue
-			need = math.ceil(round(layout["consumed_m2"] * 1000, 8)) / 1000
+			area = roll_draw(layout["consumed_m2"], W, loss)["draw"]
+			need = math.ceil(round(area * 1000, 8)) / 1000
 			restricted = None
-			if H and layout["length_mm"] > H:
+			if H and layout["length_mm"] + loss["start"] + loss["end"] > H:
 				restricted = H
 				if not block_spec:
 					length_limited.append({"code": code, "name": item["item_name"], "need_mm": layout["length_mm"], "max_mm": H})
@@ -225,7 +287,6 @@ def recommend_studio_media(
 				if not block_spec:
 					continue
 				restricted = active
-			area = layout["consumed_m2"]
 		else:
 			usable_h = H - form["lead_mm"] - form["trail_mm"]
 			folded = method in ("bascule", "double-pince")
@@ -246,12 +307,13 @@ def recommend_studio_media(
 				per *= 2
 			if not per:
 				continue
-			need = math.ceil(q / per)
+			good = math.ceil(q / per)
+			need = sheet_draw(good, loss)["need"]
 			area = need * W * H / 1e6
 		entry = {"code": code, "name": item["item_name"], "need": need, "uom": item["uom"],
 			"short": round(max(0, need - item["available"]), 3), "waste": round(area - q*w*h/1e6, 6)}
 		if item["kind"] == "sheet":
-			entry["per_sheet"] = per
+			entry.update(per_sheet=per, good=good)
 		price = montage._purchase(code, company) if price_access and not block_spec else None
 		entry["cost"] = round(float(price.rate) * (area if item["kind"] == "roll" else need), 2) if price else None
 		if block_spec:
@@ -371,8 +433,15 @@ def order_costs(so):
 			continue
 		prices = studio.purchase(plan, so.company)
 		if prices:
+			known = all(p["cost"] is not None for p in prices)
+			lost = round(sum(p["lost"] for p in prices), 2) if known else 0
 			costs.append({"row": line.name, "label": label, "type": _("خامات المونتاج"), "amount": (
-				round(sum(p["cost"] for p in prices), 2) if all(p["cost"] is not None for p in prices) else None)})
+				round(sum(p["cost"] for p in prices) - lost, 2) if known else None)})
+			if lost:
+				costs.append({"row": line.name, "label": label, "type": _("خامة الضبط والتالف"), "amount": lost})
+		if plates := plate_cost(plan["input"], so.company, (plan.get("plate_stock") or {}).get("qty")):
+			if plates["cost"] != 0:
+				costs.append({"row": line.name, "label": label, "type": _("الألواح والضبط"), "amount": plates["cost"]})
 		if setup["mode"] == "outside":
 			if charge := print_costs.get(line.name):
 				costs.append({"row": line.name, "label": label, **charge})

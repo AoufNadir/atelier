@@ -285,6 +285,7 @@ def sales_offer_cost(lines, customer_type=None):
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	rows = frappe.parse_json(lines) or []
 	from atelier.pricing_followup import studio_price, roll_rates
+	from atelier.studio_production import plate_cost
 	rolls, other, context = {}, [], None
 	for index, row in enumerate(rows):
 		raw = row.get("montage")
@@ -324,9 +325,12 @@ def sales_offer_cost(lines, customer_type=None):
 	setups = []
 	for row in rows:
 		plan = row.get("montage")
-		if isinstance(plan, dict) and plan.get("kind") == "offset" and (plan.get("execution") or {}).get("mode") == "inside":
-			profile = materials.offset_profile(api._company(), plan["execution"]["press"])
-			setups.append((profile or {}).get("total"))
+		run = (plan.get("execution") or {}) if isinstance(plan, dict) else {}
+		if run.get("mode") == "inside" and (plan.get("kind") == "offset" or "loss" in plan and run.get("tech") == "offset"):
+			if "loss" in plan:
+				setups.append((plate_cost(plan, api._company()) or {}).get("cost"))
+			else:
+				setups.append((materials.offset_profile(api._company(), plan["execution"]["press"]) or {}).get("total"))
 	suggestion = flt(sum(setups), 2) if setups and None not in setups else None
 	from atelier.labour import rates
 	individual = {}

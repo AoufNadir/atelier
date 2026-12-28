@@ -1381,7 +1381,7 @@ const SheetPricing = {
         </div>
         <div v-if="editing" class="profile-form">
           <label>تجهيز ثابت (دج)<input class="input" type="number" min="0" step="0.01" v-model.number="draft.base"></label>
-          <label>عدد الألواح<input class="input" type="number" min="0" max="100" v-model.number="draft.plates"></label>
+          <label>ألواح الوجه الواحد<input class="input" type="number" min="0" max="100" v-model.number="draft.plates"></label>
           <label v-if="draft.plates">مصدر سعر اللوح<select class="input" v-model="draft.item" @change="draft.rate=''">
             <option value="">سعر ثابت</option>
             <option v-if="draft.item && !plateItems.some(x=>x.item_code===draft.item)" :value="draft.item">{{ draft.item }}</option>
@@ -1416,7 +1416,7 @@ const SheetPricing = {
         </tr></tbody>
       </table>
       <p v-else>لا توجد ورقة مطابقة. راجع المقاس والهوامش والبحث.</p>
-      <small>يشمل عدد الأوراق هدر القص. فرق الجرد تقدير مالي من ثلاث دورات موثوقة على الأقل، ولا يغيّر الكمية المصروفة.</small>
+      <small>يشمل عدد الأوراق هدر القص، وورق الضبط والتالف المكتوب في إعداد الماكينة. فرق الجرد تقدير مالي من ثلاث دورات موثوقة على الأقل، ولا يغيّر الكمية المصروفة.</small>
     </template>
   </div>`,
 };
@@ -11374,7 +11374,7 @@ const MaterialsSheet = {
       <table class="issue-items">
         <thead><tr><th>المادة والبند</th><th>المتاح</th><th>المطلوب</th><th>بعد صرف الطلب</th><th v-if="showCost">التكلفة التقديرية</th></tr></thead>
         <tbody><tr v-for="r in rows" :key="r.plan_ref || r.issue_ref">
-          <td><MaterialMark :item="r"/><bdi>{{ r.item_name }}</bdi><small>{{ r.line || 'وصفة الخدمة' }}<template v-if="r.roll_id"> · لفّة <bdi>{{ r.roll_id }}</bdi></template><template v-if="r.draw_length"> · سحب {{ num(r.draw_length) }} م</template></small></td>
+          <td><MaterialMark :item="r"/><bdi>{{ r.item_name }}</bdi><small>{{ r.line || 'وصفة الخدمة' }}<template v-if="r.roll_id"> · لفّة <bdi>{{ r.roll_id }}</bdi></template><template v-if="r.draw_length"> · سحب {{ num(r.draw_length) }} م</template><template v-if="r.lost"> · منها {{ num(r.lost) }} ضبط وتالف</template></small></td>
           <td>{{ num(r.on_hand) }} {{ uom(r.uom) }}</td>
           <td><strong>{{ num(r.need) }} {{ uom(r.uom) }}</strong></td>
           <td><span v-if="problem(r)" class="bd-late">{{ problem(r) }}</span><template v-else>{{ num(left(r)) }} {{ uom(r.uom) }}</template></td>

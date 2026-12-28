@@ -1071,7 +1071,8 @@ def _order_materials(so):
 					valid = studio.stock_fits_plan(plan, material, medium, so.company)
 				rows.append({"item_code": code, "item_name": material["item_name"], "uom": material["uom"],
 					"line": _plain(line.description or line.item_name)[:80], "plan_ref": f"{line.name}:{index}",
-					"draw_length": plan["length_mm"] / 1000 if plan["length_mm"] else None,
+					"draw_length": (plan["length_mm"] + plan.get("ends_mm", 0)) / 1000 if plan["length_mm"] else None,
+					"lost": round(sum(material["loss"][k] for k in ("setup", "spoil")), 3) if material.get("loss") else 0,
 					"need": material["need"], "on_hand": medium["available"] if medium else 0, "plan_invalid": not valid,
 					"open_area": medium["open_length_mm"] * medium["width_mm"] / 1e6
 						if medium and medium.get("open_length_mm") is not None and plan["input"].get("roll_feed_version") == 1 else None})
@@ -1979,7 +1980,7 @@ def sheet_prices(data):
 			stock = sheets * valuation[code] if valuation.get(code, 0) > 0 else None
 			source = "valuation"
 		# Repeated identical impressions also print excess copies on the last sheet.
-		impressions = min(form["qty"], entry["per_sheet"]) * sheets
+		impressions = min(form["qty"], entry["per_sheet"]) * entry["good"]
 		area = impressions * form["width_mm"] * form["height_mm"] / 1e6
 		ink_cost = round(area * ink_rate, 2) if ink_rate else None
 		loss = round(stock * h["percent"] / 100, 2) if stock and h else 0

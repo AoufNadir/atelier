@@ -52,7 +52,14 @@ def montage_data():
 	if cost:
 		for code, rate in last_rates(company, media).items():
 			media[code]["rate"] = rate
-	return {"cost": cost, "machine": _machine(company), "rates": studio_production.rate_templates(company), "presses": studio_production.presses(company), "media": list(media.values()),
+	from atelier.simple import app_role
+
+	presses = studio_production.presses(company)
+	# what a set of plates costs on each offset press, and the stock items that can be plates
+	plates = {p["id"]: materials.offset_profile(company, p["id"]) for p in presses if p["kind"] == "offset"} if cost else {}
+	plate_items = [r for r in frappe.get_all("Item", filters={"atelier_family": "count", "disabled": 0, "is_stock_item": 1},
+		fields=["item_code", "item_name"], order_by="item_name") if r.item_code not in media] if cost and app_role() == "manager" else []
+	return {"plates": plates, "plate_items": plate_items, "cost": cost, "machine": _machine(company), "rates": studio_production.rate_templates(company), "presses": presses, "media": list(media.values()),
 		"hidden": studio.hidden_media(company, media), "rolls": sorted(
 		(r for r in rolls.values() if r["width"] > 0), key=lambda r: (r["item_name"], r["width"]))}
 
@@ -211,6 +218,7 @@ def calculate_montage(data, pricing=None):
 		plan = studio.plan(raw, company)
 		if can_view_cost():
 			plan["prices"] = studio.purchase(plan, company)
+			plan["plate_cost"] = studio.studio_production.plate_cost(plan["input"], company)
 		if pricing and can_view_cost():
 			from atelier.pricing_followup import studio_price
 			return {"plan":public_plan(plan), "pricing":studio_price(plan,frappe.parse_json(pricing))}
@@ -234,7 +242,7 @@ def read_plan(value):
 def public_plan(plan, can_price=None):
 	if not plan or (can_price if can_price is not None else can_view_cost()):
 		return plan
-	plan = {k:v for k,v in plan.items() if k not in ("purchase","prices","supplier_fee")}
+	plan = {k:v for k,v in plan.items() if k not in ("purchase","prices","supplier_fee","plate_cost")}
 	if (plan.get("execution") or {}).get("mode") != "outside":
 		return plan
 	execution = {k: v for k, v in plan["execution"].items() if k != "rate"}
@@ -278,11 +286,12 @@ def order_plan(raw, line, previous=None, company=None):
 			return previous
 		plan = studio.plan(raw, company or _company())
 		execution = plan.get("execution") or {}
-		if plan["kind"] == "offset" and execution.get("mode") == "inside":
+		if execution.get("mode") == "inside" and (plan["kind"] == "offset" or "loss" in raw and execution["tech"] == "offset"):
 			from atelier.materials import offset_profile
 			profile = offset_profile(company or _company(), execution["press"])
 			if profile and profile["item"] and profile["plates"]:
-				plan["plate_stock"] = {"code": profile["item"], "qty": profile["plates"]}
+				sets = studio.studio_production.job_sets(raw) if "loss" in raw else 1
+				plan["plate_stock"] = {"code": profile["item"], "qty": profile["plates"] * sets}
 		if not studio.fits_line(plan, line):
 			frappe.throw(_("تغيّرت بيانات البند. أعد اعتماد المونتاج."))
 		return json.dumps(plan, ensure_ascii=False)
@@ -321,6 +330,7 @@ def visible_plan(line, company, can_price):
 			from atelier import studio
 
 			plan["prices"] = studio.purchase(plan, company)
+			plan["plate_cost"] = studio.studio_production.plate_cost(plan["input"], company, (plan.get("plate_stock") or {}).get("qty"))
 		else:
 			plan["purchase"] = _purchase_cost(plan, company)
 	return public_plan(plan, can_price)
