@@ -290,7 +290,7 @@ def order_plan(raw, line, previous=None, company=None):
 			from atelier.materials import offset_profile
 			profile = offset_profile(company or _company(), execution["press"])
 			if profile and profile["item"] and profile["plates"]:
-				sets = studio.studio_production.job_sets(raw) if "loss" in raw else 1
+				sets = studio.studio_production.job_sets(raw) if "loss" in raw or "forms" in raw else 1
 				plan["plate_stock"] = {"code": profile["item"], "qty": profile["plates"] * sets}
 		if not studio.fits_line(plan, line):
 			frappe.throw(_("تغيّرت بيانات البند. أعد اعتماد المونتاج."))

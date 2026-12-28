@@ -41,8 +41,8 @@ def plate_sets(raw):
 
 
 def job_sets(raw):
-	"""The same for the whole job: each sheet of an offset booklet has its own plates."""
-	return plate_sets(raw) * (math.ceil(raw["book"]["pageCount"] / 4) if raw.get("kind") == "booklet" else 1)
+	"""The same for the whole job: each different sheet has its own plates."""
+	return plate_sets(raw) * (math.ceil(raw["book"]["pageCount"] / 4) if raw.get("kind") == "booklet" else len(raw.get("forms") or [1]))
 
 
 def plate_cost(raw, company, stocked=None):

@@ -50,6 +50,16 @@ for (let k = 0; k < 25; k++) {
   assert.ok(r.len >= r.floor - E, `shorter than possible: ${what}`);
   rolls++;
 }
+/* one block for each design: a regular grid, and still every quantity */
+let whole = 0;
+for (let k = 0; k < 25; k++) {
+  const items = Array.from({ length: n(2, 5) }, () => design(n(45, 110), n(45, 120), n(20, 2000), 2, 0)), r = packSheet(items, 0, 490, 690, { ms: 100, seed: k + 1, whole: true }), what = JSON.stringify(items);
+  if (!r) { none++; continue; }
+  sound(r.L, 490, 690, what);
+  items.forEach((d, i) => { const own = r.L.filter((p) => p.d === i); assert.ok(own.length * r.runs >= d.q, `short: ${what}`); assert.equal(new Set(own.map((p) => p.x)).size * new Set(own.map((p) => p.y)).size, own.length, `not one block: ${what}`); });
+  assert.equal(r.blocks, items.length, `blocks: ${what}`);
+  whole++;
+}
 /* a known job: 25 business cards on an SRA3 sheet, not 24 */
 assert.equal(packSheet([{ w: 90, h: 50, q: 500, b: { top: 2, bottom: 2, left: 2, right: 2 }, g: 0, o: "auto" }], 0, 310, 440, { ms: 200 }).runs, 20);
-console.log(`ok: ${sheets} sheets, ${rolls} rolls, ${none} that cannot fit`);
+console.log(`ok: ${sheets} sheets, ${rolls} rolls, ${whole} with one block for each design, ${none} that cannot fit`);

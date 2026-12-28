@@ -2510,7 +2510,7 @@ const BoardPanel = {
     const needsPrintStock = (l) => !l.material && !l.montage &&
       /^(طباعة|طباعة رقمية|طباعة أوفست|طباعة رولو|رقمية|أوفست|رولو)$/.test(l.category || "") &&
       !state.boot.items?.find(i => i.item_code === l.item_code)?.has_recipe;
-    const producedPieces = plan => plan.input?.pieces?.length
+    const producedPieces = plan => plan.input?.forms ? plan.input.forms.reduce((n, f) => n + f.pieces.length * f.runs, 0) : plan.input?.pieces?.length
       ? plan.input.pieces.length * (plan.input.runs || 1) : plan.qty;
     const planEngine = p => p.kind === "roll" ? "roll" : p.kind === "booklet" ? "book" : "sheet";
     // orders made before print methods, and drafts, say «roll by the piece» through their own fields

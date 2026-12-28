@@ -174,6 +174,11 @@
   .alts[open]>summary i{transform:rotate(-45deg) translate(2px,-2px)}
   .alts>div{padding-bottom:12px}
   .alt{all:unset;box-sizing:border-box;display:grid;justify-items:center;padding:6px 2px;border:1px solid #D9E1EA;border-radius:8px;cursor:pointer;font:500 12px/1.4 Cairo,sans-serif;color:#53617A}
+  .alr{display:grid;gap:8px}
+  .alr .alt{grid-template-columns:auto minmax(0,1fr);justify-items:start;align-items:center;gap:10px;padding:8px 10px}
+  .alr .alt>span:last-child{display:grid}
+  .alr .mi{display:flex;gap:4px;width:72px;justify-content:center}
+  .alr .mi svg{height:auto;max-height:56px}
   .alt b{font:700 14px/1.6 Cairo,sans-serif;color:#0E1730}
   .alt[aria-pressed=true]{border-color:#0B6B78;background:#E8F3F5}
   .alt svg{height:60px}

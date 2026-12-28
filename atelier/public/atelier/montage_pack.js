@@ -31,7 +31,8 @@ function reach(sizes, max, sep) {
   return (free) => (free <= 0 ? 0 : Math.max(0, free - best[Math.min(n - 1, Math.floor((free + sep) / step + 0.3))]));
 }
 
-function packer(items, sep, W, H, rand) {
+/* whole: every design lies in one block, whatever extra copies that block holds */
+function packer(items, sep, W, H, rand, whole) {
   const F = faces(items), lostX = reach(F.map((f) => f.W), W, sep), lostY = reach(F.map((f) => f.H), Math.min(H, 4000), sep);
   const taste = items.map(() => 1), order = F.map((_, k) => k);
   /* fill one rectangle with what is left; every split goes edge to edge, so a guillotine can follow it */
@@ -43,18 +44,24 @@ function packer(items, sep, W, H, rand) {
       const nx = across(f, w), ny = nx && down(f, h);
       if (!ny) continue;
       let n, m;
-      if (rem >= nx * ny) { n = nx; m = ny; if (noise) { const r = rand(); if (r < 0.18 && n > 1) n -= 1 + Math.floor(rand() * (n - 1)); else if (r > 0.82 && m > 1) m -= 1 + Math.floor(rand() * (m - 1)); } }
+      if (whole) {
+        if (rem > nx * ny) continue;
+        const low = Math.ceil(rem / nx), top = Math.min(ny, rem), at = (k) => Math.ceil(rem / k) * k;
+        m = low + Math.floor(rand() * (top - low + 1));
+        if (rand() < 0.7) for (let k = low; k <= top; k++) if (at(k) < at(m)) m = k;
+        n = Math.ceil(rem / m);
+      } else if (rem >= nx * ny) { n = nx; m = ny; if (noise) { const r = rand(); if (r < 0.18 && n > 1) n -= 1 + Math.floor(rand() * (n - 1)); else if (r > 0.82 && m > 1) m -= 1 + Math.floor(rand() * (m - 1)); } }
       else if (rand() < 0.5) { m = Math.min(ny, rem); n = Math.max(1, Math.min(nx, Math.floor(rem / m))); }
       else { n = Math.min(nx, rem); m = Math.max(1, Math.min(ny, Math.floor(rem / n))); }
       // a shorter last row can leave a better place for another design
-      if (rem < nx * ny && noise && rand() < 0.3) { if (n > m) n = 1 + Math.floor(rand() * n); else m = 1 + Math.floor(rand() * m); }
+      if (!whole && rem < nx * ny && noise && rand() < 0.3) { if (n > m) n = 1 + Math.floor(rand() * n); else m = 1 + Math.floor(rand() * m); }
       const a = bw(f, n), c = bh(f, m), loss = lostX(w - a - sep) * c + lostY(h - c - sep) * a;
       const s = (f.w * f.h * n * m * taste[f.i] - loss * 0.9) * (1 + noise * (rand() - 0.5));
       if (s > score) { score = s; best = { f, n, m, a, c }; }
     }
     if (!best) return 0;
     const { f, n, m, a, c } = best;
-    left[f.i] -= n * m;
+    left[f.i] = whole ? 0 : left[f.i] - n * m;
     out.push({ f, x, y, n, m });
     let used = f.w * f.h * n * m;
     const rw = w - a - sep, rh = h - c - sep;
@@ -137,8 +144,8 @@ export function packRoll(items, sep, W, { ms = 1500, seed = 7, max = 60000 } = {
 }
 
 /* ---- sheet: the fewest sheets that give every quantity ---- */
-export function packSheet(items, sep, W, H, { ms = 800, seed = 7, fixed = null } = {}) {
-  const rand = rng(seed), P = packer(items, sep, W, H, rand), { F } = P, end = Date.now() + ms, area = W * H;
+export function packSheet(items, sep, W, H, { ms = 800, seed = 7, fixed = null, whole = false } = {}) {
+  const rand = rng(seed), P = packer(items, sep, W, H, rand, whole), { F } = P, end = Date.now() + ms, area = W * H;
   const most = items.map((_, i) => Math.max(0, ...F.filter((f) => f.i === i).map((f) => Math.floor(((W + f.px) * (H + f.py)) / (f.px * f.py)))));
   if (items.some((_, i) => !F.some((f) => f.i === i && f.W <= W + EPS && f.H <= H + EPS))) return null;
   const counts = (r) => fixed || items.map((d) => Math.ceil(d.q / r)), sizeOf = (c) => c.reduce((a, n, i) => a + n * items[i].w * items[i].h, 0);

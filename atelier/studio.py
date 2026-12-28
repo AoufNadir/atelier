@@ -124,7 +124,35 @@ def _grip(raw, width, height):
 	return grip, _amount(extra.get("pn", 0), 0, 1000), _amount(extra.get("bar", 0), 0, 1000)
 
 
-def _geometry(raw, width, height, bands=()):
+def layouts(raw):
+	"""The different sheets of a job as (pieces, runs). Most jobs have one; "forms" spreads the designs over several."""
+	return [(f["pieces"], f["runs"]) for f in raw["forms"]] if raw.get("forms") else [(raw["pieces"], raw.get("runs", 1))]
+
+
+def _several(raw, width, height):
+	"""Each sheet is checked as a layout of its own; the quantities are met by all of them together."""
+	forms = raw["forms"]
+	if (raw["kind"] not in ("digital", "offset") or not isinstance(forms, list) or not 2 <= len(forms) <= 10 or raw.get("pieces") != []
+			or any(not isinstance(f, dict) or set(f) != {"pieces", "runs"} or not isinstance(f["pieces"], list) for f in forms)
+			or sum(len(f["pieces"]) for f in forms) > 10000):
+		_invalid()
+	made = Counter()
+	for form in forms:
+		primary, _runs, _bottom = _geometry({**raw, **form}, width, height, made=made)
+	total = sum(f["runs"] for f in forms)
+	if _amount(raw.get("runs"), 1, integer=True) != total:
+		_invalid()
+	missing = _amount(raw.get("shortfall") or 0, 0, 0.1)
+	if any(made[i] < _least(d[2], missing) for i, d in enumerate(raw["designs"])):
+		_invalid()
+	return primary, total
+
+
+def _least(qty, missing):
+	return math.ceil(round(qty * (1 - missing), 6))
+
+
+def _geometry(raw, width, height, bands=(), made=None):
 	groups = raw.get("designs")
 	pieces = raw.get("pieces")
 	if not isinstance(groups, list) or not 1 <= len(groups) <= 10 or not isinstance(pieces, list) or not 1 <= len(pieces) <= (30000 if raw.get("kind")=="roll" else 10000):
@@ -249,8 +277,10 @@ def _geometry(raw, width, height, bands=()):
 	runs = _amount(raw.get("runs"), 1, integer=True)
 	# The workshop may accept printing slightly less than ordered on sheets. The ordered quantity stays as it is.
 	missing = _amount(raw.get("shortfall") or 0, 0, 0.1) if raw.get("kind") != "roll" else 0
-	if (bands and len(used_bands) != len(bands)) or any(
-			counts[i] * runs < math.ceil(round(shape[2] * (1 - missing), 6)) for i, shape in designs.items()):
+	if made is not None:  # one sheet of several: the caller adds them up
+		made.update({i: n * runs for i, n in counts.items()})
+	elif (bands and len(used_bands) != len(bands)) or any(
+			counts[i] * runs < _least(shape[2], missing) for i, shape in designs.items()):
 		_invalid()
 	return designs[0], runs, bottom
 
@@ -410,7 +440,7 @@ def plan(raw, company):
 	if kind == "roll":
 		_check_print_image(raw)
 	cover_code = raw.get("cover_code")
-	if kind not in ("roll", "digital", "offset", "booklet") or not isinstance(code, str) or (cover_code and (not isinstance(cover_code, str) or kind != "booklet")):
+	if ("forms" in raw and kind not in ("digital", "offset")) or kind not in ("roll", "digital", "offset", "booklet") or not isinstance(code, str) or (cover_code and (not isinstance(cover_code, str) or kind != "booklet")):
 		_invalid()
 	width, height = (_amount(raw.get(key), 0.001) for key in ("sheet_width", "sheet_height"))
 	execution, machine = studio_production.execution({**raw, "sheet_width": width, "sheet_height": height}, company)
@@ -466,8 +496,8 @@ def plan(raw, company):
 		if kind == "booklet":
 			primary, rows = _booklet(raw, width, height, item, items.get(cover_code), loss)
 		else:
-			primary, runs, _bottom = _geometry(raw, width, height)
-			rows = [_sheet_row(item, runs, loss, studio_production.plate_sets(raw))]
+			primary, runs = _several(raw, width, height) if "forms" in raw else _geometry(raw, width, height)[:2]
+			rows = [_sheet_row(item, runs, loss, studio_production.job_sets(raw))]
 	w, h, qty = primary
 	if kind == "roll" and raw.get("roll_design_version") == 2 and all(
 		d[0] == w and d[1] == h for d in raw["designs"]

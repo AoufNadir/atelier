@@ -75,7 +75,7 @@ export const newJob = (o = {}) => ({
 export const copyJob = (s) => ({ ...s, sm: [...s.sm], mg: s.mg && [...s.mg], ds: s.ds.map((d) => ({ ...d })), blk: s.blk && { ...s.blk }, bk: { ...s.bk }, ls: s.ls && { ...s.ls } });
 const PRICE_ONLY = ["sup", "b", "r", "over"];
 /* the part of a job that changes its layout */
-export const layoutKey = (s) => JSON.stringify([Object.entries(s).filter(([k]) => ![...PRICE_ONLY, "hand", "ds", "bk"].includes(k)), s.ds.map(({ raw, n, ...d }) => d), { ...s.bk, cover: "" }]);
+export const layoutKey = (s) => JSON.stringify([Object.entries(s).filter(([k]) => ![...PRICE_ONLY, "hand", "ds", "bk"].includes(k)), s.ds.map(({ raw, n, ...d }) => d), { ...s.bk, cover: "" }, ...(s.kind === "sheet" && s.ds.length > 1 && s.where === "out" ? [s.b, s.r] : [])]);
 /* the part that moves pieces: what is lost around the run changes the cheapest size, not a layout already chosen */
 export const drawKey = (s) => layoutKey({ ...s, ls: null });
 export const jobKey = (s) => layoutKey(s) + JSON.stringify([PRICE_ONLY.map((k) => s[k]), s.bk.cover, s.ds.map((d) => d.n)]) + (s.hand?.id || "");
@@ -278,7 +278,7 @@ function field(E, m, gut) {
   if (E.flip === "bas") { z.x = Math.max(l, r); z.W = W / 2 - gut - z.x; z.mirror = "x"; }
   return z;
 }
-async function searched(s, E, m, quick) {
+async function searched(s, E, m, quick, more) {
   const roll = s.kind === "roll", fixed = s.fixOn && !roll ? s.ds.map((d) => Math.max(1, Math.round(+d.fx || 1))) : null;
   const z = roll ? { x: E.mg[3], y: E.mg[0], W: m.width_mm - E.mg[2] - E.mg[3] } : field(E, m, +s.gut || 0);
   if (fixed && z.mirror) { if (fixed.some((n) => n % 2)) return null; fixed.forEach((n, i) => { fixed[i] = n / 2; }); }
@@ -286,10 +286,10 @@ async function searched(s, E, m, quick) {
   const sep = Math.max(E.gap, ...(s.ds.length > 1 ? s.ds.map((d) => +d.gs || 0) : [0]));
   // several designs have many good layouts: each idle worker starts from another point, and the best answer is kept
   const starts = quick || s.ds.length < 2 ? [7] : [7, 11, 23];
-  const tries = await Promise.all(starts.map((seed) => search.ask({ roll, items, sep, W: z.W, H: z.H, options: { ms: quick ? 120 : roll ? 1500 : 900, seed, fixed } }, BUDGET)));
+  const tries = await Promise.all(starts.map((seed) => search.ask({ roll, items, sep, W: z.W, H: z.H, options: { ms: quick ? 120 : roll ? 1500 : 900, seed, fixed, ...more } }, BUDGET)));
   if (tries.some((t) => t.stale)) return { stale: true };
   for (const t of tries) if (t.message) console.error("montage search:", t.message);
-  const size = (f) => (roll ? f.len : f.runs ?? 0), found = tries.map((t) => t.found).filter(Boolean).reduce((x, y) => (!x || size(y) < size(x) ? y : x), null);
+  const size = (f) => (roll ? f.len : f.runs ?? 0), found = tries.map((t) => t.found).filter(Boolean).reduce((x, y) => (!x || size(y) < size(x) || (!roll && size(y) === size(x) && cutsOf(y.L) < cutsOf(x.L)) ? y : x), null);
   if (!found) return null;
   let L = found.L;
   if (!roll) { // in the middle of the printable part, as a sheet is cut from both sides
@@ -321,20 +321,99 @@ function totals(R, s, E, m) {
   R.ct = counts; R.per = R.L.length; R.E = E; R.m = m; R.miss = counts.some((c) => !c);
   if (s.kind === "roll") { R.kind = R.blocks ? "blk" : "roll"; R.need = 1; R.made = counts; R.area = (R.W * R.H) / 1e6; R.use = Math.ceil(+(R.area * 1000).toFixed(8)) / 1000; }
   else { R.kind = "sheet"; R.need = R.miss ? 0 : Math.max(...s.ds.map((d, i) => Math.ceil(enough(+d.q, s) / counts[i]))); R.made = counts.map((c) => c * R.need); R.area = (R.need * R.W * R.H) / 1e6; R.use = R.need; }
+  return summed(R, s);
+}
+function summed(R, s) {
+  if (R.kind === "sheet") R.cuts = sum(R.forms || [R], (f) => cutsOf(f.L));
   R.want = sum(s.ds, (d) => +d.q); R.got = sum(R.made);
   R.waste = R.area ? Math.max(0, 1 - sum(s.ds, (d, i) => d.w * d.h * R.made[i]) / 1e6 / R.area) : 0;
   return R;
 }
+/* the designs spread over several different sheets, each printed its own number of times. R.L is the first of them */
+function spreadTotals(parts, s, E, m) {
+  const forms = parts.map(({ L, need }) => { const ct = s.ds.map((d, i) => L.reduce((n, p) => n + (p.d === i), 0)); return { L, ct, need: need || Math.max(...ct.map((c, i) => (c ? Math.ceil(enough(+s.ds[i].q, s) / c) : 0))) }; });
+  const made = s.ds.map((d, i) => sum(forms, (f) => f.ct[i] * f.need)), need = sum(forms, (f) => f.need), W = m.width_mm, H = m.height_mm;
+  return summed({ forms, L: forms[0].L, W, H, blocks: null, kind: "sheet", E, m, per: 0, ct: s.ds.map((d, i) => sum(forms, (f) => f.ct[i])), made, miss: made.some((n) => !n), need, use: need, area: (need * W * H) / 1e6 }, s);
+}
+/* one of those sheets, as a job of its own: what the full editor and the PDF work on */
+export function formJob(s, R, i) {
+  const f = R.forms[i], ids = s.ds.map((d, k) => k).filter((k) => f.ct[k]), x = { ...s, hand: null, ds: ids.map((k) => ({ ...s.ds[k], q: Math.min(+s.ds[k].q, f.ct[k] * f.need) })) };
+  return { s: x, R: { ...R, forms: null, alts: [], L: f.L.map((p) => ({ ...p, d: ids.indexOf(p.d) })), ct: ids.map((k) => f.ct[k]), per: f.L.length, need: f.need, use: f.need } };
+}
+/* straight cuts that take one sheet apart, the easy way: blocks are separated, then each regular block is cut line by line */
+const at1 = (v) => Math.round(v * 10);
+export function cutsOf(L) {
+  const spans = (list, x) => list.map((p) => (x ? [at1(p.x), at1(p.x + p.w)] : [at1(p.y), at1(p.y + p.h)]));
+  const grid = (list) => { const X = spans(list, 1), Y = spans(list, 0); return new Set(X.map(String)).size * new Set(Y.map(String)).size === list.length ? new Set(X.flat()).size + new Set(Y.flat()).size : 0; };
+  const strips = (list, x) => {
+    const out = [];
+    let end = -Infinity;
+    for (const p of [...list].sort((a, b) => (x ? a.x - b.x : a.y - b.y))) { const [a, b] = spans([p], x)[0]; if (a >= end - 1) out.push([]); out.at(-1).push(p); end = Math.max(end, b); }
+    return out;
+  };
+  const count = (list, tried) => {
+    const whole = grid(list);
+    if (whole) return whole;
+    let best = Infinity;
+    for (const x of [1, 0]) {
+      const parts = strips(list, x);
+      if (parts.length < 2 || tried === x) continue;
+      const groups = [parts[0]]; // neighbours cut at the same places stay together
+      for (const p of parts.slice(1)) { const both = [...groups.at(-1), ...p]; if (grid(both)) groups[groups.length - 1] = both; else groups.push(p); }
+      best = Math.min(best, groups.length - 1 + sum(groups, (g) => count(g, x)));
+    }
+    return best;
+  };
+  return count(L);
+}
+/* designs with near quantities share a sheet, the others get their own: fewer sheets against more plates and more trial sheets.
+   Every way of cutting the list, sorted by quantity, is weighed by what it costs; a layout is searched only when it could win */
+async function spread(s, E, m, D, one, quick) {
+  const n = s.ds.length, order = s.ds.map((d, i) => i).sort((a, b) => enough(+s.ds[b].q, s) - enough(+s.ds[a].q, s)), ls = lossOf(s, E), sets = plateSets(E, "sheet"), set = E.off && s.where === "in" ? D.plates?.[E.mc?.id] : null;
+  const fee = s.where === "out" ? +(s.r || 0) * ({ sheet: 1, area: (m.width_mm * m.height_mm) / 1e6 }[s.b] || 0) : 0, rate = (m.virt ? 0 : +m.rate || 0), sheet = rate * (1 + ls.percent / 100) + fee, priced = sheet > 0;
+  const every = priced ? rate * ls.sheets * sets + (set ? set.plates * sets * (set.rate || 0) : 0) : ls.sheets * sets, unit = priced ? sheet : 1 + ls.percent / 100;
+  const z = field(E, m, +s.gut || 0), room = z.W * z.H * (z.mirror ? 2 : 1), size = (i) => enough(+s.ds[i].q, s) * s.ds[i].w * s.ds[i].h;
+  const single = (one?.need ?? sum(order, size) / room) * unit + every, step = single * EXTRA, limit = one ? (single + step) * 1.1 : Infinity;
+  const known = new Map(), key = (a, b) => a + ":" + b, cost = (a, b) => (known.get(key(a, b))?.need ?? Math.ceil(sum(order.slice(a, b), size) / room)) * unit + every + step;
+  const sheetOf = async (a, b, better) => {
+    const ids = order.slice(a, b), sub = { ...s, ds: ids.map((i) => s.ds[i]) }, was = known.get(key(a, b)), r = await searched(sub, E, m, !better, { ms: better ? 500 : quick ? 50 : 120 });
+    if (r?.stale) return true;
+    const L = r?.L.map((p) => ({ ...p, d: ids[p.d] })), ct = r && ids.map((i) => L.reduce((c, p) => c + (p.d === i), 0)), need = r ? Math.max(...ids.map((i, k) => Math.ceil(enough(+s.ds[i].q, s) / ct[k]))) : Infinity;
+    if (!was || need < was.need || (need === was.need && L && cutsOf(L) < cutsOf(was.L))) known.set(key(a, b), { need, L, sure: r?.sure });
+    return false;
+  };
+  const search = async (list, better) => (await Promise.all(list.map(([a, b]) => sheetOf(a, b, better)))).some(Boolean);
+  const best = () => {
+    const to = [{ v: 0, cut: [] }];
+    for (let b = 1; b <= n; b++) for (let a = 0; a < b; a++) { if (b - a === n) continue; const v = to[a].v + cost(a, b); if (!to[b] || v < to[b].v) to[b] = { v, cut: [...to[a].cut, [a, b]] }; }
+    return to[n];
+  };
+  const alone = order.map((i, k) => [k, k + 1]);
+  if ((!quick || !one) && (await search(alone))) return { stale: true };
+  let way;
+  for (;;) {
+    way = best();
+    if (!(way.v < limit)) { way = null; break; }
+    const open = way.cut.filter(([a, b]) => !known.has(key(a, b)));
+    if (!open.length) break;
+    if (await search(open)) return { stale: true };
+  }
+  const finish = (cut) => (cut.every(([a, b]) => known.get(key(a, b))?.L) ? cut.map(([a, b]) => ({ L: known.get(key(a, b)).L })) : null);
+  if (way && !quick && (await search(way.cut.filter(([a, b]) => b - a > 1 && !known.get(key(a, b)).sure), true))) return { stale: true };
+  return { split: way && finish(way.cut), each: (quick && one) || (way && way.cut.length === n) ? null : finish(alone) };
+}
+const EXTRA = 0.01; // one more file and one more pile to handle: worth it only when it saves more than this share
+
 export function money(R, s, D) {
   const m = R.m, cover = s.kind === "book" && s.bk.cover ? D.media.find((x) => x.item_code === s.bk.cover) : null;
   const roll = s.kind === "roll", book = s.kind === "book", ls = lossOf(s, R.E), sets = plateSets(R.E, s.kind), good = R.need, covers = cover ? R.input.copies : 0;
-  const spoiled = (n) => Math.ceil(+((n * ls.percent) / 100).toFixed(6)), papers = sets > 1 && book ? R.sig - (cover ? 1 : 0) : 1;
+  const spoiled = (n) => Math.ceil(+((n * ls.percent) / 100).toFixed(6)), papers = sets > 1 && book ? R.sig - (cover ? 1 : 0) : 1, forms = R.forms?.length || 1;
   const take = (n, times) => { const setup = ls.sheets * times, spoil = spoiled(n); return { good: n, setup, spoil, need: n + setup + spoil }; };
   if (roll) {
     const setup = (R.W * (ls.start + ls.end)) / 1e6, spoil = (R.area * ls.percent) / 100;
     R.take = { good: R.area, setup, spoil }; R.draw = R.area + setup + spoil; R.use = Math.ceil(+(R.draw * 1000).toFixed(8)) / 1000; R.all = R.draw;
   } else {
-    R.take = take(good, sets * papers); R.use = R.draw = R.take.need;
+    R.take = take(good, sets * papers * forms); R.use = R.draw = R.take.need;
     if (cover) { R.takeCover = take(covers, sets); R.cov = R.takeCover.need; }
     R.all = ((R.use + (R.cov || 0)) * R.W * R.H) / 1e6;
   }
@@ -344,10 +423,11 @@ export function money(R, s, D) {
   R.lcost = priced ? rate * (t.setup + t.spoil) + (c ? cover.rate * (c.setup + c.spoil) : 0) : 0;
   R.scost = s.where === "out" ? +(s.r || 0) * { job: 1, piece: R.want, sheet: roll ? 0 : good + covers, area: R.area }[s.b] : 0;
   // plates and fixed make-ready of our own offset press. A plan approved before this was counted keeps its figures.
-  const set = R.E.off && s.where === "in" && !(s.hand && !s.hand.job.loss && !s.ls) ? D.plates?.[R.E.mc?.id] : null, plates = set ? set.plates * sets * (book ? R.sig : 1) : 0;
+  const set = R.E.off && s.where === "in" && !(s.hand && !s.hand.job.loss && !s.ls) ? D.plates?.[R.E.mc?.id] : null, plates = set ? set.plates * sets * (book ? R.sig : forms) : 0;
   R.plates = set ? { n: plates, rate: set.rate, base: set.base, cost: plates && set.rate == null ? null : set.base + plates * (set.rate || 0) } : null;
   R.cost = R.mcost == null || R.plates?.cost === null ? null : R.mcost + R.scost + (R.plates?.cost || 0);
   R.short = m.virt ? 0 : Math.max(0, +(R.use - m.available).toFixed(3)) || (cover && cover.available < R.cov ? R.cov - cover.available : 0);
+  for (const a of R.alts || []) if (a.m) money(a, s, D);
   return R;
 }
 
@@ -445,7 +525,7 @@ async function layoutOn(s, E, m, D, u, quick) {
   const [calc, ...others] = await Promise.all([skip ? {} : ask(main.state, main.machine, own ? SHEET_BUDGET : BUDGET), ...(single && !alone ? ["horizontal", "vertical"].map((t) => { const q = question(s, E, m, blocks, { turn: t }); return ask(q.state, q.machine); }) : [])]);
   if (calc.stale) return { stale: true };
   const theirs = calc.result && calc.result.ok !== false && calc.result.placed?.length ? fromEngine(calc.result, s, E) : null;
-  if (!theirs && !own) {
+  if (!theirs && !own && (roll || !many || s.fixOn)) {
     if (calc.late) return { err: "احتاج هذا الترتيب وقتًا أطول من المعتاد.", fix: [fix("حاول من جديد", () => {}, "again")] };
     if (calc.broken) return { err: "لم يعمل محرك الحساب. حدّث الصفحة ثم أعد المحاولة.", fix: [fix("حاول من جديد", () => {}, "again")] };
     if (s.fixOn && alone && s.ds.some((d) => d.fx % 2)) return { err: "الورقة تُقلب على وسطها، فعدد كل تصميم يجب أن يكون زوجيًا.", fix: [fix("اجعله زوجيًا", (x) => x.ds.forEach((d) => { d.fx += d.fx % 2; })), fix("ارجع إلى الحساب التلقائي", (x) => { x.fixOn = 0; })] };
@@ -453,17 +533,40 @@ async function layoutOn(s, E, m, D, u, quick) {
     if (blocks) return { err: calc.message || "القطعة لا تتسع في البلوك.", fix: [fix("ألغِ التقسيم", (x) => { x.blk = { ...blockForm(), on: 0 }; }), fix("اترك مقاس البلوك للنظام", (x) => { x.blk = blockForm(); })] };
     return { err: calc.message || (s.ds.length > 1 ? "التصاميم معًا لا تتسع على خامة واحدة." : "لا يتسع هذا العمل على الخامة المختارة."), fix: wayOut(s, E, m, D) };
   }
-  // fewer sheets wins; at the same number the studio's layout stays, it is the simpler one to cut
-  const sheets = (a) => { const n = totals({ ...a }, s, E, m); return n.miss ? Infinity : n.need; };
+  if (!roll && many) return severals(s, E, m, D, [theirs, own, ...(calc.variants || []).map((v) => (v.result?.placed?.length ? fromEngine(v.result, s, E) : null))], quick);
+  // fewer sheets wins; at the same number, the layout that needs fewer cuts
+  const sheets = (a) => { const n = totals({ ...a }, s, E, m); return n.miss ? Infinity : n.need + n.cuts * 1e-6; };
   const made = !theirs || (own && sheets(own) < sheets(theirs)) ? own : theirs;
   const alts = [{ key: "auto", ...made }];
   if (own && theirs && made === own) alts.push({ key: "studio", label: "أبسط قصًا", ...theirs });
   others.forEach((o, i) => { if (o.result?.placed?.length) alts.push({ key: ["horizontal", "vertical"][i], ...fromEngine(o.result, s, E) }); });
-  if (!roll && s.ds.length > 1) (calc.variants || []).forEach((v, i) => { if (v.result?.placed?.length) alts.push({ key: "v" + i, label: v.label, ...fromEngine(v.result, s, E) }); });
   const shape = (a) => a.L.length + ":" + a.L.map((p) => p.t).sort().join(""), seen = new Set();
   const list = alts.map((a) => totals({ ...a }, s, E, m)).filter((a) => { const k = shape(a) + a.need; if (a.miss && a.key !== "auto") return false; return !seen.has(k) && seen.add(k); });
   const R = list.find((a) => a.key === s.alt) || list[0];
   return withLength(Object.assign({ ...R }, { alts: list, blockCfg: blocks, ...(blocks && R.blocks && { blk: readBlocks(R, blocks) }) }), s, m, u);
+}
+/* several designs: all on one sheet, or spread over a few different sheets, whichever costs less altogether */
+async function severals(s, E, m, D, found, quick) {
+  const free = !quick && !s.fixOn, whole = free ? await searched(s, E, m, true, { ms: 500, whole: true }) : null;
+  if (whole?.stale) return { stale: true };
+  const singles = [...found, whole].filter(Boolean).map((a) => totals({ ...a }, s, E, m)).filter((a) => !a.miss), first = (list, f) => list.reduce((a, b) => (!a || f(b) < f(a) ? b : a), null);
+  const one = first(singles, (a) => a.need + a.cuts * 1e-6);
+  const more = s.fixOn ? {} : await spread(s, E, m, D, one, quick);
+  if (more.stale) return { stale: true };
+  const [split, each] = [more.split, more.each].map((p) => p && money(spreadTotals(p, s, E, m), s, D));
+  if (one) money(one, s, D);
+  else if (!split && !each) return { err: "التصاميم معًا لا تتسع على خامة واحدة.", fix: wayOut(s, E, m, D) };
+  // without the price of its plates, another set of them cannot be weighed: the page then offers it, and does not choose it
+  const blind = E.off && (s.where === "out" || !D.plates?.[E.mc?.id] || one?.plates?.cost === null), worth = (a) => (a.cost > 0 && (one || a).cost > 0 ? a.cost : a.all) * (1 + EXTRA * ((a.forms?.length || 1) - 1));
+  const list = [one, split, each].filter(Boolean), best = blind && one ? one : first(list, worth), alts = [Object.assign({ ...best }, { key: "auto" })], shape = (a) => a.need + ":" + a.cuts + ":" + (a.forms?.length || 1), seen = new Set([shape(best)]);
+  const add = (key, a) => { if (a && !seen.has(shape(a))) { seen.add(shape(a)); alts.push(Object.assign({ ...a }, { key })); } };
+  add("one", one); add("split", split);
+  if (each && worth(each) <= worth(best) * 1.5) add("each", each);
+  const easy = one && first(singles.filter((a) => a.need <= one.need * 1.25), (a) => a.cuts);
+  if (easy && easy.cuts < one.cuts * 0.9) add("easy", easy);
+  if (whole) { const w = totals({ ...whole }, s, E, m); if (!w.miss && one && w.need <= one.need * 1.25) add("whole", w); }
+  const R = alts.find((a) => a.key === s.alt) || alts[0];
+  return Object.assign({ ...R }, { alts, blockCfg: null });
 }
 /* a feed longer than the roll itself cannot be approved: say it here, before the server does */
 function withLength(R, s, m, u) {
@@ -525,6 +628,8 @@ export async function ideas(s, R, D, u, words) {
   const attempt = async (f) => { const c = copyJob(s); f(c); const r = await compute(c, D, u, true); return r.err || r.stale ? null : r; };
   const add = (t, d, f, more) => out.push({ t, d, f, ...more });
   if (s.media && !ownMaterial(s)) { const f = (c) => { c.media = ""; }, r = await attempt(f); if (r && r.m !== R.m && r.cost != null && R.cost != null && r.cost < R.cost * 0.99) add("اترك المقاس للنظام", { save: R.cost - r.cost }, f); }
+  const split = !R.forms && R.alts?.find((a) => a.key === "split"); // chosen by the page itself when the plates have a price
+  if (split && split.need <= R.need * 0.9) add(`وزّعها على ${words(split.forms.length, "form")}`, `${words(R.need - split.need, "sheet")} أقل` + (R.E.off ? `، مقابل ${words((D.plates?.[R.E.mc?.id]?.plates || 4) * plateSets(R.E, "sheet") * (split.forms.length - 1), "plate")} زيادة` : ""), (c) => { c.alt = "split"; });
   if (s.kind !== "book") {
     if (s.ds.some((d) => d.o !== "auto")) { const f = (c) => c.ds.forEach((d) => { d.o = "auto"; }), r = await attempt(f); if (r && spent(r) < spent(now) * 0.99) add("اترك الاتجاه للنظام", less(r), f); }
     if (R.kind !== "blk" && s.ds.every((d, i) => d.bm === "per" && Object.values(sidesOf(d.bl ?? R.E.bl)).some(Boolean))) { const f = (c) => c.ds.forEach((d) => { d.bm = "outer"; }), r = await attempt(f); if (r && spent(r) < spent(now) * 0.985) add("قص مشترك بين النسخ", less(r) + ". يصلح إن كان لون الحواف واحدًا", f); }
@@ -549,7 +654,7 @@ export async function ideas(s, R, D, u, words) {
    With blocks, other numbers of pieces along the block are tried too. Each answer is laid out again before it is shown. */
 export async function quantities(s, R, D, u, max = 0.1) {
   if (R.err || s.hand || D.fixed || s.kind === "book" || s.short > 0 || !(max > 0)) return null;
-  const roll = s.kind === "roll", q = s.ds.map((d) => Math.max(1, Math.round(+d.q))), sheets = R.kind === "sheet", one = s.ds.length === 1, size = (r) => (roll ? r.H : r.need), step = roll ? 1 : 0.5, all = sum(q, (n) => n);
+  const roll = s.kind === "roll", q = s.ds.map((d) => Math.max(1, Math.round(+d.q))), sheets = R.kind === "sheet", one = s.ds.length === 1, size = (r) => (roll ? r.H : r.need), step = roll ? 1 : Math.max(0.5, R.need * 0.01), all = sum(q, (n) => n);
   const change = (to, blk) => (c) => { c.ds.forEach((d, i) => { d.q = to[i]; }); if (blk) c.blk = { ...blk }; };
   const trial = async (to, blk, quick = true) => { const c = copyJob(s); change(to, blk)(c); if (!ownMaterial(s)) c.media = R.m.item_code; const r = await compute(c, D, u, quick); return r.err || r.stale ? null : r; };
   // laid out with that quantity, and really no longer (or really shorter) than now
@@ -578,12 +683,12 @@ export async function quantities(s, R, D, u, max = 0.1) {
   } else if (sheets) {
     let per = R.ct;
     if (s.ds.length === 1 && !s.fixOn) { const r = await trial([1e6]); if (r && r.per > per[0]) per = [r.per]; } // what a full sheet holds
-    up = await made(1, per.map((n) => n * R.need));
+    up = await made(1, one ? per.map((n) => n * R.need) : R.made);
     if (s.ds.length > 1 && !s.fixOn) for (const part of [max, max / 2]) { // several designs: is there still room for more of each?
       const r = await trial(q.map((n) => Math.ceil(n * (1 + part))));
-      if (r && r.need <= R.need && r.got > sum(up ? up.to : R.made, (n) => n)) { up = await made(1, r.ct.map((n) => n * R.need)) || up; break; }
+      if (r && r.need <= R.need && r.got > sum(up ? up.to : R.made, (n) => n)) { up = await made(1, r.forms ? r.made : r.ct.map((n) => n * R.need)) || up; break; }
     }
-    if (R.need > 1) down = await made(-1, q.map((n, i) => Math.min(n, per[i] * (R.need - 1))));
+    if (R.need > 1) down = await made(-1, q.map((n, i) => Math.min(n, one ? per[i] * (R.need - 1) : R.made[i] - per[i])));
   } else {
     const at = {}, wide = q.map(() => 1); // pieces side by side in a full row
     for (const p of R.L) { const k = p.d + ":" + Math.round(p.y * 10); at[k] = (at[k] || 0) + 1; wide[p.d] = Math.max(wide[p.d], at[k]); }
@@ -611,9 +716,9 @@ export function toJob(s, R) {
     return { ...common, kind: "booklet", sheet_height: m.height_mm, designs: [[B.pageWidthMm, B.pageHeightMm, B.copies]], pieces: [], runs: R.book.total, book: B, mode: "quantity",
       state: { ...state, kind: "digital", booklet: B, method: "recto-verso", stickers: [{ ...state.stickers[0], name: s.ds[0]?.n || "", widthMm: B.pageWidthMm, heightMm: B.pageHeightMm, quantity: B.copies }], raqmi: extra } };
   }
-  const roll = s.kind === "roll";
+  const roll = s.kind === "roll", rows = (L) => L.map((p) => { const d = s.ds[p.d], w = r4(+d.w), h = r4(+d.h); return [p.d, r4(p.x), r4(p.y), p.t ? h : w, p.t ? w : h, r4(p.b.right), r4(p.b.bottom), !!p.t, r4(p.b.left), r4(p.b.top)]; });
   return { ...common, kind: E.tech, sheet_height: roll ? R.H : m.height_mm, designs: s.ds.map((d) => [r4(+d.w), r4(+d.h), Math.round(+d.q)]),
-    pieces: R.L.map((p) => { const d = s.ds[p.d], w = r4(+d.w), h = r4(+d.h); return [p.d, r4(p.x), r4(p.y), p.t ? h : w, p.t ? w : h, r4(p.b.right), r4(p.b.bottom), !!p.t, r4(p.b.left), r4(p.b.top)]; }),
+    ...(R.forms ? { pieces: [], forms: R.forms.map((f) => ({ pieces: rows(f.L), runs: f.need })) } : { pieces: rows(R.L) }),
     runs: R.need, ...(roll && { roll_feed_version: 1, roll_design_version: 2, block_count: R.blocks?.length || 0 }), ...(!roll && s.short > 0 && { shortfall: s.short / 100 }), state: { ...state, raqmi: extra }, mode: state.calcMode };
 }
 /* jobs saved before the gripped edge was a choice drew an upright sheet with the grippers on its right */
@@ -691,7 +796,7 @@ export function fromSavedJob(content, D, way) {
 export function toInfo(s, R, names) {
   const book = s.kind === "book", d = s.ds[0], base = { kind: s.kind, way: s.way, press: s.where === "in" ? s.mach : "", place: names.place, designs: s.ds.length, w: +(book ? s.bk.w : d.w), h: +(book ? s.bk.h : d.h), want: book ? +s.bk.q : sum(s.ds, (x) => +x.q) };
   if (!R || R.err) return { ...base, error: R?.err || "لم يكتمل الحساب" };
-  return { ...base, item: names.item, flip: R.E.flip, width: R.W, height: R.H, per: R.per, use: R.use, cov: R.cov || 0, got: R.got, length: s.kind === "roll" ? R.H : 0, area: R.area, blocks: R.blocks?.length || 0,
+  return { ...base, item: names.item, flip: R.E.flip, width: R.W, height: R.H, per: R.per, use: R.use, cov: R.cov || 0, got: R.got, length: s.kind === "roll" ? R.H : 0, area: R.area, blocks: R.blocks?.length || 0, forms: R.forms?.length || 0,
     pages: R.P || 0, blank: R.blank || 0, bleed: R.input?.bleedMm || 0, waste: +(R.waste * 100).toFixed(1), pieces: R.L.filter((p) => p.y < 2.4 * R.W).slice(0, 5000).map((p) => [p.d, p.x, p.y, p.w, p.h]) };
 }
 export function drawLook(k, bw, bh) {
@@ -725,7 +830,9 @@ function fromSaved(s, D) {
   const job = s.hand.job, was = eff(s, D), held = was.off ? gripOf(job, "offset") : null, E = held ? { ...was, mg: held.mg || was.mg, pn: held.pn ?? was.pn, bar: held.bar || 0, side: held.side } : was, m = ownMaterial(s) || !job.item_code ? { ...supplied(s), width_mm: job.sheet_width } : D.media.find((x) => x.item_code === job.item_code) ||
     { item_code: job.item_code, item_name: job.item_code, kind: s.kind === "roll" ? "roll" : "sheet", width_mm: job.sheet_width, height_mm: job.sheet_height, uom: s.kind === "roll" ? "م²" : "ورقة", available: Infinity, gone: true };
   if (s.kind === "book") { const R = bookResult(s, E, { ...m, width_mm: job.sheet_width, height_mm: job.sheet_height }, job.book); return R ? { ...R, m, hand: 1 } : { err: "تعذّر عرض الكتيّب المحفوظ.", fix: [], E }; }
-  const L = job.pieces.map(([d, x, y, w, h, right, bottom, t, left = 0, top = 0]) => ({ d, x, y, w, h, t: t ? 1 : 0, b: { top, bottom, left, right } }));
+  const placedOf = (list) => list.map(([d, x, y, w, h, right, bottom, t, left = 0, top = 0]) => ({ d, x, y, w, h, t: t ? 1 : 0, b: { top, bottom, left, right } }));
+  if (job.forms) return Object.assign(spreadTotals(job.forms.map((f) => ({ L: placedOf(f.pieces), need: f.runs })), s, E, { ...m, width_mm: job.sheet_width, height_mm: job.sheet_height }), { m, hand: 1, alts: [] });
+  const L = placedOf(job.pieces);
   const R = totals({ L, W: job.sheet_width, H: job.sheet_height, blocks: job.block_count ? savedBlocks(job, L) : null }, s, E, m);
   if (s.kind !== "roll") { R.need = job.runs; R.use = job.runs; R.made = R.ct.map((c) => c * job.runs); R.got = sum(R.made); R.area = (job.runs * R.W * R.H) / 1e6; R.waste = Math.max(0, 1 - sum(s.ds, (d, i) => d.w * d.h * R.made[i]) / 1e6 / R.area); }
   R.hand = 1; R.alts = []; R.blockCfg = job.state?.rollBlocks;
@@ -804,7 +911,7 @@ export function drawCorner(R, i, bw, bh, u) {
 export function draw(R, s, bw, bh, u, o = {}) {
   if (!R || R.err) return "";
   const mini = o.mini, ly = mini ? {} : o.ly || {}, E = R.E, z = o.z || 1, [t, b, r, l] = E.mg, W = R.W, f1 = (n) => n.toFixed(1);
-  let H = R.H, blocks = null, L = R.L, from = 0;
+  let H = R.H, blocks = null, L = R.forms?.[o.sig || 0]?.L || R.L, from = 0;
   if (R.kind === "blk") { // three rows of blocks at a time: the whole feed would be a thread
     const tops = [...new Set(R.blocks.map((k) => k.y))].sort((a, c) => a - c), n = Math.min(mini ? 2 : 3, tops.length), at = Math.min(o.from || 0, tops.length - n);
     from = at ? tops[at] - 1 : 0;

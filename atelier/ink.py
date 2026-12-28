@@ -11,7 +11,9 @@ def printed_area(plan):
 	raw = plan.get("input") or {}
 	if plan.get("kind") not in ("roll", "digital", "offset") or not raw.get("studio"):
 		return 0
-	return round(sum(flt(p[3]) * flt(p[4]) for p in raw["pieces"]) * raw["runs"] / 1_000_000, 9)
+	from atelier.studio import layouts
+
+	return round(sum(sum(flt(p[3]) * flt(p[4]) for p in pieces) * runs for pieces, runs in layouts(raw)) / 1_000_000, 9)
 
 
 def sample_rates(events):

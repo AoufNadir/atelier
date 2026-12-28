@@ -79,7 +79,7 @@ def _draft_info(raw):
 	raw = raw if isinstance(raw, dict) else {}
 	kind = raw.get("kind") if raw.get("kind") in KINDS else "sheet"
 	out = {"kind": kind, "error": _text(raw.get("error")), **{k: _text(raw.get(k)) for k in ("way", "press", "place", "item", "flip")},
-		**{k: _number(raw.get(k)) for k in ("width", "height", "w", "h", "per", "use", "cov", "want", "got", "length", "area", "blocks", "pages", "blank", "designs")},
+		**{k: _number(raw.get(k)) for k in ("width", "height", "w", "h", "per", "use", "cov", "want", "got", "length", "area", "blocks", "pages", "blank", "designs", "forms")},
 		"waste": _number(raw.get("waste"), 0, 100)}
 	if not out["error"]:
 		out["look"] = _book_look(out["width"], out["height"], out["w"], out["h"], _number(raw.get("bleed"))) if kind == "book" else _look(out["width"], out["height"], raw.get("pieces"))
@@ -98,7 +98,7 @@ def _plan_info(plan):
 	out = {"kind": kind, "error": "", "way": _text((state.get("raqmi") or {}).get("way")), "press": _text(run.get("press")),
 		"place": _text((frappe.db.get_value("Supplier", supplier, "supplier_name") or supplier) if supplier else (plan.get("machine") or {}).get("name")),
 		"item": _text(plan.get("item_name")), "flip": flip, "width": width, "height": height,
-		"w": flt(plan["width_mm"]), "h": flt(plan["height_mm"]), "designs": len(raw.get("designs") or []), "cov": 0, "length": 0, "blocks": 0, "pages": 0, "blank": 0}
+		"w": flt(plan["width_mm"]), "h": flt(plan["height_mm"]), "designs": len(raw.get("designs") or []), "forms": len(raw.get("forms") or []), "cov": 0, "length": 0, "blocks": 0, "pages": 0, "blank": 0}
 	taken = [flt(r["need"]) for r in plan.get("stock") or [] if "loss" in r]  # with what the make-ready and the spoilage take
 	if kind == "book":
 		book, cover = raw["book"], bool(raw.get("cover_code"))
@@ -107,11 +107,12 @@ def _plan_info(plan):
 		return {**out, "per": 1, "use": taken[0] if taken else sheets, "cov": taken[1] if len(taken) > 1 else copies if cover else 0, "want": copies, "got": copies, "pages": math.ceil(pages / 4) * 4, "blank": -pages % 4,
 			"area": round((sheets + (copies if cover else 0)) * width * height / 1e6, 4),
 			"waste": round(max(0, 100 - 200 * out["w"] * out["h"] / (width * height)), 1), "look": _book_look(width, height, out["w"], out["h"], flt(book.get("bleedMm")))}
-	designs, pieces, runs = raw["designs"], raw["pieces"], 1 if kind == "roll" else int(raw["runs"])
+	designs, sheets = raw["designs"], [(p, 1 if kind == "roll" else int(n)) for p, n in studio.layouts(raw)]
+	pieces, runs = sheets[0][0], sum(n for _p, n in sheets)
 	area = width * height * runs
-	printed = sum(flt(designs[p[0]][0]) * flt(designs[p[0]][1]) for p in pieces) * runs
-	return {**out, "per": len(pieces), "use": flt(plan["stock"][0]["need"]) if kind == "roll" and plan.get("stock") else round(area / 1e6, 3) if kind == "roll" else taken[0] if taken else runs,
-		"want": sum(int(d[2]) for d in designs), "got": len(pieces) * runs, "length": flt(plan.get("length_mm")) if kind == "roll" else 0, "area": round(area / 1e6, 4),
+	printed = sum(sum(flt(designs[p[0]][0]) * flt(designs[p[0]][1]) for p in placed) * n for placed, n in sheets)
+	return {**out, "per": 0 if len(sheets) > 1 else len(pieces), "use": flt(plan["stock"][0]["need"]) if kind == "roll" and plan.get("stock") else round(area / 1e6, 3) if kind == "roll" else taken[0] if taken else runs,
+		"want": sum(int(d[2]) for d in designs), "got": sum(len(placed) * n for placed, n in sheets), "length": flt(plan.get("length_mm")) if kind == "roll" else 0, "area": round(area / 1e6, 4),
 		"blocks": cint(raw.get("block_count")), "waste": round(max(0, 100 - 100 * printed / area), 1) if area else 0, "look": _look(width, height, pieces)}
 
 
