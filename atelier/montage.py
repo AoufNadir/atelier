@@ -275,6 +275,11 @@ def _fits_line(form, line):
 		and round(flt(line.get("atelier_height")) * scale, 3) == form["height_mm"])
 
 
+def dumps(value):
+	"""JSON for a text field. A design named with a tag must not make Frappe clean the whole text as if it were HTML."""
+	return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c")
+
+
 def order_plan(raw, line, previous=None, company=None):
 	"""Keep an unchanged plan as saved, and calculate a new one from validated inputs."""
 	if isinstance(raw, dict) and raw.get("studio"):
@@ -294,7 +299,7 @@ def order_plan(raw, line, previous=None, company=None):
 				plan["plate_stock"] = {"code": profile["item"], "qty": profile["plates"] * sets}
 		if not studio.fits_line(plan, line):
 			frappe.throw(_("تغيّرت بيانات البند. أعد اعتماد المونتاج."))
-		return json.dumps(plan, ensure_ascii=False)
+		return dumps(plan)
 	form = _options(raw)
 	if not _fits_line(form, line):
 		return None
@@ -303,7 +308,7 @@ def order_plan(raw, line, previous=None, company=None):
 		return previous
 	company = company or _company()
 	plan, _roll = _plan(form, company)
-	return json.dumps(plan, ensure_ascii=False)
+	return dumps(plan)
 
 
 def actual_plan(line):
@@ -473,4 +478,4 @@ def for_line(line, options, *, company=None):
 		frappe.throw(_("تعذّر تطبيق المونتاج على اللفّة المحددة. أعد حسابه."))
 	for key in ("available", "continuous", "can_fit", "cost"):
 		plan.pop(key)
-	return json.dumps(plan, ensure_ascii=False)
+	return dumps(plan)

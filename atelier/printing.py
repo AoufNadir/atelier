@@ -162,6 +162,7 @@ def print_context(doc):
 			else (TITLES_FR if fr else TITLES).get(doc.doctype, doc.doctype),
 		"against": (doc.get("atelier_waiver_invoice") or doc.get("return_against")) if doc.get("is_return") else None,
 		"show_description": _show_description(),
+		"designs": _designs(doc, lang),
 		"date": formatdate(doc.get("posting_date") or doc.get("transaction_date"), "dd/MM/yyyy"),
 		# the demo banner only while the workshop has not given its own name in Settings → بيانات المطبعة
 		"is_demo": ("DÉMO" in company.name or "Démo" in company.name or "تجريبي" in company.name)
@@ -180,6 +181,58 @@ def print_context(doc):
 			"address": _address("Customer", party)},
 		"font_url": get_url("/assets/atelier/atelier/fonts/cairo.css"),  # bundled: prints the same without internet
 	}
+
+
+SHOWN_DESIGNS = 12  # more than this are told as groups of one quantity, so that a card game does not fill the page
+
+
+def _plans(doc):
+	"""{row: (plan, pieces sold)} of the lines that a montage was approved for."""
+	from atelier.montage import read_plan
+
+	if doc.doctype == "Quotation" and doc.get("atelier_offer"):
+		lines = (frappe.parse_json(doc.atelier_offer) or {}).get("lines") or []
+		return {i.name: (line["montage"], flt(line.get("pieces")) or flt(i.qty))
+			for i, line in zip(doc.get("items"), lines, strict=False) if isinstance(line.get("montage"), dict)}
+	if not frappe.db.has_column("Sales Order Item", "atelier_montage"):
+		return {}
+	fields = ["name", "idx", "qty", "atelier_pieces", "description", "atelier_montage"]
+	if doc.doctype == "Sales Order":
+		pairs = [(i, i) for i in doc.get("items")]
+	elif doc.doctype == "Quotation" and doc.get("atelier_order"):
+		rows = {r.idx: r for r in frappe.get_all("Sales Order Item", filters={"parent": doc.atelier_order}, fields=fields)}
+		pairs = [(i, rows[i.idx]) for i in doc.get("items") if i.idx in rows and rows[i.idx].description == i.description]
+	else:
+		links = {i.name: i.get("so_detail") for i in doc.get("items") or [] if i.get("so_detail")}
+		rows = {r.name: r for r in frappe.get_all("Sales Order Item", filters={"name": ["in", list(links.values())]}, fields=fields)} if links else {}
+		pairs = [(i, rows[links[i.name]]) for i in doc.get("items") or [] if links.get(i.name) in rows]
+	# a part of the order delivered or billed says nothing of which designs are in it
+	return {i.name: (read_plan(row.get("atelier_montage")), flt(row.get("atelier_pieces")) or flt(row.qty)) for i, row in pairs
+		if row.get("atelier_montage") and abs(flt(i.qty)) == flt(row.qty)}
+
+
+def designs_text(designs, lang="ar"):
+	"""What a line of several designs is made of, as one short paragraph of HTML."""
+	if not designs:
+		return ""
+	fr, n = lang == "fr", len(designs)
+	count = lambda q: '<bdi dir="ltr" class="num">%s</bdi>' % f"{int(q):,}".replace(",", "\u202f" if fr else ",")
+	if n <= SHOWN_DESIGNS:
+		return " · ".join('<span style="display:inline-block"><bdi>%s</bdi>: %s</span>' % (frappe.utils.escape_html(name) or ("Modèle %d" % k if fr else "تصميم %d" % k), count(qty)) for k, (name, qty) in enumerate(designs, 1))
+	groups = {}
+	for _name, qty in designs:
+		groups[qty] = groups.get(qty, 0) + 1
+	rows = [("%d × %s" if fr else "%d بكمية %s") % (k, count(qty)) for qty, k in sorted(groups.items())]
+	many = "%d modèles" % n if fr else "%d %s" % (n, "تصاميم" if 3 <= n % 100 <= 10 else "تصميمًا")
+	return many + (" : " if fr else ": ") + " · ".join(rows)
+
+
+def _designs(doc, lang):
+	from atelier.studio import line_designs
+
+	if doc.doctype not in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice"):
+		return {}
+	return {name: text for name, (plan, qty) in _plans(doc).items() if (text := designs_text(line_designs(plan, qty), lang))}
 
 
 def _show_description():

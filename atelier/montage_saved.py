@@ -175,7 +175,7 @@ def _plan_of(row, version=None):
 
 
 def _keep_version(name, version, plan, info):
-	frappe.get_doc({"doctype": VERSION, "montage": name, "version": version, "plan": json.dumps(plan, ensure_ascii=False),
+	frappe.get_doc({"doctype": VERSION, "montage": name, "version": version, "plan": montage.dumps(plan),
 		"info": json.dumps({k: v for k, v in info.items() if k != "look"}, ensure_ascii=False)}).insert(ignore_permissions=True)
 	montage_files.hold(name, plan)
 	for old in frappe.get_all(VERSION, filters={"montage": name, "version": ["<=", version - KEEP]}, pluck="name"):
@@ -296,7 +296,7 @@ def save_montage(state, info=None, title="", name=None, revision=None):
 	figures = _figures(_draft_info(frappe.parse_json(info)))
 	if not name:
 		doc = frappe.get_doc({"doctype": DOCTYPE, "company": company, "title": title, "status": "draft", "revision": 1, "version": 0,
-			"state": json.dumps(_rate(state), ensure_ascii=False), **figures}).insert(ignore_permissions=True)
+			"state": montage.dumps(_rate(state)), **figures}).insert(ignore_permissions=True)
 		montage_files.hold(doc.name, state)
 		return _brief(doc)
 	row = _row(name, lock=True)
@@ -309,7 +309,7 @@ def save_montage(state, info=None, title="", name=None, revision=None):
 			old = {"s": {"sup": run.get("supplier"), "b": run.get("basis"), "src": run.get("source"), "r": run.get("rate")}}
 		state = _rate(state, old)
 	montage_files.hold(name, state)
-	return _brief(_write(row, {"title": title, "state": json.dumps(state, ensure_ascii=False), **figures,
+	return _brief(_write(row, {"title": title, "state": montage.dumps(state), **figures,
 		**({"status": "approved", "dirty": 1} if row.version else {})}))
 
 

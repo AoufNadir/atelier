@@ -6916,3 +6916,16 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 .cost-real h3{margin:0 0 2px;font-size:15px;font-weight:700}
 .cost-real .sub{font-size:13px;padding-inline-start:12px}
 .cost-real .t{border-top:1px solid var(--line);padding-top:8px;font-size:15px}
+/* the designs that one line sells together */
+.ln-ds{border:1px solid #d5e2ea;border-radius:8px;background:#fff;font-size:13px}
+.ln-ds summary{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:8px 12px;cursor:pointer;list-style:none;color:var(--ink-2)}
+.ln-ds summary::-webkit-details-marker{display:none}
+.ln-ds summary b{color:var(--ink)}
+.ln-ds summary::after{content:"";width:7px;height:7px;margin-inline-start:auto;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.ln-ds[open] summary::after{transform:rotate(-135deg)}
+.ln-ds ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:0 18px;max-height:230px;overflow:auto;margin:0;padding:4px 12px 8px;border-top:1px solid var(--line);list-style:none}
+.ln-ds li{display:flex;gap:8px;align-items:baseline;padding:4px 0;border-bottom:1px solid #eef3f7}
+.ln-ds li bdi{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ln-ds li small{font-size:12px;color:var(--ink-2)}
+.ln-dw{margin:0;font-size:13px;color:#7A4B00}
+.od.od.od.od aside .order-team .od-pad.od-pad{flex-wrap:wrap!important;gap:8px!important}

@@ -141,7 +141,7 @@
         <tr><td>{{ loop.index }}</td>
           {%- set d = frappe.utils.strip_html(i.description or "") %}{% set free = i.item_code == "SRV-GENERAL" and d %}
           {%- set iname = item_name(i, c.lang) %}
-          <td><b>{{ d if free else iname }}</b>{% if i.get("atelier_size") %}<div class="muted">{{ i.atelier_size }}</div>{% endif %}{% if d and not free and d != i.item_name and d != iname %}<div class="muted">{{ d }}</div>{% endif %}</td>
+          <td><b>{{ d if free else iname }}</b>{% if i.get("atelier_size") %}<div class="muted">{{ i.atelier_size }}</div>{% endif %}{% if d and not free and d != i.item_name and d != iname %}<div class="muted">{{ d }}</div>{% endif %}{% if c.designs.get(i.name) %}<div class="muted">{{ c.designs[i.name] }}</div>{% endif %}</td>
           <td class="n">{{ dz_qty(i.qty, c.lang) }}</td>{%- set u = i.get("atelier_unit") or i.uom %}<td>{{ c.t.units.get(u, u) if c.lang == "fr" else (i.get("atelier_unit") or c.t.units.get(i.uom, i.uom)) }}</td>
           {%- if priced %}
             {%- if pending %}<td class="n pending" colspan="2">{{ c.t.waiting }}</td>

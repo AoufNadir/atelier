@@ -834,7 +834,7 @@ export async function quantities(s, R, D, u, max = 0.1) {
 export function toJob(s, R) {
   if (s.hand) { // the kept layout, with the files as they are now
     const job = s.hand.job, st = job.state?.stickers, own = st?.length === s.ds.length && s.ds.some((d, i) => JSON.stringify(fileKey(d)) !== JSON.stringify(fileKey(st[i])));
-    return { ...job, ...(s.ls && !ownMaterial(s) && { loss: cleanLoss(s.kind, s.ls) }), ...(own && { state: { ...job.state, stickers: st.map((k, i) => { const { file, back, cut, ...rest } = k; return { ...rest, ...filesOf(s.ds[i]) }; }) } }) };
+    return { ...job, ...(s.kind === "sheet" && s.ds.length > 1 && { sum_designs: 1 }), ...(s.ls && !ownMaterial(s) && { loss: cleanLoss(s.kind, s.ls) }), ...(own && { state: { ...job.state, stickers: st.map((k, i) => { const { file, back, cut, ...rest } = k; return { ...rest, ...filesOf(s.ds[i]) }; }) } }) };
   }
   const E = R.E, m = s.kind === "roll" ? R.m : { ...R.m, width_mm: R.W, height_mm: R.H }, extra = { way: s.way, short: s.short, over: s.over, ...(s.box > 0 && { box: s.box }), ...(s.ex && { ex: 1 }), ...(s.one && { one: 1 }), ...(s.grp && { grp: s.grp }), flip: s.flip, media: s.media ? 1 : 0, faces: s.faces, ...(E.off && { grip: E.grip, pn: E.pn, bar: E.bar }) };
   const { state } = question(s, E, m, R.blockCfg, { full: true, turn: ["horizontal", "vertical"].includes(s.alt) ? s.alt : undefined });
@@ -845,7 +845,7 @@ export function toJob(s, R) {
       state: { ...state, kind: "digital", booklet: B, method: "recto-verso", stickers: [{ ...state.stickers[0], name: s.ds[0]?.n || "", widthMm: B.pageWidthMm, heightMm: B.pageHeightMm, quantity: B.copies }], raqmi: extra } };
   }
   const roll = s.kind === "roll", rows = (L) => L.map((p) => { const d = s.ds[p.d], w = r4(+d.w), h = r4(+d.h); return [p.d, r4(p.x), r4(p.y), p.t ? h : w, p.t ? w : h, r4(p.b.right), r4(p.b.bottom), !!p.t, r4(p.b.left), r4(p.b.top)]; });
-  return { ...common, kind: E.tech, sheet_height: roll ? R.H : m.height_mm, designs: s.ds.map((d) => [r4(+d.w), r4(+d.h), Math.round(+d.q)]),
+  return { ...common, kind: E.tech, sheet_height: roll ? R.H : m.height_mm, designs: s.ds.map((d) => [r4(+d.w), r4(+d.h), Math.round(+d.q)]), ...(!roll && s.ds.length > 1 && { sum_designs: 1 }), // the order line takes them all
     ...(R.forms ? { pieces: [], forms: R.forms.map((f) => ({ pieces: rows(f.L), runs: f.need })) } : { pieces: rows(R.L) }),
     runs: R.need, ...(roll && { roll_feed_version: 1, roll_design_version: 2, block_count: R.blocks?.length || 0 }), ...(!roll && s.short > 0 && { shortfall: s.short / 100 }), state: { ...state, raqmi: extra }, mode: state.calcMode };
 }

@@ -133,7 +133,7 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 		if getdate(doc.valid_till) < getdate(nowdate()):
 			doc.valid_till = add_days(nowdate(), max(1, int(simple.doc_settings().get("quote_days") or 15)))
 		simple.apply_tva(doc, customer=party.name)
-	doc.atelier_offer = json.dumps({"lines": _copy_lines(rows, cooked), "previous": previous}, ensure_ascii=False)
+	doc.atelier_offer = montage.dumps({"lines": _copy_lines(rows, cooked), "previous": previous})
 	doc.save()
 	prior = prior_cost.get("current", {})
 	cost = {}

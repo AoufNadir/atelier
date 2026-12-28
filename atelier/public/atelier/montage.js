@@ -487,10 +487,12 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       function fromContext() {
         const d = D.value, run = input.execution || {}, w = +input.width_mm || 0, hh = +input.height_mm || 0, q = +input.qty || 0;
         if (input.studio) {
-          const x = fromJob(input, d), book = x.kind === "book", first = x.ds[0], total = x.ds.every((k) => k.w === first.w && k.h === first.h) ? sum(x.ds, (k) => k.q) : first.q;
+          const x = fromJob(input, d), book = x.kind === "book", first = x.ds[0], total = x.kind === "sheet" || x.ds.every((k) => k.w === first.w && k.h === first.h) ? sum(x.ds, (k) => k.q) : first.q;
           if (viewOnly.value) return x;
           const size = book ? [x.bk.w, x.bk.h] : [first.w, first.h], held = book ? [x.bk.q] : [total, first.q, (input.pieces || []).length * input.runs];
-          if ((w && Math.abs(w - size[0]) > 0.001) || (hh && Math.abs(hh - size[1]) > 0.001) || (q && !held.includes(q))) { // the line changed after the approval
+          const several = !book && x.ds.length > 1, moved = q && !held.includes(q);
+          if (several && moved) say(`كمية البند ${grouped(q)}، ومجموع التصاميم ${grouped(total)}. عدّل كمية كل تصميم هنا.`); // which design changed is not known
+          else if ((w && Math.abs(w - size[0]) > 0.001) || (hh && Math.abs(hh - size[1]) > 0.001) || moved) { // the line changed after the approval
             x.hand = null;
             if (book) Object.assign(x.bk, { w: w || size[0], h: hh || size[1], q: q || x.bk.q }); else Object.assign(first, { w: w || first.w, h: hh || first.h, q: q || first.q });
             say("تغيّر البند بعد الاعتماد، فأُعيد الحساب.");
@@ -715,6 +717,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
           checked.value = out;
         } catch (e) { useError.value = e.message; } finally { busy.value = false; }
       }
+      const lineName = () => { const x = s.value, n = x.ds.length, own = title.value.trim(); return n > 1 && x.kind !== "book" ? (own && own !== (x.ds[0].n || "") && own !== "مونتاج جديد" ? own : "طباعة " + words(n, "design")) : ""; }; // not the name of the first design only
       async function finish() {
         const out = checked.value;
         if (!out) return;
@@ -726,7 +729,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         }
         dlg.value = "";
         if (ctx) emit("close"); else toList();
-        if (!canDraft.value || goal.value === "none") toast("اعتُمد المونتاج."); else draft(out.plan, goal.value === "offer");
+        if (!canDraft.value || goal.value === "none") toast("اعتُمد المونتاج."); else draft(out.plan, goal.value === "offer", lineName());
       }
       const priceOf = (row) => checked.value?.plan.prices?.find((p) => p.item_code === row.item_code);
 
@@ -976,7 +979,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
             <button v-if="d.cut && s.ds.length > 1" type="button" class="l" @click="setCut(i, d.cut, true)">نفس الشكل لكل التصاميم بهذا المقاس</button></template>
           </div>
           </template></div>
-          <p v-if="canAccept && !calculator" class="nt">المقاس والكمية يُكتبان في البند عند الاعتماد.</p>
+          <p v-if="canAccept && !calculator" class="nt">{{ s.kind !== 'book' && s.ds.length > 1 ? 'مجموع كميات التصاميم يُكتب في البند عند الاعتماد، وتحته كمية كل تصميم.' : 'المقاس والكمية يُكتبان في البند عند الاعتماد.' }}</p>
           <button v-if="!calculator && s.ds.length < DESIGNS" type="button" class="b w" @click="addDesign"><Ic n="plus" :s="16"/>تصميم آخر{{ s.kind === 'roll' ? ' على نفس اللفّة' : '' }}</button>
         </template>
       </section>

@@ -2256,14 +2256,31 @@ const montageSummary = (p) => {
   ? [...feed, ...p.stock.map((r) => `${r.item_name} · ${num(r.need)} ${uom(r.uom)}`)].join(" · ")
   : `${p.item_name} · ${num(p.length_mm / 1000)} م سحب · ${num(p.consumed_m2)} م²`;
 };
-function draftFromMontage(plan, offerMode) {
+// the designs behind one line, and whether they add up to the quantity sold (a roll may be sold with its last row full)
+const lineDesigns = (l) => {
+  const p = l.montage, raw = p?.input, ds = raw?.studio && p.kind !== "booklet" ? raw.designs || [] : [];
+  if (ds.length < 2) return null;
+  const made = ds.map(() => 0), want = ds.map((d) => +d[2]), sum = (a) => a.reduce((x, y) => x + y, 0);
+  for (const f of raw.forms || [{ pieces: raw.pieces || [], runs: raw.runs || 1 }]) for (const x of f.pieces) made[x[0]] += +f.runs;
+  const full = sum(want) !== +l.qty && sum(made) === +l.qty, counts = full ? made : want, box = +raw.state?.raqmi?.box || 0, total = sum(counts);
+  return { part: p.kind === "roll" && total !== +l.qty && +p.qty === want[0], rows: ds.map((d, i) => ({ name: raw.state?.stickers?.[i]?.name || "تصميم " + (i + 1), qty: counts[i], size: num(+d[0]) + "×" + num(+d[1]) })), total, same: total === +l.qty,
+    mixed: ds.some((d) => d[0] !== ds[0][0] || d[1] !== ds[0][1]), box: box && total % box === 0 ? { n: box, per: total / box } : null, word: countWord(ds.length, "تصميم واحد", "تصميمان", "تصاميم", "تصميمًا") };
+};
+const LineDesigns = {
+  props: ["line"], setup: (p) => ({ d: computed(() => lineDesigns(p.line)), num }),
+  template: `<details v-if="d" class="ln-ds" :open="d.rows.length <= 12"><summary><b>{{ d.word }}</b><span>المجموع {{ num(d.total) }}</span><span v-if="d.box">{{ num(d.box.n) }} علبة × {{ num(d.box.per) }}</span></summary>
+    <ul><li v-for="(r, i) in d.rows" :key="i"><bdi :title="r.name">{{ r.name }}</bdi><small v-if="d.mixed" dir="ltr">{{ r.size }}</small><b>{{ num(r.qty) }}</b></li></ul></details>
+    <p v-if="d?.part" class="ln-dw" role="note">هذا البند يحسب التصميم الأول وحده لأن المقاسات مختلفة. أضف بندًا لكل مقاس آخر.</p>
+    <p v-else-if="d && !d.same" class="ln-dw" role="note">كمية البند {{ num(+line.qty) }}، ومجموع التصاميم {{ num(d.total) }}. راجع المونتاج إن لزم.</p>`,
+};
+function draftFromMontage(plan, offerMode, name) {
   if (!state.boot.can.order) return;
   if (state.sheet) { toast("أغلق النافذة الحالية قبل فتح مستند من المونتاج.", "error"); return; }
   const unit = state.boot.units.find((u) => u.calc === (plan.kind === "roll" ? "area" : "count") && u.kind === "print");
   if (!unit) { toast("أضف وحدة بيع مناسبة من الإعدادات.", "error"); return; }
   const scale = unit.scale === "cm" ? 10 : 1000;
   state.sheet = { type: "order", offerMode, fill: { montage: {
-    ...newLine(), way: (state.boot.lists?.print_methods || []).find((w) => w.name === plan.input.state?.raqmi?.way)?.name || "", text: plan.input.state?.stickers?.[0]?.name || (plan.kind === "booklet" ? "طباعة كتيّب" : "طباعة " + plan.item_name),
+    ...newLine(), way: (state.boot.lists?.print_methods || []).find((w) => w.name === plan.input.state?.raqmi?.way)?.name || "", text: name || plan.input.state?.stickers?.[0]?.name || (plan.kind === "booklet" ? "طباعة كتيّب" : "طباعة " + plan.item_name),
     unit: unit.name, width: plan.width_mm / scale, height: plan.height_mm / scale,
     qty: plan.qty, material: plan.input.item_code, montage: plan, matOpen: !!plan.input.item_code,
   } } };
@@ -2383,7 +2400,7 @@ const RollMontage = {
 };
 // Side panel: a new order (one short form) or an existing order card.
 const BoardPanel = {
-  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill", "offerMode", "offerName"], emits: ["close", "saved", "move"], components: { get QuoteChat(){return QuoteChat;}, Icon, Avatar, CustomerField, RollMontage, get ListPicker() { return ListPicker; } },
+  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill", "offerMode", "offerName"], emits: ["close", "saved", "move"], components: { LineDesigns, get QuoteChat(){return QuoteChat;}, Icon, Avatar, CustomerField, RollMontage, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const f = reactive({ from_archive: null, customer: props.preset || null, phone: "", type: "", subject: "", lines: [newLine()], advance: "", due: "", assignee: "", tags: [], column: null, mode: "", description: "", checklist: [], cover_color: "", coverIdx: -1 });
     // opened from any page: the board settings come with it, or are fetched once
@@ -3388,7 +3405,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { priceKind, countWord, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { priceKind, countWord, lineDesigns, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stored, stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, wayName, engineOf, engineName, printMethods, selectWay, canLayout, listed, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3497,7 +3514,7 @@ const BoardPanel = {
                     <template v-if="hourly(l)&&(+l.hours||+l.workMinutes)">{{+l.hours||0}} س {{+l.workMinutes||0}} د</template>
                     <template v-else-if="hourly(l)">الوقت لاحقًا</template>
                     <template v-else>{{num(+l.qty)}} {{calcOf(l)==='count'?uom(l.unit):'قطعة'}} <template v-if="!worker && l.rate!==''"> · {{money(readAmount(l.rate))}} / {{uom(l.unit)}}</template></template>
-                    <template v-if="l.montage"> · مونتاج معتمد</template>
+                    <template v-if="lineDesigns(l)"> · {{ lineDesigns(l).word }}</template><template v-if="l.montage"> · مونتاج معتمد</template>
                   </small></span>
                   <strong v-if="!worker">{{money(lineTotal(l))}}</strong><span>تعديل</span>
                 </button>
@@ -3544,6 +3561,7 @@ const BoardPanel = {
                     <button type="button" class="cl-btn" :disabled="!l.text.trim()" :title="l.text.trim() ? null : 'اكتب وصف البند أولًا'" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="16"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج: ' + engineName(engineOf(l)) }}</button></div>
                 </div>
                 </template>
+                <LineDesigns :line="l"/>
                 <div v-if="l.stock_role && materialOf(l)" class="stock-status">
                   <button v-if="!ro && filled.length > 1 && stockPrice(l) && l.rate === ''" type="button" class="cl-link" @click="l.rate=stockPrice(l)">اعتماد {{ money(stockPrice(l)) }} للوحدة</button>
                   <span>المتاح {{ num(available(materialOf(l))) }} {{ uom(l.unit) }}</span>

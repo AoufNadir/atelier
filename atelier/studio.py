@@ -510,6 +510,8 @@ def plan(raw, company):
 		d[0] == w and d[1] == h for d in raw["designs"]
 	):
 		qty = sum(int(d[2]) for d in raw["designs"])
+	if kind in ("digital", "offset") and raw.get("sum_designs"):  # plans approved before this keep the quantity they were sold at
+		qty = sum(int(d[2]) for d in raw["designs"])
 	fee = None
 	if execution and execution["mode"] == "outside":
 		pieces = qty if kind == "booklet" else sum(g[2] for g in raw["designs"])
@@ -533,6 +535,25 @@ def purchase(plan, company):
 			"rate": flt(last.rate) if last else None,
 			"cost": round(flt(last.rate) * row.get("draw", row["need"]), 2) if last else None})
 	return prices
+
+
+def line_designs(plan, qty):
+	"""[(name, quantity)] of a line that sells several designs together, only when they add up to the quantity on it."""
+	raw = (plan or {}).get("input") or {}
+	designs = raw.get("designs") or []
+	if not raw.get("studio") or plan.get("kind") == "booklet" or len(designs) < 2:
+		return []
+	state = raw.get("state") if isinstance(raw.get("state"), dict) else {}
+	stickers = state.get("stickers") if isinstance(state.get("stickers"), list) else []
+	names = [str((stickers[i] if i < len(stickers) and isinstance(stickers[i], dict) else {}).get("name") or "").strip()[:80] for i in range(len(designs))]
+	made = [0] * len(designs)
+	for pieces, runs in layouts(raw):
+		for piece in pieces:
+			made[piece[0]] += int(runs)
+	for counts in ([int(d[2]) for d in designs], made):  # a roll may be sold with the pieces that fill its last row
+		if sum(counts) == flt(qty):
+			return list(zip(names, counts, strict=True))
+	return []
 
 
 def fits_line(plan, line):

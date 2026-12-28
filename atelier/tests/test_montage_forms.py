@@ -5,7 +5,7 @@ import unittest
 
 import frappe
 
-from atelier import api, ink, materials, montage, montage_saved, simple, studio, studio_production
+from atelier import api, ink, materials, montage, montage_saved, offers, printing, quotes, simple, studio, studio_production
 from atelier.tests import rollback
 
 
@@ -96,3 +96,51 @@ class TestMontageForms(unittest.TestCase):
 		self.assertEqual({k: info[k] for k in ("forms", "per", "use", "want", "got", "designs", "waste")}, {"forms": 2, "per": 0, "use": 610, "want": 1190, "got": 1200, "designs": 3, "waste": 93.8})
 		out = studio.plan(self.job(item_code="", execution={"mode": "outside", "tech": "offset", "source": "supplier", "supplier": self.supplier, "basis": "sheet", "rate": 3, "media_width": 450, "media_height": 320}), self.company)
 		self.assertEqual(out["supplier_fee"], 1800)
+
+	def sold(self, **more):
+		names = [{"name": "أزرق <b>"}, {"name": "أحمر"}, {}]
+		raw = self.job(sum_designs=1)
+		raw["state"]["stickers"] = names
+		return {"text": "لعبة بطاقات", "qty": 1190, "pieces": 1190, "unit": "قطعة", "rate": 40, "material": self.paper, "montage": raw, **more}
+
+	def test_a_line_sells_all_the_designs_together(self):
+		self.assertEqual((self.plan(self.job())["qty"], self.plan(self.job(sum_designs=1))["qty"]), (1000, 1190))
+		order = simple.quick_order({"customer": self.customer, "lines": [self.sold()]})["sales_order"]
+		so = frappe.get_doc("Sales Order", order)
+		self.assertEqual((so.items[0].qty, so.net_total), (1190, 47600))
+		plan = montage.actual_plan(so.items[0])
+		self.assertEqual(studio.line_designs(plan, 1190), [("أزرق <b>", 1000), ("أحمر", 100), ("", 90)])
+		self.assertEqual(studio.line_designs(plan, 1200), [("أزرق <b>", 1000), ("أحمر", 100), ("", 100)])  # sold with the pieces printed over
+		self.assertEqual(studio.line_designs(plan, 1000), [])
+		with self.assertRaises(frappe.ValidationError):
+			simple.quick_order({"customer": self.customer, "lines": [self.sold(qty=1000, pieces=1000)]})
+
+	def test_a_plan_approved_before_keeps_its_line(self):
+		old = self.sold(qty=1000, pieces=1000)
+		old["montage"].pop("sum_designs")
+		so = frappe.get_doc("Sales Order", simple.quick_order({"customer": self.customer, "lines": [old]})["sales_order"])
+		self.assertTrue(montage.actual_plan(so.items[0]))
+		self.assertEqual(montage.order_plan(old["montage"], so.items[0].as_dict(), so.items[0].atelier_montage), so.items[0].atelier_montage)
+		self.assertEqual(printing.print_context(so)["designs"], {})
+
+	def test_the_documents_name_each_design(self):
+		so = frappe.get_doc("Sales Order", simple.quick_order({"customer": self.customer, "lines": [self.sold()]})["sales_order"])
+		text = printing._designs(so, "ar")[so.items[0].name]
+		self.assertIn("أزرق &lt;b&gt;", text)
+		self.assertIn(">1,000<", text)
+		self.assertIn("Modèle 3", printing._designs(so, "fr")[so.items[0].name])
+		self.assertIn("Modèle 3", frappe.get_print("Sales Order", so.name, "الورشة — عربي — Sales Order", doc=so))
+		made = frappe._dict(doctype="Sales Invoice", items=[frappe._dict(name="a", so_detail=so.items[0].name, qty=1190), frappe._dict(name="b", so_detail=so.items[0].name, qty=500), frappe._dict(name="c", qty=1)])
+		self.assertEqual(list(printing._designs(made, "ar")), ["a"])  # a part of the order does not say which designs are in it
+		quote = frappe.get_doc("Quotation", quotes.card_quote(so.name))
+		self.assertEqual(list(printing._designs(quote, "ar").values()), [text])
+		offer = frappe.get_doc("Quotation", offers.save_sales_offer(json.dumps({"customer": self.customer, "lines": [self.sold()]}))["name"])
+		self.assertEqual(list(printing._designs(offer, "ar").values()), [text])
+		made = frappe.get_doc("Sales Order", offers.convert_sales_offer(offer.name, str(offer.modified)))
+		self.assertEqual((made.items[0].qty, made.net_total), (1190, 47600))
+		self.assertEqual(printing._designs(made, "ar")[made.items[0].name], text)
+
+	def test_many_designs_are_told_by_quantity(self):
+		cards = [("بطاقة", 3000)] * 48 + [("خاصة", 12000)] * 2
+		self.assertEqual(frappe.utils.strip_html(printing.designs_text(cards, "ar")), "50 تصميمًا: 48 بكمية 3,000 · 2 بكمية 12,000")
+		self.assertEqual(frappe.utils.strip_html(printing.designs_text(cards, "fr")), "50 modèles : 48 × 3\u202f000 · 2 × 12\u202f000")
