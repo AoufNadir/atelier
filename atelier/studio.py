@@ -11,9 +11,10 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
-from atelier import montage, studio_production
+from atelier import montage, montage_files, studio_production
 
 VERSION = 1
+DESIGNS = 300  # a card game is one job of many designs
 SHEET_SIZES = {"A5": (148, 210), "A4": (210, 297), "A3": (297, 420), "A3+": (329, 483), "SRA3": (320, 450), "A2": (420, 594)}
 
 
@@ -132,7 +133,7 @@ def layouts(raw):
 def _several(raw, width, height):
 	"""Each sheet is checked as a layout of its own; the quantities are met by all of them together."""
 	forms = raw["forms"]
-	if (raw["kind"] not in ("digital", "offset") or not isinstance(forms, list) or not 2 <= len(forms) <= 10 or raw.get("pieces") != []
+	if (raw["kind"] not in ("digital", "offset") or not isinstance(forms, list) or not 2 <= len(forms) <= DESIGNS or raw.get("pieces") != []
 			or any(not isinstance(f, dict) or set(f) != {"pieces", "runs"} or not isinstance(f["pieces"], list) for f in forms)
 			or sum(len(f["pieces"]) for f in forms) > 10000):
 		_invalid()
@@ -155,7 +156,7 @@ def _least(qty, missing):
 def _geometry(raw, width, height, bands=(), made=None):
 	groups = raw.get("designs")
 	pieces = raw.get("pieces")
-	if not isinstance(groups, list) or not 1 <= len(groups) <= 10 or not isinstance(pieces, list) or not 1 <= len(pieces) <= (30000 if raw.get("kind")=="roll" else 10000):
+	if not isinstance(groups, list) or not 1 <= len(groups) <= DESIGNS or not isinstance(pieces, list) or not 1 <= len(pieces) <= (30000 if raw.get("kind")=="roll" else 10000):
 		_invalid()
 	designs = {}
 	for group in groups:
@@ -406,6 +407,7 @@ def _check_print_image(raw):
 		if not isinstance(sticker,dict):
 			_invalid()
 		_check_trace(sticker)
+		montage_files.check(sticker)
 		master = sticker.get("printMaster")
 		if master is not None:
 			try:
@@ -439,6 +441,11 @@ def plan(raw, company):
 	kind, code = raw.get("kind"), raw.get("item_code")
 	if kind == "roll":
 		_check_print_image(raw)
+	else:
+		for sticker in (raw.get("state") or {}).get("stickers") or [] if isinstance(raw.get("state"), dict) else []:
+			if not isinstance(sticker, dict):
+				_invalid()
+			montage_files.check(sticker)
 	cover_code = raw.get("cover_code")
 	if ("forms" in raw and kind not in ("digital", "offset")) or kind not in ("roll", "digital", "offset", "booklet") or not isinstance(code, str) or (cover_code and (not isinstance(cover_code, str) or kind != "booklet")):
 		_invalid()

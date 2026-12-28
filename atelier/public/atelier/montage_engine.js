@@ -1,6 +1,7 @@
 /* Montage calculation behind the page (no interface here).
    The layout numbers come from PrintFlow's own engine: the page talks to its worker directly, and the server
    checks the final geometry again before anything is saved. Lengths are millimetres everywhere. */
+const { exactRuns } = await import("./montage_exact.js" + new URL(import.meta.url).search);
 const base = import.meta.url, assets = "./printflow-studio/assets/";
 const WORKERS = 3, SHEET_BUDGET = 4000, BUDGET = 15000, ROLL_LENGTH = 50000;
 
@@ -65,20 +66,25 @@ const UNSHARE = Object.fromEntries(Object.entries(SHARE).map(([k, v]) => [v, k])
 
 /* ---- what the page keeps about one job. null = automatic ---- */
 let designNo = 0;
-export const newDesign = (o = {}) => ({ id: "d" + ++designNo, n: "", w: 0, h: 0, q: 1, o: "auto", bl: null, gs: null, bm: "per", fx: null, raw: null, ...o });
+export const newDesign = (o = {}) => ({ id: "d" + ++designNo, n: "", w: 0, h: 0, q: 1, o: "auto", bl: null, gs: null, bm: "per", fx: null, raw: null, file: null, back: null, cut: null, ...o });
+/* its files and its cutting lines: they are printed and cut, but they never move a piece */
+const filesOf = (d) => ({ file: d.file || undefined, back: d.back || undefined, cut: d.cut || undefined });
+const fileKey = (d) => [d.file, d.back].map((f) => f && [f.h, f.p, f.fit, f.box, f.bl]).concat(d.cut ? [d.cut.k, d.cut.r, d.cut.n, d.cut.cut?.length, d.cut.fold?.length] : [null]);
 export const newJob = (o = {}) => ({
   way: "", kind: "sheet", faces: 1, flip: "rv", gut: 10, where: "in", src: "supplier", sup: "", b: "job", r: 0, sm: [320, 450],
-  mach: "", mt: "", media: "", ds: [newDesign()], bl: null, gap: null, mg: null, pn: null, bar: null, grip: null, ls: null, fixOn: 0, short: 0, over: null,
+  mach: "", mt: "", media: "", ds: [newDesign()], bl: null, gap: null, mg: null, pn: null, bar: null, grip: null, ls: null, fixOn: 0, short: 0, over: null, box: 0, ex: 0, one: 0, grp: "",
   alt: "auto", blk: null, bk: { p: 16, w: 148, h: 210, q: 100, side: "right", cover: "" }, hand: null, ...o,
 });
 /* a copy safe to change; the saved layout and the files inside designs stay shared */
 export const copyJob = (s) => ({ ...s, sm: [...s.sm], mg: s.mg && [...s.mg], ds: s.ds.map((d) => ({ ...d })), blk: s.blk && { ...s.blk }, bk: { ...s.bk }, ls: s.ls && { ...s.ls } });
-const PRICE_ONLY = ["sup", "b", "r", "over"];
+const PRICE_ONLY = ["sup", "b", "r", "over", "box"];
+/* cards of one size that all have the same back: one set of plates prints it on every sheet */
+export const oneBack = (s) => s.kind === "sheet" && s.ds.length > 1 && s.ds.every((d) => d.back && +d.w === +s.ds[0].w && +d.h === +s.ds[0].h && JSON.stringify(fileKey(d)[1]) === JSON.stringify(fileKey(s.ds[0])[1]));
 /* the part of a job that changes its layout */
-export const layoutKey = (s) => JSON.stringify([Object.entries(s).filter(([k]) => ![...PRICE_ONLY, "hand", "ds", "bk"].includes(k)), s.ds.map(({ raw, n, ...d }) => d), { ...s.bk, cover: "" }, ...(s.kind === "sheet" && s.ds.length > 1 && s.where === "out" ? [s.b, s.r] : [])]);
+export const layoutKey = (s) => JSON.stringify([Object.entries(s).filter(([k]) => ![...PRICE_ONLY, "hand", "ds", "bk"].includes(k)), s.ds.map(({ raw, n, file, back, cut, ...d }) => d), { ...s.bk, cover: "" }, ...(s.kind === "sheet" && s.ds.length > 1 && s.where === "out" ? [s.b, s.r] : []), oneBack(s), ...(s.kind === "sheet" && s.ds.length > 1 ? grouped(s).order : [])]);
 /* the part that moves pieces: what is lost around the run changes the cheapest size, not a layout already chosen */
 export const drawKey = (s) => layoutKey({ ...s, ls: null });
-export const jobKey = (s) => layoutKey(s) + JSON.stringify([PRICE_ONLY.map((k) => s[k]), s.bk.cover, s.ds.map((d) => d.n)]) + (s.hand?.id || "");
+export const jobKey = (s) => layoutKey(s) + JSON.stringify([PRICE_ONLY.map((k) => s[k]), s.bk.cover, s.ds.map((d) => [d.n, fileKey(d)])]) + (s.hand?.id || "");
 
 /* ---- lists ---- */
 export const FAMILY = { sheet: "ورق", roll: "رولو", book: "كتيّب" };
@@ -125,6 +131,7 @@ export const cleanLoss = (kind, v) => Object.fromEntries(LOSS_OF(kind).map((k) =
 const lossOf = (s, E) => ({ ...NO_LOSS, ...(ownMaterial(s) ? null : cleanLoss(s.kind, s.ls || (s.hand ? s.hand.job.loss : E.auto.ls))) });
 /* how many sets of plates one sheet needs */
 export const plateSets = (E, kind) => (!E.off ? 1 : kind === "book" ? 2 : E.flip === "rv" ? 2 : 1);
+const jobSets = (s, E, forms) => (forms > 1 && E.flip === "rv" && E.off && oneBack(s) ? forms + 1 : plateSets(E, "sheet") * forms);
 export function eff(s, D) {
   const way = D.ways.find((w) => w.name === s.way) || D.ways.find((w) => w.engine === s.kind);
   const inside = s.where === "in", mc = inside ? D.presses.find((p) => p.id === s.mach) || null : null;
@@ -214,8 +221,8 @@ function question(s, E, m, blocks, { turn, full } = {}) {
     gripMm: Math.max(E.pn || 10, E.flip === "dp" && E.bar ? safe(E)[0] : 0), cutMethod: "guillotine", sharedCut: false, doubleCut: false, defaultGapMm: E.gap, pairGaps: {},
     rollBlocks: blocks || { ...BLOCK, widthMm: m.width_mm },
     stickers: s.ds.map((d) => ({
-      ...(full ? { bleedLinked: false, ...d.raw, name: d.n } : { name: "" }), id: d.id, widthMm: +d.w, heightMm: +d.h, bleed: sidesOf(d.bl ?? E.bl), bleedLinked: false,
-      bleedLayoutMode: SHARE[d.bm], quantity: full ? +d.q : enough(+d.q, s), orientation: turnOf(d, turn || (s.blk?.on && !s.blk.raw && blocks?.manualGrid?.orientation)), intraGapMm: E.gap,
+      ...(full ? { bleedLinked: false, ...d.raw, ...filesOf(d), name: d.n } : { name: "" }), id: d.id, widthMm: +d.w, heightMm: +d.h, bleed: sidesOf(d.bl ?? E.bl), bleedLinked: false,
+      bleedLayoutMode: SHARE[s.one && s.kind === "sheet" && !s.fixOn ? "outer" : d.bm], quantity: full ? +d.q : enough(+d.q, s), orientation: turnOf(d, turn || (s.blk?.on && !s.blk.raw && blocks?.manualGrid?.orientation)), intraGapMm: E.gap,
       ...(d.gs != null && { groupGapMm: +d.gs }), ...(s.fixOn && !roll && { copiesPerSheet: Math.max(1, Math.round(+d.fx || 1)) }),
     })),
   };
@@ -278,12 +285,21 @@ function field(E, m, gut) {
   if (E.flip === "bas") { z.x = Math.max(l, r); z.W = W / 2 - gut - z.x; z.mirror = "x"; }
   return z;
 }
+/* one edge colour everywhere: pieces stand against each other, a single cut parts them, and only the open sides keep their bleed */
+const flushOf = (s, E) => (s.one && s.kind === "sheet" && !s.fixOn ? Math.max(0, ...s.ds.flatMap((d) => Object.values(sidesOf(d.bl ?? E.bl)))) : -1);
+function openSides(L, B) {
+  const touch = (p, side) => { const x = side === "left" || side === "right", at = { left: p.x, right: p.x + p.w, top: p.y, bottom: p.y + p.h }[side], [a, b] = x ? [p.y, p.y + p.h] : [p.x, p.x + p.w]; let met = 0;
+    for (const q of L) { if (q === p || Math.abs({ left: q.x + q.w, right: q.x, top: q.y + q.h, bottom: q.y }[side] - at) > 0.01) continue; const [c, d] = x ? [q.y, q.y + q.h] : [q.x, q.x + q.w]; met += Math.max(0, Math.min(b, d) - Math.max(a, c)); }
+    return met >= b - a - 0.02; };
+  return L.map((p) => ({ ...p, b: Object.fromEntries(["left", "right", "top", "bottom"].map((k) => [k, touch(p, k) ? 0 : B])) }));
+}
 async function searched(s, E, m, quick, more) {
   const roll = s.kind === "roll", fixed = s.fixOn && !roll ? s.ds.map((d) => Math.max(1, Math.round(+d.fx || 1))) : null;
-  const z = roll ? { x: E.mg[3], y: E.mg[0], W: m.width_mm - E.mg[2] - E.mg[3] } : field(E, m, +s.gut || 0);
+  const z = roll ? { x: E.mg[3], y: E.mg[0], W: m.width_mm - E.mg[2] - E.mg[3] } : field(E, m, +s.gut || 0), B = flushOf(s, E);
+  if (B >= 0) { z.x += B; z.y += B; z.W -= 2 * B; z.H -= 2 * B; }
   if (fixed && z.mirror) { if (fixed.some((n) => n % 2)) return null; fixed.forEach((n, i) => { fixed[i] = n / 2; }); }
-  const items = s.ds.map((d) => { const n = roll ? Math.max(1, Math.round(+d.q)) : enough(+d.q, s); return { w: +d.w, h: +d.h, q: z.mirror ? Math.ceil(n / 2) : n, b: sidesOf(d.bl ?? E.bl), g: E.gap, sx: d.bm === "outer" || d.bm === "h", sy: d.bm === "outer" || d.bm === "v", o: d.o }; });
-  const sep = Math.max(E.gap, ...(s.ds.length > 1 ? s.ds.map((d) => +d.gs || 0) : [0]));
+  const items = s.ds.map((d) => { const n = roll ? Math.max(1, Math.round(+d.q)) : enough(+d.q, s); return { w: +d.w, h: +d.h, q: z.mirror ? Math.ceil(n / 2) : n, b: sidesOf(B >= 0 ? 0 : d.bl ?? E.bl), g: B >= 0 ? 0 : E.gap, sx: d.bm === "outer" || d.bm === "h", sy: d.bm === "outer" || d.bm === "v", o: d.o }; });
+  const sep = B >= 0 ? 0 : Math.max(E.gap, ...(s.ds.length > 1 ? s.ds.map((d) => +d.gs || 0) : [0]));
   // several designs have many good layouts: each idle worker starts from another point, and the best answer is kept
   const starts = quick || s.ds.length < 2 ? [7] : [7, 11, 23];
   const tries = await Promise.all(starts.map((seed) => search.ask({ roll, items, sep, W: z.W, H: z.H, options: { ms: quick ? 120 : roll ? 1500 : 900, seed, fixed, ...more } }, BUDGET)));
@@ -297,6 +313,7 @@ async function searched(s, E, m, quick, more) {
     L = L.map((p) => ({ ...p, x: p.x + left / 2, y: p.y + low / 2 }));
   }
   L = L.map((p) => ({ ...p, x: p.x + z.x, y: p.y + z.y }));
+  if (B > 0) L = openSides(L, B);
   if (z.mirror === "x") L = [...L, ...L.map((p) => ({ ...p, x: m.width_mm - p.x - p.w, b: { ...p.b, left: p.b.right, right: p.b.left } }))];
   if (z.mirror === "y") L = [...L, ...L.map((p) => ({ ...p, y: m.height_mm - p.y - p.h, b: { ...p.b, top: p.b.bottom, bottom: p.b.top } }))];
   return { L, W: m.width_mm, H: roll ? r4(tail(L) + E.mg[1]) : m.height_mm, blocks: null, sure: !roll && found.runs != null && found.runs === found.floor };
@@ -344,34 +361,120 @@ export function formJob(s, R, i) {
 const at1 = (v) => Math.round(v * 10);
 export function cutsOf(L) {
   const spans = (list, x) => list.map((p) => (x ? [at1(p.x), at1(p.x + p.w)] : [at1(p.y), at1(p.y + p.h)]));
-  const grid = (list) => { const X = spans(list, 1), Y = spans(list, 0); return new Set(X.map(String)).size * new Set(Y.map(String)).size === list.length ? new Set(X.flat()).size + new Set(Y.flat()).size : 0; };
+  const apart = (S) => { const list = [...new Map(S.map((v) => [String(v), v])).values()].sort((a, b) => a[0] - b[0]); return list.every((v, i) => !i || v[0] >= list[i - 1][1] - 1) ? list.length : 0; };
+  /* rows and columns that a straight cut crosses from end to end, though a few places in them may be empty */
+  const grid = (list, X0 = [], Y0 = []) => { const X = spans(list, 1), Y = spans(list, 0), fresh = (S, had) => [...new Set(S.flat())].filter((v) => !had.some((k) => Math.abs(k - v) <= 1)).length; const all = apart(X) * apart(Y); return all && list.length > all / 2 ? 1 + fresh(X, X0) + fresh(Y, Y0) : 0; }; // one more than the cuts, so none is not "no grid"
   const strips = (list, x) => {
     const out = [];
     let end = -Infinity;
     for (const p of [...list].sort((a, b) => (x ? a.x - b.x : a.y - b.y))) { const [a, b] = spans([p], x)[0]; if (a >= end - 1) out.push([]); out.at(-1).push(p); end = Math.max(end, b); }
     return out;
   };
-  const count = (list, tried) => {
-    const whole = grid(list);
-    if (whole) return whole;
+  /* X0, Y0: lines already cut around these pieces. Where two blocks touch, one cut serves both */
+  const count = (list, tried, X0 = [], Y0 = []) => {
+    const whole = grid(list, X0, Y0);
+    if (whole) return whole - 1;
     let best = Infinity;
     for (const x of [1, 0]) {
       const parts = strips(list, x);
       if (parts.length < 2 || tried === x) continue;
       const groups = [parts[0]]; // neighbours cut at the same places stay together
       for (const p of parts.slice(1)) { const both = [...groups.at(-1), ...p]; if (grid(both)) groups[groups.length - 1] = both; else groups.push(p); }
-      best = Math.min(best, groups.length - 1 + sum(groups, (g) => count(g, x)));
+      const ends = groups.map((g) => { const k = spans(g, x).flat(); return [Math.min(...k), Math.max(...k)]; }), had = x ? X0 : Y0;
+      const lines = groups.map((g, i) => [...had, ...(i < groups.length - 1 ? [ends[i][1]] : []), ...(i ? [ends[i - 1][1]] : [])]); // freed by a cut along its far edge
+      best = Math.min(best, groups.length - 1 + sum(groups, (g, i) => count(g, x, x ? lines[i] : X0, x ? Y0 : lines[i])));
     }
     return best;
   };
   return count(L);
 }
+/* ---- many designs of one size (cards, labels): one full grid, and each design takes as many of its places as it needs ---- */
+export const DESIGNS = 300;
+/* do all the drawings end in one colour at the cut? true, false, or null when a file is missing */
+export function oneEdge(s, one) { // one: the copies of this design only, where a front meets its front and a back its back
+  const ds = one ? [one] : s.ds, two = s.faces === 2, groups = one ? [[one.file], ...(two && one.back ? [[one.back]] : [])] : [ds.flatMap((d) => [d.file, ...(two && d.back ? [d.back] : [])])];
+  const tone = (f) => [0, 2, 4].map((i) => parseInt(f.e.slice(i, i + 2), 16));
+  if (ds.some((d) => d.cut && !["rect", "round"].includes(d.cut.k)) || groups.flat().some((f) => f?.e === "")) return false;
+  if (groups.flat().some((f) => f?.e == null)) return null;
+  return groups.every((g) => g.every((f) => tone(f).every((n, j) => Math.abs(n - tone(g[0])[j]) < 24)));
+}
+export const sameSize = (s) => s.kind === "sheet" && s.ds.every((d) => +d.w === +s.ds[0].w && +d.h === +s.ds[0].h && JSON.stringify(d.bl) === JSON.stringify(s.ds[0].bl));
+const alike = (s) => s.ds.length > 1 && sameSize(s) && !s.fixOn && s.ds.every((d) => d.o === s.ds[0].o && (s.one || d.bm === "per"));
+/* rows and columns with every card the same way up: fewer cuts, and one direction of the paper in the whole deck */
+function straight(s, E, m) {
+  const z = field(E, m, +s.gut || 0), d = s.ds[0], b = sidesOf(d.bl ?? E.bl), g = Math.max(E.gap, ...s.ds.map((x) => +x.gs || 0));
+  let best = null;
+  for (const turned of d.o === "turn" ? [1] : d.o === "plain" ? [0] : [0, 1]) {
+    const w = turned ? +d.h : +d.w, h = turned ? +d.w : +d.h, px = s.one ? w : w + b.left + b.right + g, py = s.one ? h : h + b.top + b.bottom + g;
+    const nx = Math.floor((z.W - w - b.left - b.right + 0.001) / px) + 1, ny = Math.floor((z.H - h - b.top - b.bottom + 0.001) / py) + 1;
+    if (nx > 0 && ny > 0 && (!best || nx * ny > best.nx * best.ny)) best = { turned, w, h, px, py, nx, ny };
+  }
+  if (!best) return null;
+  const { turned, w, h, px, py, nx, ny } = best, x0 = z.x + (z.W - (nx - 1) * px - w - b.left - b.right) / 2 + b.left, y0 = z.y + (z.H - (ny - 1) * py - h - b.top - b.bottom) / 2 + b.top;
+  let L = Array.from({ length: nx * ny }, (_, i) => { const c = i % nx, r = (i - c) / nx; return { d: 0, x: x0 + c * px, y: y0 + r * py, w, h, t: turned, b: { left: s.one && c ? 0 : b.left, right: s.one && c < nx - 1 ? 0 : b.right, top: s.one && r ? 0 : b.top, bottom: s.one && r < ny - 1 ? 0 : b.bottom } }; });
+  if (z.mirror === "x") L = [...L, ...L.map((p) => ({ ...p, x: m.width_mm - p.x - p.w, b: { ...p.b, left: p.b.right, right: p.b.left } }))];
+  if (z.mirror === "y") L = [...L, ...L.map((p) => ({ ...p, y: m.height_mm - p.y - p.h, b: { ...p.b, top: p.b.bottom, bottom: p.b.top } }))];
+  return { L, W: m.width_mm, H: m.height_mm };
+}
+/* cards are gathered by hand after the cut: the same colour, or the same drawing, stand together. On an offset press each
+   colour is then in its own columns, along the way the sheet travels, so its ink is set without touching the others */
+const TONES = /(^|[^\p{L}])(blue?|bleue?s?|green|verte?s?|red|rouges?|yellow|jaunes?|orange|purple|violette?|pink|rose|black|noire?s?|white|blanc(?:he)?s?|gr[ae]y|grise?|brown|marron|أزرق|زرقاء|أخضر|خضراء|أحمر|حمراء|أصفر|صفراء|أسود|سوداء|أبيض|بيضاء|برتقالي|بنفسجي|وردي)(?=[^\p{L}]|$)/giu;
+export function grouped(s) {
+  const at = s.ds.map((d, i) => i), hue = s.ds.map((d) => d.file?.c ?? null), known = hue.filter((c) => c != null).length > 1;
+  const seen = [...new Set(hue.filter((c) => c >= 0))].map((c) => (c > 340 ? c - 360 : c)).sort((a, b) => a - b), step = new Map(); // near hues are one colour
+  let no = 0; seen.forEach((c, i) => { if (i && c - seen[i - 1] > 12) no++; step.set(c, no); });
+  const tone = at.map((i) => { const c = hue[i]; return c == null ? 99 : c < 0 ? 60 - c : step.get(c > 340 ? c - 360 : c); });
+  const bare = s.ds.map((d) => (d.n || "").replace(TONES, "$1").replace(/[^\p{L}\p{N}+]+/gu, " ").trim().toLowerCase()), named = s.ds.filter((d) => TONES.test((TONES.lastIndex = 0, d.n || ""))).length >= s.ds.length / 2;
+  const shape = new Map(), form = bare.map((n, i) => { const k = named ? n : "" + i; if (!shape.has(k)) shape.set(k, shape.size); return shape.get(k); });
+  const way = s.grp === "list" ? [] : s.grp === "shape" ? [form, tone] : [tone];
+  return { order: at.sort((a, b) => way.reduce((v, k) => v || k[a] - k[b], 0) || a - b), tone, form, colours: known && new Set(tone).size > 1, shapes: named && shape.size < s.ds.length };
+}
+async function gridOf(s, E, m, quick, ready) {
+  const sub = { ...s, ds: [{ ...s.ds[0], q: 1e6 }] }, r = ready || await searched(sub, { ...E, gap: Math.max(E.gap, ...s.ds.map((d) => +d.gs || 0)) }, m, quick);
+  if (!r || r.stale) return r;
+  const twice = field(E, m, +s.gut || 0).mirror ? 2 : 1, half = r.L.slice(0, r.L.length / twice), at = half.map((p, i) => i).sort((a, b) => half[a].y - half[b].y || half[a].x - half[b].x);
+  const q = s.ds.map((d) => Math.ceil(enough(+d.q, s) / twice)), n = half.length;
+  /* the fewest sheets that give these designs what they need, when each place is printed once per sheet */
+  const runs = (ids) => {
+    if (ids.length > n) return Infinity;
+    let low = 1, top = Math.max(...ids.map((i) => q[i]));
+    while (low < top) { const mid = (low + top) >> 1; if (sum(ids, (i) => Math.ceil(q[i] / mid)) <= n) top = mid; else low = mid + 1; }
+    return low;
+  };
+  const fill = (ids) => {
+    const need = runs(ids), ct = ids.map((i) => Math.ceil(q[i] / need)), L = [];
+    for (let left = n - sum(ct); left > 0; left--) { let k = 0; ids.forEach((i, j) => { if (q[i] / ct[j] > q[ids[k]] / ct[k]) k = j; }); ct[k]++; } // no place stays empty
+    const by = ids.map((i, j) => [i, ct[j]]).sort((a, b) => rank[a[0]] - rank[b[0]]);
+    return place(by.map((x) => x[0]), by.map((x) => x[1]), L);
+  };
+  const kinds = grouped(s), rank = []; kinds.order.forEach((i, k) => { rank[i] = k; });
+  /* each design in one tidy block when it can be: rows or columns, whichever keeps more of them whole */
+  const down = [...at].sort((a, b) => half[a].x + half[a].w / 2 - half[b].x - half[b].w / 2 || half[a].y - half[b].y);
+  const loose = (order, ct) => { let k = 0; return sum(ct, (c) => { const own = order.slice(k, k += c).map((i) => half[i]); return own.length ? (Math.max(...own.map((p) => p.x + p.w)) - Math.min(...own.map((p) => p.x))) * (Math.max(...own.map((p) => p.y + p.h)) - Math.min(...own.map((p) => p.y))) : 0; }); };
+  const place = (ids, ct, L = []) => {
+    const order = (s.grp !== "list" && (kinds.colours || (s.grp === "shape" && kinds.shapes))) || loose(down, ct) < loose(at, ct) - 1 ? down : at;
+    let at0 = 0;
+    ids.forEach((i, j) => { for (let c = 0; c < ct[j]; c++, at0++) for (let k = 0; k < twice; k++) L.push({ ...r.L[order[at0] + k * n], d: i }); });
+    return L;
+  };
+  /* sheets that give every design its number exactly, places left empty rather than cards left over */
+  const exact = (unit, every) => {
+    const forms = exactRuns(kinds.order.map((i) => Math.round(+s.ds[i].q) / twice), n, { unit, every });
+    return forms && forms.map((f) => ({ need: f.run, L: place(kinds.order, f.ct), free: (n - sum(f.ct)) * twice }));
+  };
+  return { n, runs, fill, exact, W: r.W, H: r.H };
+}
+/* what one more printed sheet costs, and one more different sheet: its plates and what it spends to be made ready. In sheets when nothing has a price */
+function perSheet(s, E, m, D) {
+  const ls = lossOf(s, E), sets = jobSets(s, E, 3) - jobSets(s, E, 2), set = E.off && s.where === "in" ? D.plates?.[E.mc?.id] : null;
+  const fee = s.where === "out" ? +(s.r || 0) * ({ sheet: 1, area: (m.width_mm * m.height_mm) / 1e6 }[s.b] || 0) : 0, rate = m.virt ? 0 : +m.rate || 0, sheet = rate * (1 + ls.percent / 100) + fee, priced = sheet > 0;
+  return { every: priced ? rate * ls.sheets * sets + (set ? set.plates * sets * (set.rate || 0) : 0) : ls.sheets * sets, unit: priced ? sheet : 1 + ls.percent / 100 };
+}
 /* designs with near quantities share a sheet, the others get their own: fewer sheets against more plates and more trial sheets.
    Every way of cutting the list, sorted by quantity, is weighed by what it costs; a layout is searched only when it could win */
-async function spread(s, E, m, D, one, quick) {
-  const n = s.ds.length, order = s.ds.map((d, i) => i).sort((a, b) => enough(+s.ds[b].q, s) - enough(+s.ds[a].q, s)), ls = lossOf(s, E), sets = plateSets(E, "sheet"), set = E.off && s.where === "in" ? D.plates?.[E.mc?.id] : null;
-  const fee = s.where === "out" ? +(s.r || 0) * ({ sheet: 1, area: (m.width_mm * m.height_mm) / 1e6 }[s.b] || 0) : 0, rate = (m.virt ? 0 : +m.rate || 0), sheet = rate * (1 + ls.percent / 100) + fee, priced = sheet > 0;
-  const every = priced ? rate * ls.sheets * sets + (set ? set.plates * sets * (set.rate || 0) : 0) : ls.sheets * sets, unit = priced ? sheet : 1 + ls.percent / 100;
+async function spread(s, E, m, D, one, quick, grid) {
+  const n = s.ds.length, order = s.ds.map((d, i) => i).sort((a, b) => enough(+s.ds[b].q, s) - enough(+s.ds[a].q, s));
+  const { every, unit } = perSheet(s, E, m, D);
   const z = field(E, m, +s.gut || 0), room = z.W * z.H * (z.mirror ? 2 : 1), size = (i) => enough(+s.ds[i].q, s) * s.ds[i].w * s.ds[i].h;
   const single = (one?.need ?? sum(order, size) / room) * unit + every, step = single * EXTRA, limit = one ? (single + step) * 1.1 : Infinity;
   const known = new Map(), key = (a, b) => a + ":" + b, cost = (a, b) => (known.get(key(a, b))?.need ?? Math.ceil(sum(order.slice(a, b), size) / room)) * unit + every + step;
@@ -383,22 +486,26 @@ async function spread(s, E, m, D, one, quick) {
     return false;
   };
   const search = async (list, better) => (await Promise.all(list.map(([a, b]) => sheetOf(a, b, better)))).some(Boolean);
+  let late = false;
   const best = () => {
     const to = [{ v: 0, cut: [] }];
-    for (let b = 1; b <= n; b++) for (let a = 0; a < b; a++) { if (b - a === n) continue; const v = to[a].v + cost(a, b); if (!to[b] || v < to[b].v) to[b] = { v, cut: [...to[a].cut, [a, b]] }; }
-    return to[n];
+    for (let b = 1; b <= n; b++) for (let a = 0; a < b; a++) { if (b - a === n || !to[a]) continue; if (late && !known.has(key(a, b))) continue; const v = to[a].v + cost(a, b); if (!to[b] || v < to[b].v) to[b] = { v, cut: [...to[a].cut, [a, b]] }; }
+    return to[n] || { v: Infinity, cut: [] };
   };
   const alone = order.map((i, k) => [k, k + 1]);
-  if ((!quick || !one) && (await search(alone))) return { stale: true };
+  if (grid) for (let a = 0; a < n; a++) for (let b = a + 1; b <= n; b++) known.set(key(a, b), { need: grid.runs(order.slice(a, b)), sure: true });
+  else if ((!quick || !one) && (await search(alone))) return { stale: true };
   let way;
+  const until = performance.now() + (quick ? 900 : 4000); // many designs have more ways than can be tried: then the best of those that were
   for (;;) {
+    late = performance.now() > until;
     way = best();
     if (!(way.v < limit)) { way = null; break; }
     const open = way.cut.filter(([a, b]) => !known.has(key(a, b)));
     if (!open.length) break;
     if (await search(open)) return { stale: true };
   }
-  const finish = (cut) => (cut.every(([a, b]) => known.get(key(a, b))?.L) ? cut.map(([a, b]) => ({ L: known.get(key(a, b)).L })) : null);
+  const finish = (cut) => grid ? (cut.every(([a, b]) => known.get(key(a, b)).need < Infinity) ? cut.map(([a, b]) => ({ L: grid.fill(order.slice(a, b)) })) : null) : (cut.every(([a, b]) => known.get(key(a, b))?.L) ? cut.map(([a, b]) => ({ L: known.get(key(a, b)).L })) : null);
   if (way && !quick && (await search(way.cut.filter(([a, b]) => b - a > 1 && !known.get(key(a, b)).sure), true))) return { stale: true };
   return { split: way && finish(way.cut), each: (quick && one) || (way && way.cut.length === n) ? null : finish(alone) };
 }
@@ -413,7 +520,7 @@ export function money(R, s, D) {
     const setup = (R.W * (ls.start + ls.end)) / 1e6, spoil = (R.area * ls.percent) / 100;
     R.take = { good: R.area, setup, spoil }; R.draw = R.area + setup + spoil; R.use = Math.ceil(+(R.draw * 1000).toFixed(8)) / 1000; R.all = R.draw;
   } else {
-    R.take = take(good, sets * papers * forms); R.use = R.draw = R.take.need;
+    R.take = take(good, book ? sets * papers : jobSets(s, R.E, forms)); R.use = R.draw = R.take.need;
     if (cover) { R.takeCover = take(covers, sets); R.cov = R.takeCover.need; }
     R.all = ((R.use + (R.cov || 0)) * R.W * R.H) / 1e6;
   }
@@ -423,7 +530,7 @@ export function money(R, s, D) {
   R.lcost = priced ? rate * (t.setup + t.spoil) + (c ? cover.rate * (c.setup + c.spoil) : 0) : 0;
   R.scost = s.where === "out" ? +(s.r || 0) * { job: 1, piece: R.want, sheet: roll ? 0 : good + covers, area: R.area }[s.b] : 0;
   // plates and fixed make-ready of our own offset press. A plan approved before this was counted keeps its figures.
-  const set = R.E.off && s.where === "in" && !(s.hand && !s.hand.job.loss && !s.ls) ? D.plates?.[R.E.mc?.id] : null, plates = set ? set.plates * sets * (book ? R.sig : forms) : 0;
+  const set = R.E.off && s.where === "in" && !(s.hand && !s.hand.job.loss && !s.ls) ? D.plates?.[R.E.mc?.id] : null, plates = set ? set.plates * (book ? sets * R.sig : jobSets(s, R.E, forms)) : 0;
   R.plates = set ? { n: plates, rate: set.rate, base: set.base, cost: plates && set.rate == null ? null : set.base + plates * (set.rate || 0) } : null;
   R.cost = R.mcost == null || R.plates?.cost === null ? null : R.mcost + R.scost + (R.plates?.cost || 0);
   R.short = m.virt ? 0 : Math.max(0, +(R.use - m.available).toFixed(3)) || (cover && cover.available < R.cov ? R.cov - cover.available : 0);
@@ -517,6 +624,8 @@ async function layoutOn(s, E, m, D, u, quick) {
   }
   const main = question(s, E, m, blocks), many = s.ds.length > 1;
   const single = !roll && !many && !s.fixOn && !quick && s.ds[0].o === "auto" && +s.ds[0].w !== +s.ds[0].h;
+  const grid = !D.studioOnly && alike(s) ? await gridOf(s, E, m, quick) : null, everyone = s.ds.map((d, i) => i);
+  if (grid) return grid.stale ? { stale: true } : severals(s, E, m, D, grid.runs(everyone) < Infinity ? [{ L: grid.fill(everyone), W: grid.W, H: grid.H }] : [], quick, grid);
   const own = roll || D.studioOnly ? null : await searched(s, E, m, quick);
   if (own?.stale) return { stale: true };
   // several designs: the studio is asked only when our answer is not already the best possible
@@ -546,27 +655,37 @@ async function layoutOn(s, E, m, D, u, quick) {
   return withLength(Object.assign({ ...R }, { alts: list, blockCfg: blocks, ...(blocks && R.blocks && { blk: readBlocks(R, blocks) }) }), s, m, u);
 }
 /* several designs: all on one sheet, or spread over a few different sheets, whichever costs less altogether */
-async function severals(s, E, m, D, found, quick) {
-  const free = !quick && !s.fixOn, whole = free ? await searched(s, E, m, true, { ms: 500, whole: true }) : null;
+async function severals(s, E, m, D, found, quick, grid) {
+  const free = !quick && !s.fixOn && !(grid && s.ds.length > grid.n), whole = free ? await searched(s, E, m, true, { ms: 500, whole: true }) : null;
   if (whole?.stale) return { stale: true };
   const singles = [...found, whole].filter(Boolean).map((a) => totals({ ...a }, s, E, m)).filter((a) => !a.miss), first = (list, f) => list.reduce((a, b) => (!a || f(b) < f(a) ? b : a), null);
   const one = first(singles, (a) => a.need + a.cuts * 1e-6);
-  const more = s.fixOn ? {} : await spread(s, E, m, D, one, quick);
+  const more = s.fixOn ? {} : await spread(s, E, m, D, one, quick, grid);
   if (more.stale) return { stale: true };
   const [split, each] = [more.split, more.each].map((p) => p && money(spreadTotals(p, s, E, m), s, D));
   if (one) money(one, s, D);
   else if (!split && !each) return { err: "التصاميم معًا لا تتسع على خامة واحدة.", fix: wayOut(s, E, m, D) };
   // without the price of its plates, another set of them cannot be weighed: the page then offers it, and does not choose it
   const blind = E.off && (s.where === "out" || !D.plates?.[E.mc?.id] || one?.plates?.cost === null), worth = (a) => (a.cost > 0 && (one || a).cost > 0 ? a.cost : a.all) * (1 + EXTRA * ((a.forms?.length || 1) - 1));
-  const list = [one, split, each].filter(Boolean), best = blind && one ? one : first(list, worth), alts = [Object.assign({ ...best }, { key: "auto" })], shape = (a) => a.need + ":" + a.cuts + ":" + (a.forms?.length || 1), seen = new Set([shape(best)]);
-  const add = (key, a) => { if (a && !seen.has(shape(a))) { seen.add(shape(a)); alts.push(Object.assign({ ...a }, { key })); } };
-  add("one", one); add("split", split);
+  const exactly = (g) => {
+    const { unit, every } = perSheet(s, E, m, D), forms = g.exact(unit, every + unit * (one?.need || 100) * EXTRA);
+    return forms && Object.assign(money(forms.length > 1 ? spreadTotals(forms, s, E, m) : totals({ L: forms[0].L, W: g.W, H: g.H, blocks: null }, s, E, m), s, D), { free: sum(forms, (f) => f.free) });
+  };
+  const exact = grid && (s.ex || !quick) ? exactly(grid) : null; // no card over and no card missing: chosen when asked for, or when it costs nothing more
+  const row = grid && !quick && straight(s, E, m), even = row && (await gridOf(s, E, m, quick, row));
+  const list = [!(blind && exact?.forms) && exact, one, split, each].filter(Boolean), cheap = blind && one ? one : first(list, worth), best = (s.ex && exact) || cheap, alts = [Object.assign({ ...best }, { key: "auto" })], shape = (a) => a.need + ":" + a.cuts + ":" + (a.forms?.length || 1) + ":" + a.got, seen = new Set([shape(best)]);
+  const idle = (a) => s.ex && a.got > best.got && a.need >= best.need && a.cuts >= best.cuts && !(a.cost < best.cost); // pieces left over for nothing
+  const add = (key, a) => { if (a && !seen.has(shape(a)) && (key === s.alt || !idle(a))) { seen.add(shape(a)); alts.push(Object.assign({ ...a }, { key })); } };
+  add("one", one); add("split", split); if (exact && worth(exact) <= worth(cheap) * 1.5) add("exact", exact);
+  if (even && even.n <= grid.n) { const a = exactly(even); if (a && a.cuts < best.cuts * 0.95 && worth(a) <= worth(best) * 1.5) add("straight", a); }
   if (each && worth(each) <= worth(best) * 1.5) add("each", each);
   const easy = one && first(singles.filter((a) => a.need <= one.need * 1.25), (a) => a.cuts);
   if (easy && easy.cuts < one.cuts * 0.9) add("easy", easy);
   if (whole) { const w = totals({ ...whole }, s, E, m); if (!w.miss && one && w.need <= one.need * 1.25) add("whole", w); }
   const R = alts.find((a) => a.key === s.alt) || alts[0];
-  return Object.assign({ ...R }, { alts, blockCfg: null });
+  // asked for exact numbers: say what they cost more than the cheapest way, or that they cannot be had
+  const fair = s.ex && { more: exact ? Math.max(0, exact.need - cheap.need) : 0, cost: exact?.cost > 0 && cheap.cost > 0 ? Math.max(0, exact.cost - cheap.cost) : null, none: !exact };
+  return Object.assign({ ...R }, { alts, blockCfg: null, fair });
 }
 /* a feed longer than the roll itself cannot be approved: say it here, before the server does */
 function withLength(R, s, m, u) {
@@ -629,10 +748,16 @@ export async function ideas(s, R, D, u, words) {
   const add = (t, d, f, more) => out.push({ t, d, f, ...more });
   if (s.media && !ownMaterial(s)) { const f = (c) => { c.media = ""; }, r = await attempt(f); if (r && r.m !== R.m && r.cost != null && R.cost != null && r.cost < R.cost * 0.99) add("اترك المقاس للنظام", { save: R.cost - r.cost }, f); }
   const split = !R.forms && R.alts?.find((a) => a.key === "split"); // chosen by the page itself when the plates have a price
-  if (split && split.need <= R.need * 0.9) add(`وزّعها على ${words(split.forms.length, "form")}`, `${words(R.need - split.need, "sheet")} أقل` + (R.E.off ? `، مقابل ${words((D.plates?.[R.E.mc?.id]?.plates || 4) * plateSets(R.E, "sheet") * (split.forms.length - 1), "plate")} زيادة` : ""), (c) => { c.alt = "split"; });
+  if (split && split.need <= R.need * 0.9) add(`وزّعها على ${words(split.forms.length, "form")}`, `${words(R.need - split.need, "sheet")} أقل` + (R.E.off ? `، مقابل ${words((D.plates?.[R.E.mc?.id]?.plates || 4) * (jobSets(s, R.E, split.forms.length) - jobSets(s, R.E, 1)), "plate")} زيادة` : ""), (c) => { c.alt = "split"; });
   if (s.kind !== "book") {
     if (s.ds.some((d) => d.o !== "auto")) { const f = (c) => c.ds.forEach((d) => { d.o = "auto"; }), r = await attempt(f); if (r && spent(r) < spent(now) * 0.99) add("اترك الاتجاه للنظام", less(r), f); }
-    if (R.kind !== "blk" && s.ds.every((d, i) => d.bm === "per" && Object.values(sidesOf(d.bl ?? R.E.bl)).some(Boolean))) { const f = (c) => c.ds.forEach((d) => { d.bm = "outer"; }), r = await attempt(f); if (r && spent(r) < spent(now) * 0.985) add("قص مشترك بين النسخ", less(r) + ". يصلح إن كان لون الحواف واحدًا", f); }
+    const alike = roll ? null : oneEdge(s); // one cut instead of two, only where the colour is the same on both sides of it
+    if (!roll && !s.one && !s.fixOn && alike !== false) { const f = (c) => { c.one = 1; for (const d of c.ds) d.bm = "per"; }, r = await attempt(f), fewer = r ? R.cuts - r.cuts : 0;
+      if (r && r.need <= R.need && (r.need < R.need * 0.985 || fewer >= Math.max(2, R.cuts * 0.1))) add("قصّة واحدة بين القطع بدل قصّتين", [r.need < R.need ? less(r) : "", fewer > 0 ? `${words(fewer, "cut")} أقل` : ""].filter(Boolean).join("، ") + (alike ? ". لون الحواف واحد في ملفاتك" : ". يصلح إن كان لون الحواف واحدًا"), f); }
+    // colours that differ from one design to the next: the copies of each may still share their cut
+    const own = s.ds.map((d) => oneEdge(s, d)), open = (d, i) => d.bm === "per" && own[i] !== false && (roll || own[i]) && Object.values(sidesOf(d.bl ?? R.E.bl)).some(Boolean);
+    if (R.kind !== "blk" && (roll || (!s.one && !s.fixOn && alike === false)) && s.ds.some(open)) { const f = (c) => c.ds.forEach((d, i) => { if (open(d, i)) d.bm = "outer"; }), r = await attempt(f), fewer = r && !roll ? R.cuts - r.cuts : 0;
+      if (r && (roll ? spent(r) < spent(now) * 0.985 : r.need <= R.need && (r.need < R.need * 0.985 || fewer >= Math.max(2, R.cuts * 0.1)))) add("قصّة واحدة بين نسخ التصميم نفسه", [spent(r) < spent(now) ? less(r) : "", fewer > 0 ? `${words(fewer, "cut")} أقل` : ""].filter(Boolean).join("، ") + (s.ds.every((d, i) => !open(d, i) || own[i]) ? ". لون حوافه واحد في ملفك" : ". يصلح إن كان لون الحواف واحدًا"), f); }
     if (R.E.flip === "rv" && R.E.off) { const f = (c) => { c.flip = "bas"; }, r = await attempt(f); const n = D.plates?.[R.E.mc?.id]?.plates || 4, known = R.plates && r?.cost != null && R.cost != null;
       if (r && (known ? r.cost < R.cost * 0.99 : r.need <= R.need * 1.15)) add("اطبع الوجهين بالألواح نفسها", known ? { save: R.cost - r.cost, why: `: ${n} ألواح بدل ${2 * n}` } : `${n} ألواح بدل ${2 * n}، بنفس الجودة`, f); }
     if (R.E.off && R.kind === "sheet" && !s.fixOn && !(R.E.mc && !feeds(R.m, R.E.mc, other(R.E.grip)))) { const f = (c) => { c.media = c.media || (c.src === "stock" || c.where === "in" ? R.m.item_code : ""); c.grip = other(R.E.grip); }, r = await attempt(f); if (r && r.need < R.need) add("المسكة على الضلع " + (R.E.grip === "long" ? "القصير" : "الطويل"), less(r) + ". تأكد أن ماكينتك تقبلها", f); }
@@ -653,7 +778,7 @@ export async function ideas(s, R, D, u, words) {
    "more" fills the media this job takes anyway. "less" (at most `max`, a share of the order) saves a sheet or a row.
    With blocks, other numbers of pieces along the block are tried too. Each answer is laid out again before it is shown. */
 export async function quantities(s, R, D, u, max = 0.1) {
-  if (R.err || s.hand || D.fixed || s.kind === "book" || s.short > 0 || !(max > 0)) return null;
+  if (R.err || s.hand || D.fixed || s.kind === "book" || s.short > 0 || s.ex || s.box > 0 || !(max > 0)) return null;
   const roll = s.kind === "roll", q = s.ds.map((d) => Math.max(1, Math.round(+d.q))), sheets = R.kind === "sheet", one = s.ds.length === 1, size = (r) => (roll ? r.H : r.need), step = roll ? 1 : Math.max(0.5, R.need * 0.01), all = sum(q, (n) => n);
   const change = (to, blk) => (c) => { c.ds.forEach((d, i) => { d.q = to[i]; }); if (blk) c.blk = { ...blk }; };
   const trial = async (to, blk, quick = true) => { const c = copyJob(s); change(to, blk)(c); if (!ownMaterial(s)) c.media = R.m.item_code; const r = await compute(c, D, u, quick); return r.err || r.stale ? null : r; };
@@ -707,8 +832,11 @@ export async function quantities(s, R, D, u, max = 0.1) {
 
 /* ---- the plan the server checks and keeps ---- */
 export function toJob(s, R) {
-  if (s.hand) return s.ls && !ownMaterial(s) ? { ...s.hand.job, loss: cleanLoss(s.kind, s.ls) } : s.hand.job;
-  const E = R.E, m = s.kind === "roll" ? R.m : { ...R.m, width_mm: R.W, height_mm: R.H }, extra = { way: s.way, short: s.short, over: s.over, flip: s.flip, media: s.media ? 1 : 0, faces: s.faces, ...(E.off && { grip: E.grip, pn: E.pn, bar: E.bar }) };
+  if (s.hand) { // the kept layout, with the files as they are now
+    const job = s.hand.job, st = job.state?.stickers, own = st?.length === s.ds.length && s.ds.some((d, i) => JSON.stringify(fileKey(d)) !== JSON.stringify(fileKey(st[i])));
+    return { ...job, ...(s.ls && !ownMaterial(s) && { loss: cleanLoss(s.kind, s.ls) }), ...(own && { state: { ...job.state, stickers: st.map((k, i) => { const { file, back, cut, ...rest } = k; return { ...rest, ...filesOf(s.ds[i]) }; }) } }) };
+  }
+  const E = R.E, m = s.kind === "roll" ? R.m : { ...R.m, width_mm: R.W, height_mm: R.H }, extra = { way: s.way, short: s.short, over: s.over, ...(s.box > 0 && { box: s.box }), ...(s.ex && { ex: 1 }), ...(s.one && { one: 1 }), ...(s.grp && { grp: s.grp }), flip: s.flip, media: s.media ? 1 : 0, faces: s.faces, ...(E.off && { grip: E.grip, pn: E.pn, bar: E.bar }) };
   const { state } = question(s, E, m, R.blockCfg, { full: true, turn: ["horizontal", "vertical"].includes(s.alt) ? s.alt : undefined });
   const common = { studio: 1, item_code: m.item_code, machine: E.mc?.name || "", sheet_width: m.width_mm, ...(!ownMaterial(s) && { loss: cleanLoss(s.kind, R.ls) }) };
   if (s.kind === "book") {
@@ -763,9 +891,9 @@ export function fromJob(input, D) {
     where: run.mode === "outside" ? "out" : "in", src: run.source || "supplier", sup: run.supplier || "", b: run.basis || "job", r: run.rate || 0,
     sm: [run.media_width || input.sheet_width || 320, run.media_height || input.sheet_height || 450], mt: D.groupOf[input.item_code] || "", media: input.item_code || "",
     ds: (input.designs || []).map((d, i) => { const k = stickers[i] || {}; return newDesign({ ...(k.id && { id: k.id }), n: k.name || "", w: d[0], h: d[1], q: d[2], o: ({ horizontal: d[0] > d[1] ? "plain" : "turn", vertical: d[0] > d[1] ? "turn" : "plain" })[k.orientation] || "auto",
-      bl: k.bleed ? (oneBleed(k.bleed) ?? k.bleed) : null, gs: k.groupGapMm ?? null, bm: UNSHARE[k.bleedLayoutMode || state.bleedLayoutMode] || "per", fx: k.copiesPerSheet ?? null, raw: k }); }),
+      bl: k.bleed ? (oneBleed(k.bleed) ?? k.bleed) : null, gs: k.groupGapMm ?? null, bm: UNSHARE[k.bleedLayoutMode || state.bleedLayoutMode] || "per", fx: k.copiesPerSheet ?? null, raw: k, file: k.file || null, back: k.back || null, cut: k.cut || null }); }),
     mg: g.now, pn: g.pn, bar: g.bar, grip: g.grip, fixOn: state.calcMode === "fixed" ? 1 : 0,
-    short: Math.round((input.shortfall || 0) * 1000) / 10, over: extra.over ?? null, ls: input.loss ? cleanLoss(kind, input.loss) : null, gap: stickers[0]?.intraGapMm ?? null, blk: roll ? (blocks?.enabled ? { ...blockForm(), raw: blocks } : { ...blockForm(), on: 0 }) : null,
+    short: Math.round((input.shortfall || 0) * 1000) / 10, over: extra.over ?? null, box: +extra.box || 0, ex: extra.ex ? 1 : 0, one: extra.one ? 1 : 0, grp: ["shape", "list"].includes(extra.grp) ? extra.grp : "", ls: input.loss ? cleanLoss(kind, input.loss) : null, gap: stickers[0]?.intraGapMm ?? null, blk: roll ? (blocks?.enabled ? { ...blockForm(), raw: blocks } : { ...blockForm(), on: 0 }) : null,
   });
   if (g.side) for (const d of s.ds) { d.o = { plain: "turn", turn: "plain" }[d.o] || d.o; d.bm = { h: "v", v: "h" }[d.bm] || d.bm; } // the sheet is turned, and its pieces with it
   if (!s.ds.length) s.ds = [newDesign()];
@@ -843,7 +971,7 @@ function fromSaved(s, D) {
 /* ---- drawing, in screen pixels, so that no label goes under 12px ---- */
 const COLORS = ["#0B8A7A", "#B4641A", "#6A4BB8", "#A3243B", "#2F6DB5", "#5B7A1E", "#8A4B7D", "#3E5C76"];
 export const colorOf = (i) => COLORS[i % 8];
-export const LAYERS = { bleed: "زيادة القص", area: "حدود الطباعة", size: "مقاس كل قطعة", ruler: "المسطرة" };
+export const LAYERS = { art: "التصاميم", bleed: "زيادة القص", area: "حدود الطباعة", size: "مقاس كل قطعة", ruler: "المسطرة" };
 const MOST = 900;
 export const drawnAll = (R) => R.kind === "book" || R.kind === "blk" || R.L.length <= MOST;
 export const blockRows = (R) => (R.blocks ? new Set(R.blocks.map((k) => k.y)).size : 0);
@@ -938,9 +1066,12 @@ export function draw(R, s, bw, bh, u, o = {}) {
     const B = R.book, i = Math.min(o.sig || 0, R.sig - 1), pages = B.sheets[i][o.back ? "back" : "front"], q = B.spread, I = R.input, bl = I.bleedMm;
     if (ly.area) g += rect(I.margins.left, I.margins.top, W - I.margins.left - I.margins.right, H - I.margins.top - I.margins.bottom, dash);
     if (ly.bleed && bl) g += rect(q.x, q.y, q.w, q.h, 'fill="none" ' + blue);
+    if (o.art) g = o.art[0] + g;
     pages.forEach((no, j) => {
       const a = B.turn ? I.pageHeightMm : I.pageWidthMm, c = B.turn ? I.pageWidthMm : I.pageHeightMm, x = q.x + bl + (B.turn ? 0 : j * a), y = q.y + bl + (B.turn ? j * c : 0), blank = no > I.pageCount;
       g += rect(x, y, a, c, `fill="${blank ? "#fff" : "#0B8A7A22"}" stroke="#0B1F2E" stroke-width="${mini ? 0.5 : 1}"`);
+      const shown = o.art && !blank && o.art[3]({ x, y, w: a, h: c }, no, X, Y, K, B.turn);
+      if (shown) g += shown;
       if (!mini) g += text(X + (x + a / 2) * K, Y + (y + c / 2) * K + 6, blank ? "بيضاء" : no, `style="font-size:${blank ? 13 : 20}px;fill:${blank ? "#7A4B00" : "#0B1F2E"}"`);
     });
     if (!mini) { const mx = X + (q.x + q.w / 2) * K, my = Y + (q.y + q.h / 2) * K; g += B.turn ? `<path d="M${X + q.x * K - 5} ${my}H${X + (q.x + q.w) * K + 5}" stroke="#D9730D" stroke-dasharray="6 4"/>` : `<path d="M${mx} ${Y + q.y * K - 5}V${Y + (q.y + q.h) * K + 5}" stroke="#D9730D" stroke-dasharray="6 4"/>`; }
@@ -953,10 +1084,11 @@ export function draw(R, s, bw, bh, u, o = {}) {
     if (o.back) L = L.map((p) => (up ? { ...p, y: H - p.y - p.h, b: { ...p.b, top: p.b.bottom, bottom: p.b.top } } : { ...p, x: W - p.x - p.w, b: { ...p.b, left: p.b.right, right: p.b.left } })); // turned over with the same gripped edge
     if (blocks && R.blk) for (const q of blocks) { const k = R.blk.mark, a = X + (q.x + k.x) * K, b2 = X + (q.x + k.x + k.w) * K, c = Y + (q.y - from + k.y) * K, d = Y + (q.y - from + k.y + k.h) * K, n = Math.max(3, k.len * K); g += `<path d="M${f1(a)} ${f1(c + n)}V${f1(c)}h${f1(n)}M${f1(b2 - n)} ${f1(c)}H${f1(b2)}v${f1(n)}M${f1(a)} ${f1(d - n)}V${f1(d)}h${f1(n)}M${f1(b2 - n)} ${f1(d)}H${f1(b2)}v${f1(-n)}" fill="none" stroke="#0B1F2E" stroke-width="${mini ? 0.8 : 2}"/>` + (mini ? "" : tip(X + (q.x + q.w / 2) * K, Y + (q.y - from) * K, K)); }
     if (ly.bleed) for (const p of L) if (p.b.left || p.b.right || p.b.top || p.b.bottom) g += rect(p.x - p.b.left, p.y - p.b.top, p.w + p.b.left + p.b.right, p.h + p.b.top + p.b.bottom, `fill="${colorOf(p.d)}14" ${blue}`);
+    if (o.art) { const [defs, skin] = o.art; g = defs + g; for (const p of L) g += skin(p, X, Y - from * K, K, !!o.back, mini); }
     for (const p of L) {
       const shared = E.flip === "bas" || E.flip === "dp", front = !up === (E.flip === "bas") ? p.x + p.w / 2 < W / 2 : p.y + p.h / 2 < H / 2;
-      g += rect(p.x, p.y, p.w, p.h, `fill="${colorOf(p.d)}2E" stroke="#0B1F2E" stroke-width="${mini ? 0.5 : L.length > 400 ? 0.6 : 1}"`);
-      if (ly.size && p.w * K > 58 && p.h * K > 18) g += text(X + (p.x + p.w / 2) * K, Y + (p.y - from + p.h / 2) * K + 4, (shared && p.w * K > 96 ? (front ? "وجه · " : "ظهر · ") : "") + u.f(p.w) + "×" + u.f(p.h));
+      g += rect(p.x, p.y, p.w, p.h, `fill="${o.art?.[2](p, !!o.back) ? "none" : colorOf(p.d) + "2E"}" stroke="#0B1F2E" stroke-width="${mini ? 0.5 : L.length > 400 ? 0.6 : 1}"`);
+      if (ly.size && !o.art?.[2](p, !!o.back) && p.w * K > 58 && p.h * K > 18) g += text(X + (p.x + p.w / 2) * K, Y + (p.y - from + p.h / 2) * K + 4, (shared && p.w * K > 96 ? (front ? "وجه · " : "ظهر · ") : "") + u.f(p.w) + "×" + u.f(p.h));
     }
     if (blocks && !mini) for (const q of blocks) { const mx = X + (q.x + q.w / 2) * K, my = Y + (q.y - from + q.h / 2) * K; g += `<g data-blk="${q.no - 1}" style="cursor:pointer"><title>معاينة هذا البلوك</title><rect x="${f1(mx - 38)}" y="${f1(my - 13)}" width="76" height="26" rx="6" fill="#04304A"/>${text(mx, my + 5, "بلوك " + q.no, 'style="fill:#fff"')}</g>`; }
   }

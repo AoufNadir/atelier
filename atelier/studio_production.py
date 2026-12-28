@@ -40,9 +40,28 @@ def plate_sets(raw):
 	return 2 if raw.get("kind") == "booklet" or state.get("method") == "recto-verso" or extra.get("faces") == 2 else 1
 
 
+def _one_back(raw):
+	"""Cards of one size with one drawing on all their backs: every sheet is a part of the same grid, so one set of plates
+	prints the back of them all."""
+	state = raw.get("state") if isinstance(raw.get("state"), dict) else {}
+	stickers, designs = state.get("stickers"), raw.get("designs")
+	if (state.get("method") != "recto-verso" or not isinstance(stickers, list) or not isinstance(designs, list)
+			or len(stickers) != len(designs) or not stickers):
+		return False
+	face = lambda x: isinstance(x, dict) and isinstance(x.get("back"), dict) and x["back"].get("h") and [x["back"].get(k) for k in ("h", "p", "fit", "box", "bl")]
+	first = face(stickers[0])
+	if not first or any(face(x) != first for x in stickers) or any(d[:2] != designs[0][:2] for d in designs):
+		return False
+	places = [{(round(p[1], 1), round(p[2], 1), p[7]) for p in f["pieces"]} for f in raw["forms"]]
+	return set().union(*places) == max(places, key=len)
+
+
 def job_sets(raw):
-	"""The same for the whole job: each different sheet has its own plates."""
-	return plate_sets(raw) * (math.ceil(raw["book"]["pageCount"] / 4) if raw.get("kind") == "booklet" else len(raw.get("forms") or [1]))
+	"""The same for the whole job: each different sheet has its own plates, except a back that they all share."""
+	if raw.get("kind") == "booklet":
+		return plate_sets(raw) * math.ceil(raw["book"]["pageCount"] / 4)
+	forms = len(raw.get("forms") or [1])
+	return forms + 1 if forms > 1 and plate_sets(raw) == 2 and _one_back(raw) else plate_sets(raw) * forms
 
 
 def plate_cost(raw, company, stocked=None):

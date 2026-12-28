@@ -11,7 +11,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, now_datetime
 
-from atelier import montage, studio
+from atelier import montage, montage_files, studio
 
 DOCTYPE, VERSION = "Atelier Montage", "Atelier Montage Version"
 KEEP = 10  # approvals kept for each montage, the current one included
@@ -177,6 +177,7 @@ def _plan_of(row, version=None):
 def _keep_version(name, version, plan, info):
 	frappe.get_doc({"doctype": VERSION, "montage": name, "version": version, "plan": json.dumps(plan, ensure_ascii=False),
 		"info": json.dumps({k: v for k, v in info.items() if k != "look"}, ensure_ascii=False)}).insert(ignore_permissions=True)
+	montage_files.hold(name, plan)
 	for old in frappe.get_all(VERSION, filters={"montage": name, "version": ["<=", version - KEEP]}, pluck="name"):
 		frappe.delete_doc(VERSION, old, ignore_permissions=True, force=1, delete_permanently=True)
 
@@ -220,6 +221,8 @@ def _state(raw):
 	designs = s.get("ds")
 	if s.get("kind") not in KINDS or not isinstance(designs, list) or not 1 <= len(designs) <= 500 or not all(isinstance(d, dict) for d in designs):
 		frappe.throw(_("تعذّر حفظ المونتاج. حدّث الصفحة وأعد المحاولة."))
+	for d in designs:
+		montage_files.check(d)
 	studio._check_print_image({"state": {"stickers": [d["raw"] for d in designs if d.get("raw")]}})
 	hand = s.get("hand")
 	if hand is not None:
@@ -294,6 +297,7 @@ def save_montage(state, info=None, title="", name=None, revision=None):
 	if not name:
 		doc = frappe.get_doc({"doctype": DOCTYPE, "company": company, "title": title, "status": "draft", "revision": 1, "version": 0,
 			"state": json.dumps(_rate(state), ensure_ascii=False), **figures}).insert(ignore_permissions=True)
+		montage_files.hold(doc.name, state)
 		return _brief(doc)
 	row = _row(name, lock=True)
 	_free(row)
@@ -304,6 +308,7 @@ def save_montage(state, info=None, title="", name=None, revision=None):
 			run = ((old.get("job") or (_plan_of(row) or {}).get("input") or {}).get("execution")) or {}
 			old = {"s": {"sup": run.get("supplier"), "b": run.get("basis"), "src": run.get("source"), "r": run.get("rate")}}
 		state = _rate(state, old)
+	montage_files.hold(name, state)
 	return _brief(_write(row, {"title": title, "state": json.dumps(state, ensure_ascii=False), **figures,
 		**({"status": "approved", "dirty": 1} if row.version else {})}))
 
@@ -361,6 +366,7 @@ def copy_montage(name, state=None, info=None, title=None):
 	content = kept.state or json.dumps({"job": (_plan_of(row) or {}).get("input")}, ensure_ascii=False)
 	doc = frappe.get_doc({"doctype": DOCTYPE, "company": row.company, "title": _text(title or row.title + _(" (نسخة)")), "status": "draft", "revision": 1, "version": 0,
 		"state": content, "info": kept.info, **{k: row[k] for k in ("kind", "way", "press", "item", "waste")}}).insert(ignore_permissions=True)
+	montage_files.hold(doc.name, frappe.parse_json(content))
 	return _brief(doc)
 
 

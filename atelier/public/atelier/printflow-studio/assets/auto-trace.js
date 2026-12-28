@@ -13,7 +13,7 @@ const svgFile=root=>fileOf(new XMLSerializer().serializeToString(root),'svg','im
 const field=(obj,key)=>obj?.lookup?.(name(key));
 const text=obj=>obj?.decodeText?.()||'';
 
-async function svgParts(file){
+export async function svgParts(file){
   const root=new DOMParser().parseFromString(await file.text(),'image/svg+xml').documentElement;
   if(root.localName!=='svg'||root.querySelector('script,foreignObject,iframe,animate,animateTransform,set,style,video,audio,object,embed'))bad();
   for(const node of [root,...root.querySelectorAll('*')]){
@@ -172,7 +172,7 @@ export async function importArt(file){
   return {printMaster:master.type==='application/pdf'?printMaster:undefined,printImage,trace,autoSource,cutShape:trace?'trace':undefined};
 }
 // Follow exposed pixel edges. Only accept a single unambiguous exterior.
-async function alphaTrace(file){
+export async function alphaTrace(file){
   const img=await createImageBitmap(file),c=document.createElement('canvas');
   const scale=Math.min(1,1600/Math.max(img.width,img.height));
   const w=c.width=Math.round(img.width*scale),h=c.height=Math.round(img.height*scale);
