@@ -6,9 +6,9 @@ import time
 import unittest
 
 import frappe
-from frappe.utils import flt
+from frappe.utils import add_days, flt, formatdate, nowdate
 
-from atelier import api, printing, quotes, simple
+from atelier import api, materials, printing, quotes, simple
 from atelier.tests.test_finance_paths import _customer, _deliver, _order
 
 
@@ -55,6 +55,37 @@ class TestDocuments(unittest.TestCase):
 		api.record_payment(frappe.db.get_value("Sales Order", so, "customer"), 350, "Cash", sales_order=so)
 		self.assertEqual(printing.print_context(frappe.get_doc("Payment Entry", pay))["left_after"], 0)
 		self.assertEqual(printing.print_context(frappe.get_doc("Sales Order", so))["paid"], 1000)
+
+	def test_a_supplier_receives_an_order_and_a_voucher(self):
+		supplier = simple.save_supplier({"supplier_name": "Papeterie QA", "phone": "0555000111"})
+		self.save(terms={"po": {"fr": ["Rappeler ce numéro"], "ar": ["اذكر رقم الأمر"]}})
+		paper = materials.add_material("Papier QA", "ورقة", family="count")
+		goods = materials.create_material_po(supplier, json.dumps([{"item_code": paper, "qty": 500, "rate": 22, "uom": "ورقة"}]), add_days(nowdate(), 3))
+		html = printing.supplier_order(goods).get_data(as_text=True)
+		for text in ("Commande fournisseur", printing.short_ref(goods), "Papeterie QA", formatdate(add_days(nowdate(), 3), "dd/MM/yyyy"), "À l’atelier", "11\u202f000,00", "Rappeler ce numéro"):
+			self.assertIn(text, html)
+		self.assertNotIn("Accord du fournisseur", html)
+		work = simple.create_purchase_order(supplier, "Tirage offset <b>5000</b>", 38000)
+		self.save(sign=1)
+		html = printing.supplier_order(work, "ar").get_data(as_text=True)
+		self.assertIn("قبول المورد", html)
+		self.assertIn("خدمة", html)
+		self.assertNotIn("في المطبعة", html)  # work done at the supplier is not delivered to our store
+		frappe.get_doc("Purchase Order", work).cancel()
+		self.assertRaises(frappe.PermissionError, printing.supplier_order, work)
+
+		_order(6000, advance=5000)  # the fund can pay
+		bill = simple.create_supplier_invoice(supplier, "Papier", 4500, bill_no="F-118")
+		simple.pay_supplier(bill if isinstance(bill, str) else bill["invoice"], "Cash", 2000)
+		pay = frappe.db.get_value("Payment Entry", {"party": supplier}, "name")
+		self.save(two_receipts=1, sign=1)
+		frappe.form_dict.lang = "fr"
+		c = printing.print_context(frappe.get_doc("Payment Entry", pay))
+		self.assertEqual((c["title"], [r.ref for r in c["settled"]], c["left_after"], c["party_label"]), ("Bon de paiement", ["F-118"], 2500, "Payé à"))
+		html = _html("Payment Entry", pay, "ar")
+		for text in ("نسخة المورد", "نسخة المطبعة", "استلمتُ المبلغ", "F-118"):
+			self.assertIn(text, html)
+		self.assertNotIn("نسخة العميل", html)
 
 	def test_part_delivery_reads_on_the_note(self):
 		from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
@@ -130,7 +161,7 @@ class TestDocuments(unittest.TestCase):
 		profile = json.dumps({**simple.workshop_profile(), "name_ar": "مطبعة جديدة", "name_fr": "Imprimerie neuve", "logo": "", "address": "Rue neuve"})
 		docs = json.dumps({**self.settings, "tva": 1, "tva_rate": 9, "terms": {"facture": {"fr": ["Ligne neuve"], "ar": []}}})
 		for lang in ("fr", "ar"):
-			for kind in ("devis", "proforma", "bon", "bl", "facture", "recu"):
+			for kind in ("devis", "proforma", "bon", "bl", "facture", "recu", "po"):
 				with self.subTest(kind=kind, lang=lang):
 					html = printing.doc_preview(kind, lang, profile, docs)
 					self.assertIn("Rue neuve", html)

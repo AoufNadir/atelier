@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import frappe
 from werkzeug.exceptions import HTTPException
 
-from atelier import api, archive_import, guard, materials, printing, production, simple
+from atelier import api, archive_import, guard, materials, printing, production, simple, work_sheet
 from atelier.tests import rollback
 from atelier.tests.test_finance_paths import _customer, _order
 
@@ -116,8 +116,26 @@ class TestGuard(unittest.TestCase):
 		self.assertEqual(simple.card(so)["grand_total"], 1000)
 		self.assertTrue(frappe.get_doc("Sales Order", so).has_permission("print"))
 		for refused in (simple.suppliers2, lambda: simple.supplier2("x"), lambda: simple.supplier_buys("x"), lambda: printing.pdf("Purchase Invoice", "x"),
-				lambda: simple.create_purchase_order("x", "x", 5)):
+				lambda: simple.create_purchase_order("x", "x", 5), lambda: printing.supplier_order("x")):
 			self.assertRaises(frappe.PermissionError, refused)
+
+	def test_a_supplier_payment_is_no_paper_of_the_seller(self):
+		supplier = simple.save_supplier({"supplier_name": "Guard QA supplier"})
+		out = frappe._dict(doctype="Payment Entry", payment_type="Pay", party_type="Supplier", party=supplier, company=api._company(), name="X-1", paid_amount=5)
+		self.assertEqual(printing.print_context(out)["title"], "Bon de paiement")
+		frappe.set_user(self.users["sales"])
+		self.assertRaises(frappe.PermissionError, printing.print_context, out)
+
+	def test_the_work_sheet_opens_for_those_who_make_the_order(self):
+		mine, other = _order(1234), _order(1000)
+		for role in ("designer", "printer"):
+			self.give(mine, role)
+			frappe.set_user(self.users[role])
+			html = work_sheet.work_sheet(mine).get_data(as_text=True)
+			self.assertIn("ورقة عمل", html)
+			self.assertNotIn("1,234", html)
+			self.assertRaises(frappe.PermissionError, work_sheet.work_sheet, other)
+			frappe.set_user("Administrator")
 
 	def test_printer_issues_stock_to_his_orders_only(self):
 		item = materials.add_material("ورق حارس اختبار", "قطعة", family="count")

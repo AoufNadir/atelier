@@ -6,7 +6,7 @@ import frappe
 from frappe.utils import flt, formatdate, get_url
 
 TITLES = {"Quotation": "عرض سعر", "Sales Order": "بون طلب", "Delivery Note": "بون تسليم",
-	"Sales Invoice": "فاتورة", "Payment Entry": "وصل دفع", "Statement": "كشف حساب", "Journal Entry": "قيد"}
+	"Sales Invoice": "فاتورة", "Payment Entry": "وصل دفع", "Purchase Order": "أمر شراء", "Statement": "كشف حساب", "Journal Entry": "قيد"}
 
 ONES = ["", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة", "عشرة",
 	"أحد عشر", "اثنا عشر", "ثلاثة عشر", "أربعة عشر", "خمسة عشر", "ستة عشر", "سبعة عشر", "ثمانية عشر", "تسعة عشر"]
@@ -114,7 +114,7 @@ WORDS = {
 		"stop_invoice": "أُوقفت هذه الفاتورة على مبلغ", "stop_credit": "أُوقفت هذه الفاتورة الدائنة على مبلغ", "pay_info": "معلومات الدفع",
 		"sign_receiver": "توقيع المستلم", "sign_quote": "موافقة العميل وتوقيعه", "sign_customer": "توقيع العميل", "stamp": "الختم والتوقيع",
 		"grand_ttc": "الإجمالي مع الرسم", "ht": "المجموع دون الرسم", "since": "دُفع أو خُصم بعدها", "left_after": "الباقي إلى",
-		"paid_to": "دفعنا إلى", "paid_out": "المبلغ المدفوع", "pay_to": "الدفع إلى", "order_ref": "بون الطلب", "cheque": "رقم الصك", "copy_label": "النسخة", "copy_client": "نسخة العميل",
+		"paid_to": "دفعنا إلى", "paid_out": "المبلغ المدفوع", "pay_to": "الدفع إلى", "order_ref": "بون الطلب", "cheque": "رقم الصك", "copy_label": "النسخة", "copy_client": "نسخة العميل", "copy_supplier": "نسخة المورد", "sign_paid": "استلمتُ المبلغ", "advance_supplier": "تسبيق للمورد", "sign_supplier": "قبول المورد", "wanted": "التسليم قبل", "place": "مكان التسليم", "at_shop": "في المطبعة",
 		"copy_shop": "نسخة المطبعة", "page": "صفحة", "supplier": "المورد", "period": "الفترة", "piece": "الوثيقة", "balance": "الرصيد", "opening": "رصيد سابق",
 		"debit": "عليه", "credit_side": "له", "we_paid": "دفعنا", "billed": "الفاتورة", "period_total": "مجموع الفترة", "total_debit": "مجموع ما عليه", "total_credit": "مجموع ما له",
 		"no_moves": "لا حركات في هذه الفترة.", "last_paid": "آخر دفعة", "unbilled": "أعمال لم تُفوتر بعد", "handed": "سُلّم", "on_invoices": "رصيد الفواتير والدفعات",
@@ -136,7 +136,7 @@ WORDS = {
 		"pay_info": "Informations de paiement", "sign_receiver": "Signature du réceptionnaire", "sign_quote": "Bon pour accord — signature du client",
 		"sign_customer": "Signature du client", "stamp": "Cachet et signature",
 		"grand_ttc": "Total TTC", "ht": "Total HT", "since": "Réglé ou déduit depuis", "left_after": "Reste à payer au",
-		"paid_to": "Payé à", "paid_out": "Montant réglé", "pay_to": "Règlement au", "order_ref": "Bon de commande", "cheque": "N° du chèque", "copy_label": "Exemplaire", "copy_client": "Client",
+		"paid_to": "Payé à", "paid_out": "Montant réglé", "pay_to": "Règlement au", "order_ref": "Bon de commande", "cheque": "N° du chèque", "copy_label": "Exemplaire", "copy_client": "Client", "copy_supplier": "Fournisseur", "sign_paid": "Reçu par", "advance_supplier": "Avance au fournisseur", "sign_supplier": "Accord du fournisseur", "wanted": "Livraison avant le", "place": "Lieu de livraison", "at_shop": "À l’atelier",
 		"copy_shop": "Atelier", "page": "Page", "supplier": "Fournisseur", "period": "Période", "piece": "Pièce", "balance": "Solde", "opening": "Solde antérieur",
 		"debit": "Débit", "credit_side": "Crédit", "we_paid": "Réglé", "billed": "Facturé", "period_total": "Total de la période", "total_debit": "Total débit", "total_credit": "Total crédit",
 		"no_moves": "Aucun mouvement sur la période.", "last_paid": "Dernier règlement", "unbilled": "Travaux non encore facturés", "handed": "livré", "on_invoices": "Solde factures et règlements",
@@ -148,7 +148,7 @@ WORDS = {
 		"units": {"Nos": "pièce", "Feuille": "feuille", "قطعة": "pièce", "ورقة": "feuille", "م²": "m²", "متر": "m", "ساعة": "heure", "خدمة": "forfait", "تصميم كامل": "forfait", "رزمة": "rame", "لفّة": "rouleau"}},
 }
 TITLES_FR = {"Quotation": "Devis", "Sales Order": "Bon de commande", "Delivery Note": "Bon de livraison", "Sales Invoice": "Facture",
-	"Payment Entry": "Reçu de paiement", "Statement": "Relevé de compte", "Journal Entry": "Écriture"}
+	"Payment Entry": "Reçu de paiement", "Purchase Order": "Commande fournisseur", "Statement": "Relevé de compte", "Journal Entry": "Écriture"}
 
 
 def doc_lang(doc=None):
@@ -207,13 +207,13 @@ def short_ref(name):
 	return re.sub(r"^(?!.*RET-)[A-Za-z][A-Za-z-]*-(?=\d)|^[A-Za-z-]*(?=RET-\d)", "", name or "")
 
 
-TERM_KINDS = ("devis", "proforma", "bon", "bl", "facture")  # the documents whose conditions the workshop writes itself
+TERM_KINDS = ("devis", "proforma", "bon", "bl", "facture", "po")  # the documents whose conditions the workshop writes itself
 
 
 def term_kind(doc):
 	if doc.doctype == "Quotation":
 		return "proforma" if doc.get("atelier_kind") == "proforma" else "devis"
-	return {"Sales Order": "bon", "Delivery Note": "bl", "Sales Invoice": "facture"}.get(doc.doctype)
+	return {"Sales Order": "bon", "Delivery Note": "bl", "Sales Invoice": "facture", "Purchase Order": "po"}.get(doc.doctype)
 
 
 def _paper(doc, words, docs, lang, paid_out):
@@ -225,7 +225,7 @@ def _paper(doc, words, docs, lang, paid_out):
 	kind = term_kind(doc)
 	if kind and not doc.get("is_return"):
 		out["terms"] = ((docs.get("terms") or {}).get(kind) or {}).get(lang) or []
-	client = {"Quotation": "Bon pour accord" if fr else "موافقة العميل", "Sales Order": "Accord du client" if fr else "موافقة العميل", "Delivery Note": words["sign_receiver"]}.get(dt)
+	client = {"Quotation": "Bon pour accord" if fr else "موافقة العميل", "Sales Order": "Accord du client" if fr else "موافقة العميل", "Delivery Note": words["sign_receiver"], "Purchase Order": words["sign_supplier"]}.get(dt)
 	if client and kind != "proforma":
 		out["signs"].append(client)
 	items = doc.get("items") or []
@@ -235,7 +235,7 @@ def _paper(doc, words, docs, lang, paid_out):
 		out["order_ref"] = " · ".join(sorted(short_ref(o) for o in orders)) if len(orders) <= 3 else None
 	if dt == "Delivery Note" and not doc.get("is_return"):
 		out["delivery"] = _delivery(doc)
-	if dt in ("Quotation", "Sales Order", "Sales Invoice"):
+	if dt in ("Quotation", "Sales Order", "Sales Invoice", "Purchase Order"):
 		out["before_total"] = _before_total(doc, words)
 	if dt == "Sales Order":
 		row = None if doc.get("sample") else _order_row(doc.name)
@@ -279,11 +279,13 @@ def _settled(doc, words):
 	known). The outstanding that ERPNext stores in the payment is taken before it or after it, so it cannot be printed."""
 	rows, left = [], 0
 	for r in doc.get("references") or []:
-		rows.append(frappe._dict(label=f"{words['settles']} {words['doc_names'].get(r.reference_doctype, '')}".strip(), ref=short_ref(r.reference_name), amount=r.allocated_amount))
+		# a supplier knows the invoice by its own number, not by ours
+		theirs = frappe.db.get_value(r.reference_doctype, r.reference_name, "bill_no") if r.reference_doctype == "Purchase Invoice" else None
+		rows.append(frappe._dict(label=f"{words['settles']} {words['doc_names'].get(r.reference_doctype, '')}".strip(), ref=theirs or short_ref(r.reference_name), amount=r.allocated_amount))
 		owed = _owed(r.reference_doctype, r.reference_name)
 		left = None if left is None or owed is None else left + owed
 	if flt(doc.get("unallocated_amount")) > 0:
-		rows.append(frappe._dict(label=words["on_account"], ref="", amount=doc.unallocated_amount))
+		rows.append(frappe._dict(label=words["advance_supplier" if doc.get("party_type") == "Supplier" else "on_account"], ref="", amount=doc.unallocated_amount))
 	return rows, doc.get("sample_left") or (left if doc.get("references") else None)
 
 
@@ -315,7 +317,16 @@ def _party(doc):
 	return {"name": s.get("customer_name") or name, "phone": s.get("mobile_no"), "address": _address("Customer", name), **ids}
 
 
+def _supplier_money(party_type):
+	"""What we pay to suppliers is the manager's, also when it is asked for as a paper."""
+	from atelier.simple import app_role
+
+	if party_type == "Supplier" and app_role() != "manager":
+		frappe.throw("ليست لديك صلاحية لهذا الإجراء.", frappe.PermissionError)
+
+
 def print_context(doc):
+	_supplier_money(doc.get("party_type"))
 	company = frappe.get_cached_doc("Company", doc.company)
 	from atelier.simple import doc_settings, workshop_profile
 	prof, docs = frappe.flags.get("atelier_paper") or (workshop_profile(), doc_settings())
@@ -325,13 +336,15 @@ def print_context(doc):
 	address = "، ".join(x for x in (prof.get("address"), prof.get("city")) if x) or _address("Company", company.name)
 	lang = doc_lang(doc)
 	fr = lang == "fr"
-	words = {**WORDS[lang], **({"received": WORDS[lang]["paid_out"]} if paid_out else {})}
+	words = {**WORDS[lang], **({"received": WORDS[lang]["paid_out"], "sign_receipt": WORDS[lang]["sign_paid"]} if paid_out else {"sign_receipt": WORDS[lang]["stamp"]})}
+	if doc.get("party_type") == "Supplier":
+		words["copy_client"] = words["copy_supplier"]
 	return {
 		"lang": lang, "t": words, **_paper(doc, words, docs, lang, paid_out),
 		"title": ("Facture pro forma" if fr else "فاتورة شكلية") if doc.get("atelier_kind") == "proforma"
 			else ("Avoir" if fr else "فاتورة دائنة (Avoir)") if doc.doctype == "Sales Invoice" and doc.get("is_return")
 			else ("Bon de paiement" if fr else "سند دفع") if paid_out
-			else ("Relevé fournisseur" if fr else "كشف حساب المورد") if doc.get("supplier")
+			else ("Relevé fournisseur" if fr else "كشف حساب المورد") if doc.doctype == "Statement" and doc.get("supplier")
 			else (TITLES_FR if fr else TITLES).get(doc.doctype, doc.doctype),
 		"against": short_ref(doc.get("atelier_waiver_invoice") or doc.get("return_against")) if doc.get("is_return") else None,
 		"show_description": docs.get("show_description", 1),
@@ -438,14 +451,19 @@ def _sample(kind):
 	lines = [("Flyers A5, couché 135 g, recto verso" if fr else "مطويات A5، ورق لمّاع 135 غ، وجهان", 1000, 12, "قطعة", ""),
 		("Bâche 440 g, œillets sur le pourtour" if fr else "لافتة 440 غ مع حلقات", 6, 900, "م²", "3×1 م · 2 قطعة")]
 	total = sum(q * r for _n, q, r, _u, _s in lines)
-	dt = {"bon": "Sales Order", "bl": "Delivery Note", "facture": "Sales Invoice", "recu": "Payment Entry"}.get(kind, "Quotation")
-	name = {"Quotation": "SAL-QTN-2026-00018", "Sales Order": order, "Delivery Note": "MAT-DN-2026-00041", "Sales Invoice": "ACC-SINV-2026-00036", "Payment Entry": "ACC-PAY-2026-00044"}[dt]
+	dt = {"bon": "Sales Order", "bl": "Delivery Note", "facture": "Sales Invoice", "recu": "Payment Entry", "po": "Purchase Order"}.get(kind, "Quotation")
+	name = {"Quotation": "SAL-QTN-2026-00018", "Sales Order": order, "Delivery Note": "MAT-DN-2026-00041", "Sales Invoice": "ACC-SINV-2026-00036", "Payment Entry": "ACC-PAY-2026-00044", "Purchase Order": "PUR-ORD-2026-00015"}[dt]
 	client = "SARL Exemple Services" if fr else "شركة المثال للخدمات"
 	doc = {"doctype": dt, "name": name, "company": api._company(), "docstatus": 1, "posting_date": date, "transaction_date": date}
 	if dt == "Payment Entry":
 		return frappe._dict(doc, payment_type="Receive", party_type="Customer", party=client, paid_amount=5000, mode_of_payment="Cash", unallocated_amount=0,
 			sample_left=total - 5000,
 			references=[frappe._dict(reference_doctype="Sales Order", reference_name=order, allocated_amount=5000)])
+	if dt == "Purchase Order":
+		what = [("Papier couché mat 350 g, SRA3" if fr else "ورق كوشي مات 350 غ، SRA3", 500, 22, "ورقة"), ("Pelliculage mat, 52 cm" if fr else "سلوفان مات، عرض 52 سم", 2, 6500, "لفّة")]
+		total = sum(q * r for _n, q, r, _u in what)
+		return frappe._dict(doc, supplier="Papeterie Exemple" if fr else "ورق المثال", schedule_date=frappe.utils.add_days(date, 3), set_warehouse="x", total=total, net_total=total, grand_total=total,
+			items=[frappe._dict(name=f"row{k}", idx=k, item_name=n, description=n, qty=q, rate=r, amount=q * r, uom=u) for k, (n, q, r, u) in enumerate(what, 1)])
 	taxes, (_prof, docs) = [], frappe.flags.atelier_paper
 	if flt(docs.get("tva")):
 		taxes = [frappe._dict(description=f"TVA {flt(docs.get('tva_rate')):g}%", tax_amount=total * flt(docs.get("tva_rate")) / 100)]
@@ -476,6 +494,37 @@ def doc_preview(kind, lang, profile, docs):
 		frappe.flags.pop("atelier_paper", None)
 
 
+def paper_answer(html, filename, download):
+	"""A page of our own, as a PDF or as it is for the preview window."""
+	if download:
+		from frappe.utils.pdf import get_pdf
+
+		frappe.local.response.update(type="pdf", filecontent=get_pdf(html), filename=filename)
+		return None
+	from werkzeug.wrappers import Response
+
+	return Response(html, content_type="text/html; charset=utf-8", headers={
+		"Cache-Control": "private, no-store", "Content-Security-Policy": "script-src 'none'; object-src 'none'; base-uri 'none'"})
+
+
+@frappe.whitelist()
+def supplier_order(name, lang="fr", download=0):
+	"""A purchase order as it is sent to the supplier: the template of the other documents, without a print format of its own."""
+	from atelier import api
+	from atelier.simple import _need_buying
+
+	_need_buying()
+	doc = frappe.get_doc("Purchase Order", name)
+	doc.check_permission("read")
+	if doc.company != api._company() or doc.docstatus == 2:
+		frappe.throw("المستند غير متاح", frappe.PermissionError)
+	lang = frappe.form_dict["lang"] = lang if lang in WORDS else "fr"
+	frappe.form_dict["pdf_generator"] = "wkhtmltopdf"  # the page margins are written for the engine that makes it
+	html = frappe.render_template("templates/print/atelier_doc.html", {"doc": doc})
+	html = f'<!doctype html><html lang="{lang}" dir="{"ltr" if lang == "fr" else "rtl"}"><head><meta charset="utf-8"></head><body><div class="print-format">{html}</div></body></html>'
+	return paper_answer(html, f"{(TITLES_FR if lang == 'fr' else TITLES)['Purchase Order']} {short_ref(name)}.pdf", frappe.utils.cint(download))
+
+
 @frappe.whitelist()
 def pdf(doctype, name, format=None, no_letterhead=1):
 	"""The PDF of a document; when the PDF engine fails (e.g. it cannot reach the site's address), an Arabic page
@@ -491,6 +540,8 @@ def pdf(doctype, name, format=None, no_letterhead=1):
 	no_worker()
 	if app_role() != "manager" and doctype not in SALES_PAPERS:
 		raise frappe.PermissionError
+	if doctype == "Payment Entry":
+		_supplier_money(frappe.db.get_value(doctype, name, "party_type"))
 
 	try:
 		download_pdf(doctype, name, format=format, no_letterhead=no_letterhead)

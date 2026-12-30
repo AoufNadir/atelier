@@ -1,8 +1,8 @@
-{#- Quotation, order, delivery note, invoice and payment receipt, in Arabic or French (c.lang). The look is atelier_paper.html. -#}
+{#- Quotation, order, delivery note, invoice, payment receipt and purchase order, in Arabic or French (c.lang). The look is atelier_paper.html. -#}
 {%- from "templates/print/atelier_paper.html" import paper_style, paper_head, paper_bottom, facts_table, sign_row, num -%}
 {%- set c = print_context(doc) -%}
 {%- set dt, t, fr = doc.doctype, c.t, c.lang == "fr" -%}
-{%- set priced = dt in ("Quotation", "Sales Order", "Sales Invoice") -%}
+{%- set priced = dt in ("Quotation", "Sales Order", "Sales Invoice", "Purchase Order") -%}
 {%- set receipt = dt == "Payment Entry" -%}
 {%- set proforma = dt == "Quotation" and doc.get("atelier_kind") == "proforma" -%}
 {%- set two = receipt and c.two_copies -%}
@@ -15,6 +15,7 @@
   {%- if proforma and doc.get("valid_till") %}{% set _ = facts.append((t.valid, day(doc.valid_till))) %}{% elif dt == "Quotation" and doc.get("valid_till") %}{% set _ = facts.append((t.valid, day(doc.valid_till))) %}{% endif %}
   {%- if proforma and c.company.rib %}{% set _ = facts.append((t.pay_to, num("RIB " ~ c.company.rib))) %}{% endif %}
   {%- if dt == "Sales Order" %}{% set _ = facts.append((t.pickup, (day(doc.delivery_date) ~ (" · " ~ num(doc.atelier_due_time) if doc.get("atelier_due_time") else "")) if doc.delivery_date else t.later)) %}{% endif %}
+  {%- if dt == "Purchase Order" %}{% if doc.schedule_date %}{% set _ = facts.append((t.wanted, day(doc.schedule_date))) %}{% endif %}{% if doc.set_warehouse %}{% set _ = facts.append((t.place, t.at_shop)) %}{% endif %}{% endif %}
   {%- if c.against %}{% set _ = facts.append((t.against, num(c.against))) %}{% endif %}
   {%- if c.order_ref %}{% set _ = facts.append((t.order_ref, num(c.order_ref))) %}{% endif %}
   {%- if dt == "Sales Invoice" and doc.due_date and not doc.is_return %}{% set _ = facts.append((t.due, day(doc.due_date))) %}{% endif %}
@@ -39,7 +40,7 @@
     <tbody>{% for r in c.settled %}<tr><td class="i">{{ loop.index }}</td><td><b>{{ r.label }}{% if r.ref %} {{ num(r.ref) }}{% endif %}</b></td><td class="n">{{ dz_money(r.amount, c.lang) }}</td></tr>{% endfor %}</tbody>
   </table>
   <table class="foot-row"><tr>
-    <td class="words">{{ t.in_words }}<br><b>{{ tafqit(doc.paid_amount, c.lang) }}</b>{% if c.sign %}<div class="signbox">{{ t.stamp }}</div>{% endif %}</td>
+    <td class="words">{{ t.in_words }}<br><b>{{ tafqit(doc.paid_amount, c.lang) }}</b>{% if c.sign %}<div class="signbox">{{ t.sign_receipt }}</div>{% endif %}</td>
     <td class="sum"><table class="totals">
       <tr class="grand"><td>{{ t.received }}</td><td class="e">{{ dz_money(doc.paid_amount, c.lang) }}</td></tr>
       {%- if c.left_after is not none %}<tr class="left"><td>{{ t.left_after }} {{ day(frappe.utils.nowdate()) }}</td><td class="e">{{ dz_money(c.left_after, c.lang) }}</td></tr>{% endif %}
@@ -66,10 +67,10 @@
     <tbody>
     {%- for i in doc.get("items") %}
       {%- set pending = i.get("atelier_price_pending") %}
-      {%- set d = frappe.utils.strip_html(i.description or "") %}{% set free = i.item_code == "SRV-GENERAL" and d %}
+      {%- set d = frappe.utils.strip_html(i.description or "") %}{% set outside = i.item_code == "SRV-EXTERNAL" %}{% set free = (outside or i.item_code == "SRV-GENERAL") and d %}
       {%- set iname = item_name(i, c.lang) %}
-      {%- set u = i.get("atelier_unit") or i.uom %}
-      {%- set unit = t.units.get(u, u) if fr else (i.get("atelier_unit") or t.units.get(i.uom, i.uom)) %}
+      {%- set u = "خدمة" if outside else i.get("atelier_unit") or i.uom %}
+      {%- set unit = t.units.get(u, u) %}
       <tr><td class="i">{{ loop.index }}</td>
         <td><b>{% if free %}{{ d }}{% else %}{{ iname | e }}{% endif %}</b>{% if i.get("atelier_size") %}<div class="muted">{{ c.sizes[i.name] | e }}</div>{% endif %}{% if d and not free and d != i.item_name and d != iname %}<div class="muted">{{ d }}</div>{% endif %}{% if c.designs.get(i.name) %}<div class="muted">{{ c.designs[i.name] }}</div>{% endif %}</td>
         {%- if priced %}<td class="n">{{ dz_qty(i.qty, c.lang) }}</td><td class="u">{{ unit | e }}</td>

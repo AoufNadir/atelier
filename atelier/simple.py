@@ -1904,6 +1904,7 @@ def money3(offset=0):
 			payment = frappe.db.get_value("Payment Entry", m.voucher_no, ["reference_no", "payment_type", "party_type"], as_dict=True) or {}
 			m.ref = payment.get("reference_no")
 			m.customer_receipt = payment.get("payment_type") == "Receive" and payment.get("party_type") == "Customer"
+			m.supplier_payment = payment.get("payment_type") == "Pay" and payment.get("party_type") == "Supplier"
 			if m.ref == "—":
 				m.ref = None
 	from atelier.payments import net_payables
@@ -2312,7 +2313,9 @@ def demo_customers_2():
 # ---------------------------------------------------------------- settings: workshop profile, documents and TVA, accounts, funds, alerts, backups
 PROFILE_KEYS = ["name_ar", "name_fr", "address", "city", "phone", "phone2", "email", "rc", "nif", "nis", "ai", "rib", "logo"]
 DOC_DEFAULTS = {"tva": 0, "tva_rate": 19, "footer": "شكرًا لثقتكم", "payment_days": 0, "quote_days": 15, "show_description": 1,
-	"sign": 0, "two_receipts": 0, "terms": {}}
+	"sign": 0, "two_receipts": 0, "terms": {},
+	# printed on the work sheet of an order that has no tasks of its own; an emptied list prints none
+	"steps": {"ar": ["الملف جاهز وموافق عليه", "طباعة", "قص", "تشطيب وتغليف"], "fr": ["Fichier validé (BAT)", "Impression", "Coupe", "Finition et emballage"]}}
 ALERT_DEFAULTS = {"assign": 1, "mention": 1, "due": 1}
 TVA_TEMPLATE = "TVA (atelier)"
 
@@ -2442,14 +2445,17 @@ def _tva_template(rate):
 	return doc.name
 
 
+def _both_languages(lists):
+	return {lang: [x for x in (str(line or "").strip()[:200] for line in ((lists or {}).get(lang) or [])[:12]) if x] for lang in ("ar", "fr")}
+
+
 def _clean_terms(terms):
 	"""{kind: {language: [line, …]}}: the conditions printed under each document, as the manager wrote them."""
 	from atelier.printing import TERM_KINDS
 
 	out = {}
 	for kind in TERM_KINDS:
-		both = (terms or {}).get(kind) or {}
-		lines = {lang: [x for x in (str(line or "").strip()[:200] for line in (both.get(lang) or [])[:12]) if x] for lang in ("ar", "fr")}
+		lines = _both_languages((terms or {}).get(kind))
 		if any(lines.values()):
 			out[kind] = lines
 	return out
@@ -2466,6 +2472,7 @@ def save_doc_settings(docs):
 	for key in ("sign", "two_receipts"):
 		clean[key] = cint(bool(d.get(key))) if key in d else saved[key]
 	clean["terms"] = _clean_terms(d["terms"]) if "terms" in d else saved["terms"]
+	clean["steps"] = _both_languages(d["steps"]) if "steps" in d else saved["steps"]
 	if clean["tva"]:
 		clean["tva_template"] = _tva_template(clean["tva_rate"])
 	frappe.db.set_default("atelier_docs", json.dumps(clean, ensure_ascii=False))

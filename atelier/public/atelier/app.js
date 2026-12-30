@@ -638,7 +638,7 @@ function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, p
   dialog.dir="rtl";
   dialog.setAttribute("aria-labelledby","trade-preview-title");
   const docType=profileDoc?.doctype || (kind==="order"?"Sales Order":"Quotation");
-  const titles={"Sales Order":"بون الطلب","Sales Invoice":"الفاتورة","Delivery Note":"بون التسليم","Payment Entry":"وصل الدفع","Quotation":kind==="proforma"?"الفاتورة الشكلية":"عرض السعر"};
+  const titles={"Sales Order":"بون الطلب","Sales Invoice":"الفاتورة","Delivery Note":"بون التسليم","Payment Entry":"وصل الدفع","Quotation":kind==="proforma"?"الفاتورة الشكلية":"عرض السعر","Purchase Order":"أمر الشراء","Work Sheet":"ورقة العمل"};
   dialog.innerHTML=`<header>
     <div class="trade-preview-heading"><h2 id="trade-preview-title"></h2><bdi dir="ltr"></bdi></div>
     <label>لغة المستند <select class="input" aria-label="لغة المستند">
@@ -680,7 +680,7 @@ function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, p
       }
     }finally{if(!request.signal.aborted)share.disabled=false;}
   };
-  el("h2").textContent=titles[docType];
+  el("h2").textContent=profileDoc?.title || titles[docType];
   el("bdi").textContent=name;
   language.value=preferred==="ar"?"ar":"fr";
   el("header button").onclick=()=>dialog.close();
@@ -784,6 +784,11 @@ function previewTradeDocument(kind, name, phone, offerUrl="", profileDoc=null, p
   dialog.showModal();
   load();
 }
+
+// papers without a print format of their own: the server hands the page over, and the same address with download=1 is its PDF
+const previewSupplierOrder = (name) => previewTradeDocument("po", name, "", "/api/method/atelier.printing.supplier_order?name=" + encodeURIComponent(name), { doctype: "Purchase Order" });
+const previewSupplierPayment = (name) => previewTradeDocument("paid", name, "", "", { doctype: "Payment Entry", title: "سند الدفع" });
+const previewWorkSheet = (name) => previewTradeDocument("sheet", name, "", "/api/method/atelier.work_sheet.work_sheet?name=" + encodeURIComponent(name), { doctype: "Work Sheet" }, "ar");
 
 // ------------------------------------------------------------------ customer
 const DT_KEY = { "Quotation": "dt_quotation", "Sales Invoice": "dt_sales_invoice", "Delivery Note": "dt_delivery_note",
@@ -1216,7 +1221,7 @@ const PartyPaySheet = {
     const HOW = computed(() => [["old", "الأقدم أولًا"], ...(docs.value.length > 1 ? [["pick", "أختار بنفسي"]] : []), ...(!sup && !using.value ? [["credit", "تبقى رصيدًا له"]] : [])]);
     const bal = (v) => v < -0.004 ? (sup ? "لنا " : "له ") + money(-v) : money(v);
     return { o, sup, who, info, loading, busy, err, loadErr, done, raw, mode, how, extra, pick, amountInput, body, chq, using, modes, strip, docs, total, credit, usable, openTotal, fill,
-      plan, over, why, after, setHow, toggle, fillAll, spreadFirst, close, save, load, receiptUrl, waUrl, partyName, title, HOW, bal, money, fig: (v) => num(cents(v)), date, countWord, state,
+      plan, over, why, after, setHow, toggle, fillAll, spreadFirst, close, save, load, previewSupplierPayment, receiptUrl, waUrl, partyName, title, HOW, bal, money, fig: (v) => num(cents(v)), date, countWord, state,
       pickedCustomer: !o.party };
   },
   template: `
@@ -1236,6 +1241,7 @@ const PartyPaySheet = {
           </div>
         </div>
         <div class="sh-foot btn-row"><button type="button" class="cl-btn primary" @click="close">تم</button>
+          <button v-if="done.name && sup && state.boot.can.receipt_pdf" type="button" class="cl-btn" @click="previewSupplierPayment(done.name)">سند الدفع</button>
           <a v-if="done.name && !sup && state.boot.can.receipt_pdf" class="cl-btn" target="_blank" rel="noopener" :href="receiptUrl">وصل الدفع</a>
           <a v-if="waUrl && !using" class="cl-btn" target="_blank" rel="noopener" :href="waUrl">إرسال بواتساب</a></div>
       </template>
@@ -3324,6 +3330,11 @@ const BoardPanel = {
       }catch(e){sv.value="error";svMsg.value=e.message;}
       finally{preparingDoc=false;}
     };
+    const openWorkSheet = async () => {
+      hdPop.value = null;
+      try { await requireSaved(); previewWorkSheet(props.edit); }
+      catch (e) { sv.value = "error"; svMsg.value = e.message; }
+    };
     const copyIt = async () => { hdPop.value = null; try { await requireSaved(); const n = await cardActions.copy(props.edit); state.rev++; state.sheet = { type: "order", edit: n }; } catch (e) { toast(e.message, "error"); } };
     const archiveIt = async () => { hdPop.value = null; if (!(await ask("أرشفة هذه البطاقة؟ تجدها لاحقًا في «الأرشيف»."))) return; try { await cardActions.archive(props.edit); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
     const templateIt = async () => { hdPop.value = null; const t = await ask("حفظ قالب البطاقة", { input: "اسم القالب", value: f.subject || "", ok: "حفظ القالب" }); if (!t || !t.trim()) return; try { await requireSaved(); await call("save_card_template", { name: props.edit, title: t.trim() }, true); toast(`حُفظ القالب «${t.trim()}»`); } catch (e) { toast(e.message, "error"); } };
@@ -3406,7 +3417,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { priceKind, countWord, lineDesigns, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { openWorkSheet, priceKind, countWord, lineDesigns, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stored, stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, wayName, engineOf, engineName, printMethods, selectWay, canLayout, listed, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3433,6 +3444,7 @@ const BoardPanel = {
           <span class="m"><a v-if="ed?.customer" :href="customerUrl(ed.customer)" target="_blank" rel="noopener">{{ ed.customer_name || ed.customer }}</a><template v-else>{{ ed?.customer_name }}</template>{{ ed ? (ticketMeta ? ' · ' + ticketMeta : '') : 'جارٍ التحميل…' }}<em v-if="ed && ticketLate"> · متأخر {{ ticketLate }}</em></span></div></div>
         <template v-if="editing && ed">
           <span class="spacer" data-guide-order-ready></span>
+          <button v-if="worker" type="button" class="cl-btn" @click="openWorkSheet"><Icon name="file" :size="15"/>ورقة العمل</button>
           <button v-if="productionGuide" type="button" class="cl-btn icon od-more" title="جولة هذه النافذة" aria-label="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
           <span v-if="!worker || ed.can_delete" class="od-pop-host"><button type="button" class="cl-btn icon od-more" aria-label="خيارات البطاقة" :aria-expanded="hdPop === 'more'" @click.stop="hdPop = hdPop === 'more' ? null : 'more'"><Icon name="more" :size="16"/></button>
             <div v-if="hdPop === 'more'" class="tm-pop od-pop mx-pop card-operations" data-guide-window="order-options" @click.stop>
@@ -3838,6 +3850,7 @@ const BoardPanel = {
                 <button type="button" :disabled="unpriced > 0" @click="quoteDoc('proforma')">Pro forma</button>
                 <button type="button" class="doc-primary" @click="quoteDoc('order')">بون الطلب</button></div>
               <span v-if="unpriced > 0" class="m tm3-hint hint">سعّر كل البنود لإصدار عرض السعر أو Pro forma.</span>
+              <div v-if="editing" class="mx-grp"><button type="button" class="tm-pop-row mx-row" @click="openWorkSheet"><Icon name="file" :size="15"/><span class="mx-t"><b>ورقة العمل</b><small>للورشة، بلا أسعار: الكميات والمونتاج والخطوات</small></span></button></div>
               <template v-if="state.boot.role === 'manager' && editing">
                 <div v-for="doc in correctionDocs" :key="doc.name" class="doc-line">
                   <div><b>{{ doc.kind==='payment'?'وصل دفع':doc.title }}</b><small><bdi dir="ltr">{{doc.name}}</bdi></small></div>
@@ -7541,7 +7554,7 @@ const SimpleMoney = {
       ];
     });
     const menuAction = (run) => { closeActions(); run(); };
-    return { pdfUrl,clearSearch,countWord,mainFund,lateOnly,lateTotal,chief,book,board,follow,readBook,readPhotos,addCapital,partnerAccess,showCancelled,dueCustomers,dueSuppliers,debtNote,supplierNote,onlyMissing,missing,openTab,figure,figures,menuAction,pdHue,page,tabs,s, load, d, offset, month, kind, q, fundSel, debtTab, dueQuery, kindLabels, funds, fundLabel, fundNote,
+    return { previewSupplierPayment,pdfUrl,clearSearch,countWord,mainFund,lateOnly,lateTotal,chief,book,board,follow,readBook,readPhotos,addCapital,partnerAccess,showCancelled,dueCustomers,dueSuppliers,debtNote,supplierNote,onlyMissing,missing,openTab,figure,figures,menuAction,pdHue,page,tabs,s, load, d, offset, month, kind, q, fundSel, debtTab, dueQuery, kindLabels, funds, fundLabel, fundNote,
       movementTotals, dayLabel, date, signed, moveAmount, dateTime, exportMoves, moves, cancelledCount, totalOf, owed, owe, chequeTotal, incomeChange,
       pay, paySupplier, remind, actionsOpen, actionTrigger, closeActions, dialog, panel, busy, problem, openPanel, closePanel,
       movements, selectedMovement, panelTitle, openMovement, chooseMovementKind, movementFrom, movementTo, movementAmount, sameMovementAccount,
@@ -7616,6 +7629,7 @@ const SimpleMoney = {
                   <button type="button" class="cl-btn icon ghost" :aria-label="'إجراءات ' + m.voucher_no" :popovertarget="'move-'+m.voucher_no" @click="positionActions($event)"><Icon name="more" :size="17"/></button>
                   <div popover="auto" :id="'move-'+m.voucher_no" class="move-options">
                     <a v-if="canEditPayment(m)" target="_blank" rel="noopener" :href="pdfUrl('Payment Entry', m.voucher_no)">وصل PDF</a>
+                    <button v-if="m.supplier_payment && state.boot.can.receipt_pdf" type="button" @click="$event.currentTarget.parentElement.hidePopover(); previewSupplierPayment(m.voucher_no)">سند الدفع</button>
                     <button v-if="canEditPayment(m)" type="button" @click="$event.currentTarget.parentElement.hidePopover(); editPayment(m)">تعديل الدفعة</button>
                     <button type="button" class="bad" @click="$event.currentTarget.parentElement.hidePopover(); openCancelPayment(m)">إلغاء الدفعة</button>
                   </div></template></div>
@@ -8072,7 +8086,7 @@ const SuppliersPage = {
         await savePurchase(f, "create_material_po", { ...args, lines: payload(f) });
       } else await savePurchase(f, "create_purchase_order", { ...args, description: f.description, amount: cents(moneyValue(f.amount)), order: f.order || null });
       await refreshPurchases(name, f, "po");
-    }, form.value.original ? "حُفظ تعديل أمر الشراء" : "أُرسل أمر الشراء");
+    }, form.value.original ? "حُفظ تعديل أمر الشراء" : "حُفظ أمر الشراء. زر PDF يجهّزه للإرسال");
     const usedBuy = (x) => { if (form.value && x.amount) form.value.amount = x.amount; };
     const newInvoice = (po) => {
       const base = { kind: "inv", included:true, description: "", amount: "", account: d.value.last_account || "", order: "", bill_no: "", due_date: "", date: todayISO(), tva: 0, paid: "", pay_mode: "", purchase_order: null, receive: null, pick_account: false, print_lines: [] };
@@ -8206,7 +8220,7 @@ const SuppliersPage = {
       purchaseMenu, purchaseActions, togglePurchaseMenu, dismissPurchaseMenu,
       closeMenus, toggleMenu, selectFilter, selectSupply, filterOverview, supplierUrl, moveFocus, open, closeSupplier, lastWord, all, kpi, change,
       toPay, supplies, shown, owedCount, selectedFilter, week, selectedRow, exportList, newSupplier, edit, saveSupplier, newPO, savePO, usedBuy, editPurchase, cancelPurchase, customerOrders, usedBuyAccount, mats, newLine, loadMats, matNewCreate, charges, matTotal, matNet, matTax, stockIn, setMode, fixedAccount, pickPayMode, payAmount, invTotal, moneyValue,
-      newInvoice, saveInvoice, invoicePrintLines, payInvoice, toggleDisabled, history, openPOs, openInvoices, oldest, overdue, nextDue, initials, matCanRemove, matRemoveLine,
+      previewSupplierOrder, previewSupplierPayment, newInvoice, saveInvoice, invoicePrintLines, payInvoice, toggleDisabled, history, openPOs, openInvoices, oldest, overdue, nextDue, initials, matCanRemove, matRemoveLine,
       waLink, money, fig, date, dueWord, state, go };
   },
   template: `
@@ -8333,7 +8347,7 @@ const SuppliersPage = {
                       <td data-label="الفاتورة"><template v-if="p.invoices?.length"><bdi v-for="doc in p.invoices" :key="doc.name" class="sp-pay-ref">{{ doc.bill_no || doc.name }}</bdi></template><span v-else class="muted">غير مخصّصة</span></td>
                       <td data-label="الطريقة">{{ state.boot.modes.find(m => m.value === p.mode_of_payment)?.label || p.mode_of_payment || '—' }}</td>
                       <td data-label="المبلغ">{{ money(p.paid_amount || p.amount || 0) }}</td>
-                      <td v-if="state.boot.role === 'manager'" class="sp-action"><button type="button" class="cl-btn icon" :aria-expanded="purchaseMenu?.row.key === p.name" :aria-label="'خيارات الدفعة ' + p.name" @click.stop="togglePurchaseMenu({ kind: 'payment', key: p.name, ref: p.reference_no }, $event)"><Icon name="more" :size="16"/></button></td></tr></tbody>
+                      <td v-if="state.boot.role === 'manager'" class="sp-action"><div class="btn-row sp-act-row"><button v-if="state.boot.can.receipt_pdf" type="button" class="cl-btn sm" :aria-label="'سند الدفع PDF ' + p.name" @click="previewSupplierPayment(p.name)">السند</button><button type="button" class="cl-btn icon" :aria-expanded="purchaseMenu?.row.key === p.name" :aria-label="'خيارات الدفعة ' + p.name" @click.stop="togglePurchaseMenu({ kind: 'payment', key: p.name, ref: p.reference_no }, $event)"><Icon name="more" :size="16"/></button></div></td></tr></tbody>
                   </table>
                 </div>
                 <div v-else-if="!history.length" class="muted cp-pad">{{ hf === 'all' ? 'لا تعامل بعد. سجّل أمر شراء أو فاتورة مورد.' : hf === 'open' ? 'لا فواتير مفتوحة.' : hf === 'invoices' ? 'لا فواتير مسجّلة.' : 'لا أوامر شراء مسجّلة.' }}</div>
@@ -8350,6 +8364,8 @@ const SuppliersPage = {
                     <td class="sp-action" :class="{'sp-action-empty': x.kind === 'inv' && x.left <= 0.005 && state.boot.role !== 'manager'}">
                       <div class="btn-row sp-act-row">
                         <button v-if="x.kind === 'inv' && x.left > 0.005 && state.boot.can.payment" type="button" class="cl-btn sm" :aria-label="'دفع فاتورة ' + (x.ref || x.key)" @click="payInvoice(x.src)">دفع</button>
+                        <button v-if="x.kind === 'po'" type="button" class="cl-btn sm" :aria-label="'أمر الشراء PDF ' + x.key" @click="previewSupplierOrder(x.key)">PDF</button>
+                        <button v-if="x.kind === 'payment' && state.boot.can.receipt_pdf" type="button" class="cl-btn sm" :aria-label="'سند الدفع PDF ' + x.key" @click="previewSupplierPayment(x.key)">السند</button>
                         <button v-if="x.kind === 'po' && x.src.per_billed < 100" type="button" class="cl-btn sm" @click="newInvoice(x.src)">{{ x.src.stock ? 'استلمت السلعة' : 'سجّل فاتورته' }}</button>
                         <button v-if="state.boot.role === 'manager'" type="button" class="cl-btn icon sp-row-options" :aria-label="(x.kind === 'inv' ? 'خيارات الفاتورة ' : x.kind === 'po' ? 'خيارات أمر الشراء ' : 'خيارات الدفعة ') + (x.ref || x.key)" :aria-expanded="purchaseMenu?.row.key === x.key"
                           :aria-controls="purchaseMenu?.row.key === x.key ? 'sp-purchase-actions' : null" @click.stop="togglePurchaseMenu(x, $event)"><Icon name="more" :size="16"/></button>
@@ -9599,7 +9615,7 @@ const LIST_DEFS = [
 // settings search: the fields of each section as they are written on the page (a third entry = other words people type)
 const SETTINGS_FIELDS = {
   profile: ["الشعار|logo", "اسم المطبعة", "الاسم بالفرنسية", "العنوان", "المدينة", "الهاتف|رقم", "هاتف ثانٍ", "البريد|email", "السجل التجاري RC", "الرقم الجبائي NIF", "NIS", "المادة AI", "الحساب البنكي RIB"],
-  docs: ["الضريبة|TVA", "صلاحية عرض السعر|Devis", "مهلة الدفع|استحقاق", "نص الوثائق|أسفل الفاتورة", "إظهار وصف البطاقة", "شروط الوثائق|conditions تسبيق مدة الإنجاز", "النسخة الورقية|ختم توقيع cachet signature نسختان وصل"],
+  docs: ["الضريبة|TVA", "صلاحية عرض السعر|Devis", "مهلة الدفع|استحقاق", "نص الوثائق|أسفل الفاتورة", "إظهار وصف البطاقة", "شروط الوثائق|conditions تسبيق مدة الإنجاز", "خطوات ورقة العمل|fiche de travail ورشة", "النسخة الورقية|ختم توقيع cachet signature نسختان وصل"],
   setup: ["عند الدخول|إخفاء المعالج"],
   team: ["الشخص|اسم عامل موظف إضافة شخص", "الدور", "الصلاحية|مدير بائع مصمم طباعة", "بريد الدخول|حساب", "كلمة السر"],
   columns: ["العمود|عمود التسليم", "الحد"], statuses: ["الحالات|En attente", "الوسوم"],
@@ -10080,13 +10096,14 @@ const AISettings = {
 };
 
 // how the header of a document looks with what is typed now
-const DOC_KINDS = [["devis", "عرض السعر"], ["proforma", "الشكلية"], ["bon", "بون الطلب"], ["bl", "بون التسليم"], ["facture", "الفاتورة"], ["recu", "وصل الدفع"]];
+const DOC_KINDS = [["devis", "عرض السعر"], ["proforma", "الشكلية"], ["bon", "بون الطلب"], ["bl", "بون التسليم"], ["facture", "الفاتورة"], ["recu", "وصل الدفع"], ["po", "أمر الشراء"]];
 const TERM_KINDS = DOC_KINDS.filter(([k]) => k !== "recu"); // a receipt states a fact: it carries no conditions
 // only offered while a list is empty; the manager takes them, rewrites them or leaves the document without conditions
 const TERM_EXAMPLES = {
   devis: { ar: ["الإنجاز في 5 أيام بعد الموافقة على التصميم", "تسبيق 50% عند الطلب، والباقي عند الاستلام", "موافقتك برسالة تكفي لبدء العمل"], fr: ["Réalisation sous 5 jours après validation du BAT", "Acompte de 50 % à la commande, solde à la livraison", "Votre accord par message vaut commande"] },
   bon: { ar: ["الباقي يُدفع عند الاستلام"], fr: ["Solde à régler à la livraison"] },
   bl: { ar: ["أي ملاحظة على الكمية تُرسل يوم الاستلام"], fr: ["Toute réserve sur les quantités est à signaler le jour de la réception"] },
+  po: { ar: ["اذكر رقم هذا الأمر في فاتورتك"], fr: ["Merci de rappeler ce numéro sur votre facture"] },
 };
 const DocStrip = {
   props: ["p", "docs", "logo", "logoStyle", "sample"], setup: () => ({ money, num }),
@@ -10178,8 +10195,10 @@ const SettingsPage = {
       });
     };
     // the conditions of each document are rows here (the list edits rows) and plain lines on the server
-    const termsIn = (d) => ({ ...d, terms: Object.fromEntries(DOC_KINDS.map(([k]) => [k, Object.fromEntries(["ar", "fr"].map((l) => [l, (d.terms?.[k]?.[l] || []).map((x) => ({ x }))]))])) });
-    const docsOut = () => JSON.stringify({ ...docs, terms: Object.fromEntries(Object.entries(docs.terms || {}).map(([k, v]) => [k, { ar: v.ar.map((r) => r.x), fr: v.fr.map((r) => r.x) }])) });
+    const rowsIn = (both) => Object.fromEntries(["ar", "fr"].map((l) => [l, (both?.[l] || []).map((x) => ({ x }))])), linesOut = (both) => ({ ar: both.ar.map((r) => r.x), fr: both.fr.map((r) => r.x) });
+    const termsIn = (d) => ({ ...d, steps: rowsIn(d.steps), terms: Object.fromEntries(DOC_KINDS.map(([k]) => [k, rowsIn(d.terms?.[k])])) });
+    const docsOut = () => JSON.stringify({ ...docs, ...(docs.steps && { steps: linesOut(docs.steps) }), terms: Object.fromEntries(Object.entries(docs.terms || {}).map(([k, v]) => [k, linesOut(v)])) });
+    const stepLang = ref("ar"), stepRows = computed(() => docs.steps?.[stepLang.value] || []);
     const termKind = ref("devis"), termLang = ref("fr");
     const termRows = computed(() => docs.terms?.[termKind.value]?.[termLang.value] || []);
     const termExamples = computed(() => (termRows.value.length ? null : TERM_EXAMPLES[termKind.value]?.[termLang.value]));
@@ -10288,7 +10307,7 @@ const SettingsPage = {
     onMounted(() => { guardNavigation = guard; window.addEventListener("beforeunload", onUnload); });
     onBeforeUnmount(() => { if (guardNavigation === guard) guardNavigation = null; window.removeEventListener("beforeunload", onUnload); });
     return { s, load, state, tab, group, nav, figs, missing, q, hits, openTab, openGroup, openStep, want, importKind, err, dirtyForms, saving, saveAll, undoAll, leaveTo, leave, stayButton, body, heading, onEdit, onFocus, keepDialogFocus,
-      title: computed(() => SETTINGS_SECTIONS[tab.value][0]), SETTINGS_GROUPS, SETTINGS_SECTIONS, p, docs, alerts, busy, logoInput, logoCamera, logoZoom, logoSrc, logoStyle, resetLogo, onLogo, sample, preview, previewClose, paperKind, paperLang, paper, paperErr, DOC_KINDS, TERM_KINDS, termKind, termLang, termRows, termExamples, useExamples,
+      title: computed(() => SETTINGS_SECTIONS[tab.value][0]), SETTINGS_GROUPS, SETTINGS_SECTIONS, p, docs, alerts, busy, logoInput, logoCamera, logoZoom, logoSrc, logoStyle, resetLogo, onLogo, sample, preview, previewClose, paperKind, paperLang, paper, paperErr, DOC_KINDS, TERM_KINDS, termKind, termLang, termRows, termExamples, useExamples, stepLang, stepRows,
       openPw, pw, setPw, makeLink, pwWa, copy, mail, mailTo, MAIL_PRESETS, testMail, fold, foldDone, syncFolders, foldPath, backup, size, num, backAge, backText, KIND: { data: "البيانات", files: "الملفات", private: "الملفات الخاصة" } };
   },
   template: `
@@ -10332,6 +10351,8 @@ const SettingsPage = {
             <StPart t="شروط الوثائق" h="تُطبع تحت المجموع، سطر لكل شرط. القائمة الفارغة لا تطبع شيئًا."><div class="st-tk"><nav class="fm-tabs" aria-label="الوثيقة"><button v-for="k in TERM_KINDS" :key="k[0]" type="button" :aria-pressed="termKind === k[0]" @click="termKind = k[0]">{{ k[1] }}</button></nav><nav class="fm-tabs" aria-label="لغة الوثيقة"><button type="button" :aria-pressed="termLang === 'fr'" @click="termLang = 'fr'">Français</button><button type="button" :aria-pressed="termLang === 'ar'" @click="termLang = 'ar'">العربية</button></nav></div>
               <StTable :key="termKind + termLang" :rows="termRows" :cols="[{ k: 'x', t: 'الشرط' }]" add="شرط جديد" :blank="() => ({ x: '' })" :order="true"><template #x="{ r }"><input class="input" v-model="r.x" :dir="termLang === 'fr' ? 'ltr' : 'rtl'" maxlength="200" aria-label="الشرط"></template></StTable>
               <button v-if="termExamples" type="button" class="pl-lnk" @click="useExamples">استعمل أمثلة جاهزة وعدّلها</button></StPart>
+            <StPart t="خطوات ورقة العمل" h="تُطبع في ورقة عمل الطلب الذي بلا قائمة مهام. القائمة الفارغة لا تطبع شيئًا."><div class="st-tk"><nav class="fm-tabs" aria-label="لغة الخطوات"><button type="button" :aria-pressed="stepLang === 'ar'" @click="stepLang = 'ar'">العربية</button><button type="button" :aria-pressed="stepLang === 'fr'" @click="stepLang = 'fr'">Français</button></nav></div>
+              <StTable :key="'step' + stepLang" :rows="stepRows" :cols="[{ k: 'x', t: 'الخطوة' }]" add="خطوة جديدة" :blank="() => ({ x: '' })" :order="true"><template #x="{ r }"><input class="input" v-model="r.x" :dir="stepLang === 'fr' ? 'ltr' : 'rtl'" maxlength="200" aria-label="الخطوة"></template></StTable></StPart>
             <StPart t="النسخة الورقية" h="للوثائق والكشوف التي تُسلَّم باليد. ما يُرسل لا يحتاج إليها."><label class="st-c"><input type="checkbox" :checked="!!docs.sign" @change="docs.sign = $event.target.checked ? 1 : 0"><span>مكان للختم والتوقيع</span></label><label class="st-c"><input type="checkbox" :checked="!!docs.two_receipts" @change="docs.two_receipts = $event.target.checked ? 1 : 0"><span>وصل الدفع نسختان في ورقة A4: للعميل وللمطبعة</span></label></StPart>
             <StPart t="على الفاتورة" h="يتغير مع ما تكتبه."><DocStrip :p="p" :docs="docs" :logo="logoSrc" :logo-style="logoStyle" :sample="sample"/></StPart></template>
           <SetupPanel v-else-if="tab === 'setup'" @open="openStep" @saved="load"/>
@@ -13426,7 +13447,7 @@ const PurchaseRequestsPage = {
     };
     const day = (v) => { const x = String(v || "").slice(0, 10); return x ? date(x, x.slice(0, 4) !== todayISO().slice(0, 4)) : "—"; };
     const ago = (v) => { const d = -daysFromToday(String(v).slice(0, 10)); return d <= 0 ? "اليوم" : d === 1 ? "أمس" : "منذ " + countWord(d, "يوم", "يومين", "أيام", "يومًا"); };
-    return { state, go, reviewer, TABS, view, only, q, rows, more, loading, error, counts, materials, suppliers, cur, last, mode, busy, fail, side, form, order, note, load, refresh,
+    return { previewSupplierOrder, state, go, reviewer, TABS, view, only, q, rows, more, loading, error, counts, materials, suppliers, cur, last, mode, busy, fail, side, form, order, note, load, refresh,
       material, pack, inUnit, low, lowShown, unasked, seesStock, figs, pick, openName, ask4, chosen, setFig, setView, reset, setMode, clear, show, mayLeave, submit, total, lastRate, useLast, makeOrder, send,
       isOpen, statusOf, when, day, ago, num, money, stockUnitLabel, todayISO, STATUS: { Pending: "بانتظار المراجعة", "Needs Details": "مطلوب توضيح" } };
   },
@@ -13484,7 +13505,7 @@ const PurchaseRequestsPage = {
             <p v-if="cur.reason" class="pq-why">{{ cur.reason }}</p></section>
           <section v-if="cur.review_note && cur.status !== 'Ordered'"><h3>{{ cur.status === 'Rejected' ? 'سبب الرفض' : cur.status === 'Pending' ? 'سؤال المراجع' : 'المطلوب توضيحه' }}</h3><p class="pq-why">{{ cur.review_note }}</p></section>
           <section v-if="cur.purchase_order"><h3>أمر الشراء</h3><div class="pl-l"><span>الرقم</span><bdi>{{ cur.purchase_order }}</bdi></div>
-            <template v-if="reviewer"><div class="pl-l"><span>المورد</span><span>{{ cur.supplier_name }}</span></div><div class="pl-l t"><span>المبلغ</span><span>{{ money(cur.total) }}</span></div></template></section>
+            <template v-if="reviewer"><div class="pl-l"><span>المورد</span><span>{{ cur.supplier_name }}</span></div><div class="pl-l t"><span>المبلغ</span><span>{{ money(cur.total) }}</span></div><div v-if="state.boot.role === 'manager' && !cur.order_cancelled" class="btn-row"><button type="button" class="cl-btn" @click="previewSupplierOrder(cur.purchase_order)">أمر الشراء PDF</button></div></template></section>
           <section v-if="mode"><form class="pq-f" novalidate @submit.prevent="send"><label>{{ mode === 'clarify' ? 'ما الذي يحتاج توضيحًا؟' : mode === 'reject' ? 'سبب الرفض' : 'التوضيح' }}<textarea class="input" v-model="note" rows="3" maxlength="500" :disabled="busy"></textarea></label>
             <small v-if="fail" class="bad" role="alert">{{ fail }}</small>
             <div class="btn-row"><button type="submit" class="cl-btn primary" :disabled="busy">{{ mode === 'clarify' ? 'أرسل السؤال' : mode === 'reject' ? 'ارفض الطلب' : 'أعد الإرسال' }}</button><button type="button" class="cl-btn" :disabled="busy" @click="note = ''; setMode('')">تراجع</button></div></form></section>

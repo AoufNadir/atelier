@@ -1,0 +1,79 @@
+{#- The work sheet of an order (work_sheet.work_sheet): no price is given to this template. The look is atelier_paper.html. -#}
+{%- from "templates/print/atelier_paper.html" import paper_page, paper_head, facts_table, num with context -%}
+{%- set t = c.t -%}
+{%- macro day(v) %}{{ num(frappe.utils.formatdate(v, "dd/MM/yyyy")) }}{% endmacro -%}
+{%- macro job(l) %}<b><bdi>{{ l.name | e }}</bdi></b>{% if l.size %}<div class="muted">{{ l.size | e }}</div>{% endif %}{% if l.more %}<div class="muted text"><bdi>{{ l.more | e }}</bdi></div>{% endif %}
+  {%- if l.plan and l.plan.text %}<div class="muted">{{ l.plan.text }}</div>{% endif %}
+  {%- if not alone %}{% set of = [l.material | e, l.way | e] | select | list %}{% if of and not l.plan %}<div class="muted">{{ of | join(" · ") }}</div>{% endif %}{% endif %}{% endmacro -%}
+{%- macro designs(p) %}
+  <table class="lines">
+    <thead><tr><th class="i first">#</th><th>{{ w.design }}</th><th class="n">{{ w.on_sheets if p.several else w.on_roll if p.roll else w.poses }}</th><th class="n last">{{ t.qty }}</th></tr></thead>
+    <tbody>{% for d in p.designs %}<tr><td class="i">{{ loop.index }}</td><td><i class="sw" style="background:{{ d.color }}"></i><b><bdi>{{ d.name | e }}</bdi></b>{% if d.size %} <span class="muted">{{ d.size }}</span>{% endif %}</td>
+      <td class="n">{{ d.poses }}</td><td class="n"><b>{{ dz_qty(d.qty, c.lang) }}</b></td></tr>{% endfor %}
+      <tr class="all"><td></td><td>{{ w.total }}</td><td class="n">{% if not p.several %}{{ p.designs | sum(attribute="poses") }}{% endif %}</td><td class="n">{{ dz_qty(p.designs | sum(attribute="qty"), c.lang) }}</td></tr></tbody></table>
+{%- endmacro -%}
+{%- macro settings(p, full) %}{{ facts_table(([(w.machine, p.machine | e)] if p.machine else []) + [(w.paper, p.paper)] + p.settings if full else p.settings) }}{% endmacro -%}
+{%- macro remarks() %}<div class="h2">{{ w.notes }}</div><div class="rm" dir="auto">{{ notes | e }}</div>{% endmacro -%}
+{%- macro montage(p, full, end) %}
+  {%- if p.several %}
+    <div class="h2">{{ w.setup }}</div>{{ settings(p, full) }}
+    <div class="gap"></div>
+    {%- for three in p.drawings | batch(3) %}<table class="mt">{% if loop.first %}<tr><td colspan="3"><div class="h2">{{ w.montage }}</div></td></tr>{% endif %}<tr>{% for d in three %}<td class="third"><div class="muted">{{ d.title }}</div>{{ d.svg }}</td>{% endfor %}{% for _ in range(3 - three | length) %}<td class="third"></td>{% endfor %}</tr></table>{% endfor %}
+    {%- if end %}{{ remarks() }}{% endif %}
+  {%- elif p.drawings %}
+    <table class="mt"><tr><td class="half"><div class="h2">{{ w.montage }}</div>{{ p.drawings[0].svg }}{% if p.drawings[0].note %}<div class="muted">{{ p.drawings[0].note }}</div>{% endif %}</td>
+      <td class="half"><div class="h2">{{ w.setup }}</div>{{ settings(p, full) }}{% if end %}<div class="gap"></div>{{ remarks() }}{% endif %}</td></tr></table>
+  {%- elif full or p.settings %}
+    <table class="mt"><tr><td class="half"><div class="h2">{{ w.setup }}</div>{{ settings(p, full) }}</td><td class="half">{% if end %}{{ remarks() }}{% endif %}</td></tr></table>
+  {%- endif %}
+{%- endmacro -%}
+{%- call paper_page(c) %}
+<style>
+.atl .due { background: #FFF3DC; color: #7A4B00; font-weight: 700; padding: 1px 9px; border-radius: 4px; display: inline-block; }
+.atl .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-{{ "right" if c.lang == "fr" else "left" }}: 8px; }
+.atl .h2 { font-weight: 700; color: #04304A; margin-bottom: 6px; }
+.atl .h2.no { font-size: 15px; margin-top: 6px; }
+.atl .gap { margin-top: 12px; }
+.atl .mt { margin-bottom: 14px; table-layout: fixed; page-break-inside: avoid; }
+.atl .mt td.half { width: 50%; }
+.atl .mt td.half + td.half { padding-{{ "left" if c.lang == "fr" else "right" }}: 18px; }
+.atl .mt td.third { width: 33.33%; }
+.atl .mt svg { display: block; }
+.atl .kv td.k { vertical-align: top; }
+.atl .rm { border: 1px solid #C3D2DB; border-radius: 8px; padding: 7px 12px; min-height: 84px; white-space: pre-line; }
+.atl .ck { display: inline-block; width: 14px; height: 14px; border: 1px solid #50677A; border-radius: 3px; vertical-align: -3px; margin-{{ "right" if c.lang == "fr" else "left" }}: 9px; }
+.atl .ck.on { background: #0B6B78; border-color: #0B6B78; }
+.atl .steps.whole { page-break-inside: avoid; }
+.atl .steps td { height: 21px; }
+.atl .steps th { width: 17%; }
+.atl .steps th.first { width: 49%; }
+</style>
+  {{ paper_head(c, w.title, c.ref, [(t.date, c.date)]) }}
+  {%- set plan = alone.plan if alone else None %}
+  {%- set facts = [(w.due, '<span class="due">' ~ day(so.delivery_date) ~ (" · " ~ num((so.atelier_due_time | string)[:5]) if so.get("atelier_due_time") else "") ~ "</span>" if so.delivery_date else t.later)] %}
+  {%- if plan %}{% if plan.machine %}{% set _ = facts.append((w.machine, plan.machine | e)) %}{% endif %}{% set _ = facts.append((w.paper, plan.paper)) %}
+  {%- elif alone %}{% if alone.way %}{% set _ = facts.append((w.print, alone.way | e)) %}{% endif %}{% if alone.material %}{% set _ = facts.append((w.material, alone.material | e)) %}{% endif %}{% endif %}
+  <div class="party"><table><tr><td class="who">
+    <div class="muted">{{ c.party_label }}</div>
+    <div class="name"><bdi>{{ c.customer.name | e }}</bdi></div>
+    {%- if so.get("atelier_subject") or alone %}<div class="muted">{{ w.job }} : <bdi>{{ (so.get("atelier_subject") or alone.name) | e }}</bdi></div>{% endif %}
+  </td><td class="facts">{{ facts_table(facts) }}</td></tr></table></div>
+  {%- set head = plan and plan.designs %}
+  {%- if not head or alone.name != so.get("atelier_subject") or alone.size or alone.more %}
+  <table class="lines">
+    <thead><tr><th class="i first">#</th><th>{{ w.job }}</th><th class="n">{{ t.qty }}</th><th class="u last">{{ t.unit }}</th></tr></thead>
+    <tbody>{% for l in lines %}<tr><td class="i">{{ loop.index }}</td><td>{{ job(l) }}</td><td class="n"><b>{{ dz_qty(l.qty, c.lang) }}</b></td><td class="u">{{ l.unit | e }}</td></tr>{% endfor %}</tbody></table>
+  {%- endif %}
+  {%- if alone %}
+    {%- if head %}{{ designs(plan) }}{% endif %}
+    {%- if plan %}{{ montage(plan, False, True) }}{% else %}{{ remarks() }}<div class="gap"></div>{% endif %}
+  {%- else %}
+    {%- for l in lines if l.plan %}<div class="h2 no">{{ l.no }} · <bdi>{{ l.name | e }}</bdi></div>{% if l.plan.designs %}{{ designs(l.plan) }}{% endif %}{{ montage(l.plan, True, False) }}{% endfor %}
+    {{ remarks() }}<div class="gap"></div>
+  {%- endif %}
+  {%- if steps %}
+  <table class="lines steps{{ " whole" if steps | length <= 15 }}">
+    <thead><tr><th class="first">{{ w.step }}</th><th>{{ w.good }}</th><th>{{ w.waste }}</th><th class="last">{{ w.by }}</th></tr></thead>
+    <tbody>{% for x in steps %}<tr><td><i class="ck{{ " on" if x.done }}"></i><bdi>{{ x.text | e }}</bdi></td><td></td><td></td><td></td></tr>{% endfor %}</tbody></table>
+  {%- endif %}
+{%- endcall %}
