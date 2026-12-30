@@ -2785,8 +2785,49 @@ html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary{min-width:112px}
 #main#main#main#main#main#main#main .stock-page .sk-main{display:grid;gap:12px;min-width:0;align-content:start}
 #main#main#main#main#main#main#main .stock-page .sk-sec>header{min-height:42px;background:#EAF1F6;border-bottom:1px solid #D3DEE8}
 #main#main#main#main#main#main#main .stock-page .sk-sec>header svg{color:#0B4F6C}
-#main#main#main#main#main#main#main .stock-page .sk-hd{box-sizing:border-box;display:flex;align-items:center;gap:9px;width:100%;height:auto!important;min-height:42px!important;padding:0 14px!important;background:#EAF1F6!important;border:0!important;border-radius:0!important;box-shadow:none!important;cursor:pointer;font:700 14.5px Cairo,sans-serif!important;color:#0B1F2E!important}
-#main#main#main#main#main#main#main .stock-page .sk-hd[aria-expanded=true]{border-bottom:1px solid #D3DEE8!important}
+#main#main#main#main#main#main#main .stock-page .sk-shelf{display:grid;gap:10px;min-width:0}
+#main#main#main#main#main#main#main .stock-page .sk-shelf+.sk-shelf{margin-top:8px}
+#main#main#main#main#main#main#main .stock-page .sk-hd{box-sizing:border-box;display:flex;align-items:center;gap:9px;width:100%;height:auto!important;min-height:34px!important;padding:0 4px!important;background:none!important;border:0!important;border-radius:6px!important;box-shadow:none!important;cursor:pointer;font:800 15px Cairo,sans-serif!important;color:#04304A!important}
+#main#main#main#main#main#main#main .stock-page .sk-mat>header{min-height:42px;padding:0 14px;gap:10px;border-bottom:1px solid #E1E9F0;background:#fff}
+#main#main#main#main#main#main#main .stock-page .sk-mat>header h3{margin:0;font-size:14.5px;font-weight:700!important;color:#0B1F2E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#main#main#main#main#main#main#main .stock-page .sk-mat>header span{font-size:13px;color:#4B6272;white-space:nowrap}
+#main#main#main#main#main#main#main .stock-page .sk-mat>header .sk-end{margin-inline-start:auto;font-weight:600;color:#36505F}
+#main#main#main#main#main#main#main .stock-page :is(.sk-th,.sk-row){box-sizing:border-box;display:grid;grid-template-columns:var(--c);gap:12px;align-items:center;width:100%;padding:0 14px!important;text-align:start}
+#main#main#main#main#main#main#main .stock-page .sk-th{min-height:30px;background:#F1F6FA;border-bottom:1px solid #DDE7EE;font-size:12.5px;color:#36505F;white-space:nowrap}
+#main#main#main#main#main#main#main .stock-page .sk-row{height:auto!important;min-height:48px!important;border:0!important;border-bottom:1px solid #EFF3F7!important;border-radius:0!important;background:#fff!important;box-shadow:none!important;color:#0B1F2E!important;font:14.5px/1.5 Cairo,sans-serif!important;cursor:pointer;justify-content:initial}
+#main#main#main#main#main#main#main .stock-page .sk-row:last-child{border-bottom:0!important}
+#main#main#main#main#main#main#main .stock-page .sk-row:hover{background:#F6FBFD!important}
+#main#main#main#main#main#main#main .stock-page .sk-row[aria-pressed=true]{background:#E3F3F5!important;box-shadow:inset -3px 0 #0B6B78!important}
+#main#main#main#main#main#main#main .stock-page .sk-row:focus-visible{outline:2px solid #0B6B78!important;outline-offset:-2px}
+#main#main#main#main#main#main#main .stock-page .sk-row>*{min-width:0}
+#main#main#main#main#main#main#main .stock-page .sk-row>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#main#main#main#main#main#main#main .stock-page .sk-row small{display:block;font-size:12.5px;font-weight:400;color:#4B6272;overflow:hidden;text-overflow:ellipsis}
+#main#main#main#main#main#main#main .stock-page .sk-row .sz{font-size:15.5px;font-weight:800}
+#main#main#main#main#main#main#main .stock-page .sk-row .n{font-size:14.5px;font-weight:700;white-space:normal;line-height:1.5;padding:5px 0;overflow-wrap:anywhere}
+#main#main#main#main#main#main#main .stock-page .sk-buy>header small{font-size:12.5px;color:#4B6272}
+#main#main#main#main#main#main#main .stock-page .sk-row .q{font-weight:700}
+#main#main#main#main#main#main#main .stock-page .sk-row .z{font-size:13.5px;color:#5F7482}
+#main#main#main#main#main#main#main .stock-page .sk-row .b{font-weight:700;color:#9B0F33}
+#main#main#main#main#main#main#main .stock-page .sk-row .w{font-size:13.5px;font-weight:700;color:#6E4300}
+#main#main#main#main#main#main#main .stock-page :is(.sk-row,.sk-now) svg{display:block;flex:none}
+#main#main#main#main#main#main#main .stock-page .sk-dot{display:block;flex:none;width:22px;height:22px;border-radius:6px;border:1px solid #00000026;box-sizing:border-box}
+#main#main#main#main#main#main#main .stock-page .sk-st{display:inline-block;border-radius:6px;padding:1px 8px;font:700 12.5px/1.8 Cairo,sans-serif;white-space:nowrap;background:#EAF1F6;color:#36505F}
+#main#main#main#main#main#main#main .stock-page .sk-st.ok{background:#E6F5EC;color:#11663A}
+#main#main#main#main#main#main#main .stock-page .sk-st.a{background:#FFF3D6;color:#6E4300}
+#main#main#main#main#main#main#main .stock-page .sk-st.r{background:#FDE7EC;color:#9B0F33}
+#main#main#main#main#main#main#main .stock-page .sk-now{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+#main#main#main#main#main#main#main .stock-page .sk-now strong{font-size:22px;line-height:1.4}
+#main#main#main#main#main#main#main .stock-page .sk-now small{flex-basis:100%;font-size:13px;color:#4B6272}
+#main#main#main#main#main#main#main .stock-page .sk-facts{margin:0;display:grid;grid-template-columns:auto 1fr;font-size:13px}
+#main#main#main#main#main#main#main .stock-page .sk-facts :is(dt,dd){margin:0;padding:5px 0;border-bottom:1px solid #EFF3F7}
+#main#main#main#main#main#main#main .stock-page .sk-facts dt{color:#4B6272}
+#main#main#main#main#main#main#main .stock-page .sk-facts dd{text-align:end;font-weight:700}
+#main#main#main#main#main#main#main .stock-page .sk-sup div{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0}
+#main#main#main#main#main#main#main .stock-page .sk-sup div b{white-space:nowrap}
+#main#main#main#main#main#main#main .stock-page .sk-sup div button{all:unset;cursor:pointer;min-width:0;color:#0B4F6C;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13px/1.7 Cairo,sans-serif}
+#main#main#main#main#main#main#main .stock-page .sk-sup div button small{display:block;font-size:12.5px;font-weight:400;color:#4B6272}
+#main#main#main#main#main#main#main .stock-page .sk-sup div button:hover{text-decoration:underline}
+#main#main#main#main#main#main#main .stock-page .sk-sup div button:focus-visible{outline:2px solid #0B6B78;border-radius:4px}
 #main#main#main#main#main#main#main .stock-page .sk-hd:focus-visible{outline:2px solid #0B6B78!important;outline-offset:-2px}
 #main#main#main#main#main#main#main .stock-page .sk-hd svg{color:#0B4F6C;flex:none}
 #main#main#main#main#main#main#main .stock-page .sk-hd span{font-size:13px;font-weight:600}
@@ -2794,35 +2835,11 @@ html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary{min-width:112px}
 #main#main#main#main#main#main#main .stock-page .sk-hd :is(.sk-end,.end){margin-inline-start:auto}
 #main#main#main#main#main#main#main .stock-page .sk-hd .sk-fold{transition:transform .15s}
 #main#main#main#main#main#main#main .stock-page .sk-hd[aria-expanded=false] .sk-fold{transform:rotate(90deg)}
-#main#main#main#main#main#main#main .stock-page .sk-body{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:row dense;gap:14px 10px;padding:10px 14px 14px}
-#main#main#main#main#main#main#main .stock-page .sk-mat{grid-column:span var(--n);display:grid;grid-template-columns:subgrid;gap:6px 10px;align-content:start}
-#main#main#main#main#main#main#main .stock-page .sk-mat h3{grid-column:1/-1;margin:0;font-size:14.5px;font-weight:700!important;line-height:1.6;color:#04304A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#main#main#main#main#main#main#main .stock-page .sk-tile{height:auto!important;min-height:112px!important;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto;align-items:center;gap:2px;padding:8px 11px!important;border:1px solid #CBD9E3!important;border-radius:9px!important;background:#fff!important;box-shadow:none!important;font:13px Cairo,sans-serif!important;color:#0B1F2E!important;text-align:start;cursor:pointer;min-width:0;white-space:nowrap}
-#main#main#main#main#main#main#main .stock-page .sk-tile:hover{border-color:#0B6B78!important;background:#F6FBFD!important}
-#main#main#main#main#main#main#main .stock-page .sk-tile.r{background:#FFF1F4!important;border-color:#E58FA5!important}
-#main#main#main#main#main#main#main .stock-page .sk-tile.a{background:#FFF9E9!important;border-color:#E2B45B!important}
-#main#main#main#main#main#main#main .stock-page .sk-tile[aria-pressed=true]{border-color:#0B4F6C!important;box-shadow:0 0 0 2px #0B4F6C!important}
-#main#main#main#main#main#main#main .stock-page .sk-tile:focus-visible{outline:2px solid #0B6B78!important;outline-offset:2px}
-#main#main#main#main#main#main#main .stock-page .sk-s,#main#main#main#main#main#main#main .stock-page .sk-e{display:flex;justify-content:space-between;gap:6px;min-width:0}
-#main#main#main#main#main#main#main .stock-page .sk-s b{font-size:14px;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
-#main#main#main#main#main#main#main .stock-page .sk-s span{color:#4B6272;font-size:12.5px;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
-#main#main#main#main#main#main#main .stock-page .sk-q{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
-#main#main#main#main#main#main#main .stock-page .sk-q strong{font-size:22px;line-height:1.3}
-#main#main#main#main#main#main#main .stock-page .sk-q em{font:500 12.5px Cairo,sans-serif;color:#4B6272;margin-inline-start:4px}
-#main#main#main#main#main#main#main .stock-page .sk-q svg{flex:none}
-#main#main#main#main#main#main#main .stock-page .sk-e{font-size:12.5px;color:#36505F;min-height:20px}
-#main#main#main#main#main#main#main .stock-page .sk-tile.r .sk-e b{color:#9B0F33}
-#main#main#main#main#main#main#main .stock-page .sk-tile.a .sk-e b{color:#6E4300}
 #main#main#main#main#main#main#main .stock-page .sk-none{margin:0;padding:26px 14px;text-align:center;color:#4B6272;font-size:13.5px}
 #main#main#main#main#main#main#main .stock-page .sk-none p{margin:0 0 10px}
 #main#main#main#main#main#main#main .stock-page .sk-in{padding:12px 14px;display:grid;gap:12px}
 #main#main#main#main#main#main#main .stock-page .sk-in .btn-row{margin:0;gap:8px;flex-wrap:nowrap}
 #main#main#main#main#main#main#main .stock-page .sk-in p{margin:0}
-#main#main#main#main#main#main#main .stock-page .sk-chips{display:flex;gap:6px;flex-wrap:wrap}
-#main#main#main#main#main#main#main .stock-page .sk-chips span{border:1px solid #C9D8E4;border-radius:6px;padding:2px 9px;font-size:13px;font-weight:600;background:#F5F9FC}
-#main#main#main#main#main#main#main .stock-page .sk-now strong{font-size:22px;line-height:1.5}
-#main#main#main#main#main#main#main .stock-page .sk-now small{display:block;font-size:13px;color:#4B6272}
-#main#main#main#main#main#main#main .stock-page .sk-tag{display:inline-block;margin-inline-start:10px;border-radius:6px;padding:2px 8px;font-size:12.5px;font-weight:700;background:#FDE7EC;color:#9B0F33}
 #main#main#main#main#main#main#main .stock-page .sk-press{height:32px;min-width:0;border:1px solid #C9D6E1;border-radius:8px;font:13px Cairo,sans-serif;background-color:#fff}
 #main#main#main#main#main#main#main .stock-page .sk-kept{display:grid;gap:6px;font-size:13px}
 #main#main#main#main#main#main#main .stock-page .sk-kept div{display:flex;align-items:center;gap:10px}
@@ -2859,11 +2876,6 @@ html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary{min-width:112px}
 #main#main#main#main#main#main#main .stock-page .sk-cost dd{margin:0;text-align:end;font-weight:600}
 #main#main#main#main#main#main#main .stock-page .sk-sup{padding:11px 14px;border-bottom:1px solid #E1E9F0}
 #main#main#main#main#main#main#main .stock-page .sk-sup h3{margin:0 0 4px;font-size:13.5px;display:flex;justify-content:space-between;gap:10px}
-#main#main#main#main#main#main#main .stock-page .sk-sup div{display:flex;justify-content:space-between;gap:10px;font-size:13px;line-height:2}
-#main#main#main#main#main#main#main .stock-page .sk-sup div button{all:unset;cursor:pointer;color:#0B4F6C;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:13px/2 Cairo,sans-serif}
-#main#main#main#main#main#main#main .stock-page .sk-sup div button:hover{text-decoration:underline}
-#main#main#main#main#main#main#main .stock-page .sk-sup div button:focus-visible{outline:2px solid #0B6B78;border-radius:4px}
-#main#main#main#main#main#main#main .stock-page .sk-sup div span{white-space:nowrap;color:#36505F}
 #main#main#main#main#main#main#main .stock-page .sk-sup>.cl-btn{margin-top:7px;max-width:100%}
 #main#main#main#main#main#main#main .stock-page .sk-hint{margin:0;padding:9px 14px;font-size:12.5px;color:#4B6272}
 #main#main#main#main#main#main#main .stock-page .sk-test{padding:11px 14px;font-size:13px}
@@ -2901,14 +2913,10 @@ html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary{min-width:112px}
 #main#main#main#main#main#main#main .stock-page .sk-foot>span{flex:1}
 #main#main#main#main#main#main#main .stock-page .fm-card .cl-btn.sm.primary{background:#0B4F6C!important;border-color:#0B4F6C!important;color:#fff!important}
 #main#main#main#main#main#main#main .stock-page .cl-btn.sm:disabled{opacity:.45}
+@media(max-width:1140px){#main#main#main#main#main#main#main .stock-page .fm-split{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1240px){#main#main#main#main#main#main#main .stock-page{--art:0px}#main#main#main#main#main#main#main .stock-page .sk-row{font-size:13.5px!important}#main#main#main#main#main#main#main .stock-page .sk-row svg{visibility:hidden}#main#main#main#main#main#main#main .stock-page :is(.sk-th,.sk-row){padding:0 10px!important}}
 @media(max-width:1320px){
-#main#main#main#main#main#main#main .stock-page .sk-body{padding:9px 10px 12px;gap:12px 8px}
-#main#main#main#main#main#main#main .stock-page .sk-mat{column-gap:8px}
-#main#main#main#main#main#main#main .stock-page .sk-tile{padding:8px 9px!important}
-#main#main#main#main#main#main#main .stock-page .sk-q svg{width:42px}
-#main#main#main#main#main#main#main .stock-page .sk-q strong{font-size:19px}
-#main#main#main#main#main#main#main .stock-page .sk-q em{margin-inline-start:3px}
-#main#main#main#main#main#main#main .stock-page .sk-e{font-size:12px}
+#main#main#main#main#main#main#main .stock-page :is(.sk-th,.sk-row){gap:8px}
 #main#main#main#main#main#main#main .stock-page .sk-sum b{font-size:15px}
 #main#main#main#main#main#main#main .stock-page .sk-sum div{padding:10px 11px}
 #main#main#main#main#main#main#main .stock-page .sk-lh,#main#main#main#main#main#main#main .stock-page .sk-move{grid-template-columns:22px minmax(0,1.2fr) minmax(0,1fr) 88px 88px;gap:9px}

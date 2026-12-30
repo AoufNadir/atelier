@@ -12061,41 +12061,18 @@ function useOperationsDialogFocus() {
   }, { flush: "post" });
   return dialog;
 }
-// The shelf drawing: reams as slabs, rolls seen from their end, bottles in their colour. The pack in use shows what is left of it.
-const ShelfArt = {
-  props: ["d"],
-  setup(props) {
-    const W = 58, H = 46, LINE = "#7FA0AF";
-    const art = computed(() => { const d = props.d, use = d.tone === "r" ? "#B4123B" : d.tone === "a" ? "#C97A14" : "#0B6B78";
-      const ink = /^#[0-9a-f]{3,6}$/i.test(d.color || "") ? d.color : "#0B4F6C", out = [];
-      const add = (tag, at) => out.push([tag, at]);
-      if (d.way === "roll") {
-        const closed = Math.min(d.closed, d.open.length ? 2 : 3), fills = [...Array(closed).fill(null), ...d.open.slice(0, 3 - closed)];
-        if (!fills.length) fills.push(0);
-        const n = fills.length, R = 21 * (n > 2 ? .62 : n > 1 ? .8 : 1), at = n > 2 ? [[W - R - 2, H - R - 2], [R + 2, H - R - 2], [W / 2, R + 1]] : n > 1 ? [[W - R - 1, H / 2], [R + 1, H / 2]] : [[W / 2, H / 2]];
-        fills.forEach((f, k) => { const [cx, cy] = at[k], core = R * .28;
-          if (f === null) { add("circle", { cx, cy, r: R - 1, fill: "#0B4F6C" }); add("circle", { cx, cy, r: R * .62, fill: "none", stroke: "#ffffff55" }); add("circle", { cx, cy, r: core, fill: "#fff" }); return; }
-          add("circle", { cx, cy, r: R - 1, fill: "#fff", stroke: f > .97 ? use : LINE, "stroke-dasharray": f > .97 ? null : "3 3" });
-          if (f > 0) add("circle", { cx, cy, r: Math.sqrt(core * core + f * ((R - 1) ** 2 - core * core)), fill: use });
-          add("circle", { cx, cy, r: core, fill: "#fff", stroke: LINE }); });
-      } else if (d.way === "bottle") {
-        const n = Math.max(1, Math.min(4, Math.floor(d.qty)));
-        for (let k = 0; k < n; k++) { const x = W - (k + 1) * 14.5; add("rect", { x: x + 3.5, y: 7, width: 6, height: 6, rx: 1.5, fill: d.qty >= 1 ? "#4B6272" : "#fff", stroke: d.qty >= 1 ? "none" : LINE });
-          add("rect", { x, y: 13, width: 13, height: 29, rx: 3, fill: d.qty >= 1 ? ink : "#fff", stroke: d.qty >= 1 ? "#00000030" : LINE, "stroke-dasharray": d.qty >= 1 ? null : "3 2" }); if (d.qty >= 1) add("rect", { x: x + 2, y: 22, width: 9, height: 10, rx: 1, fill: "#ffffffd0" }); }
-      } else if (!d.packed && d.qty > 0 && d.qty <= 9) {
-        for (let k = 0; k < Math.round(d.qty); k++) add("rect", { x: W - 14 - (k % 3) * 17, y: H - 14 - Math.floor(k / 3) * 14, width: 14, height: 11, rx: 2.5, fill: use });
-      } else {
-        let y = H - 2; const f = d.open[0];
-        for (let k = 0; k < Math.min(5, d.closed); k++) { y -= 7; add("rect", { x: 6, y, width: 46, height: 5.8, rx: 1.5, fill: "#0B4F6C" }); }
-        if (f || !d.closed) { y -= 7; add("rect", { x: 6.5, y: y + .5, width: 45, height: 5, rx: 1.5, fill: "#fff", stroke: LINE, "stroke-dasharray": "3 2" }); if (f) add("rect", { x: 6 + 46 * (1 - f), y, width: 46 * f, height: 5.8, rx: 1.5, fill: use }); }
-      }
-      return out; });
-    return () => h("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" }, art.value.map(([tag, at], k) => h(tag, { key: k, ...at })));
-  },
+// Rolls seen from their end: full ones first (overlapping when many), then the open ones with what is left on them.
+const RollArt = (p) => {
+  const W = 78, R = 12.5, opens = p.open.slice(0, p.closed > 1 ? 1 : 2), n = Math.min(6, p.closed), room = W - opens.length * 27, step = n > 1 ? Math.min(27, (room - 26) / (n - 1)) : 0, out = [];
+  const disc = (x, r, a) => out.push(h("circle", { cx: W - x, cy: 14, r, ...a }));
+  for (let k = n - 1; k >= 0; k--) { const x = 13 + k * step; disc(x, R, { fill: "#0B4F6C", stroke: "#fff", "stroke-width": 1 }); disc(x, 3.6, { fill: "#fff" }); }
+  opens.forEach((f, k) => { const x = (n ? 13 + (n - 1) * step + 27 : 13) + k * 27; disc(x, R - .5, { fill: "#fff", stroke: "#7FA0AF", "stroke-dasharray": "3 2.5" }); disc(x, Math.sqrt(13 + Math.min(1, f) * (R * R - 13)), { fill: p.tone === "r" ? "#B4123B" : p.tone === "a" ? "#C97A14" : "#0B6B78" }); disc(x, 3.6, { fill: "#fff" }); });
+  return h("svg", { width: W, height: 28, viewBox: `0 0 ${W} 28`, "aria-hidden": "true" }, out);
 };
+RollArt.props = ["closed", "open", "tone"];
 const StockPage = {
   emits: ["back"],
-  components: { Icon, ShelfArt, SizeControl, ListPicker, MatLine, PurchaseExpenses },
+  components: { Icon, RollArt, SizeControl, ListPicker, MatLine, PurchaseExpenses },
   setup() {
     const { s, load } = useLoad(() => call("stock", { workshop: 1 }));
     onMounted(load); watch(() => state.rev, load);
@@ -12140,7 +12117,7 @@ const StockPage = {
     const side = ref(null);
     const selectMaterial = (i) => {
       if (sel.value !== i.item_code) pick(i);
-      nextTick(() => { if (matchMedia("(max-width:1000px)").matches) side.value?.scrollIntoView({ block: "start" }); });
+      nextTick(() => { if (matchMedia("(max-width:1140px)").matches) side.value?.scrollIntoView({ block: "start" }); });
     };
     const closeDetails = () => { const code = sel.value; sel.value = null; ledgerRequest++;
       nextTick(() => document.querySelector('[data-item="' + CSS.escape(code) + '"]')?.focus()); };
@@ -12163,25 +12140,49 @@ const StockPage = {
       const bare = (parts) => { let n = " " + name + " "; for (const x of parts.filter(Boolean)) { const t = String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\.(\d+)/g, "[.,]$10*"); n = n.replace(new RegExp("[\\s·*x×/-]+(عرض\\s*)?" + t + "\\s*(غ|gr?|cm|سم|mm|م|m)?(?=[\\s·*x×/-])", "i"), " "); } return n.replace(/[\s·*x×/-]+$/, "").trim(); };
       if (w === "roll") return c.width > 0 ? { group: bare([c.length, c.width, +(c.width * 100).toFixed(2), +(c.width * 1000).toFixed(1)]) || name, a: num(c.width) + " م", b: c.length ? "لفّة " + num(c.length) + " م" : "" } : { group: "", a: name, b: "" };
       if (!(c.gsm || c.size)) return { group: "", a: name, b: "" };
-      if (!c.gsm && c.kind) { const own = bare([c.size]).split(/\s+/).filter((x) => !c.kind.split(/\s+/).includes(x)).join(" "); if (own) return { group: c.kind, a: own, b: c.size }; }
-      return { group: c.kind || bare([c.size, c.gsm]) || name, a: c.gsm ? num(c.gsm) + " غ" : c.size, b: c.gsm ? c.size : "" }; };
-    const measures = (i) => { const x = spec(i); return [wayOf(i) === "roll" && x.b ? "عرض " + x.a : x.group ? x.a : "", wayOf(i) === "bottle" ? "" : x.b].filter(Boolean).join(" · "); };
+      // the size may be written in the name as 37×52, 37x52 or by its usual name (SRA3): never part of the material's name
+      const plain = (parts) => { const m = /([\d.]+)\s*[x×*]\s*([\d.]+)/i.exec(c.size || ""); return bare([...(m ? [`${m[1]}×${m[2]}`, `${m[1]}x${m[2]}`, `${m[2]}×${m[1]}`, `${m[2]}x${m[1]}`] : []), ...parts]).replace(c.size ? /(^|\s)(SR)?A\d\+?(?=\s|$)/gi : /$^/, " ").replace(/\s+/g, " ").trim(); };
+      if (!c.gsm && c.kind) { const own = plain([c.size]).split(/\s+/).filter((x) => !c.kind.split(/\s+/).includes(x)).join(" "); if (own) return { group: c.kind, a: own, b: c.size }; }
+      return { group: c.kind || plain([c.size, c.gsm]) || name, a: c.gsm ? num(c.gsm) + " غ" : c.size, b: c.gsm ? c.size : "" }; };
+    const measures = (i) => { const x = spec(i); return [wayOf(i) === "roll" && x.b ? "عرض " + x.a : x.group ? x.a : "", wayOf(i) === "bottle" ? "" : sizeText(x.b)].filter(Boolean).join(" · "); };
     const groupsOf = (rows) => { const by = new Map();
-      for (const i of rows) { const x = spec(i), k = x.group.toLowerCase(); if (!by.has(k)) by.set(k, { name: x.group, key: k || "-", rows: [] }); by.get(k).rows.push({ i, ...x }); }
+      for (const i of rows) { const x = spec(i), k = wayOf(i) + "|" + x.group.toLowerCase(); if (!by.has(k)) by.set(k, { name: x.group, key: k, way: wayOf(i), rows: [] }); by.get(k).rows.push({ i, ...x }); }
       for (const g of by.values()) for (const x of g.rows) if (g.name && g.rows.some((y) => y !== x && y.a === x.a && y.b === x.b)) x.twin = true;
-      return [...by.values()].map((g) => ({ ...g, rows: g.rows.map((x) => x.twin ? { ...x, b: x.i.item_name } : x).sort((x, y) => (x.i.cfg?.width || x.i.cfg?.gsm || 0) - (y.i.cfg?.width || y.i.cfg?.gsm || 0)) })).sort((a, b) => !a.name - !b.name); };
+      return [...by.values()].map((g) => ({ ...g, rows: [...g.rows].sort((x, y) => (x.i.cfg?.width || x.i.cfg?.gsm || 0) - (y.i.cfg?.width || y.i.cfg?.gsm || 0) || String(x.i.cfg?.size || "").localeCompare(String(y.i.cfg?.size || ""), undefined, { numeric: true })) })).sort((a, b) => !a.name - !b.name); };
     const SECTION_ICONS = { roll: "cycle", bottle: "drop", count: "layers" };
     const shelf = computed(() => sections.value.map((x) => { const rows = items.value.filter((i) => secOf(i) === x.name);
-      return { name: x.name, icon: x.way === "count" && !rows.some((i) => i.cfg?.gsm || i.cfg?.size) ? "box" : SECTION_ICONS[x.way] || "box", rows, short: rows.filter(urgency).length, value: rows.reduce((a, i) => a + (+i.value || 0), 0), groups: groupsOf(rows) }; }).filter((x) => x.rows.length));
+      return { name: x.name, icon: x.way === "count" && !rows.some((i) => i.cfg?.gsm || i.cfg?.size) ? "box" : SECTION_ICONS[x.way] || "box", rows, short: rows.filter(urgency).length, value: rows.reduce((a, i) => a + (+i.value || 0), 0), groups: groupsOf(rows).map((g) => tableOf(g, rows.some((i) => wayOf(i) === "count" && canOpen(i)))) }; }).filter((x) => x.rows.length));
     const toneOf = (i) => i.qty <= 0 && (i.low || i.daily > 0) ? "r" : i.low ? "r" : soon(i) ? "a" : "";
-    const inside = (i) => { if (!canOpen(i) || i.qty <= 0) return ""; if (staleClosed(i)) return "راجع العدد";
-      const closed = closedOf(i), open = hasOpenStock(i), kept = Object.keys(i.cfg.parked || {}).length;
-      return [closed ? (closed === 1 && open ? packWord(i) : counting(closed, packWord(i))) : "", open ? (closed ? num(mn(i, openLeft(i))) : "مفتوحة") : "", kept ? (kept > 1 ? kept + " محفوظة" : "محفوظة") : ""].filter(Boolean).join(" + "); };
-    const warning = (i) => i.qty <= 0 ? (toneOf(i) && s.data.can_buy ? "اشترِ " + needText(i) : "") : !toneOf(i) ? "" : days(i) === null ? "تحت الحد" : "يكفي " + daysText(days(i));
-    // what the drawing shows: the filled share of every pack, closed ones first
-    const drawing = (i) => { const c = i.cfg || {}, ok = canOpen(i) && !staleClosed(i) && i.qty > 0;
-      return { way: wayOf(i), color: c.color, tone: toneOf(i), qty: i.qty, closed: ok ? closedOf(i) : 0, packed: canOpen(i),
-        open: ok ? [...(hasOpenStock(i) ? [openLeft(i)] : []), ...Object.values(c.parked || {})].map((v) => Math.min(1, v / c.pack_qty)) : i.qty > 0 ? [level(i) / 100] : [] }; };
+    // «الرف»: a frame per material, a line per size, and the same facts always in the same column
+    const sizeText = (t) => { const m = /^\s*([\d.,]+)\s*[x×*]\s*([\d.,]+)\s*(cm|mm|سم|مم)?\s*$/i.exec(t || ""); return m ? LRI + m[1] + " × " + m[2] + PDI + (m[3] ? " " + ({ cm: "سم", mm: "مم" }[m[3].toLowerCase()] || m[3]) : "") : t || ""; };
+    const rollLong = (i) => i.cfg?.length || (i.cfg?.width > 0 && i.cfg?.pack_qty > 0 ? +(i.cfg.pack_qty / i.cfg.width).toFixed(2) : 0);
+    const parkedOf = (i) => Object.values(i.cfg?.parked || {});
+    const openShares = (i) => i.qty <= 0 ? [] : !canOpen(i) ? [1] : staleClosed(i) ? [] : [...(hasOpenStock(i) ? [openLeft(i)] : []), ...parkedOf(i)].map((v) => v / i.cfg.pack_qty);
+    const closedShown = (i) => canOpen(i) && !staleClosed(i) && i.qty > 0 ? closedOf(i) : 0;
+    const stateOf = (i) => { const c = toneOf(i); if (i.qty <= 0) return { c, t: wayOf(i) === "bottle" ? "لا احتياط" : "نفد" };
+      return i.low ? { c, t: "تحت الحد" } : c ? { c, t: "يكفي " + daysText(days(i)) } : days(i) === null && !i.safety_stock ? { c: "", t: "متوفر" } : { c: "ok", t: "جيد" }; };
+    const NONE = { t: "لا توجد", c: "z" }, BLANK = { t: "—", c: "z" };
+    const closedCell = (i) => { if (!canOpen(i)) return BLANK; if (i.qty > 0 && staleClosed(i)) return { t: "راجع العدد", c: "w" };
+      const n = closedShown(i), roll = wayOf(i) === "roll"; return !n ? { ...NONE, s: roll ? "" : "ال" + packWord(i) + " " + num(i.cfg.pack_qty) } : { t: roll ? num(n) : counting(n, packWord(i)), c: "q", s: roll ? "" : "في كل " + packWord(i) + " " + num(i.cfg.pack_qty) }; };
+    const openCell = (i) => { if (!canOpen(i) || (i.qty > 0 && staleClosed(i))) return BLANK;
+      const kept = parkedOf(i), s = kept.length ? (kept.length > 1 ? kept.length + " محفوظة · " : "محفوظة · ") + mq(i, parkedArea(i)) : ""; return i.qty > 0 && hasOpenStock(i) ? { t: "بقي " + mq(i, openLeft(i)), c: "q", s } : { ...NONE, s }; };
+    const totalCell = (i) => i.qty > 0 ? { t: mq(i, i.qty), c: "q" } : { t: "نفد", c: "b" };
+    const tableOf = (g, packs) => { const first = (m, t) => ({ t, c: g.name || g.way === "bottle" ? "sz" : "sz n", s: m.twin ? m.i.item_name : "" }); let cols, grid, cells;
+      if (g.way === "bottle") { cols = ["", "الحبر", "مركّبة في الطابعة", "في الاحتياط"]; grid = "26px 1.1fr 1.2fr 1fr"; cells = (m) => [{ dot: m.i.cfg?.color || "#8A9BA8" }, first(m, m.a), m.note ? { t: m.note, c: "q" } : { t: "لا تركيب مسجّل", c: "z" }, m.i.qty > 0 ? totalCell(m.i) : { t: "لا شيء", c: "z" }]; }
+      else if (g.way === "roll") { cols = ["", g.name ? "العرض" : "المادة", "طول اللفّة", "لفّات مغلقة", "اللفّة المفتوحة", "المجموع"]; grid = "var(--art,80px) " + (g.name ? ".75fr" : "1.6fr") + " .8fr .85fr 1.15fr .9fr";
+        cells = (m) => [{ art: { closed: closedShown(m.i), open: openShares(m.i), tone: toneOf(m.i) } }, first(m, m.a), rollLong(m.i) ? { t: num(rollLong(m.i)) + " م", c: "q" } : { t: "غير مسجّل", c: "z" }, closedCell(m.i), openCell(m.i), totalCell(m.i)]; }
+      else { const gsm = g.rows.every((m) => m.i.cfg?.gsm), tail = packs ? ["المغلقة", "المفتوحة"] : [];
+        cols = [...(g.name ? [gsm ? "الغراماج" : "النوع", "المقاس"] : ["المادة"]), ...tail, "المجموع"]; grid = (g.name ? ".8fr 1.05fr" : "1.85fr") + (packs ? " 1.05fr 1.1fr" : "") + " 1fr";
+        cells = (m) => [...(g.name ? [first(m, m.b || m.i.cfg?.gsm ? m.a : "—"), m.i.cfg?.size ? { t: sizeText(m.i.cfg.size), c: "q" } : { t: "غير مسجّل", c: "z" }] : [first(m, m.a)]), ...(packs ? [closedCell(m.i), openCell(m.i)] : []), totalCell(m.i)]; }
+      const metre = g.way === "roll" && g.rows.length > 1 && g.rows.every((m) => metres(m.i));
+      return { ...g, cols: [...cols, "الحالة"], grid: grid + " 104px", rows: g.rows.map((m) => ({ i: m.i, cells: cells(m), state: stateOf(m.i) })),
+        n: g.way === "roll" ? countWord(g.rows.length, "مقاس واحد", "مقاسان", "مقاسات", "مقاسًا") : countWord(g.rows.length, "نوع واحد", "نوعان", "أنواع", "نوعًا"),
+        sum: metre ? num(+g.rows.reduce((a, m) => a + mn(m.i, Math.max(0, m.i.qty)), 0).toFixed(2)) + " م" : "" }; };
+    const rowLabel = (g, m) => m.i.item_name + "، " + m.cells.map((c, k) => c.t && k > 1 ? g.cols[k] + " " + c.t : "").filter(Boolean).join("، ") + "، " + m.state.t;
+    // the chosen material, fact by fact
+    const facts = (i) => { const w = wayOf(i), x = spec(i), c = i.cfg || {}, cell = (o) => [o.t, o.s].filter(Boolean).join(" · ");
+      return [...(w === "roll" ? [c.width > 0 && ["العرض", num(c.width) + " م"], rollLong(i) && ["طول اللفّة", num(rollLong(i)) + " م"]] : w === "bottle" ? [["مركّبة في الطابعة", x.note || "لا تركيب مسجّل"]] : [c.gsm && ["الغراماج", num(c.gsm) + " غ"], c.size && ["المقاس", sizeText(c.size)]]),
+        ...(canOpen(i) && i.qty > 0 ? [["المغلقة", cell(closedCell(i))], ["المفتوحة", cell(openCell(i))]] : []), metres(i) && i.qty > 0 && ["المساحة", num(+i.qty.toFixed(2)) + " م²"], s.data.can_value && i.value > 0 && ["القيمة", money(i.value)]].filter(Boolean); };
     // closed packs, the one in use and the kept rolls, in as few words as possible
     const split = (i) => {
       if (i.qty <= 0 || !canOpen(i)) return "";
@@ -12341,17 +12342,20 @@ const StockPage = {
     const closedOf = (i) => Math.max(0, Math.min(i.cfg?.closed || 0, i.cfg?.pack_qty ? Math.floor((i.qty - parkedArea(i)) / i.cfg.pack_qty + 1e-9) : 0));
     const openLeft = (i) => Math.max(0, i.qty - parkedArea(i) - closedOf(i) * (i.cfg?.pack_qty || 0));
     const hasOpenStock = (i) => openLeft(i) > 1e-6;
-    const staleClosed = (i) => i.cfg?.pack_qty > 0 && (openLeft(i) > i.cfg.pack_qty + 1e-6 || (i.cfg.closed || 0) * i.cfg.pack_qty + parkedArea(i) > i.qty + 1e-6);
+    // paper used from a ream still written as closed only means that ream is open now (closedOf counts it so); a roll must be told apart
+    const staleClosed = (i) => i.cfg?.pack_qty > 0 && (openLeft(i) > i.cfg.pack_qty + 1e-6 || wayOf(i) === "roll" && (i.cfg.closed || 0) * i.cfg.pack_qty + parkedArea(i) > i.qty + 1e-6);
     const bottlePress = reactive({}), fitting = ref(false);
+    // the machine this ink was last fitted on, unless another is chosen
+    const pressOf = (i) => { const on = Object.keys(i.installed_on || {}).filter((id) => (s.data.ink_presses || []).some((p) => p.id === id)); return bottlePress[i.item_code] || (on.length === 1 ? on[0] : undefined); };
     const inkAction = i => {
       const presses = s.data.ink_presses || [];
-      const id = presses.length === 1 ? presses[0].id : bottlePress[i.item_code];
+      const id = presses.length === 1 ? presses[0].id : pressOf(i);
       return i.installed_on?.[id] ? "استبدال القارورة" : "تركيب على الطابعة";
     };
     const fitBottle = async (i) => {
       if (fitting.value || i.qty < 1) return;
       const presses = s.data.ink_presses || [];
-      const press = presses.length === 1 ? presses[0] : presses.find(p => p.id === bottlePress[i.item_code]);
+      const press = presses.length === 1 ? presses[0] : presses.find(p => p.id === pressOf(i));
       if (!press) return toast("اختر ماكينة الحبر أولًا", "error");
       fitting.value = true;
       try {
@@ -12363,11 +12367,14 @@ const StockPage = {
     const low = computed(() => (s.data?.items || []).filter((i) => i.low));
     const totalValue = computed(() => (s.data?.items || []).reduce((a, i) => a + (+i.value || 0), 0));
     const monthCost = computed(() => (s.data?.items || []).reduce((a, i) => a + (+i.month_cost || 0), 0));
+    const rollFigure = computed(() => { const l = (s.data?.items || []).filter((i) => wayOf(i) === "roll" && canOpen(i));
+      return l.length ? { key: "rolls", icon: "cycle", tone: "f2", label: "لفّات مغلقة", value: num(l.reduce((a, i) => a + closedShown(i), 0)), on: view.value === "shelf" && way.value === secOf(l[0]), note: "اضغط لعرض اللفّات وحدها" } : null; });
     const figures = computed(() => { const all = s.data?.items || [], v = s.data?.can_value, short = all.filter(urgency).length;
       return [{ key: "short", icon: "alert", tone: "f3", label: "تحتاج شراء", value: short ? countWord(short, "مادة واحدة", "مادتان", "مواد", "مادة") : "لا شيء", on: view.value === "shelf" && !!focus.value, note: "تحت الحد الأدنى، أو تنتهي خلال أسبوع حسب معدل الصرف" },
-        ...(v ? [{ key: "use", icon: "in", tone: "f2", label: "صُرف هذا الشهر", value: money(monthCost.value), on: view.value === "moves" && moveKind.value === "out", note: "تكلفة المواد المصروفة" }, { key: "val", icon: "wallet", tone: "f1", label: "قيمة المخزون", value: money(totalValue.value), on: false, note: "بتكلفة الشراء. اضغط لترى كيف تغيّرت هذا الشهر" }] : [{ key: "all", icon: "box", tone: "f1", label: "المواد", value: num(all.length), on: false }])]; });
+        ...(v ? [rollFigure.value || { key: "use", icon: "in", tone: "f2", label: "صُرف هذا الشهر", value: money(monthCost.value), on: view.value === "moves" && moveKind.value === "out", note: "تكلفة المواد المصروفة" }, { key: "val", icon: "wallet", tone: "f1", label: "قيمة المخزون", value: money(totalValue.value), on: false, note: "بتكلفة الشراء. اضغط لترى كيف تغيّرت هذا الشهر" }] : [{ key: "all", icon: "box", tone: "f1", label: "المواد", value: num(all.length), on: false }])]; });
     const setView = (v) => { view.value = v; focus.value = ""; way.value = "all"; if (v === "moves") loadMoves(); };
     const figure = (k) => { if (k === "short") { const on = view.value === "shelf" && focus.value; view.value = "shelf"; focus.value = on ? "" : "short"; }
+      else if (k === "rolls") { const to = secOf((s.data?.items || []).find((i) => wayOf(i) === "roll" && canOpen(i))), on = view.value === "shelf" && way.value === to; view.value = "shelf"; focus.value = ""; way.value = on ? "all" : to; }
       else if (k === "all") home();
       else if (k === "use" && view.value === "moves" && moveKind.value === "out") setView("shelf");
       else { setView("moves"); offset.value = 0; moveKind.value = k === "use" ? "out" : ""; } };
@@ -12629,7 +12636,7 @@ const StockPage = {
     const useInMontage = (item, anchor) => openMontage({
       label: item.item_name, back: "العودة إلى المخزون", input: { item_code: item.item_code },
     }, anchor);
-    return { s, load, countWord, loadMoves, dialog, keepDialogFocus, reminders, reminderDays, testPresses, quickTest, testRolls, testBlock, openLeft, parkedArea, confirmSingleRoll, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, billDue, countUnits, packNames, sections, secOf, state, bill, packOf, newBill, billMats, billCatalog, loadBillMats, charges, matNewLine, matCanRemove, matRemoveLine, billTotal, billTax, billPaid, billDetailsProblem, billProblem, saveBill, quickSupplierBill, closedOf, hasOpenStock, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, unitName, INK_COLORS, kinds, sizes, opening, switchWidth, rollArea, pack, plural, unitWord, counted, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, wayOf, way, sel, ledger, pick, selItem, inkAction, fitBottle, bottlePress, fitting, busy, err, q, sheet, orders, items, low, suppliers, open, TITLES, submit, remove, money, date, stockUnitLabel, stockCorrectionKind, correctStock, num, go, focus, menu, allMoves, days, daysText, side, closeDetails, home, metres, mq, mn, unitOf, needText, toBuy, figures, exportStock, issuable, issueAny, issueOther, testAny, countGap, moveText, shownMoves, view, shut, shelf, spec, measures, toneOf, inside, warning, drawing, setView, figure, moves, movesError, moveKind, offset, moreMoves, moveRows, moveDays, equation, monthTitle, tally, tallied, talliedAll, gaps, setTally, saveTally, countError, saving, countedAgo, chart, matching };
+    return { s, load, countWord, loadMoves, dialog, keepDialogFocus, reminders, reminderDays, testPresses, quickTest, testRolls, testBlock, openLeft, parkedArea, confirmSingleRoll, changeRoll, switching, staleClosed, selectMaterial, useInMontage, moneyValue, billDue, countUnits, packNames, sections, secOf, state, bill, packOf, newBill, billMats, billCatalog, loadBillMats, charges, matNewLine, matCanRemove, matRemoveLine, billTotal, billTax, billPaid, billDetailsProblem, billProblem, saveBill, quickSupplierBill, closedOf, hasOpenStock, closing, cycleCalc, confirmClose, packWord, canOpen, openPack, qn, unitName, INK_COLORS, kinds, sizes, opening, switchWidth, rollArea, pack, plural, unitWord, counted, issueReasons, issueReasonChanged, issueLength, issueQty, remainingRoll, rollWarning, canIssue, STOCK_WAYS, wayOf, way, sel, ledger, pick, selItem, inkAction, fitBottle, bottlePress, pressOf, fitting, busy, err, q, sheet, orders, items, low, suppliers, open, TITLES, submit, remove, money, date, stockUnitLabel, stockCorrectionKind, correctStock, num, go, focus, menu, allMoves, days, daysText, side, closeDetails, home, metres, mq, mn, unitOf, needText, toBuy, figures, exportStock, issuable, issueAny, issueOther, testAny, countGap, moveText, shownMoves, view, shut, shelf, spec, measures, toneOf, setView, figure, moves, movesError, moveKind, offset, moreMoves, moveRows, moveDays, equation, monthTitle, tally, tallied, talliedAll, gaps, setTally, saveTally, countError, saving, countedAgo, chart, matching, stateOf, rowLabel, facts, closedShown, openShares };
   },
   template: `
   <div class="money-page stock-page">
@@ -12667,18 +12674,16 @@ const StockPage = {
     <div v-else class="fm-split mb-split">
       <div class="sk-main" id="stock-list-title">
         <template v-if="view === 'shelf'">
-          <section v-for="x in shelf" :key="x.name" class="fm-card sk-sec">
+          <section v-for="x in shelf" :key="x.name" class="sk-shelf" :aria-label="x.name">
             <button type="button" class="sk-hd" :aria-expanded="!shut[x.name]" @click="shut[x.name] = !shut[x.name]"><Icon :name="x.icon" :size="18"/>{{ x.name }}<span v-if="x.short" class="sk-bad">{{ countWord(x.short, 'مادة تحتاج شراء', 'مادتان تحتاجان شراء', 'مواد تحتاج شراء', 'مادة تحتاج شراء') }}</span><span v-if="s.data.can_value" class="sk-end">{{ money(x.value) }}</span><Icon class="sk-fold" name="down" :size="16" :class="{end: !s.data.can_value}"/></button>
-            <div v-if="!shut[x.name]" class="sk-body">
-              <div v-for="g in x.groups" :key="g.key" class="sk-mat" :style="{'--n': Math.min(4, g.rows.length)}">
-                <h3 v-if="g.name || x.groups.length > 1">{{ g.name || 'مواد أخرى' }}</h3>
-                <button v-for="m in g.rows" :key="m.i.item_code" type="button" class="sk-tile" :class="toneOf(m.i)" :data-item="m.i.item_code" :aria-pressed="sel === m.i.item_code" :title="m.i.item_name" :aria-label="m.i.item_name + '، ' + (m.i.qty > 0 ? mq(m.i, m.i.qty) : 'نفد')" @click="selectMaterial(m.i)">
-                  <span class="sk-s"><b>{{ m.a }}</b><span v-if="m.b">{{ m.b }}</span></span>
-                  <span class="sk-q"><strong>{{ m.i.qty > 0 ? num(mn(m.i, m.i.qty)) : 'نفد' }}<em v-if="m.i.qty > 0">{{ unitOf(m.i) }}</em></strong><ShelfArt :d="drawing(m.i)"/></span>
-                  <span class="sk-e"><span>{{ inside(m.i) }}</span><b>{{ warning(m.i) }}</b></span>
-                </button>
-              </div>
-            </div>
+            <template v-if="!shut[x.name]"><div v-for="g in x.groups" :key="g.key" class="fm-card sk-mat" :style="{'--c': g.grid}">
+              <header v-if="g.name"><h3 :title="g.name"><bdi>{{ g.name }}</bdi></h3><span>{{ g.n }}</span><span v-if="g.sum" class="sk-end">المجموع {{ g.sum }}</span></header>
+              <div class="sk-th" aria-hidden="true"><span v-for="(c, k) in g.cols" :key="k">{{ c }}</span></div>
+              <button v-for="m in g.rows" :key="m.i.item_code" type="button" class="sk-row" :data-item="m.i.item_code" :aria-pressed="sel === m.i.item_code" :title="m.i.item_name" :aria-label="rowLabel(g, m)" @click="selectMaterial(m.i)">
+                <template v-for="(c, k) in m.cells" :key="k"><RollArt v-if="c.art" v-bind="c.art"/><i v-else-if="c.dot" class="sk-dot" :style="{background: c.dot}"></i><span v-else :class="c.c">{{ c.t }}<small v-if="c.s">{{ c.s }}</small></span></template>
+                <span><i class="sk-st" :class="m.state.c">{{ m.state.t }}</i></span>
+              </button>
+            </div></template>
           </section>
           <section v-if="!items.length" class="fm-card sk-none"><p>{{ s.data.items.length ? (focus ? 'لا مادة تحتاج شراء.' : 'لا مادة تطابق بحثك.') : 'لا مواد بعد. أضف مادة، ثم سجّل شراءً أو رصيدها بالجرد.' }}</p><button v-if="s.data.items.length" type="button" class="cl-btn sm" @click="home">عرض كل المواد</button><button v-else-if="s.data.can_buy" type="button" class="cl-btn sm" @click="open('add')">مادة جديدة</button></section>
         </template>
@@ -12722,11 +12727,12 @@ const StockPage = {
         <section v-if="selItem" id="stock-roll-review" tabindex="-1" class="fm-card" aria-labelledby="stock-detail-title">
           <header><h2 id="stock-detail-title" :title="selItem.item_name">{{ spec(selItem).group || selItem.item_name }}</h2><button type="button" class="cl-btn sm" @click="closeDetails">إغلاق</button></header>
           <div class="sk-in">
-            <div v-if="measures(selItem) || selItem.cfg?.color" class="sk-chips"><span v-for="t in measures(selItem).split(' · ').filter(Boolean)" :key="t">{{ t }}</span><span v-if="wayOf(selItem) === 'count' && canOpen(selItem)">{{ packWord(selItem) }} {{ mq(selItem, selItem.cfg.pack_qty) }}</span><span v-if="wayOf(selItem) === 'bottle'">{{ spec(selItem).note ? 'مركّبة على ' + spec(selItem).note : 'لا تركيب مسجّل' }}</span></div>
-            <div class="sk-now"><strong>{{ mq(selItem, selItem.qty) }}</strong><span v-if="selItem.qty <= 0 || selItem.low" class="sk-tag">{{ selItem.qty <= 0 ? 'نفد' : 'تحت الحد الأدنى' }}</span>
-              <small><template v-if="inside(selItem) && inside(selItem) !== 'راجع العدد'">{{ inside(selItem) }}<template v-if="hasOpenStock(selItem) && closedOf(selItem) && !Object.keys(selItem.cfg?.parked || {}).length"> في المفتوحة</template> · </template><template v-if="metres(selItem)">{{ num(+selItem.qty.toFixed(2)) }} م² · </template>{{ days(selItem) === null ? 'لا صرف بعد' : 'يكفي ' + daysText(days(selItem)) }}</small></div>
+            <div class="sk-now"><RollArt v-if="wayOf(selItem) === 'roll'" :closed="closedShown(selItem)" :open="openShares(selItem)" :tone="toneOf(selItem)"/><i v-else-if="selItem.cfg?.color" class="sk-dot" :style="{background: selItem.cfg.color}"></i><strong>{{ selItem.qty > 0 ? mq(selItem, selItem.qty) : wayOf(selItem) === 'bottle' ? 'لا احتياط' : 'نفد' }}</strong><i v-if="selItem.qty > 0" class="sk-st" :class="stateOf(selItem).c">{{ stateOf(selItem).t }}</i>
+              <small>{{ days(selItem) === null ? 'لا صرف بعد' : selItem.qty > 0 ? 'يكفي ' + daysText(days(selItem)) + ' حسب معدل الصرف' : 'يُصرف منه ' + mq(selItem, selItem.daily * 30) + ' في الشهر' }}</small></div>
+            <dl v-if="facts(selItem).length" class="sk-facts"><template v-for="f in facts(selItem)" :key="f[0]"><dt>{{ f[0] }}</dt><dd>{{ f[1] }}</dd></template></dl>
+            <select v-if="wayOf(selItem) === 'bottle' && s.data.can_issue && s.data.ink_presses?.length > 1" class="sk-press" :value="pressOf(selItem)" @change="bottlePress[selItem.item_code] = $event.target.value" aria-label="ماكينة الحبر"><option :value="undefined" disabled>اختر الماكينة</option><option v-for="p in s.data.ink_presses" :key="p.id" :value="p.id">{{ p.name }}</option></select>
             <div class="btn-row">
-              <template v-if="wayOf(selItem) === 'bottle' && s.data.can_issue"><select v-if="s.data.ink_presses?.length > 1" class="sk-press" v-model="bottlePress[selItem.item_code]" aria-label="ماكينة الحبر"><option :value="undefined" disabled>اختر الماكينة</option><option v-for="p in s.data.ink_presses" :key="p.id" :value="p.id">{{ p.name }}</option></select><button type="button" class="cl-btn sm primary" :disabled="fitting || selItem.qty < 1" @click="fitBottle(selItem)">{{ inkAction(selItem) }}</button></template>
+              <template v-if="wayOf(selItem) === 'bottle' && s.data.can_issue"><button type="button" class="cl-btn sm primary" :disabled="fitting || selItem.qty < 1" @click="fitBottle(selItem)">{{ inkAction(selItem) }}</button></template>
               <button v-else-if="s.data.can_issue" type="button" class="cl-btn sm primary" :disabled="!(selItem.qty > 0)" @click="open('issue', selItem)">صرف</button>
               <button v-if="s.data.can_buy" type="button" class="cl-btn sm" @click="newBill([selItem], selItem.supplier || '')">شراء</button>
               <button v-if="s.data.can_count" type="button" class="cl-btn sm" @click="open('count', selItem)">جرد</button>
@@ -12763,11 +12769,11 @@ const StockPage = {
           </div>
         </section>
         <template v-else>
-          <section class="fm-card sk-buy"><header><h2>{{ s.data.can_buy ? 'ما تشتريه الآن' : 'مواد ناقصة' }}</h2></header>
+          <section class="fm-card sk-buy"><header><h2>{{ s.data.can_buy ? 'يُشترى الآن' : 'مواد ناقصة' }}</h2><small v-if="s.data.can_buy && toBuy.length">الكمية مقترحة لشهر</small></header>
             <div v-for="g in toBuy" :key="g.supplier" class="sk-sup"><h3 v-if="g.name"><span>{{ g.name }}</span><span v-if="g.cost">≈ {{ money(g.cost) }}</span></h3>
-              <div v-for="i in g.rows" :key="i.item_code"><button type="button" @click="selectMaterial(i)">{{ i.item_name }}</button><span>{{ s.data.can_buy ? needText(i) : i.qty > 0 ? 'بقي ' + mq(i, i.qty) : 'نفد' }}</span></div>
+              <div v-for="i in g.rows" :key="i.item_code"><button type="button" @click="selectMaterial(i)">{{ i.item_name }}<small>{{ i.qty > 0 ? 'عندك ' + mq(i, i.qty) : 'نفد' }}</small></button><b v-if="s.data.can_buy">{{ needText(i) }}</b></div>
               <button v-if="s.data.can_buy" type="button" class="cl-btn sm" @click="newBill(g.rows, g.supplier)">{{ g.supplier ? 'شراء من ' + g.name : 'شراء' }}</button></div>
-            <p v-if="!toBuy.length" class="sk-none">لا مادة ناقصة.</p><p v-else-if="s.data.can_buy" class="sk-hint">الكمية تكفي شهرًا تقريبًا. الثمن بآخر سعر شراء.</p></section>
+            <p v-if="!toBuy.length" class="sk-none">لا مادة ناقصة.</p><p v-else-if="s.data.can_buy && toBuy.some(g => g.cost)" class="sk-hint">الثمن بآخر سعر شراء.</p></section>
           <section v-if="s.data.can_issue && s.data.ink_presses?.some(p => p.kind === 'roll')" class="fm-card sk-buy"><header><h2>اختبار الطابعة</h2></header>
             <div class="sk-test"><p v-for="p in reminders" :key="p.id"><b>{{ p.name }}</b> متوقفة منذ {{ countWord(p.idle, 'يوم', 'يومين', 'أيام', 'يومًا') }}.</p><p v-if="!reminders.length">{{ reminderDays ? 'لا طابعة متوقفة طويلًا.' : 'التذكير متوقف.' }}</p>
               <div class="btn-row"><button type="button" class="cl-btn sm" :disabled="switching || !testRolls.length" @click="testAny">تسجيل اختبار</button><select v-model.number="reminderDays" aria-label="موعد التذكير"><option :value="3">تذكير بعد 3 أيام</option><option :value="2">تذكير بعد يومين</option><option :value="0">دون تذكير</option></select></div></div></section>
