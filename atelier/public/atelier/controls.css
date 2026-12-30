@@ -3147,6 +3147,28 @@ html body .stk-win.stk-win.stk-win>.sh-foot{display:flex;gap:8px;justify-content
 #main#main .prices-page .pl-fr .lp{margin-top:4px}
 #main#main#main#main#main#main#main .prices-page .pl-rec-l select.input{grid-column:1/-1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline-end:48px!important}
 .shell .costing .fm-side a{color:#0B6B78;text-decoration:underline}
+/* costs: what the program proposes, and the price in use beside it */
+.shell .money-page.costing #ce-suggest{margin-bottom:12px!important}
+@media(max-width:1100px){.shell .money-page.costing .fm-split:has(.ce-pane){grid-template-columns:minmax(0,1fr)!important}.shell .costing .fm-split:has(.ce-pane)>.fm-side{order:-1}}
+.shell .money-page.costing .fm-card>header>small{font-size:12px!important}
+.shell .costing .ce-m,.shell .costing .ce-mh{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr) 84px;gap:12px}
+.shell .costing .ce-mh{padding:8px 16px;background:#f6f8f9;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--ink-3)}
+.shell .costing .ce-m .p{font-size:15px;font-weight:700;color:#04304A}.shell .costing .ce-m>span{min-width:0}
+.shell .costing .ce-c{grid-template-columns:minmax(0,1.1fr) minmax(0,1.7fr) 130px}div.ce-row.ce-c:hover,div.ce-row.ce-sg:hover{background:none}
+.shell .costing .ce-c .m{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.shell .costing .ce-sg{grid-template-columns:minmax(0,1fr) 130px auto}
+.shell .costing .ce-sg .btn-row{display:flex;gap:4px;align-items:center;flex-wrap:nowrap;justify-content:flex-end;min-width:128px}
+.shell .costing .ce-tag{display:inline-block;padding:2px 9px;border-radius:6px;background:#eef1f3;color:#3f5565;font-size:12px;font-weight:600;font-style:normal;white-space:nowrap}
+.shell .costing .ce-tag.ok,.shell .costing .ce-tag.m{background:#e3f1ee;color:#0b5c51}.shell .costing .ce-tag.w{background:#fdf0dc;color:#7a4a05}
+.shell .costing .ce-x{width:32px;display:grid;place-items:center;border-radius:6px;flex:none}.shell .costing .ce-x:hover{background:#eef1f3;color:var(--ink)}
+.shell .costing .fm-card>header>.ce-x,.shell .costing .fm-card>header>.cl-btn{margin-inline-start:auto}
+.shell .costing .ce-how{display:flex;flex-direction:column}.shell .costing .ce-how .ce-res{margin-top:12px}.shell .costing .ce-how .ce-ex{margin:10px 0 0}
+.shell .costing .ce-form p.ce-ex{margin:0;font-size:12.5px;line-height:1.7}
+.shell .costing .ce-more{border-top:1px solid var(--line);padding-top:12px}.shell .costing .ce-more[open]>summary{margin-bottom:12px}
+.shell .costing .ce-more summary{display:flex;justify-content:space-between;cursor:pointer;font-size:13.5px;font-weight:600;color:#0B6B78}.shell .costing .ce-more summary span{color:var(--ink-2)}.shell .costing .ce-more summary .bad{color:#B4123B}
+.shell .costing .ce-form.in{padding:0}.shell .costing .ce-del{align-self:flex-start}
+.shell .costing .ce-o,.shell .costing .ce-oh{display:grid;grid-template-columns:minmax(0,1fr) 84px 92px;gap:10px;padding:9px 16px;border-bottom:1px solid var(--line);font-size:13.5px;align-items:center}
+.shell .costing .ce-oh{padding-block:7px;background:#f6f8f9;font-size:12px;font-weight:600;color:var(--ink-3)}.shell .costing .ce-o small{display:block;font-size:12px;color:var(--ink-3)}.shell .costing .ce-o .was{color:var(--ink-3)}
 /* «المشاريع»: the list beside the chosen job */
 .jv-root{min-width:0}
 #main#main .jv .pl-grid{grid-template-columns:minmax(0,1fr) 340px}

@@ -1,25 +1,27 @@
 """Cost engine, stage 1: work places, monthly expenses and the breakdown fund. Managers only.
 
 One document per company. Nothing here posts to the books: money already recorded in «المال» is read.
-The old work settings (labour.py) stay as they are and keep feeding today's order pricing.
+The old work settings (labour.py) stay as they are and feed order pricing until the manager switches it.
+The values the page proposes come from cost_proposal.py; a price is used only once it is approved.
 """
 import math
 
 import frappe
 from frappe.utils import add_months, get_first_day, get_last_day, getdate, nowdate
 
-from atelier import api
+from atelier import api, cost_proposal
 from atelier.calculator import _archive_rows, _store_archive
 from atelier.labour import month_index
 from atelier.pricing_followup import _key
 from atelier.simple import require_cost_admin
 
 FUND_PERCENT = 10
+WAGES = "k2"
 DEFAULT_CATS = [("k1", "كراء وفواتير"), ("k2", "أجور"), ("k3", "اشتراكات"), ("k4", "أخرى")]
 
 
 def _empty():
-	return dict(rev=0, life=60, days=24, keep=30, places=[], costs=[],
+	return dict(rev=0, life=60, days=24, keep=30, workPct=80, machinePct=85, places=[], costs=[], skip=[],
 		cats=[dict(id=i, name=n) for i, n in DEFAULT_CATS])
 
 
@@ -29,7 +31,18 @@ def _storage():
 
 def _load(lock=False):
 	rows = _archive_rows(_storage(), lock)
-	return rows[0] if rows else _empty()
+	doc = rows[0] if rows else _empty()
+	for key, value in (("workPct", 80), ("machinePct", 85), ("skip", [])):
+		doc.setdefault(key, value)
+	unknown = [c for c in doc["costs"] if c["cat"] == WAGES and "people" not in c]
+	if "open" not in doc or unknown:
+		old = _old_settings() or {}
+		doc.setdefault("open", old.get("hours") or 8)
+		# salaries moved here from the old settings before the page asked how many people they pay
+		count = {x["name"].casefold(): x.get("count", 1) for x in old.get("team") or []} | {"عمال الطباعة": old.get("workers") or 1}
+		for c in unknown:
+			c["people"] = int(count.get(c["name"].casefold(), 1))
+	return doc
 
 
 def _number(value, label, maximum=1e9, minimum=0):
@@ -79,7 +92,10 @@ def clean(data, today=None):
 	month = (today or nowdate())[:7]
 	out = dict(life=_whole(data.get("life", 60), "عمر الماكينة بالأشهر", 600),
 		days=_whole(data.get("days", 24), "أيام العمل في الشهر", 31),
-		keep=_number(data.get("keep", 30), "نسبة الاستبدال", 100))
+		keep=_number(data.get("keep", 30), "نسبة الاستبدال", 100),
+		open=_number(data.get("open", 8), "ساعات الدوام في اليوم", 24, 1),
+		workPct=_number(data.get("workPct", 80), "الوقت المنتج للعامل", 100, 10),
+		machinePct=_number(data.get("machinePct", 85), "الوقت المنتج للماكينة", 100, 10))
 	ids, names = set(), set()
 	out["cats"] = [dict(id=_id(c.get("id"), ids), name=_name(c.get("name"), "اسم الصنف", names))
 		for c in _items(data, "cats", 50)]
@@ -99,7 +115,11 @@ def clean(data, today=None):
 			buys.append(dict(id=_id(b.get("id"), buy_ids), date=day, journal=journal,
 				name=_name(b.get("name"), "ماذا اشتريت", set()),
 				amount=_number(b.get("amount"), "المبلغ", minimum=0.01)))
-		places.append(dict(id=_id(p.get("id"), ids), name=_name(p.get("name"), "اسم الماكينة", names),
+		role = p.get("role") or ""
+		if role and role not in cost_proposal.ROLES:
+			frappe.throw("اختر عمل الماكينة")
+		places.append(dict(role=role, asset=str(p.get("asset") or ""),
+			life=None if p.get("life") in (None, "") else _whole(p["life"], "عمر الماكينة بالأشهر", 600), id=_id(p.get("id"), ids), name=_name(p.get("name"), "اسم الماكينة", names),
 			price=_number(p.get("price") or 0, "الثمن"), bought=bought, perDay=per,
 			fund=None if fund in (None, "") else _number(fund, "مبلغ الصندوق"), buys=buys))
 	out["places"] = places
@@ -123,7 +143,10 @@ def clean(data, today=None):
 			frappe.throw("اختر البند من «المال»")
 		costs.append(dict(id=_id(c.get("id"), ids), name=_name(c.get("name"), "اسم المصروف", names),
 			cat=c["cat"], freq=freq, account=account, to=to,
-			amount=0 if freq == "avg" else _number(c.get("amount"), "المبلغ"),
+			# for a line read from «المال»: the amount of one payment, used only until the books hold one
+			amount=_number(c.get("amount") or 0, "المبلغ") if freq == "avg" else _number(c.get("amount"), "المبلغ"),
+			span=_whole(c.get("span") or 0, "عدد الأشهر", 120, 0), asset=str(c.get("asset") or ""),
+			people=_whole(c.get("people") or 1, "عدد العمال", 500),
 			every=_whole(c.get("every") or 1, "عدد الأشهر", 120) if freq == "n" else 1))
 	out["costs"] = costs
 	return out
@@ -241,9 +264,22 @@ def _averages(doc, today=None):
 	return out
 
 
-def _result(doc):
-	month = nowdate()[:7]
-	return compute(doc, month, _averages(doc), _cancelled(_linked(doc)))
+def _result(doc, paid=None):
+	"""Today's figures and, in `next`, what the program proposes."""
+	month, linked = nowdate()[:7], _linked(doc)
+	out = compute(doc, month, _averages(doc), _cancelled(linked))
+	out["next"] = cost_proposal.propose(doc, month, cost_proposal.paid_by_month(linked) if paid is None else paid)
+	for p in doc["places"]:
+		out["next"]["places"][p["id"]]["now"] = in_use(p, out["places"][p["id"]]["rate"])
+	return out
+
+
+def in_use(place, old):
+	"""The hour price jobs use today: the approved one, else the one in use before this page proposed any.
+	A machine added since has none until it is approved."""
+	if place.get("ok"):
+		return place["ok"]["rate"]
+	return place["base"] if "base" in place else old
 
 
 def _money(doc):
@@ -286,10 +322,21 @@ def _accounts(doc):
 
 
 def _view(doc):
-	old = _old_settings()
-	return dict(doc=doc, calc=_result(doc), money=_money(doc), accounts=_accounts(doc),
+	from atelier import ink, labour
+	from atelier.studio_production import presses
+	old, linked, month = _old_settings(), _linked(doc), nowdate()[:7]
+	paid = cost_proposal.paid_by_month(linked)
+	rows, missing = cost_proposal.suggestions(doc, paid, month, old, _cancelled(linked))
+	names = {p["id"]: p["name"] for p in presses(api._company())}
+	accounts = _accounts(doc)
+	for m in missing:  # the bill typed once is replaced by the books as soon as they hold one
+		m["account"] = next((a["value"] for a in accounts if cost_proposal.subject(a["label"]) == m["name"]), "")
+	return dict(doc=doc, calc=_result(doc, paid), suggested=[{k: v for k, v in r.items() if k not in ("cost", "place")} for r in rows],
+		missing=missing, orders=cost_proposal.orders_view(doc, labour.own_rates(), missing), drift=cost_proposal.DRIFT,
+		ink=[dict(name=names.get(k) or k, rate=v["rate"], pending=v["pending"], cycles=v["cycles"]) for k, v in ink.rates(api._company()).items()],
+		money=_money(doc), accounts=accounts,
 		canImport=bool(old and not doc["places"] and not doc["costs"]
-			and any(old.get(k) for k in ("team", "devices", "expenses"))))
+			and any(old.get(k) for k in ("devices", "expenses"))))
 
 
 def place_rates():
@@ -298,8 +345,13 @@ def place_rates():
 	if not cost_admin():
 		return None
 	doc = _load()
-	rates = _result(doc)["places"]
-	return [dict(id=p["id"], name=p["name"], rate=rates[p["id"]]["rate"]) for p in doc["places"]]
+	rates = compute(doc, nowdate()[:7], _averages(doc))["places"]
+	out = []
+	for p in doc["places"]:
+		rate = in_use(p, rates[p["id"]]["rate"])
+		if rate is not None:
+			out.append(dict(id=p["id"], name=p["name"], rate=rate))
+	return out
 
 
 @frappe.whitelist()
@@ -312,12 +364,31 @@ def cost_setup():
 def cost_preview(data):
 	"""The same arithmetic on a draft, without saving."""
 	require_cost_admin()
-	draft = clean(frappe.parse_json(data))
-	old = {p["id"]: p for p in _load()["places"]}
+	draft, stored = clean(frappe.parse_json(data)), _load()
+	old = {p["id"]: p for p in stored["places"]}
 	month = nowdate()[:7]
+	_approvals(draft, stored, month)
 	for p in draft["places"]:
 		p["created"], p["fundLog"] = history(p, old.get(p["id"]), month)
 	return _result(draft)
+
+
+def _approvals(draft, stored, month):
+	"""Carry over what was approved, and keep the price in use before the first approval."""
+	old = {p["id"]: p for p in stored["places"]}
+	now = compute(stored, month, _averages(stored))["places"] if any("ok" not in p and "base" not in p for p in old.values()) else {}
+	for p in draft["places"]:
+		previous = old.get(p["id"])
+		p.update({k: previous[k] for k in ("ok", "base") if k in previous} if previous else dict(base=None))
+		if previous and "ok" not in p and "base" not in p:
+			p["base"] = now[p["id"]]["rate"]
+
+
+def _keep(doc):
+	"""Write the document and forget the hour prices this request already read."""
+	_store_archive(_storage(), [doc])
+	frappe.local.atelier_order_costs = None
+	return doc
 
 
 def save(data):
@@ -330,6 +401,9 @@ def save(data):
 	before = {(p["id"], b["id"]): b for p in stored["places"] for b in p["buys"]}
 	month = nowdate()[:7]
 	used = set()
+	# what the server alone writes: approvals, the price in use before them, and the hidden suggestions
+	draft.update({k: stored[k] for k in ("skip", "orders") if k in stored})
+	_approvals(draft, stored, month)
 	for p in draft["places"]:
 		p["created"], p["fundLog"] = history(p, old.get(p["id"]), month)
 		for b in p["buys"]:
@@ -351,14 +425,113 @@ def save(data):
 				frappe.throw("الحركة المختارة من «المال» غير متاحة")
 			b["amount"] = float(row[0][0])
 	draft["rev"] = stored["rev"] + 1
-	_store_archive(_storage(), [draft])
-	return draft
+	return _keep(draft)
+
+
+def _open(rev):
+	"""The stored document, locked, when it is still the one the page shows."""
+	frappe.db.sql("select name from tabCompany where name=%s for update", api._company())
+	doc = _load(lock=True)
+	if str(rev) != str(doc["rev"]):
+		frappe.throw("تغيّرت التكاليف في نافذة أخرى. أعد فتح الصفحة")
+	return doc
+
+
+def approve(doc, prices):
+	"""Adopt the proposed price of these machines: `prices` is what the manager saw, so nothing else is adopted."""
+	calc = _result(doc)
+	for p in doc["places"]:
+		if p["id"] not in prices:
+			continue
+		row = calc["next"]["places"][p["id"]]
+		if not row["rate"]:
+			frappe.throw(f"لا ثمن لساعة «{p['name']}» بعد")
+		if abs(row["rate"] - _number(prices[p["id"]], "ثمن الساعة")) > 0.01:
+			frappe.throw(f"تغيّر ثمن ساعة «{p['name']}». راجع الرقم الجديد")
+		if "ok" not in p and "base" not in p:
+			p["base"] = calc["places"][p["id"]]["rate"]
+		p["ok"] = dict(rate=row["rate"], hours=row["hours"], parts=row["parts"], date=nowdate(), user=frappe.session.user)
+	doc["rev"] += 1
+	return _keep(doc)
 
 
 @frappe.whitelist(methods=["POST"])
-def cost_save(data):
+def cost_save(data, approve_id=None, price=None):
 	require_cost_admin()
-	return _view(save(frappe.parse_json(data)))
+	doc = save(frappe.parse_json(data))
+	return _view(approve(doc, {approve_id: price}) if approve_id else doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def cost_approve(rev, prices):
+	require_cost_admin()
+	return _view(approve(_open(rev), frappe.parse_json(prices)))
+
+
+@frappe.whitelist(methods=["POST"])
+def cost_unapprove(rev, place):
+	"""Back to the price in use before the approval."""
+	require_cost_admin()
+	doc = _open(rev)
+	for p in doc["places"]:
+		if p["id"] == place:
+			p.pop("ok", None)
+	doc["rev"] += 1
+	return _view(_keep(doc))
+
+
+@frappe.whitelist(methods=["POST"])
+def cost_accept(rev, keys):
+	"""Add what the program proposed: a purchased machine, an expense read from «المال»…"""
+	require_cost_admin()
+	doc, keys = _open(rev), set(frappe.parse_json(keys))
+	linked = _linked(doc)
+	paid, old, cancelled, found = cost_proposal.paid_by_month(linked), _old_settings(), _cancelled(linked), False
+	# machines first, so that a salary goes to the machine it works on
+	for machines in (True, False):
+		rows, _missing = cost_proposal.suggestions(doc, paid, nowdate()[:7], old, cancelled)
+		rows = [r for r in rows if r["key"] in keys and (r["kind"] == "machine") == machines]
+		found = found or bool(rows)
+		doc = cost_proposal.apply(doc, rows)
+	if not found:
+		frappe.throw("تغيّرت الاقتراحات. أعد فتح الصفحة")
+	return _view(save(doc))
+
+
+@frappe.whitelist(methods=["POST"])
+def cost_skip(rev, key=None):
+	"""Hide a suggestion that does not concern the workshop; without a key, show the hidden ones again."""
+	require_cost_admin()
+	doc = _open(rev)
+	doc["skip"] = [*doc["skip"], str(key)[:200]][-300:] if key else []
+	doc["rev"] += 1
+	return _view(_keep(doc))
+
+
+@frappe.whitelist(methods=["POST"])
+def cost_orders(rev, on):
+	"""New orders use the approved hour prices, or go back to «تكاليف التشغيل». Orders already made keep theirs."""
+	from atelier import labour
+	require_cost_admin()
+	doc, on = _open(rev), frappe.utils.cint(on)
+	if on:
+		linked = _linked(doc)
+		_rows, missing = cost_proposal.suggestions(doc, cost_proposal.paid_by_month(linked), nowdate()[:7], _old_settings())
+		if not cost_proposal.orders_view(doc, labour.own_rates(), missing)["ready"]:
+			frappe.throw("اعتمد ثمن ساعة ماكينة واحدة على الأقل، وأضف الأجور أولًا")
+	doc["orders"] = dict(on=bool(on), since=nowdate())
+	doc["rev"] += 1
+	return _view(_keep(doc))
+
+
+def for_orders(own):
+	"""Called for every order price: the document is read once per request."""
+	cache, company = frappe.local, api._company()
+	if not getattr(cache, "atelier_order_costs", None) or cache.atelier_order_costs[0] != company:
+		rows = _archive_rows(_storage())
+		cache.atelier_order_costs = (company, rows[0] if rows else {})
+	doc = cache.atelier_order_costs[1]
+	return cost_proposal.order_rates(own, doc) if doc else own
 
 
 def from_old_settings(old, today):
@@ -371,17 +544,17 @@ def from_old_settings(old, today):
 			perDay=hours, fund=x.get("reserve") or None, buys=[]))
 	seen = set()
 
-	def add(name, cat, amount, every=1):
+	def add(name, cat, amount, every=1, people=1):
 		while name.casefold() in seen:
 			name += " ·"
 		seen.add(name.casefold())
 		doc["costs"].append(dict(id=f"c{len(doc['costs'])}", name=name[:100], cat=cat, amount=amount,
-			every=every, freq="n" if every > 1 else "m", account="", to="all"))
+			every=every, people=int(people), freq="n" if every > 1 else "m", account="", to="all"))
 
 	for x in old.get("team") or []:
-		add(x["name"], "k2", x["amount"] * x.get("count", 1))
+		add(x["name"], "k2", x["amount"] * x.get("count", 1), people=x.get("count", 1))
 	if old.get("operator") and old.get("workers"):
-		add("عمال الطباعة", "k2", old["operator"] * old["workers"])
+		add("عمال الطباعة", "k2", old["operator"] * old["workers"], people=old["workers"])
 	for x in old.get("expenses") or []:
 		add(x["name"], "k1", x["amount"], x.get("period", 1))
 	return doc

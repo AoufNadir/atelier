@@ -16,7 +16,7 @@ def _hourly(key):
 	if frappe and getattr(getattr(frappe,"local",None),"site",None):
 		from atelier.labour import rates
 		return D(str(int(rates()[key]))) if key in ("detailed","printConfigured","finishConfigured") else D(str(rates()[key]))
-	return D(0) if key in ("detailed","machineRate","finishRate","printConfigured","finishConfigured") else D(625 if key=="printRate" else "312.5")
+	return D(0) if key in ("detailed","machineRate","finishRate","setupRate","printConfigured","finishConfigured") else D(625 if key=="printRate" else "312.5")
 
 
 def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
@@ -29,7 +29,7 @@ def workshop_cost(plan,qty,speed,cut,material,ink,overhead):
 	cut_hours = (plan["cut_m"]*10+qty+120*plan["groups"]*plan.get("lanes",1)+300*changes)/3600 if cut else D(0)
 	ink_cost = plan.get("ink_area",plan["area"])*ink
 	stock = plan["area"]*material+ink_cost
-	labour = hourly*(print_hours+cut_hours+D("0.5"))
+	labour = hourly*(print_hours+cut_hours+D("0.5"))+_hourly("setupRate")*D("0.5")
 	machine, finish = _hourly("machineRate"), _hourly("finishRate")
 	printing = print_hours*(machine if machine or _hourly("printConfigured") else 500)
 	cutting = cut_hours*(finish if finish or _hourly("finishConfigured") else 350)

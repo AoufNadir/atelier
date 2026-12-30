@@ -155,7 +155,7 @@ def calculate(p, current=None):
 	return dict(p, currentMonth=current, printConfigured=configured["print"], finishConfigured=configured["finish"], adminSplit=split, adminAmount=admin, allocated=allocated,
 		team=team, shares=shares, parts=parts, productiveHours=hours,
 		designRate=p["manualHour"] or (wages+shares["design"])/hours,
-		printRate=p["operator"]*p["workers"]/h, machineRate=shares["print"]/h,
+		printRate=p["operator"]*p["workers"]/h, machineRate=shares["print"]/h, setupRate=0,
 		finishRate=shares["finish"]/h, detailed="team" in p)
 
 DEFAULTS = dict(designer=50000, operator=50000, workers=2, days=20, hours=8)
@@ -192,6 +192,12 @@ def founding_site(company):
 
 
 def rates():
+	"""Hour prices for orders: those approved in «التكاليف» once the manager switched orders to them."""
+	from atelier.costing import for_orders
+	return for_orders(own_rates())
+
+
+def own_rates():
 	key = _key("wages", api._company())
 	cache = frappe.local
 	if getattr(cache,"atelier_wage_key",None) != key:
@@ -212,7 +218,7 @@ def work_settings(data=None):
 		p = {k:number(d.get(k), maximum, 1) for k, maximum in
 			[("designer",1e8), ("operator",1e8), ("workers",100), ("days",31), ("hours",24)]}
 		p["manualHour"] = number(d.get("manualHour",0))
-		old = rates()
+		old = own_rates()
 		p["productivePct"] = number(d.get("productivePct", old["productivePct"]), 100, 1)
 		if "team" in d:
 			p.update(operating_inputs(d),equipmentVersion=1)
@@ -225,7 +231,7 @@ def work_settings(data=None):
 			frappe.throw("عدد عمال الطباعة يجب أن يكون صحيحًا")
 		_store_archive(_key("wages", api._company()), [p])
 		frappe.local.atelier_wage_key = None
-	return dict(rates(),expenseRules=EXPENSE_RULES)
+	return dict(own_rates(),expenseRules=EXPENSE_RULES,unified=bool(rates().get("unified")))
 
 
 def values(d):

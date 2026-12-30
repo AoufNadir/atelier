@@ -9883,6 +9883,7 @@ const WorkSettings = {
   template: `<div v-if="!form" class="st-nt" role="status">{{ error || 'جارٍ التحميل…' }} <button v-if="error" type="button" class="pl-lnk" @click="load">إعادة المحاولة</button></div>
   <div v-else>
     <div class="st-w"><div v-if="!totals.valid" role="alert"><small>توزيع المصاريف</small><b class="jv-late">مجموع كل توزيع يجب أن يكون 100٪</b></div><template v-else><div v-for="x in strip" :key="x[0]"><small>{{ x[0] }}</small><b>{{ x[1] }}</b></div></template></div>
+    <div v-if="form.unified" class="st-al">الطلبات الجديدة تستعمل الأسعار المعتمدة في <a href="/atelier/calc?tab=costs">التسعير ← التكاليف</a>. ما تغيّره هنا يُستعمل فقط لما لا رقم معتمد له.</div>
     <div v-if="form.manualHour" class="st-al">الحفظ يستبدل تكلفة الساعة اليدوية بالحساب المفصّل.</div>
     <StPart t="وقت العمل" :h="'من كل ' + num(form.hours) + ' ساعات، يصمّم المصمم ' + num(+(form.hours * form.productivePct / 100).toFixed(2)) + '.'"><div class="r3"><label>أيام العمل شهريًا<input class="input" type="number" min="1" step="any" dir="ltr" v-model.number="form.days"></label><label>ساعات اليوم<input class="input" type="number" min="1" step="any" dir="ltr" v-model.number="form.hours"></label>
       <label>وقت التصميم<span class="st-u"><input class="input" type="number" min="1" max="100" step="any" dir="ltr" v-model.number="form.productivePct"><i>٪</i></span></label></div></StPart>

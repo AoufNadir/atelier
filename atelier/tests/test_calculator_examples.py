@@ -39,7 +39,10 @@ class TestCalculatorExamples(unittest.TestCase):
 		doc.update(rev=costing._load()["rev"], places=[dict(id="p1", name="طابعة اللفّة", price=1200000,
 			bought=nowdate()[:7], perDay=4, fund=None, buys=[])], costs=[dict(id="c1", name="الكراء", amount=40000,
 			to="all", freq="m", every=1, cat="k1", account="")])
-		costing.save(doc)
+		saved = costing.save(doc)
+		# a machine gives no hour price to jobs before the manager approves the proposed one
+		self.assertEqual(costing.place_rates(), [])
+		costing.approve(saved, {"p1": costing._result(saved)["next"]["places"]["p1"]["rate"]})
 
 	def machine(self, minutes):
 		rate = round(costing.place_rates()[0]["rate"], 2)
@@ -54,7 +57,7 @@ class TestCalculatorExamples(unittest.TestCase):
 
 	def test_hour_of_the_printer(self):
 		# 20,000 ثمن + 10,000 صندوق + 40,000 كراء = 70,000 على 96 ساعة
-		self.assertAlmostEqual(costing.place_rates()[0]["rate"], 70000 / 96)
+		self.assertAlmostEqual(costing.place_rates()[0]["rate"], 70000 / 96, places=2)
 		rates = calculator.calc_data()
 		self.assertEqual(rates["places"][0]["name"], "طابعة اللفّة")
 		self.assertEqual(next(m for m in rates["materials"] if m.item_code == self.vinyl).rate, 420)

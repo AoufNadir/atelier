@@ -345,7 +345,7 @@ def sales_offer_cost(lines, customer_type=None):
 		valid = not absent and all(unit.get(k) for k in need) and all(r["amount"] is not None for r in services)
 		individual[str(idx)] = round(sum(unit[k]*v for k,v in need.items())+sum(r["amount"] for r in services),2) if valid else None
 	wage = rates()
-	basis = "تكلفة محددة يدويًا" if wage["manualHour"] else f'الأجر الشهري ÷ {wage["productiveHours"]:.6g} ساعة إنتاجية شهريًا'
+	basis = "ثمن الساعة المعتمد في «التكاليف»" if wage.get("designApproved") else "تكلفة محددة يدويًا" if wage["manualHour"] else f'الأجر الشهري ÷ {wage["productiveHours"]:.6g} ساعة إنتاجية شهريًا'
 	return {"individual":individual, "hourly":wage["designRate"], "hourBasis":basis, "designParts":wage["parts"] if wage["detailed"] else [], "rolls": rolls, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
