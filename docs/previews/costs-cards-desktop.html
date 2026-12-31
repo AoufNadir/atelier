@@ -53,10 +53,10 @@ let v={"#cards":"trio","#pay":"exp"}[location.hash]||"page",dlg=null,ren=null,me
 const NEW={w:"أجر جديد",b:"فاتورة جديدة",g:"عتاد جديد"},ks=w=>w=="*"?Object.keys(W):[...w],who=w=>w=="*"?"كل الورشة":w=="PCRH"?"كل الماكينات":ks(w).map(k=>W[k]).join("، ");
 const span=i=>Math.max(1,(+i.n||1)*i.u),base=i=>(+i.a||0)/span(i),fix=i=>i.t=="g"?(+i.a||0)*(+i.x||0)/1200:0,month=i=>base(i)+fix(i);
 const cnt=(n,a,b,c,d)=>n==1?a:n==2?b:n<=10?n+" "+c:n+" "+d,long=i=>i.u==12?cnt(+i.n||1,"سنة","سنتين","سنوات","سنة"):cnt(+i.n||1,"شهر","شهرين","أشهر","شهرًا");
-const hrs=w=>ks(w).reduce((a,k)=>a+H[k],0),perH=(i,k)=>!ks(i.w).includes(k)?0:month(i)/(i.t=="w"?Math.min(153.6,hrs(i.w)):hrs(i.w)),hour=k=>M.reduce((a,i)=>a+perH(i,k),0),sum=L=>L.reduce((a,i)=>a+month(i),0);
+const hrs=w=>ks(w).reduce((a,k)=>a+H[k],0),perH=(i,k)=>!ks(i.w).includes(k)?0:month(i)/(i.t=="w"?153.6:hrs(i.w)),hour=k=>{const w=M.filter(i=>i.t=="w"&&ks(i.w).includes(k));return M.reduce((a,i)=>a+perH(i,k)/(i.t=="w"?w.length:1),0)},sum=L=>L.reduce((a,i)=>a+month(i),0);
 function res(i){const h=perH(i,ks(i.w)[0]),one=i.w.length==1&&i.w!="*",L=[];
 if(i.t=="g"){L.push([`ثمنه على ${long(i)}`,f(base(i))]);L.push([rep===i.id?"للأعطال":`للأعطال <button data-c="rep">غيّر</button>`,rep===i.id?`<input data-f="x" inputmode="numeric" value="${i.x}" aria-label="نسبة الأعطال في السنة"> ٪ من ثمنه في السنة`:f(fix(i))])}
-L.push([one?`كل ساعة ${W[i.w]}`:"كل ساعة عمل",+i.a?(h<10?h.toFixed(1)+" دج":f(h)):"—"]);
+L.push([i.t=="w"?"كل ساعة من وقته":one?`كل ساعة ${W[i.w]}`:"كل ساعة عمل",+i.a?(h<10?h.toFixed(1)+" دج":f(h)):"—"]);
 return`<small>يكلّفك في الشهر</small><b>${+i.a?f(month(i)):"—"}</b><dl>${L.map(l=>`<div><dt>${l[0]}</dt><dd>${l[1]}</dd></div>`).join("")}</dl>${i.p?`<p>آخر دفعة ${i.p}، من «المال».</p>`:""}`}
 const num=(l,k,i,u,ph="")=>`<div class="fl"><label for="${k}${i.id}">${l}</label><div class="bx"><input id="${k}${i.id}" data-f="${k}" inputmode="decimal" value="${k=="a"&&i.a?nf(i.a):i[k]}" placeholder="${ph}">${u}</div></div>`;
 const dur=(l,i)=>num(l,"n",i,`<select data-u aria-label="الوحدة"><option value="1" ${i.u==1?"selected":""}>شهر</option><option value="12" ${i.u==12?"selected":""}>سنة</option></select>`);
