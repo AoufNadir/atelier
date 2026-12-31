@@ -206,18 +206,55 @@ def suggestions(doc, books, covered, month, company, pending=()):
 	return out
 
 
+def merges(doc):
+	"""A machine added from the register beside itself: its second payment, or a computer under its trade name."""
+	out, places = [], doc["places"]
+	single = lambda p: len(p.get("pieces") or []) == 1 and p["pieces"][0]["key"].startswith(KEY)
+	for p in places:
+		if not single(p):
+			continue
+		if _has(p["name"].casefold(), INSTALMENT):
+			main = namesake(p["name"], [x for x in places if x["id"] != p["id"] and x.get("pieces") and not _has(x["name"].casefold(), INSTALMENT)])
+			amount = main and main["price"] + p["price"]
+		elif _computer(p["name"]):
+			main = next((x for x in places if x["id"] != p["id"] and not x.get("pieces") and not x.get("asset") and _computer(x["name"]) and abs(x["price"] - p["price"]) <= 0.1 * p["price"]), None)
+			amount = p["price"]
+		else:
+			continue
+		if main:
+			out.append(dict(key=f"merge:{p['id']}:{main['id']}", kind="merge", name=p["name"], place=p["id"], into=main["id"], amount=amount, pieces=p["pieces"],
+				bought=min(p["bought"], main["bought"]), note=f"مكرر مع «{main['name']}». يُدمجان في بند واحد، ثمنه {frappe.utils.fmt_money(amount, 0)} دج"))
+	return out
+
+
+def merge(doc, row):
+	"""Keep one of the two, with what was directed to the other."""
+	gone, kept = (next((p for p in doc["places"] if p["id"] == row[k]), None) for k in ("place", "into"))
+	if not gone or not kept:
+		return
+	kept.update(price=row["amount"], pieces=[*(kept.get("pieces") or []), *row["pieces"]], bought=row["bought"], buys=[*(kept.get("buys") or []), *(gone.get("buys") or [])])
+	doc["places"] = [p for p in doc["places"] if p["id"] != gone["id"]]
+	for x in [*doc["places"], *doc["costs"]]:
+		if isinstance(x.get("to"), list):
+			x["to"] = list(dict.fromkeys(kept["id"] if i == gone["id"] else i for i in x["to"]))
+		if x.get("split") and gone["id"] in x["split"]:
+			share = x["split"].pop(gone["id"])
+			x["split"][kept["id"]] = x["split"].get(kept["id"], 0) + share
+
+
 def aims(doc):
 	"""Whom a computer serves: one that runs the machines, one shared by the design and the customers."""
 	from atelier import cost_proposal as cp
 	out = []
-	runs = [p for p in doc["places"] if cp.role(p) in ("roll", "sheet", "offset", "cut")]
+	twice = {r["place"] for r in merges(doc)}
+	runs = [p for p in doc["places"] if p["id"] not in twice and cp.role(p) in ("roll", "sheet", "offset", "cut")]
 	for p in doc["places"]:
-		if p.get("to") or p.get("split"):
+		if p.get("to") or p.get("split") or p["id"] in twice:
 			continue
 		if cp.role(p) == "support" and runs and _has(p["name"].casefold(), ["operateur", "opérateur", "ماكينات", "machines"]):
 			out.append(dict(key="aim:" + p["id"], kind="aim", name=p["name"], place=p["id"], to=[x["id"] for x in runs],
 				note="تخدم " + "، ".join(x["name"] for x in runs) + " بدل كل الورشة"))
-	designers = [p for p in doc["places"] if cp.role(p) == "design"]
+	designers = [p for p in doc["places"] if cp.role(p) == "design" and p["id"] not in twice]
 	if len(designers) == 1 and len(doc["places"]) > 1 and not designers[0].get("to") and not designers[0].get("split") and designers[0]["price"]:
 		p = designers[0]
 		out.append(dict(key="aim:" + p["id"], kind="aim", name=p["name"], place=p["id"], split={p["id"]: 70, "all": 30},

@@ -531,7 +531,7 @@ def cost_accept(rev, keys):
 	linked = _linked(doc)
 	paid, old, cancelled, found = cost_proposal.paid_by_month(linked), _old_settings(), _cancelled(linked), False
 	# machines first, so that a salary goes to the machine it works on
-	kinds = ("machine", "price")
+	kinds = ("machine", "price", "merge")
 	for machines in (True, False):
 		rows, _missing = cost_proposal.suggestions(doc, paid, nowdate()[:7], old, cancelled)
 		rows = [r for r in rows if r["key"] in keys and (r["kind"] in kinds) == machines]

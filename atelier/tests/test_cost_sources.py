@@ -85,6 +85,21 @@ class TestWhomItServes(unittest.TestCase):
 		view = costing.cost_save(frappe.as_json(dict(view["doc"], places=[])))
 		self.assertEqual(sorted(r["amount"] for r in view["suggested"] if r["kind"] == "machine"), [52000, 234500, 1308800])
 
+	def test_a_machine_added_twice_is_merged(self):
+		piece = lambda k, n, a: [dict(key="founding:" + k, name=n, amount=a)]
+		pages = [dict(place("p2", "SkyCut", 109500), pieces=piece("a", "تسبيق شراء ماكينة قص SKY CUT V48", 109500)), place("p3", "PC", 250000), place("p4", "PC Operateur", 55000),
+			dict(place("p5", "تكملة الباقي لمكينة SKY CUT V48", 125000), pieces=piece("b", "تكملة", 125000)),
+			dict(place("p6", 'Mini PC Lenovo ThinkCentre M710q + écran HP 20"', 52000), pieces=piece("c", "Lenovo", 52000))]
+		costs = [cost("w", "أجر المشغّل", 50000, to=["p2", "p5"], cat="k2"), dict(cost("c1", "برنامج", 1000, to=["p5", "p3"]), split={"p5": 40, "p3": 60})]
+		view = costing.cost_save(frappe.as_json(self.doc(places=pages, costs=costs)))
+		rows = [r for r in view["suggested"] if r["kind"] == "merge"]
+		self.assertEqual({r["amount"] for r in rows}, {234500, 52000})
+		view = costing.cost_accept(view["doc"]["rev"], frappe.as_json([r["key"] for r in view["suggested"] if r["kind"] in ("merge", "aim")]))
+		self.assertEqual({p["name"]: (p["price"], len(p["pieces"])) for p in view["doc"]["places"]}, {"SkyCut": (234500, 2), "PC": (250000, 0), "PC Operateur": (52000, 1)})
+		self.assertEqual((view["doc"]["costs"][0]["to"], view["doc"]["costs"][1]["split"]), (["p2"], {"p2": 40, "p3": 60}))
+		self.assertEqual(next(p["to"] for p in view["doc"]["places"] if p["id"] == "p4"), ["p2"])
+		self.assertFalse([r for r in view["suggested"] if r["kind"] == "merge"])
+
 	def test_questions_until_answered(self):
 		self.line("quittance impot", 4500, "ex")
 		view = costing.cost_save(frappe.as_json(self.doc(places=self.machines(), costs=[cost("w", "أجر المصمم", 50000, to=["p3"], cat="k2")])))

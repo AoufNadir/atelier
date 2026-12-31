@@ -299,7 +299,7 @@ def suggestions(doc, paid, month, old=None, cancelled=()):
 	covered = found | set(written) | {c["name"] for c in doc["costs"]}
 	before = cost_sources.suggestions(doc, [(a.date, flt(a.amount)) for a in bought], covered, month, api._company(),
 		[dict(id=r["key"], name=r["name"]) for r in rows if r["kind"] == "machine"])
-	rows += before + cost_sources.aims(doc)
+	rows = cost_sources.merges(doc) + rows + before + cost_sources.aims(doc)
 	found |= {subject(r["name"]) for r in before if r["key"] not in seen}
 	since = add_months(nowdate(), -12)
 	for p in doc["places"]:
@@ -329,6 +329,9 @@ def apply(doc, rows):
 			doc["costs"].append(dict(r["cost"], id="c" + frappe.generate_hash(length=10), name=unique(r["name"], "costs")))
 		elif r["kind"] == "replace":
 			doc["costs"] = [r["cost"] if c["id"] == r["cost"]["id"] else c for c in doc["costs"]]
+		elif r["kind"] == "merge":
+			from atelier import cost_sources
+			cost_sources.merge(doc, r)
 		elif r["kind"] == "fund":
 			for p in doc["places"]:
 				if p["id"] == r["place"]:

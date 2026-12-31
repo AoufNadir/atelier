@@ -244,7 +244,7 @@ export function makeCosts({ PricingTabs, call, money, toast, ask, go, state, Ico
         return c.freq === "n" ? dz(c.amount) + " على " + covers(c.every) : "كل شهر";
       };
       const proposed = (r) => (r.kind === "replace" ? "كتبتَ " + dz(r.was) + "، والمسجّل في «المال» غيره" : r.kind === "fund" ? r.note + "، بدل " + dz(r.was) : r.kind === "price" ? "كتبتَ " + dz(r.was) + ". " + r.note : r.read ? "من «المال»: " + rhythm(r.read) : r.note);
-      const verb = (r) => ({ aim: "وجّهه", add: "أضف", machine: "أضف" })[r.kind] || "صحّح";
+      const verb = (r) => ({ aim: "وجّهه", merge: "ادمجهما", add: "أضف", machine: "أضف" })[r.kind] || "صحّح";
       const figures = computed(() => {
         const c = saved.value, n = s.data?.questions.length;
         return [
@@ -340,7 +340,7 @@ export function makeCosts({ PricingTabs, call, money, toast, ask, go, state, Ico
             <p v-if="!works.length" class="ce-hint">لا ماكينة لها ثمن ساعة بعد. ما اشتريته يظهر في الاقتراحات، أو أضفها من «إضافة».</p>
           </section>
           <section v-if="!q && s.data.suggested.length" id="ce-suggest" class="fm-card"><header><h2>يقترحها البرنامج</h2><small>لا يدخل شيء في الحساب قبل ضغطك</small><button v-if="s.data.suggested.length > 1" type="button" class="cl-btn sm" :disabled="busy" @click="accept(s.data.suggested)">أضف الكل</button></header>
-            <div v-for="r in s.data.suggested" :key="r.key" class="ce-row ce-sg"><span><b>{{ r.name }}</b><small>{{ proposed(r) }}</small></span><span class="v"><template v-if="r.kind !== 'aim'">{{ dz(r.total || r.amount) }}<small>{{ r.kind === 'machine' || r.kind === 'price' ? 'ثمنها' : r.kind === 'part' ? 'يُضاف' : r.total && r.every > 1 ? dz(r.amount) + ' في الشهر' : 'في الشهر' }}</small></template></span>
+            <div v-for="r in s.data.suggested" :key="r.key" class="ce-row ce-sg"><span><b>{{ r.name }}</b><small>{{ proposed(r) }}</small></span><span class="v"><template v-if="r.kind !== 'aim'">{{ dz(r.total || r.amount) }}<small>{{ ['machine', 'price', 'merge'].includes(r.kind) ? 'ثمنها' : r.kind === 'part' ? 'يُضاف' : r.total && r.every > 1 ? dz(r.amount) + ' في الشهر' : 'في الشهر' }}</small></template></span>
               <span class="btn-row"><button type="button" class="cl-btn sm" :disabled="busy" @click="accept([r])">{{ verb(r) }}</button><button type="button" class="ce-x" :disabled="busy" :aria-label="'إخفاء ' + r.name" title="لا يخص الورشة" @click="skip(r)"><Icon name="x" :size="14"/></button></span></div>
           </section>
           <section v-if="!q && s.data.questions.length" id="ce-ask" class="fm-card"><header><h2>أسئلة قبل اعتماد الأرقام</h2><small>تجيب مرة واحدة</small></header>
