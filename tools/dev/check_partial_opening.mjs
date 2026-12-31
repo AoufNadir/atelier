@@ -127,16 +127,19 @@ try {
   await p.locator(".cf-list [role=option]", { hasText: CUSTOMER }).first().click();
   await p.locator("#qo-subject").fill(subject);
   const addLine = p.getByRole("button", { name: "بند جديد" });
-  const desc = p.locator("textarea.lb-desc"), qtyIn = p.locator("label.lb-c", { has: p.locator("span", { hasText: /^(الكمية|عدد القطع)$/ }) }).locator("input"), rateIn = p.locator('input[placeholder="لاحقًا"]');
-  if (await desc.count() < 1) await addLine.click();
-  await desc.nth(0).fill("لافتة PW"); await qtyIn.nth(0).fill("1"); await rateIn.nth(0).fill("400");
-  await addLine.click();
-  await desc.nth(1).fill("بطاقات PW"); await qtyIn.nth(1).fill("1"); await rateIn.nth(1).fill("600");
-  await p.locator("#qo-adv").fill("500");
-  if (await p.locator("#qo-column").count()) await p.locator("#qo-column").selectOption({ index: 1 });
+  // one line is open at a time: its fields are the only ones on the page
+  const line = async (text, rate) => {
+    if (!(await p.locator("#jw .jw-desc").count())) await addLine.click();
+    await p.locator("#jw .jw-desc").fill(text); await p.locator("#jw [data-qty]").fill("1"); await p.locator("#jw [data-k=r]").fill(rate);
+    await p.locator("#jw .jw-op").getByRole("button", { name: "تم", exact: true }).click();
+  };
+  await line("لافتة PW", "400"); await line("بطاقات PW", "600");
+  await p.locator("#jw .jw-sg button").nth(0).click();
+  await p.locator("#jw [data-ask=status] .jw-ch > button").first().click().catch(() => {});
+  await p.locator("#jw [data-ask=adv] .jw-q").click(); await p.locator("#qo-adv").fill("500");
+  await p.locator("#jw [data-ask=adv] .jw-ch > button").first().click();
   await p.getByRole("button", { name: "حفظ الطلب" }).click();
   await p.waitForTimeout(1500);
-  if (await p.locator(".od-miss").count()) { await p.locator(".od-miss button").first().click().catch(() => {}); await p.getByRole("button", { name: "حفظ الطلب" }).click(); }
   await p.waitForTimeout(2500);
   const so = (await M.read("frappe.client.get_list", { doctype: "Sales Order", filters: { atelier_subject: subject }, fields: ["name"], limit_page_length: 1 }))[0]?.name;
   check("new order saved from the window", !!so, so || "not found");

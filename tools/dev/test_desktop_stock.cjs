@@ -70,8 +70,8 @@ const fixture = {
       await page.locator(".line-heading button").click();
       await q.press("Escape");
       assert.equal(await q.count(),0);
-      await page.locator('.od-new').waitFor();
-      const metrics = await page.evaluate(()=>[document.body.scrollWidth,innerWidth,document.querySelector('.sidebar').offsetWidth,document.querySelector('.od-new').offsetWidth]);
+      await page.locator('.jw-new').waitFor();
+      const metrics = await page.evaluate(()=>[document.body.scrollWidth,innerWidth,document.querySelector('.sidebar').offsetWidth,document.querySelector('.jw-new').offsetWidth]);
       assert.equal(metrics[0],width); assert.ok(metrics[2] > 0 && metrics[3] <= width);
     }
     await page.goto(base + "/atelier/stock");
@@ -171,7 +171,7 @@ const fixture = {
     assert.equal(await prices.locator("details input").last().inputValue(),"12");
     await prices.getByRole("button",{name:"طباعة الرولو"}).click();
     await page.locator(".stock-benchmarks tbody button").click();
-    await page.locator(".od-new").waitFor();
+    await page.locator(".jw-new").waitFor();
     assert.equal(await page.locator(".lb input[data-amount]").first().inputValue(),"260");
     assert.equal(await page.locator(".quote-switch button").last().getAttribute("aria-pressed"),"true");
     fixture.workshop_health={month:{start:"2026-12-01",end:"2026-12-14",income:10000,cost:6000,net:4000,

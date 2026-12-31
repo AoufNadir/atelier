@@ -1949,29 +1949,45 @@ const Avatar = {
 
 // Customer search-or-create field used by the quick order form.
 const CustomerField = {
-  props: ["modelValue"], emits: ["update:modelValue"],
+  props: ["modelValue", "name", "recent"], emits: ["update:modelValue", "new", "picked"], components: { Icon },
   setup(props, { emit }) {
-    const q = ref(props.modelValue?.customer_name || ""), list = ref([]), open = ref(false), searched = ref(false);
-    let timer;
+    const q = ref(props.name || ""), list = ref([]), open = ref(false), searched = ref(""), field = ref(null);
+    let timer, typed = false, wanted = false;  // wanted: Enter pressed before the search answered
+    watch(() => props.name, (v) => { if (v !== q.value && (!q.value || document.activeElement !== field.value)) { typed = false; q.value = v || ""; } });
     watch(q, (v) => {
-      if (props.modelValue && v !== props.modelValue.customer_name) emit("update:modelValue", null);
       clearTimeout(timer);
-      searched.value = false;
-      if (!v.trim()) { list.value = []; return; }
-      timer = setTimeout(async () => { try { list.value = await call("customers", { q: v.trim() }); searched.value = true; open.value = true; } catch { list.value = []; } }, 200);
+      if (!v.trim()) { list.value = []; searched.value = ""; return; }
+      timer = setTimeout(async () => {
+        try { list.value = await call("customers", { q: v.trim() }); searched.value = v.trim(); if (typed && document.activeElement === field.value) open.value = true; } catch { list.value = []; }
+        if (wanted) { wanted = false; enter(); }
+      }, 200);
     });
-    const pick = (c) => { emit("update:modelValue", { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type, price_kind: priceKindOf(c) }); q.value = c.customer_name; open.value = false; };
-    const blur = () => setTimeout(() => { if(!document.activeElement?.closest(".cf")) open.value=false; },150);
-    return { q, list, open, searched, pick, blur };
+    // the last customers come only on a click or the down key: nothing covers the window by itself
+    const rows = computed(() => (q.value.trim() ? list.value : props.recent || []));
+    const kindOfClient = (c) => (RELATIONS.find((r) => r[0] === c.relation) || {})[1] || (c.price_kind === "Company" ? RELATIONS[1][1] : c.price_kind ? RELATIONS[0][1] : "");
+    const pick = (c) => { emit("update:modelValue", { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type, price_kind: priceKindOf(c), mobile_no: c.mobile_no, image: c.image }); open.value = false; emit("picked"); };
+    const add = () => { open.value = false; emit("new"); };
+    const down = (e) => { open.value = true; nextTick(() => e.target.closest(".cf")?.querySelector(".cf-list button")?.focus()); };
+    const step = (e, d) => { const all = [...e.currentTarget.querySelectorAll("button")], i = all.indexOf(document.activeElement) + d; (all[i] || (d < 0 ? field.value : all[0]))?.focus(); };
+    const enter = () => { if (!q.value.trim()) return; if (searched.value !== q.value.trim()) return (wanted = true); if (list.value.length === 1) pick(list.value[0]); else if (!list.value.length) add(); };
+    const blur = () => setTimeout(() => { if (document.activeElement?.closest(".cf")) return; open.value = false; if (q.value.trim() && !props.modelValue) emit("new"); }, 150);
+    return { q, onType: () => (typed = true), rows, open, searched, field, kindOfClient, pick, add, down, step, enter, blur };
   },
   template: `
-  <div class="cf">
-    <input id="qo-customer" aria-required="true" class="input" v-model="q" autocomplete="off" placeholder="اكتب اسم العميل أو هاتفه…" @focus="open = true" @blur="blur" role="combobox" :aria-expanded="open && list.length > 0" @keydown.down.prevent="$event.target.nextElementSibling?.querySelector('button')?.focus()">
-    <div v-if="open && list.length && !modelValue" class="cf-list" role="listbox" @focusout="blur">
-      <button v-for="c in list" :key="c.name" type="button" role="option" @mousedown.prevent @click.prevent="pick(c)">{{ c.customer_name }} <span class="m" dir="ltr">{{ c.mobile_no || '' }}</span></button>
+  <div class="cf"><Icon name="search" :size="22"/>
+    <input id="qo-customer" ref="field" aria-required="true" aria-label="العميل" v-model="q" autocomplete="off" placeholder="لمن هذا الطلب؟ اكتب اسم العميل أو هاتفه" @beforeinput="onType" @click="open = true" @blur="blur" role="combobox" :aria-expanded="open && rows.length > 0" @keydown.down.prevent="down" @keydown.enter.exact.prevent="enter">
+    <div v-if="open && (rows.length || searched)" class="cf-list" role="listbox" @focusout="blur" @keydown.down.prevent="step($event, 1)" @keydown.up.prevent="step($event, -1)">
+      <span v-if="!q.trim()">آخر العملاء</span><span v-else-if="searched && !rows.length">لا يوجد عميل بهذا الاسم أو الهاتف</span>
+      <button v-for="c in rows" :key="c.name" type="button" role="option" @mousedown.prevent @click.prevent="pick(c)"><b>{{ c.customer_name }}</b><small>{{ kindOfClient(c) }}</small><small dir="ltr">{{ c.mobile_no || '' }}</small></button>
+      <button v-if="searched && q.trim()" type="button" class="cf-new" @mousedown.prevent @click.prevent="add"><b>إضافة عميل جديد: {{ q.trim() }}</b></button>
     </div>
-    <div v-else-if="open && searched && !list.length && !modelValue && q.trim()" class="cf-list cf-none">لا يوجد عميل بهذا الاسم.</div>
   </div>`,
+};
+// One question about the order: its answer always shows, a click opens the choices under it.
+const JobAsk = {
+  props: ["icon", "label", "name", "open", "need", "alarm"], emits: ["flip"], components: { Icon },
+  template: `<section class="jw-ask" :class="{open, need, alarm}" :data-ask="name"><button type="button" class="jw-q" :aria-expanded="!!open" @click="$emit('flip')"><Icon :name="icon" :size="19"/><span>{{ label }}</span><div><slot name="value"/></div><Icon name="down" :size="14" class="ar"/></button>
+    <div v-if="open" class="jw-ch"><slot/></div></section>`,
 };
 
 // What we buy from a supplier: typing filters what was bought from them before (past purchase orders and supplier
@@ -2408,7 +2424,7 @@ const RollMontage = {
 };
 // Side panel: a new order (one short form) or an existing order card.
 const BoardPanel = {
-  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill", "offerMode", "offerName"], emits: ["close", "saved", "move"], components: { LineDesigns, get QuoteChat(){return QuoteChat;}, Icon, Avatar, CustomerField, RollMontage, get ListPicker() { return ListPicker; } },
+  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill", "offerMode", "offerName"], emits: ["close", "saved", "move"], components: { LineDesigns, get QuoteChat(){return QuoteChat;}, Icon, Avatar, CustomerField, JobAsk, RollMontage, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const f = reactive({ from_archive: null, customer: props.preset || null, phone: "", relation: "final", subject: "", lines: [newLine()], advance: "", due: "", assignee: "", tags: [], column: null, mode: "", description: "", checklist: [], cover_color: "", coverIdx: -1 });
     // opened from any page: the board settings come with it, or are fetched once
@@ -2428,13 +2444,12 @@ const BoardPanel = {
       try { tagCfg.value = await call("delete_board_tag", { kind: e.kind, id: e.id }, true); const l = e.kind === "labels" ? f.labels : f.status; const i = l.indexOf(e.id); if (i >= 0) l.splice(i, 1);
         tagEdit.value = null; state.rev++; } catch (err) { toast(err.message, "error"); } finally { tagBusy.value = false; } };
     const boardLabels = computed(() => tagCfg.value?.labels || props.labels || cfg.value?.labels || []);
-    const colAd = columnAdapter((c) => (tagCfg.value = c));
     const colOff = (x) => x.deliver && ed.value && x.id !== ed.value.column && (!state.boot.can.deliver || ed.value.price_pending);
     const startColumns = computed(() => boardCols.value.filter((c) => !c.deliver));
     const miss = reactive({ column: false, status: false });
-    const colName = computed(() => startColumns.value.find((c) => c.id === f.column)?.name || "");
     f.status = []; f.labels = [];
     const flip = (list, id) => { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); else list.push(id); };
+    const ready = ref(false);  // an opened card is loaded
     const pickCust = ref(!props.preset);
     // the last customers worked with, one click away in a new order
     const recent = ref([]);
@@ -2443,7 +2458,7 @@ const BoardPanel = {
     const dueChips = computed(() => (state.boot?.lists?.due || []).map((c) => [c.label, c.days]));
     const saving = ref(false), error = ref(null), newName = ref(""), credit = ref(null);
     const isOffer = ref(!!(props.offerMode || props.offerName)), offer = ref(null), offerLoading = ref(!!props.offerName);
-    const offerPreview = ref(false), quoteCost = ref(null), costBusy = ref(false), costError = ref("");
+    const quoteCost = ref(null), costBusy = ref(false), costError = ref("");
     const extra = ref(""), margin = ref(""), marginEdited = ref(false), grades = ref([]);
     const orderDocLang = ref("fr");
     const quoteLink = computed(() => offer.value ? "/api/method/atelier.api.view_sales_offer?" + new URLSearchParams({name:offer.value.name,lang:orderDocLang.value}) : "");
@@ -2470,7 +2485,7 @@ const BoardPanel = {
       if (d.version !== DRAFT_VERSION) f.mode = "";
       f.lines.forEach(fitLine);
       if (d.newName) newName.value = d.newName; if (d.f.customer) pickCust.value = false;
-      nextTick(() => { const el = document.getElementById("qo-customer"); if (el && !f.customer && d.newName) el.value = d.newName; }); draftNote.value = "استُعيدت مسودة لم تُحفظ"; };
+      if (d.newName && !d.f.customer) addingClient.value = true; draftNote.value = "استُعيدت مسودة لم تُحفظ"; };
     // Approved layouts are replaced as a unit. Watch their identity, not thousands of coordinates.
     const references=new WeakMap();
     let sequence=0,draftTimer=null;
@@ -2617,11 +2632,16 @@ const BoardPanel = {
     };
     const measure = (l) => { const c = calcOf(l), q = +l.qty || 0;
       return c === "area" ? (+l.width || 0) * (+l.height || 0) * q : c === "length" ? (+l.length || 0) * q : q; };
+    // his price goes only when it was changed here, so it never overwrites one entered in «التكلفة»
+    const payOf = (l) => { const now = outside(l) ? +l.workOther || 0 : 0;
+      return !canQuoteCost.value || l.stock_role ? {} : isOffer.value ? (now ? { pay: now } : {}) : editing.value && now !== (l.payWas || 0) ? { pay: now } : {}; };
     const lineData = (l) => {
       const plan = activeMontage(l);
       return { text: l.text.trim(), ...(l.stock_role && {stock_role:l.stock_role}), item_code: l.item_code, qty: +l.qty, rate: readAmount(l.rate),
         ...(!l.stock_role && kindOf(l) === "print" && { way: wayName(l) || null }),
         ...(!l.stock_role && (l.service || !stored(l)) && { service: kindOf(l), outside: outside(l) }),
+        ...(!l.stock_role && outside(l) && !worker.value && { supplier: (l.supplier || "").trim() }),
+        ...payOf(l),
         unit: billUnit(l), width: +l.width || 0, height: +l.height || 0, length: pieceRoll(l) || calcOf(l) === "length" ? +l.length || 0 : 0, pieces: +l.qty,
         category: l.category || null, material: l.material || null, per: +l.per || 1,
         ...(l.row && { row: l.row }),
@@ -2629,9 +2649,6 @@ const BoardPanel = {
     };
     const nf = (v) => new Intl.NumberFormat("ar-DZ", { maximumFractionDigits: 2 }).format(v);
     const lineTotal = (l) => { const rate = readAmount(l.rate); return rate !== null && rate >= 0 && measure(l) > 0 ? measure(l) * rate : null; };
-    const lineCalc = (l) => { const c = calcOf(l), m = measure(l); if (!(m > 0)) return "";
-      const head = c === "area" ? `${nf(+l.width)}×${nf(+l.height)} ${sym(l)} × ${nf(+l.qty)} قطعة = ${nf(m)} ${l.unit}` : c === "length" ? `${nf(+l.length)} ${sym(l)} × ${nf(+l.qty)} قطعة = ${nf(m)} ${l.unit}` : `${nf(m)} ${l.unit}`;
-      return lineTotal(l) === null ? head + " · السعر لاحقًا" : `${head} × ${fig(moneyValue(l.rate))} دج`; };
     const addToList = (l) => { const key = priceKind.value === "Company" ? "price_company" : "price_individual";
       state.subsheet = { type: "item", sub: 1, prefill: { item_name: l.text.trim(), uom: l.unit, category: l.category, [key]: hourly(l) ? l.saleHour : l.rate } }; };
     const listed = (l) => (state.boot.items || []).some((x) => x.item_name === l.text.trim());
@@ -2640,17 +2657,42 @@ const BoardPanel = {
     const openRow=ref(null);
     watch(()=>f.lines.slice(),(rows,old)=>{
       const added=rows.find(l=>!old.includes(l));
-      if(added || !rows.includes(openRow.value))openRow.value=added||rows[0]||null;
+      if(added && (!editing.value || ready.value) && !added.loaded && !added.row)openRow.value=added;
+      else if(!rows.includes(openRow.value))openRow.value=!editing.value && rows.length===1 && !rows[0].loaded ? rows[0] : null;
     });
-    const folded=l=>!ro.value && f.lines.length>1 && l!==(openRow.value||f.lines[0]) &&
-      !!l.text.trim() && +l.qty>0 && (!l.montage||validMontage(l)) &&
-      (worker.value || lineTotal(l)!=null);
+    if (!props.edit && !props.offerName) openRow.value = f.lines[0];
+    // one line is open at a time, in the place of its row; every other line stays one row
+    const lineOpen = (l) => !ro.value && l === openRow.value;
+    const openLine = (l, key = "t") => {
+      if (!l || ro.value || (isOffer.value && !canChangeOffer.value)) return;
+      openRow.value = l;
+      nextTick(() => {
+        const box = document.querySelector(`#jw [data-line="${f.lines.indexOf(l)}"]`), el = box?.querySelector(`[data-k="${key || "t"}"]`) || box?.querySelector("input,textarea");
+        el?.focus(); el?.select?.(); box?.scrollIntoView({ block: "nearest" });
+      });
+    };
+    const closeLine = (l) => {
+      if (!l.text.trim()) { if (f.lines.length < 2) return openLine(l); f.lines.splice(f.lines.indexOf(l), 1); }
+      openRow.value = null;
+      nextTick(() => document.querySelector("#jw [data-add]")?.focus());
+    };
+    // Enter goes from the description to the quantity, then closes the line on «بند جديد»
+    const lineEnter = (e, l) => {
+      if (!e.target.matches("input,textarea") || e.target.closest(".lp,.montage-box,.ns-break-info")) return;
+      e.preventDefault();
+      if (e.target.dataset.k === "t") { if (l.text.trim()) openLine(l, "q"); } else closeLine(l);
+    };
+    const lineRate = (l) => { const v = hourly(l) ? l.saleHour : l.rate; return v === null || v === undefined ? "" : v; };
+    const lineGap = (l) => { if (hourly(l)) return +l.saleHour > 0 ? "أدخل الوقت" : "بلا سعر"; return l.rate !== "" && calcOf(l) !== "count" && !(measure(l) > 0) ? (calcOf(l) === "area" ? "أدخل المقاس" : "أدخل الطول") : "بلا سعر"; };
+    const lineSub = (l) => { const c = calcOf(l);
+      return [outside(l) ? "" : rowName(l), c === "area" && +l.width && +l.height ? `${num(+l.width)} × ${num(+l.height)} ${sym(l)}` : c === "length" && +l.length ? `${num(+l.length)} ${sym(l)}` : "",
+        outside(l) ? "عند مورد" + (l.supplier?.trim() ? ": " + l.supplier.trim() : "") : plannedOutside(l) ? "عند مورد" : "", lineDesigns(l)?.word, l.montage && validMontage(l) ? "مونتاج معتمد" : ""].filter(Boolean); };
     const rowName=l=>l.stock_role==="finish"?"تشطيب":l.stock_role?"من المخزون":
       kindOf(l)==="design"?"تصميم":kindOf(l)==="other"?"خدمة أخرى":wayName(l)||(
       pieceRoll(l)?"طباعة رولو":calcOf(l)==="area"?"طباعة بالمساحة":calcOf(l)==="length"?"طباعة بالطول":"طباعة");
     const addLine = () => {
       f.lines.push(newLine());
-      nextTick(() => document.querySelector(".od-lines .lb:last-child .lb-desc")?.focus());
+      openLine(f.lines[f.lines.length - 1]);
     };
     const finishes = (i) => {
       let end = i + 1;
@@ -2704,11 +2746,7 @@ const BoardPanel = {
       else if (f.lines.length === 1 && !f.lines[0].text && !f.lines[0].material) f.lines[0] = line;
       else f.lines.push(line);
       stockPick.value = null;
-      const index = f.lines.indexOf(line);
-      nextTick(() => {
-        const field = document.querySelectorAll(".od-lines .lb-list .lb [data-qty]")[index];
-        field?.focus(); field?.select();
-      });
+      openLine(f.lines.find((l) => l.text === line.text && l.material === line.material && l.stock_role === line.stock_role) || f.lines[0], "q");
     };
     const paper = m => !!m && (/^(?:S?RA?\d|[AB]\d|\d+(?:[.,]\d+)?\s*[x×*]\s*\d+)/i.test(m.cfg?.size?.trim() || "") || /ورقة|Feuille|Sheet/i.test(m.uom));
     const overheadInput = ref(""), history = ref(null);
@@ -2726,9 +2764,8 @@ const BoardPanel = {
     const filled = computed(() => f.lines.filter((l) => l.text.trim()));
     const total = computed(() => (filled.value.length && filled.value.every((l) => lineTotal(l) !== null) ? filled.value.reduce((sum, l) => sum + lineTotal(l), 0) : null));
     const reviewLine = () => {
-      const index = f.lines.findIndex(l => l.text.trim() && lineTotal(l) === null);
-      const fields = document.querySelectorAll(".od-new .lb-f")[index];
-      fields?.querySelector("input.miss, input[data-amount]")?.focus();
+      const l = f.lines.find((x) => x.text.trim() && lineTotal(x) === null);
+      if (l) openLine(l, !hourly(l) && calcOf(l) !== "count" && !(measure(l) > 0) ? "w" : "r");
     };
     const effectiveExtra = computed(() => extra.value === "" ? quoteCost.value?.setup_suggestion ?? null : readAmount(extra.value));
     const approvedProofs=()=>filled.value.flatMap((l,i)=>{
@@ -2773,14 +2810,16 @@ const BoardPanel = {
     const offerDirty = computed(() => offer.value ? offerSignature() !== savedSignature.value : hasContent());
     const loadOffer = (doc) => {
       offer.value = doc; f.customer = doc.customer; f.subject = doc.subject; f.description = doc.description || "";
-      f.lines = doc.lines.map((l) => ({ ...newLine(), ...l, loaded: true, way: l.way || "", unit: l.unit || newLine().unit, matOpen: !!l.material }));
+      f.lines = doc.lines.map(({ pay, ...l }) => ({ ...newLine(), ...l, workOther: pay || null, loaded: true, way: l.way || "", unit: l.unit || newLine().unit, matOpen: !!l.material }));
       extra.value = doc.extra ?? ""; margin.value = doc.margin ?? ""; marginEdited.value = doc.margin != null; savedSignature.value = offerSignature();
     };
-    const montageProblem = () => filled.value.some(l => (l.montage?.input?.studio && !validMontage(l)) ||
+    const montageProblem = () => filled.value.find(l => (l.montage?.input?.studio && !validMontage(l)) ||
       (pieceRoll(l) && !validMontage(l) && (!l.material || !(+l.length > 0))));
+    // what stops the save names its line and opens it
+    const lineError = (l, key, text) => { openLine(l, key); error.value = `البند «${l.text.trim()}»: ${text}`; };
     const saveOffer = async () => {
       if (!canChangeOffer.value) return;
-      if (montageProblem()) { error.value = "راجع كمية المونتاج أو اختر اللفة وأدخل طول السحب."; return; }
+      if (montageProblem()) return lineError(montageProblem(), "w", "راجع كمية المونتاج أو اختر اللفة وأدخل طول السحب");
       if (total.value === null || !(total.value > 0)) { reviewLine(); error.value = "أكمل قياسات وكميات وأسعار البنود قبل حفظ العرض."; return; }
       if (canQuoteCost.value && extra.value !== "" && !(Number.isFinite(readAmount(extra.value)) && readAmount(extra.value) >= 0)) { error.value = "أدخل مبلغ تكاليف صحيحًا."; return; }
       if (canQuoteCost.value && margin.value !== "" && !(+margin.value >= 0 && +margin.value < 100)) { error.value = "أدخل هامش ربح أقل من 100٪."; return; }
@@ -2817,7 +2856,7 @@ const BoardPanel = {
       if(l.service)return l.service;
       if(l.production)return "print";
       const hint=inferJob(l.text), unit=unitOf(l).kind||"print";
-      if(!stored(l)&&(l.unitSet||unit!=="print"))return unit;
+      if(!stored(l)&&unit!=="print")return unit;
       return inferJob(l.category).kind||(hint.mixed?"print":hint.kind)||unit;
     };
     const outside=l=>!hasPlan(l)&&(l.outside??inferJob(l.text).outside);
@@ -2834,7 +2873,9 @@ const BoardPanel = {
       if(lost&&!await ask("تغيير الوحدة يزيل الخامة والمونتاج من هذا البند. هل تتابع؟"))return;
       if(lost)dropPlan(l);
       const timed=hourly(l);
-      Object.assign(l,{unit:name,unitSet:true,service:kind});
+      // «قطعة» says how a line is counted; a line that is plainly a design stays a design
+      const said=inferJob(l.text), service=kind==="print"&&next.calc==="count"&&!hasPlan(l)&&said.kind==="design"&&!said.mixed?"design":kind;
+      Object.assign(l,{unit:name,unitSet:true,service});
       if(next.calc==="area"&&l.way&&engineOf(l)!=="roll"&&engineOf(l)!=="none")l.way="";
       if(timed!==hourly(l)){
         // a price per hour is not a price per piece: each way of counting keeps its own figures
@@ -2880,6 +2921,14 @@ const BoardPanel = {
       const kept=inHouse.get(l);
       if(!v&&kept){inHouse.delete(l);if(kept.unit===l.unit)Object.assign(l,kept.plan);}
     }
+    const suppliers = ref([]);
+    onMounted(() => watch(() => !worker.value && f.lines.some((l) => outside(l)), async (has) => {
+      if (has && !suppliers.value.length) try { suppliers.value = await call("supplier_names"); } catch { /* the name can still be written */ }
+    }, { immediate: true }));
+    // what the workshop keeps once the supplier is paid
+    const payLeft = (l) => (lineTotal(l) === null || !(+l.workOther > 0) ? null : cents(lineTotal(l) - l.workOther));
+    // a sale price for a line made outside: his price with the workshop's own margin
+    const outsidePrice = (l) => { const r = l.rate === "" && +l.workOther > 0 && !hourly(l) && lineStudy(l)[0]; return r ? priceFor(r.cost, margin.value, measure(l)) : null; };
     function splitJob(l,i){
       const fr=/impression|printing/i.test(l.text);
       const product=l.text.replace(/(?:تصميم|طباعة|طباعه|وطباعة|وتصميم|conceptions?|designs?|cr[ée]ation graphique|impressions?|printing)/gi," ").replace(/(?:^|\s)(?:و|et|and|[+&/])(?=\s|$)/gi," ").trim().replace(/\s+/g," ");
@@ -2922,7 +2971,7 @@ const BoardPanel = {
         pct:sale>0?+(100*gain/sale).toFixed(2):null,goal:unit?cents(unit*measure(l)):null}];
     };
     const costPayload = () => ({ customer_type: priceKind.value,
-      lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); if(pricedRoll(l))spec.rollQuote={cut:l.includeCut??!!spec.montage.block_count,speed:l.rollSpeed||14}; return spec; }) });
+      lines: filled.value.map((l) => { const { rate, supplier, pay, ...spec } = lineData(l); if(pricedRoll(l))spec.rollQuote={cut:l.includeCut??!!spec.montage.block_count,speed:l.rollSpeed||14}; return spec; }) });
     const costKey = computed(()=>JSON.stringify([costPayload(),filled.value.map(l=>[kindOf(l),outside(l)])],(k,v)=>k==='text'?undefined:compact(k,v)));
     let costTimer, costRequest = 0;
     watch(costKey, () => {
@@ -2992,22 +3041,24 @@ const BoardPanel = {
         return;
       }
       if (isOffer.value) return saveOffer();
-      if(filled.value.some(l=>hourly(l)&&+l.saleHour>0&&!minutesOf(l)))return error.value="أدخل الساعات أو الدقائق في البند المسعّر بالساعة";
-      if(filled.value.some(l=>hourly(l) && (![+l.hours||0,+l.workMinutes||0].every(Number.isInteger)||+l.hours<0||+l.workMinutes>=60||+l.saleHour<0)))return (error.value="راجع الساعات وسعر الساعة وأدخل الدقائق من 0 إلى 59");
-      if(filled.value.some(l=>(hourly(l)&&+l.workMinutes<0)||+l.workOther<0))return (error.value="راجع وقت التصميم والمصاريف، لا تقبل القيم السالبة");
-      if (montageProblem()) { error.value = "راجع كمية المونتاج أو اختر اللفة وأدخل طول السحب."; return; }
+      const bad=(test,key,text)=>{const l=filled.value.find(test);if(l)lineError(l,key,text);return !!l;};
+      if(bad(l=>hourly(l)&&+l.saleHour>0&&!minutesOf(l),"q","أدخل الساعات أو الدقائق"))return;
+      if(bad(l=>hourly(l) && (![+l.hours||0,+l.workMinutes||0].every(Number.isInteger)||+l.hours<0||+l.workMinutes>=60||+l.saleHour<0),"q","راجع الساعات وسعر الساعة وأدخل الدقائق من 0 إلى 59"))return;
+      if(bad(l=>(hourly(l)&&+l.workMinutes<0)||+l.workOther<0,"q","الوقت والمصاريف لا تقبل القيم السالبة"))return;
+      if (montageProblem()) return lineError(montageProblem(), "w", "راجع كمية المونتاج أو اختر اللفة وأدخل طول السحب");
+      if (!f.customer && !validPhone(f.phone)) addingClient.value = true;
       if (!f.customer && !validPhone(f.phone)) return (error.value = "أدخل رقم هاتف صالحًا للتواصل");
       if (!filled.value.length) {
-        document.querySelector(".od-new .lb-desc")?.focus();
+        openLine(f.lines[0]);
         return (error.value = "أدخل وصف بند واحد على الأقل.");
       }
       miss.column = startColumns.value.length > 0 && !f.column; miss.status = boardStatuses.value.length > 0 && !f.status.length;
-      if (miss.column || miss.status) { nextTick(() => document.querySelector(".od-miss")?.scrollIntoView({ block: "center", behavior: "smooth" }));
-        return (error.value = miss.column && miss.status ? "اختر العمود والحالة قبل الحفظ" : miss.column ? "اختر العمود الذي يبدأ فيه الطلب" : "اختر حالة واحدة على الأقل"); }
-      if (filled.value.some((l) => !(+l.qty > 0))) return (error.value = "الكمية غير صحيحة");
+      if (miss.column || miss.status) { if (miss.status) asked.value = "status";
+        return (error.value = miss.column && miss.status ? "اختر المرحلة وحالة العمل قبل الحفظ" : miss.column ? "اختر المرحلة التي يبدأ فيها الطلب" : "اختر حالة واحدة على الأقل"); }
+      if (bad((l) => !(+l.qty > 0), "q", "الكمية غير صحيحة")) return;
       const noSize = filled.value.find((l) => (calcOf(l) === "area" && !(+l.width > 0 && +l.height > 0)) || (calcOf(l) === "length" && !(+l.length > 0)));
-      if (noSize) return (error.value = `اكتب ${calcOf(noSize) === "area" ? "العرض والارتفاع" : "الطول"} للبند «${noSize.text.trim()}»`);
-      if (invalidLineRate.value) return (error.value = "السعر غير صحيح");
+      if (noSize) return lineError(noSize, "w", `اكتب ${calcOf(noSize) === "area" ? "العرض والارتفاع" : "الطول"}`);
+      if (bad((l) => !(moneyValue(l.rate) >= 0), "r", "السعر غير صحيح")) return;
       if (!(moneyValue(f.advance) >= 0)) return (error.value = "التسبيق غير صحيح");
       const advance = cents(moneyValue(f.advance));
       if (total.value !== null && advance > cents(gross.value)) return (error.value = `التسبيق أكبر من مبلغ الطلب (${money(gross.value)})`);
@@ -3044,7 +3095,7 @@ const BoardPanel = {
     const keepFocus = e => {
       if(e.key!=="Tab" || e.defaultPrevented || !e.target.closest?.(".od-ov")) return;
       const dialog=e.target.closest('[role="dialog"]');
-      if(!dialog?.matches(".od,.od-loading")) return;
+      if(!dialog?.matches(".jw,.od-loading")) return;
       const items=Array.from(dialog.querySelectorAll('a[href],button,input,textarea,select,[tabindex]')).filter(x=>x.tabIndex>=0&&!x.matches(":disabled")&&x.getClientRects().length&&getComputedStyle(x).visibility!=="hidden");
       const edge=e.shiftKey?items[0]:items.at(-1);
       if(!items.length || e.target===edge || !items.includes(e.target)) {
@@ -3052,7 +3103,7 @@ const BoardPanel = {
       }
     };
     onMounted(() => { window.addEventListener("keydown", onKey); document.addEventListener("keydown",keepFocus);
-      document.querySelector(".od-ov .od-loading,.od-ov .od-x")?.focus(); });
+      (props.edit ? document.querySelector(".od-ov .od-loading,.od-ov .jw-x") : document.querySelector("#qo-customer") || document.querySelector("#jw .jw-desc") || document.querySelector("#jw .jw-x"))?.focus(); });
     onBeforeUnmount(()=>{document.removeEventListener("keydown",keepFocus);nextTick(()=>{if(trigger?.isConnected && document.activeElement===document.body)trigger.focus({preventScroll:true})})});
     onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     // totals for the summary and the footer
@@ -3076,11 +3127,11 @@ const BoardPanel = {
         f.subject = d.title === d.name ? "" : d.title || ""; f.due = d.due || ""; f.column = d.column; f.status = [...(d.status || [])]; f.labels = [...(d.labels || [])];
         members.value = [...(d.members || [])]; f.due_time = d.due_time || ""; f.description = plain(d.description || ""); f.checklist = (d.checklist || []).map((c) => ({ ...c }));
         f.lines = (d.lines.length ? d.lines : [{}]).map((l) => { const unit = l.unit || (state.boot.units || [])[0]?.name || "قطعة", count = l.stock_role || unitOfName(unit).calc === "count";
-          return { service:l.service, outside:l.outside, minutes:l.minutes, way:l.way || "", row: l.row, stock_role:l.stock_role, text: l.text || "", item_code: l.item_code && l.item_code !== "SRV-GENERAL" ? l.item_code : null, unit, width: l.width || "", height: l.height || "", length: l.length || "",
+          return { service:l.service, outside:l.outside, supplier:l.supplier || "", workOther:l.pay || null, payWas:l.pay || 0, minutes:l.minutes, way:l.way || "", row: l.row, stock_role:l.stock_role, text: l.text || "", item_code: l.item_code && l.item_code !== "SRV-GENERAL" ? l.item_code : null, unit, width: l.width || "", height: l.height || "", length: l.length || "",
             qty: count ? (l.qty || 1) : (l.pieces || 1), rate: l.rate === null || l.rate === undefined ? "" : l.rate, category: l.category || "", auto: false, focus: false, material: l.material || "", per: l.per || 1, matOpen: !!l.material, approvedPieces:l.qty, montage: l.montage }; });
         await nextTick(); lastLines = linesPayload(); lastMeta = metaPayload(); metaRevision = d.meta_revision; linesRevision = d.lines_revision; ready.value = true;
       } catch (e) { loadError.value = e.message || "تعذر تحميل الطلب"; }
-      finally { await nextTick(); document.querySelector(".od-ov :is(.od-loading,.od-x):not([hidden])")?.focus(); }
+      finally { await nextTick(); document.querySelector(".od-ov :is(.od-loading,.jw-x):not([hidden])")?.focus(); }
     }
     onMounted(loadExisting);
     onMounted(() => {
@@ -3108,7 +3159,7 @@ const BoardPanel = {
       const q = props.fill; if (!q) return;
       if (q.stock) { matState.list = null; chooseStock(q.stock); return; }
       if (q.customer) { f.customer = q.customer; pickCust.value = false; }
-      else if (q.new_customer) { newName.value = q.new_customer; nextTick(() => { const el = document.getElementById("qo-customer"); if (el) el.value = q.new_customer; }); }
+      else if (q.new_customer) { newName.value = q.new_customer; addingClient.value = true; }
       if (q.due) f.due = q.due;
       if (q.from_archive) { f.from_archive = q.from_archive; f.description = q.description || ""; f.due = null; }
       const it = q.item && (state.boot.items || []).find((x) => x.item_code === q.item.item_code);
@@ -3136,7 +3187,7 @@ const BoardPanel = {
     };
     const flipMember = (p) => { const i = members.value.indexOf(p); if (i >= 0) members.value.splice(i, 1); else members.value.push(p); };
     // an opened card saves itself: details right after a change, lines once every line is complete
-    const sv = ref(""), svMsg = ref(""), ready = ref(false), timers = {};
+    const sv = ref(""), svMsg = ref(""), timers = {};
     const later = (k, fn, ms) => { clearTimeout(timers[k]); timers[k] = setTimeout(fn, ms); };
     const invalidLineRate = computed(() => filled.value.some((l) => !(moneyValue(l.rate) >= 0)));
     const linesPayload = () => JSON.stringify(filled.value.map(lineData));
@@ -3188,7 +3239,8 @@ const BoardPanel = {
       }
       lastMeta = JSON.stringify(fresh); metaRevision = d.meta_revision;
     };
-    const refresh = () => enqueue(async () => { const d = await call("card", { name: props.edit }); ed.value = d; syncMeta(d); });
+    const refresh = () => enqueue(async () => { const d = await call("card", { name: props.edit }); ed.value = d; syncMeta(d);
+      for (const row of d.lines || []) { const l = f.lines.find((x) => x.row === row.row); if (l && canQuoteCost.value && (+l.workOther || 0) === (l.payWas || 0)) { l.payWas = row.pay || 0; l.workOther = row.pay || null; } } });
     const saveLinesNow = () => enqueue(saveLines);
     const saveLines = () => {
       if (ro.value || !ready.value) return;
@@ -3204,16 +3256,16 @@ const BoardPanel = {
         const unchanged = linesPayload() === p;
         updated.lines?.forEach((row, i) => { const l = submitted[i]; if (!l) return;
           if (!l.row) Object.assign(l, { service: l.service || row.service || "", outside: l.outside ?? row.outside, way: l.way || row.way || "" });
+          if (canQuoteCost.value) l.payWas = row.pay || 0;
           l.row = row.row; });
         lastLines = unchanged ? linesPayload() : p; lineVersion.value++;
       });
     };
     watch(() => [f.subject, f.due, f.due_time, JSON.stringify(f.status), JSON.stringify(f.labels), JSON.stringify(members.value), f.description, JSON.stringify(f.checklist)], () => { if (ready.value) later("meta", saveMeta, 600); });
     // checklist, attachments, cover (same window for a new order and an opened card)
-    // optional sections: null = automatic (open when they hold something), true/false = the person's choice
-    const lineVersion=ref(0);
-    const secOpen = reactive({ desc: null, ck: null, files: null, cost: null });
-    const allActs = ref(false);
+    // one tab of details at a time; it opens on the first that holds something
+    const tab = ref("desc");
+    const lineVersion = ref(0), allActs = ref(false);
     const newItem = ref(""), queued = ref([]), fileIn = ref(null), uploading = ref(false), ckTpls = ref(null);
     const addItem = () => { const v = newItem.value.trim(); if (v) f.checklist.push({ text: v, done: 0 }); newItem.value = ""; };
     const openCkTpls = async () => { if (ckTpls.value) { ckTpls.value = null; return; } try { ckTpls.value = await call("checklist_templates"); } catch { ckTpls.value = []; } };
@@ -3223,15 +3275,12 @@ const BoardPanel = {
     const files = computed(() => ed.value?.files || []);
     const fileCount = computed(() => (editing.value ? files.value.length : queued.value.length));
     const secHas = (k) => (k === "desc" ? !!f.description.trim() : k === "ck" ? f.checklist.length > 0 : k === "files" ? fileCount.value > 0 || !!(editing.value ? ed.value?.cover_color : f.cover_color) : false);
-    const isOpen = (k) => (secOpen[k] === null ? secHas(k) : secOpen[k]);
-    const toggleSec = (k) => {
-      secOpen[k] = !isOpen(k);
-      if(secOpen[k]) nextTick(()=>document.querySelector('.od-ov [data-order-section="'+k+'"]')?.scrollIntoView({block:"nearest"}));
-    };
-    const secLabel = (k) => k === "desc" ? (f.description.trim() ? "✓ الوصف" : "الوصف")
-      : k === "ck" ? (f.checklist.length ? `المهام ${f.checklist.filter((c) => c.done).length}/${f.checklist.length}` : "قائمة مهام")
-      : k === "files" ? (fileCount.value ? `المرفقات ${fileCount.value}` : "مرفق أو غلاف") : "التكلفة";
-    const imagesOf = computed(() => files.value.filter(isImg));
+    const tabKeys = computed(() => [...(isOffer.value ? ["desc"] : ["desc", "ck", "files"]), ...(canQuoteCost.value && (editing.value ? !!ed.value : canChangeOffer.value) ? ["cost"] : [])]);
+    watch(tabKeys, (keys) => { if (!keys.includes(tab.value)) tab.value = keys[0]; });
+    watch(ready, (v) => { if (v && editing.value) tab.value = ["desc", "ck", "files"].find(secHas) || "desc"; });
+    const secLabel = (k) => k === "desc" ? "الوصف" + (f.description.trim() && tab.value !== k ? " ✓" : "")
+      : k === "ck" ? (f.checklist.length ? `المهام ${f.checklist.filter((c) => c.done).length} / ${f.checklist.length}` : "المهام")
+      : k === "files" ? (fileCount.value ? `المرفقات ${fileCount.value}` : "المرفقات") : "التكلفة";
     const onFiles = async (e) => {
       const list = [...(e.target.files || e.dataTransfer?.files || [])]; if (!list.length) return;
       if (!editing.value) { queued.value.push(...list); if (fileIn.value) fileIn.value.value = ""; return; }
@@ -3247,7 +3296,7 @@ const BoardPanel = {
       e.preventDefault();
       const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
       const named = imgs.map((x, k) => (x.name && x.name !== "image.png" ? x : new File([x], `لصق-${stamp}${k ? "-" + k : ""}.${(x.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: x.type })));
-      secOpen.files = true; onFiles({ target: { files: named } }); toast(editing.value ? "جارٍ رفع الصورة الملصقة" : "أُضيفت الصورة، تُرفع عند حفظ الطلب");
+      tab.value = "files"; onFiles({ target: { files: named } }); toast(editing.value ? "جارٍ رفع الصورة الملصقة" : "أُضيفت الصورة، تُرفع عند حفظ الطلب");
     };
     onMounted(() => document.addEventListener("paste", onPaste)); onBeforeUnmount(() => document.removeEventListener("paste", onPaste));
     const delFile = async (x) => { if (!(await ask(`حذف «${x.file_name}»؟\nيُحذف من البطاقة نهائيًا. لا يمكن التراجع.`))) return; try { ed.value = await call("delete_file", { name: props.edit, file: x.name }, true); state.rev++; } catch (e) { toast(e.message, "error"); } };
@@ -3300,11 +3349,9 @@ const BoardPanel = {
       catch { toast("تعذّر نسخ رقم البون", "error"); }
     };
     const customerUrl = (id) => BASE + "/customers/" + encodeURIComponent(id);
-    const ticketMeta = computed(() => { const e = ed.value || {}; return [e.created ? "أُنشئ " + date(e.created) : "", e.due ? "التسليم " + date(e.due) : ""].filter(Boolean).join(" · "); });
     const ticketLate = computed(() => { const e = ed.value; if (!e || !e.due || e.per_delivered >= 100) return ""; const n = -daysFromToday(e.due); return n <= 0 ? "" : n === 1 ? "يومًا" : n === 2 ? "يومين" : n <= 10 ? n + " أيام" : n + " يومًا"; });
     const stages = computed(() => boardCols.value.filter((c) => !c.archive));
     const stageAt = computed(() => Math.max(0, stages.value.findIndex((c) => c.id === f.column)));
-    const nextStage = computed(() => { const n = stages.value[stageAt.value + 1]; return n && !n.deliver ? n : null; });
     // the one obvious next action of the window: the following stage, or the delivery once everything is ready
     const stepTo = computed(() => { const n = stages.value[stageAt.value + 1]; return n && ed.value?.can_edit && !(ed.value.per_delivered >= 100) && !colOff(n) && (!n.deliver || (state.boot.can.deliver && !ed.value.price_pending)) ? n : null; });
     const owes = computed(() => !!ed.value && !worker.value && state.boot.can.payment && !ed.value.price_pending && ed.value.grand_total - ed.value.paid > 0.005);
@@ -3337,20 +3384,41 @@ const BoardPanel = {
     const closeEdit = async () => { if (movingStage) return; if (ready.value) await flush(); if (["error","pending"].includes(sv.value) && !(await ask("لم تُحفظ كل التغييرات. إغلاق الطلب وتجاهل التعديلات غير المحفوظة؟"))) return; emit("close"); };
     // header actions of an opened card
     const hdPop = ref(null);
-    const docsMenuUp = ref(false), docsMenuHeight = ref(0);
-    const toggleDocsMenu = (event) => {
-      if (hdPop.value === "docs") {
-        hdPop.value = null;
-        return;
-      }
-      const trigger = event.currentTarget;
-      const field = trigger.getBoundingClientRect();
-      const panel = trigger.closest(".od-bd")?.getBoundingClientRect();
-      const above = field.top - Math.max(0, panel?.top ?? 0);
-      const below = Math.min(window.innerHeight, panel?.bottom ?? window.innerHeight) - field.bottom;
-      docsMenuUp.value = below < 300 && above > below;
-      docsMenuHeight.value = Math.max(1, Math.min(580, (docsMenuUp.value ? above : below) - 10));
-      hdPop.value = "docs";
+    // the side pane: one question open at a time
+    const asked = ref(props.edit ? "" : "status"), statusMany = ref(false), tplsOpen = ref(false);
+    const flipAsk = (k) => { asked.value = asked.value === k ? "" : k; tagEdit.value = null; tagMode.statuses = tagMode.labels = false; };
+    const manyStatus = computed(() => statusMany.value || f.status.length > 1);
+    const tagGroups = computed(() => [
+      { kind: "statuses", ask: "status", title: "حالة العمل", rows: boardStatuses.value, on: f.status },
+      ...(boardLabels.value.length || canTag.value ? [{ kind: "labels", ask: "tags", title: "الوسوم", rows: boardLabels.value, on: f.labels }] : [])]);
+    // a status answers one question, so a click replaces it; «أكثر من حالة» keeps several
+    const pickTag = (grp, id) => {
+      if (grp.kind === "labels" || manyStatus.value) return flip(grp.on, id);
+      if (!grp.on.includes(id)) grp.on.splice(0, grp.on.length, id);
+      asked.value = !editing.value && !f.due ? "due" : "";
+    };
+    const staleStatus = computed(() => editing.value && boardCols.value.some((c) => c.id === f.column && c.deliver) && f.status.some((id) => id !== "l-done"));
+    const people = computed(() => (editing.value ? members.value : f.assignee ? [f.assignee] : []));
+    const pickPerson = (p) => { if (editing.value) return flipMember(p); f.assignee = f.assignee === p ? "" : p; asked.value = ""; };
+    const clientName = computed(() => f.customer?.customer_name || ed.value?.customer_name || "");
+    const clientPhone = computed(() => f.customer?.mobile_no || (!editing.value && credit.value?.mobile_no) || "");
+    const addingClient = ref(false), lastClient = ref(null);
+    const recentClients = computed(() => [...(lastClient.value ? [lastClient.value] : []), ...recent.value.filter((c) => c.name !== lastClient.value?.name)].slice(0, 5));
+    const changeClient = () => { lastClient.value = f.customer; f.customer = null; pickCust.value = true; newName.value = ""; nextTick(() => document.getElementById("qo-customer")?.focus()); };
+    const addClient = () => { onCustomerInput(); if (!newName.value || addingClient.value) return; addingClient.value = true; nextTick(() => document.getElementById("qo-phone")?.focus()); };
+    const clientPicked = () => nextTick(() => { const l = f.lines.find((x) => !x.text.trim()); if (l) openLine(l); });
+    // what a new order or offer still needs, each one a way to its place
+    const missing = computed(() => editing.value ? [] : [
+      !f.customer && !newName.value && ["client", "العميل"], !f.customer && newName.value && !validPhone(f.phone) && ["phone", "هاتف العميل"],
+      !isOffer.value && startColumns.value.length && !f.column && ["stage", "المرحلة"], !isOffer.value && boardStatuses.value.length && !f.status.length && ["status", "حالة العمل"],
+      !filled.value.length && ["item", "بند واحد"], isOffer.value && filled.value.length && unpriced.value && ["price", countWord(unpriced.value, "سعر بند", "سعر بندين", "أسعار بنود", "سعر بند")]].filter(Boolean));
+    const goMissing = (k) => {
+      if (k === "client") document.getElementById("qo-customer")?.focus();
+      if (k === "phone") { addingClient.value = true; nextTick(() => document.getElementById("qo-phone")?.focus()); }
+      if (k === "stage") document.querySelector("#jw [data-stage]")?.focus();
+      if (k === "status") { asked.value = "status"; nextTick(() => document.querySelector('#jw [data-ask="status"] .jw-ch button')?.focus()); }
+      if (k === "item") openLine(f.lines[0]);
+      if (k === "price") reviewLine();
     };
     let preparingDoc=false;
     const previewOffer=()=>previewTradeDocument("devis",offer.value.name,f.customer?.mobile_no,quoteLink.value,null,orderDocLang.value);
@@ -3376,24 +3444,6 @@ const BoardPanel = {
     const deleteIt = async () => { hdPop.value = null; if (!(await ask("حذف البطاقة نهائيًا؟\nتُحذف البطاقة ومهامها وتكلفتها. لا يمكن التراجع."))) return; try { await call("delete_card", { name: props.edit }, true); toast("حُذفت البطاقة"); state.rev++; emit("close"); } catch (e) { toast(e.message, "error"); } };
     const closeHd = () => (hdPop.value = null);
     onMounted(() => document.addEventListener("click", closeHd)); onBeforeUnmount(() => { document.removeEventListener("click", closeHd); Object.values(timers).forEach(clearTimeout); });
-    async function saveEdit() {
-      error.value = null; const d = ed.value; if (!d) return;
-      if (montageProblem()) return (error.value = "حدّث مونتاج البند أو أزله قبل الحفظ.");
-      if (!filled.value.length) return (error.value = "أبقِ بندًا واحدًا على الأقل");
-      if (invalidLineRate.value) return (error.value = "السعر غير صحيح");
-      if (filled.value.some((l) => !(+l.qty > 0))) return (error.value = "الكمية غير صحيحة");
-      const noSize = filled.value.find((l) => (calcOf(l) === "area" && !(+l.width > 0 && +l.height > 0)) || (calcOf(l) === "length" && !(+l.length > 0)));
-      if (noSize) return (error.value = `اكتب ${calcOf(noSize) === "area" ? "العرض والارتفاع" : "الطول"} للبند «${noSize.text.trim()}»`);
-      saving.value = true;
-      try {
-        const changes = { title: f.subject.trim() || d.name, status: f.status, labels: f.labels, members: members.value };
-        changes.due = f.due || null;
-        d.meta_revision = (await call("update_card", { name: d.name, changes: JSON.stringify(changes), revision: d.meta_revision }, true)).meta_revision;
-        if (!locked.value) d.lines_revision = (await call("update_lines", { name: d.name, lines: linesPayload(), revision: d.lines_revision }, true)).lines_revision;
-        if (f.column && f.column !== d.column) await call("move_card", { name: d.name, column: f.column }, true);
-        toast("حُفظت التعديلات"); emit("saved", d.name);
-      } catch (e) { error.value = e.message; } finally { saving.value = false; }
-    }
     const paid = computed(() => +(ed.value?.paid || 0));
     // TVA as the invoice will carry it (off, or the customer is exempt: none)
     const taxRate = computed(() => (+state.boot.tva_rate > 0 && !credit.value?.tva_exempt ? +state.boot.tva_rate : 0));
@@ -3413,7 +3463,7 @@ const BoardPanel = {
         const c = calcOf(l); l.qty = c === "count" ? (x.qty || 1) : (x.pieces || 1);
         const it = l.item_code && (state.boot.items || []).find((i) => i.item_code === l.item_code);
         if (it) { l.rate = priceOf(it); l.auto = l.rate !== ""; } else { l.rate = x.rate === null || x.rate === undefined ? "" : x.rate; }
-        Object.assign(l, { way: x.way || "", service: x.service || "", ...(x.outside && { outside: true }) }); fitLine(l);
+        Object.assign(l, { way: x.way || "", service: x.service || "", ...(x.outside && { outside: true, supplier: x.supplier || "" }) }); fitLine(l);
         return l; });
       f.lines.splice(0, f.lines.length, ...(ls.length ? ls : [newLine()]));
     };
@@ -3452,13 +3502,14 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { openWorkSheet, priceKind, RELATIONS, countWord, lineDesigns, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { openWorkSheet, priceKind, RELATIONS, countWord, stepTo, owes, ready, asked, flipAsk, statusMany, manyStatus, tplsOpen, tagGroups, pickTag, staleStatus, people, pickPerson, clientName, clientPhone, addingClient, recentClients, changeClient, addClient, clientPicked, missing, goMissing,
+      tab, tabKeys, lineOpen, openLine, closeLine, lineEnter, lineRate, lineGap, lineSub, suppliers, payLeft, outsidePrice, minutesOf, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketLate, stages, stageAt, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, editing, ed, locked, members, paid, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stored, stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
-      producedPieces, pieceRoll, wayName, engineOf, engineName, printMethods, selectWay, canLayout, listed, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
-      isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
-      openRow,folded,rowName,unitOfName,readAmount,inferJob,hasPlan,kindOf,jobChanged,hourly,outside,plannedOutside,setOutside,selectUnit,billTime,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCost, costGap, sideRest, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
-      QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
+      producedPieces, pieceRoll, wayName, engineOf, printMethods, selectWay, canLayout, listed, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
+      isOffer, offer, offerLoading, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
+      readAmount,inferJob,hasPlan,kindOf,jobChanged,hourly,outside,plannedOutside,setOutside,selectUnit,billTime,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCost, costGap, sideRest, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
+      QUICK_TAGS: computed(quickTags), isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
   <aside v-show="!state.montageContext" class="bd-panel" :aria-label="mode === 'new' ? 'طلب جديد' : 'الطلب'">
@@ -3469,162 +3520,133 @@ const BoardPanel = {
       <button v-if="loadError" class="cl-btn primary" @click="loadExisting">إعادة المحاولة</button>
       <button class="cl-btn" @click="closeEdit">إغلاق</button>
     </div>
-    <form v-show="!chatVisible && (!editing || ready)" class="od" :class="editing ? 'od-edit' : 'od-new'" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : !offerPreview && save(false)" @keydown.esc.stop="hdPop ? hdPop = null : offerPreview ? offerPreview = false : editing ? closeEdit() : isOffer ? cancelNew() : $emit('close')">
-      <header class="od-hd"><a v-if="ed && ed.cover" class="od-ic od-cov" :href="ed.cover" target="_blank" rel="noopener" title="عرض صورة الغلاف"><img :src="ed.cover" alt=""></a>
-        <span v-else-if="ed && ed.cover_color" class="od-ic od-cov" :style="{background: ed.cover_color}"><b>{{ (f.subject || ed.title || '?').trim().charAt(0).toUpperCase() }}</b></span>
-
-        <span v-else class="od-ic"><Icon :name="isOffer ? 'file' : 'orders'" :size="24"/></span>
-        <div v-if="editing" class="tk-hd"><div class="tk-meta">
-          <h2 id="od-h">{{ ed?.title || 'الطلب' }} <button v-if="ed" type="button" class="ticket-copy" title="نسخ رقم البون" @click="copyTicket">بون <bdi dir="ltr">#{{ ticketNo(ed.name) }}</bdi> <Icon name="copy" :size="14"/></button></h2>
-          <span class="m"><a v-if="ed?.customer" :href="customerUrl(ed.customer)" target="_blank" rel="noopener">{{ ed.customer_name || ed.customer }}</a><template v-else>{{ ed?.customer_name }}</template>{{ ed ? (ticketMeta ? ' · ' + ticketMeta : '') : 'جارٍ التحميل…' }}<em v-if="ed && ticketLate"> · متأخر {{ ticketLate }}</em></span></div></div>
+    <form v-show="!chatVisible && (!editing || ready)" id="jw" class="jw" :class="editing ? 'jw-edit' : 'jw-new'" role="dialog" aria-modal="true" aria-labelledby="od-h" novalidate @submit.prevent="editing ? closeEdit() : save(false)" @keydown.ctrl.enter.prevent="editing ? closeEdit() : save(false)" @keydown.esc.stop="hdPop ? hdPop = null : editing ? closeEdit() : isOffer ? cancelNew() : $emit('close')">
+      <header class="jw-hd">
+        <template v-if="editing || (f.customer && !pickCust)">
+          <a v-if="ed && ed.cover" class="jw-av" :href="ed.cover" target="_blank" rel="noopener" title="عرض صورة الغلاف"><img :src="ed.cover" alt=""></a>
+          <span v-else class="jw-av" :class="{tone: ed && ed.cover_color}" :style="ed && ed.cover_color ? {background: ed.cover_color} : null" aria-hidden="true"><img v-if="f.customer?.image" :src="f.customer.image" alt=""><template v-else>{{ initialOf(clientName) }}</template></span>
+          <div class="jw-cn"><h2 id="od-h"><a v-if="editing && !worker && ed?.customer" :href="customerUrl(ed.customer)" target="_blank" rel="noopener" title="فتح ملف العميل">{{ clientName }}</a><template v-else>{{ clientName }}</template></h2>
+            <p><bdi v-if="clientPhone" dir="ltr">{{ clientPhone }}</bdi><span v-if="!worker">{{ priceKind === 'Company' ? 'مناولة' : 'نهائي' }}</span><b v-if="credit && credit.owes > 0.005">عليه {{ fig(credit.owes) }} دج{{ editing ? '' : ' من قبل' }}</b></p></div>
+          <button v-if="!editing && canChangeOffer" type="button" class="jw-hb" @click="changeClient"><Icon name="edit" :size="15"/>تغيير العميل</button>
+        </template>
+        <template v-else>
+          <h2 id="od-h" class="sr-only">{{ isOffer ? 'عرض سعر جديد' : 'طلب جديد' }}</h2>
+          <CustomerField v-model="f.customer" :name="newName" :recent="recentClients" @input="onCustomerInput" @new="addClient" @picked="clientPicked"/>
+          <div v-if="addingClient && newName" class="jw-newc">
+            <input id="qo-phone" v-model="f.phone" type="tel" dir="ltr" placeholder="الهاتف (مطلوب)" aria-label="هاتف العميل الجديد" required @keydown.enter.exact.prevent="clientPicked">
+            <div class="jw-kind" role="group" aria-label="نوع العميل"><button v-for="r in RELATIONS" :key="r[0]" type="button" :aria-pressed="f.relation===r[0]" @click="f.relation=r[0]">{{ r[1] }}</button></div></div>
+        </template>
+        <span class="spacer"></span>
         <template v-if="editing && ed">
-          <span class="spacer" data-guide-order-ready></span>
-          <button v-if="worker" type="button" class="cl-btn" @click="openWorkSheet"><Icon name="file" :size="15"/>ورقة العمل</button>
-          <button v-if="productionGuide" type="button" class="cl-btn icon od-more" title="جولة هذه النافذة" aria-label="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
-          <span v-if="!worker || ed.can_delete" class="od-pop-host"><button type="button" class="cl-btn icon od-more" aria-label="خيارات البطاقة" :aria-expanded="hdPop === 'more'" @click.stop="hdPop = hdPop === 'more' ? null : 'more'"><Icon name="more" :size="16"/></button>
-            <div v-if="hdPop === 'more'" class="tm-pop od-pop mx-pop card-operations" data-guide-window="order-options" @click.stop>
-              <div v-if="!worker" class="mx-grp"><div class="card-operations-title">إجراءات البطاقة<button type="button" aria-label="إغلاق الإجراءات" @click="hdPop=null">×</button></div>
-                <button type="button" class="tm-pop-row mx-row" title="بطاقة جديدة بنفس البنود، بلا دفعات" @click="copyIt"><Icon name="file" :size="15"/><span class="mx-t"><b>نسخ البطاقة</b></span></button>
-                <button type="button" class="tm-pop-row mx-row" @click="templateIt"><Icon name="grid" :size="15"/><span class="mx-t"><b>حفظ كقالب</b></span></button>
-                <button type="button" class="tm-pop-row mx-row" title="تختفي من اللوحة وتبقى الدفعات والمستحقات" @click="archiveIt"><Icon name="box" :size="15"/><span class="mx-t"><b>أرشفة البطاقة</b></span></button></div>
-              <div v-if="ed.can_delete || !worker" class="mx-foot">
-                <button v-if="state.boot.role === 'manager' && ed.docstatus < 2" type="button" class="tm-pop-row mx-row" title="راجع أثر التصحيح على العميل والصندوق والمخزون" @click="correctCard('sale', ed.name)"><Icon name="back" :size="15"/><span class="mx-t"><b>تصحيح الطلب</b></span></button>
-                <button v-if="ed.can_delete" type="button" class="tm-pop-row mx-row tm3-danger" @click="deleteIt"><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف البطاقة</b></span></button>
-                <button v-else type="button" class="tm-pop-row mx-row tm3-danger" disabled title="سُلّمت أو قُبضت عليها دفعة. استعمل الأرشفة"><Icon name="trash" :size="15"/><span class="mx-t"><b>حذف البطاقة</b><small>غير متاح: سُلِّمت أو قُبضت عليها دفعة. استعمل «أرشفة».</small></span></button>
-</div></div></span>
+          <span class="jw-no" data-guide-order-ready><button type="button" class="ticket-copy" title="نسخ رقم البون" @click="copyTicket">بون <b dir="ltr">#{{ ticketNo(ed.name) }}</b><Icon name="copy" :size="14"/></button><small v-if="ed.created">أُنشئ {{ date(ed.created) }}</small></span>
+          <button v-if="worker" type="button" class="jw-hb" @click="openWorkSheet"><Icon name="file" :size="15"/>ورقة العمل</button>
+          <button v-if="productionGuide" type="button" class="jw-hb sq" title="جولة هذه النافذة" aria-label="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="18"/></button>
+          <span v-if="!worker || ed.can_delete" class="jw-pop"><button type="button" class="jw-hb sq" aria-label="خيارات البطاقة" :aria-expanded="hdPop === 'more'" @click.stop="hdPop = hdPop === 'more' ? null : 'more'"><Icon name="more" :size="18"/></button>
+            <div v-if="hdPop === 'more'" class="tm-pop mx-pop jw-menu" data-guide-window="order-options" @click.stop>
+              <template v-if="!worker">
+                <button type="button" class="tm-pop-row mx-row" title="بطاقة جديدة بنفس البنود، بلا دفعات" @click="copyIt"><Icon name="copy" :size="16"/>نسخ البطاقة</button>
+                <button type="button" class="tm-pop-row mx-row" @click="templateIt"><Icon name="grid" :size="16"/>حفظ كقالب</button>
+                <button type="button" class="tm-pop-row mx-row" title="تختفي من اللوحة وتبقى الدفعات والمستحقات" @click="archiveIt"><Icon name="box" :size="16"/>أرشفة البطاقة</button></template>
+              <hr v-if="!worker">
+              <button v-if="state.boot.role === 'manager' && ed.docstatus < 2" type="button" class="tm-pop-row mx-row" title="راجع أثر التصحيح على العميل والصندوق والمخزون" @click="correctCard('sale', ed.name)"><Icon name="back" :size="16"/>تصحيح الطلب</button>
+              <button v-if="ed.can_delete" type="button" class="tm-pop-row mx-row tm3-danger" @click="deleteIt"><Icon name="trash" :size="16"/>حذف البطاقة</button>
+              <button v-else type="button" class="tm-pop-row mx-row" disabled><Icon name="trash" :size="16"/><span>حذف البطاقة<small>غير متاح بعد التسليم أو الدفع. استعمل الأرشفة.</small></span></button>
+            </div></span>
         </template>
         <template v-if="!editing">
-          <div class="od-new-heading">
-            <div><h2 id="od-h">{{ isOffer ? (offer ? 'عرض سعر' : 'عرض سعر جديد') : 'طلب جديد' }}</h2><span class="m">{{ isOffer ? (offer?.name || 'يمكن تحويله إلى بون بعد موافقة العميل') : f.from_archive ? 'من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ' : colName ? 'يُضاف إلى لوحة الطلبات في عمود «' + colName + '»' : 'يُضاف إلى لوحة الطلبات عند الحفظ' }}</span></div>
-          </div>
-          <div v-if="!offerName && !offer && !f.from_archive && !queued.length" class="quote-switch" role="group" aria-label="نوع المستند">
+          <div v-if="!offerName && !offer && !f.from_archive && !queued.length" class="jw-kind" role="group" aria-label="نوع المستند">
             <button type="button" :aria-pressed="!isOffer" @click="isOffer = false">بون طلب</button>
             <button type="button" :aria-pressed="isOffer" @click="isOffer = true">عرض سعر</button></div>
-          <div class="od-new-actions">
-            <button v-if="canQuoteCost && state.boot.can.order && !offerName && !offer && !offerPreview" type="button" class="cl-btn primary od-chat-btn" @click="showOrderChat" title="اكتب طلب العميل للحصول على بنود وسعر للمراجعة">تسعير بالدردشة</button>
-            <button v-if="!isOffer && state.boot.can.order" type="button" class="cl-btn sm od-help" aria-label="جولة هذه النافذة" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="16"/></button>
-            <button type="button" class="od-x" aria-label="إغلاق" @click="isOffer ? cancelNew() : $emit('close')"><Icon name="x" :size="18"/></button>
-          </div>
+          <span v-else class="jw-no">{{ isOffer ? 'عرض سعر' : 'طلب جديد' }}<small v-if="offer" dir="ltr">{{ offer.name }}</small></span>
+          <button v-if="!isOffer && state.boot.can.order" type="button" class="jw-hb sq" aria-label="جولة هذه النافذة" title="جولة هذه النافذة" @click="windowTour"><Icon name="help" :size="18"/></button>
         </template>
-        <button v-if="editing" type="button" class="od-x" aria-label="إغلاق" @click="closeEdit"><Icon name="x" :size="18"/></button></header>
-      <template v-if="editing && ed && stages.length > 1"><div class="tk-perf" aria-hidden="true"></div>
-      <nav class="tk-stamps" aria-label="مراحل الطلب"><template v-for="(c, i) in stages" :key="c.id"><span v-if="i" class="tk-ln" :class="{done: i <= stageAt}"></span>
-        <button type="button" class="tk-stamp" :class="{done: i < stageAt, now: i === stageAt}" :aria-current="i === stageAt ? 'step' : null" :disabled="!ed.can_edit || i === stageAt || colOff(c)" :title="i === stageAt ? 'المرحلة الحالية' : 'انقل إلى «' + c.name + '»'" @click="f.column = c.id"><span class="s"><Icon v-if="i < stageAt" name="check" :size="15"/><template v-else>{{ i + 1 }}</template></span><span class="t">{{ c.name }}</span></button></template>
-        <span class="tk-cnt">المرحلة {{ stageAt + 1 }} من {{ stages.length }}</span></nav></template>
-      <iframe v-if="offerPreview" class="quote-print-frame" :src="quoteLink" title="معاينة عرض السعر داخل توش برينت" sandbox=""></iframe>
-      <p v-else-if="offerLoading" class="od-pad" role="status">جارٍ تحميل عرض السعر…</p>
-      <div v-else class="od-bd" :inert="saving || (isOffer && !canChangeOffer)">
-        <div class="od-main">
-          <div v-if="!editing" class="ns-order-progress sr-only" role="status">
-            <span :class="{done:f.customer}">{{f.customer?'✓ العميل':'١ · اختر العميل'}}</span>
-            <span :class="{done:filled.length}">{{filled.length?'✓ البنود · '+filled.length:'٢ · أضف البنود'}}</span>
-            <span v-if="!worker" :class="{done:total>0}">{{total>0?'✓ السعر محسوب':'٣ · راجع السعر'}}</span>
-          </div>
-          <div v-if="!editing && !isOffer && draftNote" class="od-draft" role="status"><Icon name="check" :size="15"/><span>{{ draftNote }}. تُحفظ كتابتك تلقائيًا حتى تحفظ الطلب.</span><button type="button" class="cl-link" @click="cancelNew">بدء طلب فارغ</button></div>
-          <div v-if="!editing && otherDraft" class="od-draft" role="status"><span>لديك مسودة لم تُحفظ<template v-if="otherDraft.f.customer"> للعميل «{{ otherDraft.f.customer.customer_name }}»</template>.</span><div class="btn-row"><button type="button" class="cl-link" @click="useOtherDraft">استعادتها</button><button type="button" class="cl-link" @click="dropDraft(); otherDraft = null">حذفها</button></div></div>
-          <section class="od-card od-pad od-client">
-            <div class="order-contact">
-            <h3 v-if="!editing" class="od-ch od-section-title"><Icon name="users" :size="16"/><b>العميل</b></h3>
-            <div v-if="f.customer && !pickCust" class="od-cust">
-              <img v-if="f.customer.image" class="ns-mini" :src="f.customer.image" alt=""><span v-else class="od-av">{{ initialOf(f.customer.customer_name) }}</span>
-              <div class="od-cust-detail" style="flex:1;min-width:0">
-                <div class="od-cn"><b>{{ f.customer.customer_name }}</b>
-                  <span v-if="f.customer.mobile_no || (!editing && credit?.mobile_no)" class="od-phone"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ f.customer.mobile_no || credit.mobile_no }}</bdi></span></div>
-                <span class="od-cmeta"><template v-if="!worker">{{ priceKind === 'Company' ? 'مناولة' : 'نهائي' }}</template><template v-if="credit && credit.owes > 0.005"> · <b class="bad">عليه {{ fig(credit.owes) }} دج</b></template></span>
-              </div>
-              <button v-if="!editing" type="button" class="cl-link" @click="pickCust = true">تغيير العميل</button></div>
-            <div v-else class="f"><label for="qo-customer" :class="{'sr-only': !editing}">العميل</label><CustomerField v-model="f.customer" @input="onCustomerInput"/>
-              <div v-if="!editing && !f.customer && !newName && recent.length" class="r3-recent"><span class="m">الأخيرون:</span><button v-for="c in recent" :key="c.name" type="button" class="r3-chip" @click="f.customer = c; pickCust = false">{{ c.customer_name }}</button></div>
-              <div v-if="!f.customer && newName" class="bd-newc"><span class="m hint">سيُنشأ عميل جديد عند الحفظ</span><div class="bd-newc-row">
-                <input class="input" v-model="f.phone" type="tel" dir="ltr" placeholder="الهاتف (مطلوب)" aria-label="هاتف العميل الجديد" required>
-                <div class="lb-seg" role="group" aria-label="نوع العميل"><button v-for="r in RELATIONS" :key="r[0]" type="button" :aria-pressed="f.relation===r[0]" @click="f.relation=r[0]">{{ r[1] }}</button></div></div></div></div>
-            <div v-if="credit && credit.note" class="sh-note warn">ملاحظة العميل: {{ credit.note }}</div>
-            <div v-if="credit && credit.limit && (credit.over || credit.owes + (total || 0) > credit.limit)" class="sc2-alert" role="alert">سقف دين هذا العميل {{ fig(credit.limit) }} دج: عليه الآن {{ fig(credit.owes) }}<template v-if="total"> ومع هذا الطلب {{ fig(credit.owes + total) }}</template>، أي تجاوز بـ {{ fig(credit.owes + (total || 0) - credit.limit) }} دج.</div>
-            </div>
-            <div class="f order-subject"><label for="qo-subject">اسم المشروع</label><span class="hint">اختياري، يظهر على البطاقة والمجلد والـ Devis</span>
-              <input id="qo-subject" class="input" v-model="f.subject" maxlength="120" placeholder="مثال: هوية مطعم الواحة"></div>
-          </section>
+        <button type="button" class="jw-hb sq jw-x" aria-label="إغلاق" title="إغلاق (Esc)" @click="editing ? closeEdit() : isOffer ? cancelNew() : $emit('close')"><Icon name="x" :size="19"/></button>
+      </header>
 
-          <section class="od-card od-lines">
-            <div class="od-ch line-heading"><Icon name="orders" :size="18"/><b>البنود</b><small v-if="filled.length">{{filled.length}}</small>
-              <button v-if="!worker && !ro" type="button" class="od-addb" @click="openStock()"><Icon name="box" :size="16"/>من المخزون</button>
-            </div>
-            <div v-if="locked" class="od-lock2" :title="'صدر لهذا الطلب ' + ed.lines_locked.join('، ')"><Icon name="alert" :size="14"/>البنود مقفلة ({{ ed.lines_locked.join('، ') }})</div>
-            <details v-if="tpls.length && !editing" class="ns-order-templates"><summary>{{tplOn?'تغيير القالب':'استخدام قالب محفوظ'}} · {{tpls.length}}</summary><div class="od-tpls" role="group" aria-label="ابدأ من قالب"><span class="m">من قالب:</span>
-              <span v-for="tp in tpls" :key="tp.id" class="od-tpl" :class="{on: tplOn === tp.id}"><button type="button" :aria-pressed="tplOn === tp.id" @click="useTpl(tp)">{{ tp.title }}<span class="m">{{ (tp.lines || []).length }} بند<template v-if="(tp.checklist || []).length"> · {{ tp.checklist.length }} مهام</template></span></button>
-                <button type="button" class="od-tpl-x" :aria-label="'حذف القالب ' + tp.title" @click="dropTpl(tp)">×</button></span>
-              <button v-if="tplOn" type="button" class="cl-link" @click="clearTpl">طلب فارغ</button></div></details>
-            <fieldset class="lb-list od-fs" :disabled="ro && (editing || isOffer || !state.boot.can.order)">
-              <div v-for="(l, i) in f.lines" :key="l.row || i" class="lb order-row" :class="{'lb-finish':l.stock_role==='finish','is-summary':folded(l)}">
-                <button type="button" class="row-summary" v-if="folded(l)" @click="openRow=l">
-                  <span class="lb-no">{{i+1}}</span>
-                  <span><bdi>{{l.text}}</bdi><small>{{rowName(l)}}<template v-if="outside(l)"> · عند مورد</template> ·
-                    <template v-if="hourly(l)&&(+l.hours||+l.workMinutes)">{{+l.hours||0}} س {{+l.workMinutes||0}} د</template>
-                    <template v-else-if="hourly(l)">الوقت لاحقًا</template>
-                    <template v-else>{{num(+l.qty)}} {{calcOf(l)==='count'?uom(l.unit):'قطعة'}} <template v-if="!worker && l.rate!==''"> · {{money(readAmount(l.rate))}} / {{uom(l.unit)}}</template></template>
-                    <template v-if="lineDesigns(l)"> · {{ lineDesigns(l).word }}</template><template v-if="l.montage"> · مونتاج معتمد</template>
-                  </small></span>
-                  <strong v-if="!worker">{{money(lineTotal(l))}}</strong><span>تعديل</span>
-                </button>
-                <div class="row-editor" @focusin="openRow=l" v-show="!folded(l)">
-                <div v-if="editing && locked && !worker" class="order-locked-line">
-                  <span class="lb-no">{{ i + 1 }}</span>
-                  <div><bdi>{{l.text}}</bdi><small v-if="calcOf(l)==='count'">{{num(+l.qty)}} {{uom(l.unit)}} · {{lineTotal(l)===null?'السعر لاحقًا':money(readAmount(l.rate))+' للوحدة'}}</small><small v-else>{{lineCalc(l)}}</small></div>
-                  <strong v-if="lineTotal(l)!==null">{{money(lineTotal(l))}}</strong>
+      <nav v-if="editing && ed && stages.length > 1" class="jw-sg" aria-label="مراحل الطلب">
+        <button v-for="(c, i) in stages" :key="c.id" type="button" :class="{done: i < stageAt, now: i === stageAt}" :aria-current="i === stageAt ? 'step' : null" :disabled="!ed.can_edit || i === stageAt || colOff(c)" :title="i === stageAt ? 'المرحلة الحالية' : 'انقل إلى «' + c.name + '»'" @click="f.column = c.id"><Icon v-if="i < stageAt" name="check" :size="15"/>{{ c.name }}</button></nav>
+      <nav v-else-if="!editing && !isOffer && startColumns.length" class="jw-sg" :class="{need: miss.column && !f.column}" aria-label="يبدأ في مرحلة">
+        <span v-if="!f.column">يبدأ في مرحلة:</span>
+        <button v-for="c in startColumns" :key="c.id" type="button" data-stage :class="{now: f.column === c.id}" :aria-pressed="f.column === c.id" @click="f.column = c.id">{{ c.name }}</button></nav>
+
+      <p v-if="offerLoading" class="jw-full jw-wait" role="status">جارٍ تحميل عرض السعر…</p>
+      <div v-else class="jw-bd" :inert="saving || (isOffer && !canChangeOffer)">
+        <div class="jw-main">
+          <div v-if="!editing && !isOffer && draftNote" class="jw-note" role="status"><Icon name="check" :size="16"/><span>{{ draftNote }}. تُحفظ كتابتك تلقائيًا حتى تحفظ الطلب.</span><button type="button" class="cl-link" @click="cancelNew">بدء طلب فارغ</button></div>
+          <div v-if="!editing && otherDraft" class="jw-note" role="status"><span>لديك مسودة لم تُحفظ<template v-if="otherDraft.f.customer"> للعميل «{{ otherDraft.f.customer.customer_name }}»</template>.</span><div class="btn-row"><button type="button" class="cl-link" @click="useOtherDraft">استعادتها</button><button type="button" class="cl-link" @click="dropDraft(); otherDraft = null">حذفها</button></div></div>
+          <div v-if="!editing && f.from_archive" class="jw-note" role="status">من بطاقة أرشيف: صورها ووصفها تنتقل إلى الطلب عند الحفظ.</div>
+          <div v-if="editing && locked && !worker" class="jw-note jw-locked"><Icon name="alert" :size="16"/>البنود مقفلة، صدر لهذا الطلب: {{ ed.lines_locked.join('، ') }}</div>
+          <div v-if="credit && credit.note" class="jw-note warn">ملاحظة العميل: {{ credit.note }}</div>
+          <div v-if="credit && credit.limit && (credit.over || credit.owes + (editing ? 0 : total || 0) > credit.limit)" class="jw-note bad" role="alert">سقف دين هذا العميل {{ fig(credit.limit) }} دج: عليه الآن {{ fig(credit.owes) }}<template v-if="total && !editing"> ومع هذا الطلب {{ fig(credit.owes + total) }}</template>، أي تجاوز بـ {{ fig(credit.owes + (editing ? 0 : total || 0) - credit.limit) }} دج.</div>
+
+          <input id="qo-subject" class="jw-pj" v-model="f.subject" maxlength="120" placeholder="اسم المشروع (اختياري)" aria-label="اسم المشروع" title="يظهر على البطاقة والمجلد وعرض السعر" @keydown.enter.exact.prevent="$event.target.blur()">
+
+          <section class="jw-items" :class="{plain: worker}" aria-label="البنود">
+            <div class="jw-th" aria-hidden="true"><span>#</span><span>البند</span><span>الكمية</span><template v-if="!worker"><span>سعر الوحدة</span><span>المجموع</span></template><span></span></div>
+            <fieldset class="jw-lines" :disabled="ro && (editing || isOffer || !state.boot.can.order)">
+              <div v-for="(l, i) in f.lines" :key="l.row || i" class="jw-line" :class="{open: lineOpen(l), child: l.stock_role === 'finish'}" :data-line="i">
+                <div v-if="!lineOpen(l)" class="jw-rw" :class="{can: !ro}" @click="openLine(l, $event.target.closest('[data-f]')?.dataset.f)">
+                  <span class="n">{{ i + 1 }}</span>
+                  <div class="nm"><b><bdi>{{ l.text.trim() || 'بند بلا وصف' }}</bdi></b><small v-if="lineSub(l).length">{{ lineSub(l).join(' · ') }}<em v-if="l.montage && !validMontage(l)"> · المونتاج يحتاج تحديثًا</em></small></div>
+                  <span class="q" data-f="q"><template v-if="hourly(l)">{{ minutesOf(l) ? (+l.hours || 0) + ' س ' + (+l.workMinutes || 0) + ' د' : 'الوقت لاحقًا' }}</template><template v-else>{{ num(+l.qty || 0) }} <small>{{ calcOf(l) === 'count' ? uom(l.unit) : 'قطعة' }}</small></template></span>
+                  <template v-if="!worker">
+                    <span class="p" data-f="r"><template v-if="lineRate(l) !== ''">{{ fig(readAmount(lineRate(l))) }} <small v-if="hourly(l) || calcOf(l) !== 'count'">/ {{ hourly(l) ? 'ساعة' : uom(l.unit) }}</small></template><em v-else>—</em></span>
+                    <span class="t"><template v-if="lineTotal(l) !== null">{{ money(lineTotal(l)) }}</template><em v-else>{{ lineGap(l) }}</em></span></template>
+                  <button v-if="!ro" type="button" class="jw-ib" :aria-label="'تعديل البند ' + (i + 1)" title="تعديل البند" @click.stop="openLine(l)"><Icon name="edit" :size="16"/></button><span v-else></span>
                 </div>
-                <template v-else>
-                <div class="lb-top"><span class="lb-no">{{ i + 1 }}</span>
-                  <strong v-if="l.stock_role" class="stock-title"><small class="kind-chip" data-kind="stock">{{ l.stock_role==='finish' ? 'تشطيب' : 'من المخزون' }}</small> <bdi>{{ l.text }}</bdi></strong>
-                  <div v-else class="ol2-desc"><label :for="'service-'+i">الخدمة</label><textarea :id="'service-'+i" class="input lb-desc" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true" @blur="blurLine(l)" @keydown.enter.prevent :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟ مثل تصميم شعار أو طباعة ملصقات" autocomplete="off"></textarea>
-                    <div v-if="!worker && l.focus && sugg(l).length" class="ol2-sug"><span class="m">من قائمة الأسعار</span>
-                      <button v-for="it in sugg(l)" :key="it.item_code" type="button" class="tm-pop-row" @mousedown.prevent="pick(l, it)"><span style="flex:1;min-width:0"><b>{{ it.item_name }}</b>
-                        <span class="m" style="display:block">{{ [it.atelier_category, uom(it.stock_uom), priceOf(it) !== '' ? fig(priceOf(it)) + ' دج' : 'بلا سعر'].filter(Boolean).join(' · ') }}</span></span></button></div></div>
-                  <button v-if="!ro && (f.lines.length > 1 || l.stock_role)" type="button" class="cl-btn icon lb-del" :aria-label="'حذف البند ' + (i + 1)" title="حذف البند" @click="dropLine(i)"><Icon name="trash" :size="16"/></button></div>
-                <div class="lb-f">
-                  <div class="lb-c"><span>الوحدة</span><b v-if="l.stock_role" class="stock-unit">{{ uom(l.unit) }}</b><ListPicker v-else :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="selectUnit(l,$event)"/></div>
-                  <template v-if="hourly(l)">
-                    <label class="lb-c"><span>ساعات</span><input class="input lb-in num" type="number" min="0" step="1" v-model.number="l.hours" @input="billTime(l)" placeholder="0"></label>
-                    <label class="lb-c"><span>دقائق</span><input class="input lb-in num" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" @input="billTime(l)" placeholder="0"></label>
-                    <label v-if="!worker" class="lb-c"><span>سعر الساعة (دج)</span><input class="input lb-in num" type="number" min="0" step="any" placeholder="لاحقًا" v-model.number="l.saleHour" @input="billTime(l)"></label>
-                    <div v-if="!worker" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ money(lineTotal(l)) }}</b><em v-else class="od-pending">{{ +l.saleHour > 0 ? 'أدخل الوقت' : 'بلا سعر' }}</em></div>
-                  </template>
-                  <template v-else>
-                    <div v-if="calcOf(l) === 'area'" class="lb-c lb-measure lb-dimensions">
-                      <label class="lb-c"><span>العرض ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.width > 0)}" inputmode="decimal" v-model="l.width" :aria-label="'العرض ' + (i + 1)"></label>
-                      <label class="lb-c"><span>الارتفاع ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" :aria-label="'الارتفاع ' + (i + 1)"></label></div>
-                    <label v-else-if="calcOf(l) === 'length'" class="lb-c lb-measure"><span>الطول ({{ sym(l) }})</span><input class="input lb-in num" :class="{miss: !(+l.length > 0)}" inputmode="decimal" v-model="l.length" :aria-label="'الطول ' + (i + 1)"></label>
-                    <label class="lb-c"><span>{{ calcOf(l) !== 'count' ? 'عدد القطع' : unitOfName(l.unit).hour ? 'عدد الساعات' : 'الكمية' }}</span><input class="input lb-in num" :class="{miss: !(+l.qty > 0)}" inputmode="decimal" data-qty v-model="l.qty"></label>
-                    <label v-if="!worker" class="lb-c"><span>{{ isOffer ? 'سعر البيع للوحدة' : 'سعر الوحدة' }}</span><input data-amount inputmode="text" class="input lb-in num" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا"></label>
-                    <div v-if="!worker && l.text.trim()" class="lb-c lb-t"><span>المجموع</span><b v-if="lineTotal(l) !== null">{{ editing ? fig(lineTotal(l)) : money(lineTotal(l)) }}</b><em v-else-if="l.text.trim()" class="od-pending">{{ l.rate !== '' && calcOf(l) !== 'count' ? (calcOf(l) === 'area' ? 'أدخل المقاس' : 'أدخل الطول') : 'بلا سعر' }}</em></div>
-                  </template>
-                </div>
-                <div v-if="!l.stock_role" class="lb-work">
-                  <div v-if="kindOf(l)==='print'" class="lb-c lb-way"><span>طريقة الطباعة</span><ListPicker :model-value="wayName(l)" :list="printMethods()" list-key="print_methods" noun="طريقة" title="طرق الطباعة" placeholder="غير محددة" with-engine @update:model-value="selectWay(l,$event)"/></div>
-                  <div class="lb-c"><span>من ينفّذ؟</span><div class="lb-seg" role="group" :aria-label="'من ينفّذ البند ' + (i + 1)" :title="plannedOutside(l) ? 'المونتاج المعتمد عند مورد. غيّره من المونتاج.' : null">
-                    <button v-for="(who, k) in ['ورشتنا', 'مورد خارجي']" :key="k" type="button" :aria-pressed="(outside(l) || plannedOutside(l)) === !!k" :disabled="plannedOutside(l)" @click="setOutside(l, !!k)">{{ who }}</button></div></div>
-                  <label v-if="outside(l) && canQuoteCost && !editing && !isOffer" class="lb-c"><span>تكلفة المورد (دج)</span><input class="input lb-in num" type="number" min="0" step="any" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=true" placeholder="ما ستدفعه له"></label>
-                  <label v-if="!worker && pieceRoll(l) && !l.montage" class="lb-c"><span>طول السحب (م)</span><input class="input lb-in num" type="number" step="0.001" min="0.001" placeholder="من المونتاج" title="شاملًا الفواصل، أو احسبه بالمونتاج" v-model="l.length"></label>
-                  <div v-if="!worker && !ro && kindOf(l)==='print' && !outside(l) && canLayout(l)" class="lb-layout">
-                    <button v-if="l.montage?.input?.studio" type="button" class="cl-link" @click="l.montage=null">إزالة المخطط</button>
-                    <button type="button" class="cl-btn" :disabled="!l.text.trim()" :title="l.text.trim() ? null : 'اكتب وصف البند أولًا'" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="16"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج: ' + engineName(engineOf(l)) }}</button></div>
-                </div>
-                </template>
-                <LineDesigns :line="l"/>
-                <div v-if="l.stock_role && materialOf(l)" class="stock-status">
-                  <button v-if="!ro && filled.length > 1 && stockPrice(l) && l.rate === ''" type="button" class="cl-link" @click="l.rate=stockPrice(l)">اعتماد {{ money(stockPrice(l)) }} للوحدة</button>
-                  <span>المتاح {{ num(available(materialOf(l))) }} {{ uom(l.unit) }}</span>
-                  <b :class="stockLeft(materialOf(l)) < 0 ? 'bad' : ''">بعد صرف الطلب {{ num(stockLeft(materialOf(l))) }}</b>
-                </div>
-                <div v-if="!worker && !ro && !l.stock_role && l.text.trim()" class="lb-links">
-                  <template v-if="kindOf(l)==='print' && !outside(l)">
-                    <button v-if="matKind(l) && !validMontage(l) && !l.matOpen && !l.material" type="button" class="cl-link" @click="openMat(l)">+ الخامة</button>
-                    <button type="button" class="cl-link" @click="openStock(l)">+ تشطيب</button></template>
-                  <button type="button" class="cl-link" v-if="!stored(l)&&!l.unitSet&&!l.service&&!l.item_code&&!hasPlan(l)&&inferJob(l.text).mixed" @click="splitJob(l,i)">فصل التصميم والطباعة إلى بندين</button>
-                  <span v-if="listed(l) && !l.item_code" class="ok">محفوظة في قائمة الأسعار</span>
-                  <button v-else-if="!l.item_code && state.boot.can.prices && +readAmount(hourly(l) ? l.saleHour : l.rate) > 0" type="button" class="cl-link" @click="addToList(l)">احفظ الخدمة في قائمة الأسعار</button>
-                  <span v-if="l.row && l.minutes > 0 && kindOf(l)==='design'">الوقت المتوقع {{ Math.floor(l.minutes / 60) }} س {{ l.minutes % 60 }} د</span>
-                  <span v-if="calcOf(l) === 'area' && +l.width && +l.height">مساحة البيع {{ num(+l.width * +l.height * +l.qty) }} {{ l.unit }}</span>
-                </div>
+
+                <div v-else class="jw-op" @keydown.enter.exact="lineEnter($event, l)">
+                  <div class="jw-rw">
+                    <span class="n">{{ i + 1 }}</span>
+                    <strong v-if="l.stock_role" class="nm"><b><bdi>{{ l.text }}</bdi></b><small>{{ l.stock_role === 'finish' ? 'تشطيب' : 'من المخزون' }}</small></strong>
+                    <div v-else class="jw-name"><textarea class="input jw-desc" data-k="t" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true" @blur="blurLine(l)" :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟" autocomplete="off"></textarea>
+                      <div v-if="!worker && l.focus && sugg(l).length" class="jw-sug"><span>من قائمة الأسعار</span>
+                        <button v-for="it in sugg(l)" :key="it.item_code" type="button" @mousedown.prevent="pick(l, it)"><b>{{ it.item_name }}</b><small>{{ [it.atelier_category, uom(it.stock_uom), priceOf(it) !== '' ? fig(priceOf(it)) + ' دج' : 'بلا سعر'].filter(Boolean).join(' · ') }}</small></button></div></div>
+                    <template v-if="hourly(l)">
+                      <span class="jw-two"><input class="input num" data-k="q" type="number" min="0" step="1" v-model.number="l.hours" @input="billTime(l)" placeholder="ساعات" aria-label="ساعات"><input class="input num" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" @input="billTime(l)" placeholder="دقائق" aria-label="دقائق"></span>
+                      <input v-if="!worker" class="input num" data-k="r" type="number" min="0" step="any" placeholder="لاحقًا" v-model.number="l.saleHour" @input="billTime(l)" aria-label="سعر الساعة (دج)" title="سعر الساعة (دج)"></template>
+                    <template v-else>
+                      <input class="input num" :class="{miss: !(+l.qty > 0)}" inputmode="decimal" data-qty data-k="q" v-model="l.qty" :aria-label="calcOf(l) !== 'count' ? 'عدد القطع' : 'الكمية'">
+                      <input v-if="!worker" data-amount data-k="r" inputmode="text" class="input num" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا" aria-label="سعر الوحدة" :title="calcOf(l) === 'count' ? 'سعر الوحدة (دج)' : 'سعر ' + uom(l.unit) + ' (دج)'"></template>
+                    <span v-if="!worker" class="t"><template v-if="lineTotal(l) !== null">{{ money(lineTotal(l)) }}</template><em v-else>{{ lineGap(l) }}</em></span>
+                    <button v-if="f.lines.length > 1 || l.stock_role" type="button" class="jw-ib del" :aria-label="'حذف البند ' + (i + 1)" title="حذف البند" @click="dropLine(i)"><Icon name="trash" :size="17"/></button><span v-else></span>
+                  </div>
+                  <div class="jw-dt">
+                    <div class="jw-f unit"><span>الوحدة</span><b v-if="l.stock_role">{{ uom(l.unit) }}</b><ListPicker v-else :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="selectUnit(l,$event)"/></div>
+                    <div v-if="calcOf(l) === 'area'" class="jw-f"><span>العرض × الارتفاع ({{ sym(l) }})</span><span class="jw-two"><input class="input num" :class="{miss: !(+l.width > 0)}" data-k="w" inputmode="decimal" v-model="l.width" :aria-label="'العرض ' + (i + 1)"><input class="input num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" :aria-label="'الارتفاع ' + (i + 1)"></span></div>
+                    <label v-else-if="calcOf(l) === 'length'" class="jw-f short"><span>الطول ({{ sym(l) }})</span><input class="input num" :class="{miss: !(+l.length > 0)}" data-k="w" inputmode="decimal" v-model="l.length"></label>
+                    <template v-if="!l.stock_role">
+                      <div class="jw-f"><span>من ينفّذ؟</span><div class="jw-seg" role="group" :aria-label="'من ينفّذ البند ' + (i + 1)" :title="plannedOutside(l) ? 'المونتاج المعتمد عند مورد. غيّره من المونتاج.' : null">
+                        <button v-for="(who, k) in ['ورشتنا', 'مورد خارجي']" :key="k" type="button" :aria-pressed="(outside(l) || plannedOutside(l)) === !!k" :disabled="plannedOutside(l)" @click="setOutside(l, !!k)">{{ who }}</button></div></div>
+                      <template v-if="outside(l)">
+                        <label class="jw-f sup"><span>المورد</span><input class="input" list="jw-suppliers" v-model="l.supplier" maxlength="140" placeholder="اسم المورد" autocomplete="off" @input="l.service=kindOf(l);l.outside=true"></label>
+                        <template v-if="canQuoteCost"><label class="jw-f short"><span>تدفع له (دج)</span><input class="input num" type="number" min="0" step="any" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=true" placeholder="لاحقًا"></label>
+                          <div v-if="payLeft(l) !== null" class="jw-f"><span>{{ payLeft(l) < 0 ? 'خسارة' : 'يبقى لك' }}</span><b :class="{bad: payLeft(l) < 0}">{{ money(Math.abs(payLeft(l))) }}</b></div>
+                          <button v-else-if="outsidePrice(l)" type="button" class="jw-bt" title="سعر يحقق هامش الربح المحدد في الإعدادات" @click="l.rate = outsidePrice(l); l.auto = false">اعتماد {{ money(outsidePrice(l)) }} للوحدة</button></template></template>
+                      <div v-if="kindOf(l) === 'print' && !outside(l)" class="jw-f way"><span>طريقة الطباعة</span><ListPicker :model-value="wayName(l)" :list="printMethods()" list-key="print_methods" noun="طريقة" title="طرق الطباعة" placeholder="غير محددة" with-engine @update:model-value="selectWay(l,$event)"/></div>
+                      <label v-if="!worker && pieceRoll(l) && !l.montage" class="jw-f short"><span>طول السحب (م)</span><input class="input num" data-k="w" type="number" step="0.001" min="0.001" placeholder="من المونتاج" title="شاملًا الفواصل، أو احسبه بالمونتاج" v-model="l.length"></label>
+                      <button v-if="!worker && kindOf(l) === 'print' && !outside(l) && canLayout(l)" type="button" class="jw-bt" :disabled="!l.text.trim()" :title="l.text.trim() ? null : 'اكتب وصف البند أولًا'" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="16"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج' }}</button>
+                    </template>
+                    <button type="button" class="jw-bt end" @click="closeLine(l)">تم</button>
+                  </div>
+                  <div v-if="l.stock_role && materialOf(l)" class="jw-more">
+                    <span>المتاح {{ num(available(materialOf(l))) }} {{ uom(l.unit) }}</span>
+                    <span :class="{bad: stockLeft(materialOf(l)) < 0}">بعد صرف الطلب {{ num(stockLeft(materialOf(l))) }}</span>
+                    <button v-if="stockPrice(l) && l.rate === ''" type="button" class="cl-link" @click="l.rate=stockPrice(l)">اعتماد {{ money(stockPrice(l)) }} للوحدة</button>
+                  </div>
+                  <div v-if="!worker && !l.stock_role && l.text.trim()" class="jw-more">
+                    <template v-if="kindOf(l) === 'print' && !outside(l)">
+                      <button v-if="matKind(l) && !validMontage(l) && !l.matOpen && !l.material" type="button" class="cl-link" @click="openMat(l)">+ الخامة</button>
+                      <button type="button" class="cl-link" @click="openStock(l)">+ تشطيب</button>
+                      <button v-if="l.montage?.input?.studio && canLayout(l)" type="button" class="cl-link" @click="l.montage=null">إزالة المخطط</button></template>
+                    <button v-if="!stored(l)&&!l.unitSet&&!l.service&&!l.item_code&&!hasPlan(l)&&inferJob(l.text).mixed" type="button" class="cl-link" @click="splitJob(l,i)">فصل التصميم والطباعة إلى بندين</button>
+                    <span v-if="listed(l) && !l.item_code">محفوظة في قائمة الأسعار</span>
+                    <button v-else-if="!l.item_code && state.boot.can.prices && +readAmount(hourly(l) ? l.saleHour : l.rate) > 0" type="button" class="cl-link" @click="addToList(l)">حفظ في قائمة الأسعار</button>
+                    <span v-if="l.row && l.minutes > 0 && kindOf(l) === 'design'">الوقت المتوقع {{ Math.floor(l.minutes / 60) }} س {{ l.minutes % 60 }} د</span>
+                    <span v-if="calcOf(l) === 'area' && +l.width && +l.height">مساحة البيع {{ num(+l.width * +l.height * +l.qty) }} {{ l.unit }}</span>
+                  </div>
+                  <div class="jw-ex">
+                  <LineDesigns :line="l"/>
                 <template v-if="!worker && !ro && l.text.trim() && kindOf(l)==='print' && !outside(l) && matKind(l)">
                   <div v-if="l.montage && canLayout(l)" class="montage-line-tools">
                     <div v-if="pricedRoll(l)" class="approved-feed roll-study"><b class="row-approved">✓ المونتاج معتمد</b>
@@ -3692,36 +3714,26 @@ const BoardPanel = {
                   <div v-if="validMontage(l) && matInfo(l) && !matInfo(l).ok" class="lb-price low">المخزون المتوفر أقل من الكمية المطلوبة.</div>
                 </template>
                 <RollMontage v-if="kindOf(l)==='print'&&!outside(l)&&!pieceRoll(l) && !validMontage(l) && engineOf(l)==='roll' && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
-                <template v-if="!editing&&!isOffer&&l.text.trim()&&kindOf(l)">
-                  <section class="ns-service" v-if="(outside(l)?lineStudy(l).length:kindOf(l)==='other')&&canQuoteCost">
-                    <details v-if="canQuoteCost&&!hourly(l)" class="line-cost">
-                      <summary><span>{{outside(l)?'تكلفة الخدمة':'التكلفة'}} <b>{{lineStudy(l)[0] ? money(lineStudy(l)[0].cost) : 'إدخال التكلفة'}}</b></span>
-                        <strong v-for="r in lineStudy(l)" v-show="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(r.profit))}}</strong>
-                      </summary>
-                      <div class="cost-facts">
-                        <label v-if="!outside(l)">التكلفة الكاملة (دج)<input class="input" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=outside(l)" placeholder="0"></label>
-                        <template v-for="r in lineStudy(l)"><span v-if="r.share">مصاريف مشتركة {{money(r.share)}}</span><span>اقتراح توش برينت {{money(r.target)}}</span></template>
-                      </div>
-                    </details>
-                  </section>
-                  <template v-if="canQuoteCost&&!rollCost(l)&&kindOf(l)==='print'&&!outside(l)">
-                    <details v-for="r in lineStudy(l)" class="line-cost">
-                      <summary><span>التكلفة <b>{{money(r.cost)}}</b></span>
-                        <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(r.profit))}}</strong>
-                      </summary>
-                      <div class="cost-facts"><span>الإنتاج والتشغيل {{money(r.cost-r.share)}}</span><span v-if="r.share">مصاريف مشتركة {{money(r.share)}}</span><span>اقتراح توش برينت {{money(r.target)}}</span></div>
-                    </details>
+                  <template v-if="!editing&&!isOffer&&l.text.trim()&&kindOf(l)&&canQuoteCost">
+                    <label v-if="kindOf(l) === 'other' && !outside(l) && !hourly(l)" class="jw-f short"><span>تكلفتها عليك (دج)</span><input class="input num" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=false" placeholder="0"></label>
+                    <template v-if="!rollCost(l) && !outside(l)">
+                      <details v-for="r in lineStudy(l)" class="line-cost">
+                        <summary><span>التكلفة <b>{{money(r.cost)}}</b></span>
+                          <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':hourly(l)&&!quoteCost?.designParts?.length&&!+quoteCost?.overhead?'الربح قبل التشغيل':'ربح تقديري'}} {{money(Math.abs(r.profit))}}</strong></summary>
+                        <div class="cost-facts">
+                          <template v-if="hourly(l)"><span v-for="x in quoteCost.designParts || []">{{x.name}} <b>{{money(x.rate*workInput(l).minutes/60)}}</b></span>
+                            <span v-if="!quoteCost.designParts?.length">{{money(quoteCost.hourly)}} للساعة · التشغيل {{quoteCost.overhead||0}}٪</span></template>
+                          <span v-else-if="!outside(l) && kindOf(l) === 'print'">الإنتاج والتشغيل {{money(r.cost-r.share)}}</span>
+                          <span v-if="+l.workOther && hourly(l)">إضافات {{money(l.workOther)}}</span>
+                          <span v-if="r.share">مصاريف مشتركة {{money(r.share)}}</span><span>اقتراح توش برينت {{money(r.target)}}</span></div>
+                      </details></template>
                   </template>
-                  <template v-if="canQuoteCost&&hourly(l)"><div v-for="r in lineStudy(l)" class="nw-bar nw-inline"><details v-if="hourly(l)" class="design-breakdown">
-                      <summary>التكلفة <b>{{money(r.cost)}}</b></summary>
-                      <div v-if="quoteCost.designParts?.length"><span v-for="x in quoteCost.designParts">{{x.name}} <b>{{money(x.rate*workInput(l).minutes/60)}}</b></span></div>
-                      <span v-else>{{money(quoteCost.hourly)}} للساعة · التشغيل {{quoteCost.overhead||0}}٪</span>
-                      <span v-if="+l.workOther">إضافات {{money(l.workOther)}}</span>
-                      <span v-if="r.share">حصة البند {{money(r.share)}}</span>
-                    </details>
-                    <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':hourly(l)&&!quoteCost?.designParts?.length&&!+quoteCost?.overhead?'الربح قبل التشغيل':'صافي تقديري'}} {{money(r.profit)}}</strong></div></template>
-                </template>
-              </div></div></fieldset>
+                  </div>
+                </div>
+                <LineDesigns v-if="ro" :line="l"/>
+              </div>
+            </fieldset>
+            <datalist id="jw-suppliers"><option v-for="s in suppliers" :key="s.name" :value="s.supplier_name || s.name"></option></datalist>
             <section v-if="canQuoteCost && (archive.length||archiveError||f.lines.some(l=>l.proof))" class="ns-advice">
               <b>المونتاج والتصميم</b>
               <template v-for="(l,i) in f.lines"><div v-if="l.proof">البند {{i+1}} · {{l.proof.image?'مع التصميم':'قالب بلا صورة'}} · سيُحفظ مع المستند
@@ -3760,180 +3772,62 @@ const BoardPanel = {
               </button></div>
               <footer v-if="matches.length" class="m">{{ matches.length }} نتيجة · تنقّل بالأسهم واضغط Enter للاختيار</footer>
             </section>
-            <div v-if="!ro" class="od-add"><button type="button" class="od-addb" @click="addLine"><Icon name="plus" :size="16"/>بند جديد</button><span class="spacer"></span>
-              <template v-if="popular.length"><span class="m">الأكثر طلبًا:</span><button v-for="it in popular" :key="it.item_code" type="button" class="od-sug" @click="addFrom(it)">{{ it.item_name }}</button></template></div>
-            <div v-if="!worker && editing" class="od-totals"><div class="od-tbox">
-              <div><span>{{ taxRate ? 'المجموع خارج الرسم' : 'مجموع البنود المسعّرة' }}</span><span class="num">{{ money(priced) }}</span></div>
-              <template v-if="taxRate"><div><span>TVA {{ taxRate }}%</span><span class="num">{{ money(tax) }}</span></div>
-                <div><span>المجموع مع الرسم</span><span class="num">{{ money(gross) }}</span></div></template>
-              <div v-if="unpriced - noSize > 0"><span>بنود بلا سعر</span><span>{{ unpriced - noSize }}</span></div>
-              <div v-if="noSize"><span>بنود ينقصها المقاس أو الكمية</span><span class="warn">{{ noSize }}</span></div>
-              <template v-if="savedTotal!=null && !unpriced && Math.abs(savedTotal-gross)>0.005">
-                <div v-if="ed.waived && Math.abs(gross-savedTotal-ed.waived+(ed.post_waiver||0))<0.005"><span>التنازل قبل الفوترة</span><span class="num">− {{money(gross-savedTotal)}}</span></div>
-                <div><span>إجمالي الطلب المعتمد</span><span class="num">{{money(savedTotal)}}</span></div>
-              </template>
-              <div v-if="editing && ed?.post_waiver && paid > 0.005"><span>{{ed?.post_waiver?"المسدّد مع التخفيض":"المدفوع"}}</span><span class="num od-ok">− {{ money(paid) }}</span></div>
-              <div v-else-if="!editing && advanceValue > 0"><span>التسبيق</span><span class="num od-ok">− {{ money(advanceValue) }}</span></div>
-              <div v-if="!unpriced && !editing" class="od-g-row"><span>الباقي على العميل</span><span class="num">{{ money(Math.max(0, remain)) }}</span></div></div></div>
+            <div class="jw-under">
+              <div v-if="!ro" class="jw-add">
+                <button type="button" class="jw-bt tx" data-add @click="addLine"><Icon name="plus" :size="16"/>بند جديد</button>
+                <button v-if="!worker" type="button" class="jw-bt tx" @click="openStock()"><Icon name="box" :size="16"/>من المخزون</button>
+                <button v-if="!editing && canQuoteCost && state.boot.can.order && !offerName && !offer" type="button" class="jw-bt tx" title="اكتب طلب العميل للحصول على بنود وسعر للمراجعة" @click="showOrderChat"><Icon name="msg" :size="16"/>تسعير بالدردشة</button>
+                <button v-if="tpls.length && !editing" type="button" class="jw-bt tx" :aria-expanded="tplsOpen" @click="tplsOpen = !tplsOpen"><Icon name="grid" :size="16"/>من قالب</button></div>
+              <dl v-if="!worker && filled.length" class="jw-sum">
+                <template v-if="taxRate"><dt>المجموع خارج الرسم</dt><dd>{{ money(priced) }}</dd><dt>TVA {{ taxRate }}%</dt><dd>{{ money(tax) }}</dd></template>
+                <dt class="big"><em v-if="unpriced">{{ countWord(unpriced, 'بند واحد', 'بندان', 'بنود', 'بندًا') }} {{ noSize ? 'بلا سعر أو مقاس' : 'بلا سعر' }}</em>{{ taxRate ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd class="big">{{ filled.length > unpriced ? money(gross) : '—' }}</dd>
+                <template v-if="savedTotal!=null && !unpriced && Math.abs(savedTotal-gross)>0.005">
+                  <template v-if="ed.waived && Math.abs(gross-savedTotal-ed.waived+(ed.post_waiver||0))<0.005"><dt>التنازل قبل الفوترة</dt><dd>− {{money(gross-savedTotal)}}</dd></template>
+                  <dt class="big">إجمالي الطلب المعتمد</dt><dd class="big">{{money(savedTotal)}}</dd></template>
+              </dl>
+            </div>
+            <div v-if="tplsOpen && tpls.length && !editing" class="jw-tpls" role="group" aria-label="ابدأ من قالب">
+              <span v-for="tp in tpls" :key="tp.id" class="jw-tpl" :class="{on: tplOn === tp.id}"><button type="button" :aria-pressed="tplOn === tp.id" @click="useTpl(tp)">{{ tp.title }}<small>{{ (tp.lines || []).length }} بند<template v-if="(tp.checklist || []).length"> · {{ tp.checklist.length }} مهام</template></small></button>
+                <button type="button" class="jw-ib" :aria-label="'حذف القالب ' + tp.title" @click="dropTpl(tp)"><Icon name="x" :size="14"/></button></span>
+              <button v-if="tplOn" type="button" class="cl-link" @click="clearTpl">طلب فارغ</button></div>
+            <div v-if="!ro && popular.length && !f.lines[f.lines.length - 1].text.trim()" class="jw-tpls"><span>الأكثر طلبًا:</span><button v-for="it in popular" :key="it.item_code" type="button" class="jw-chip" @click="addFrom(it)">{{ it.item_name }}</button></div>
           </section>
 
-          <div class="od-secbar" role="group" aria-label="أقسام إضافية">
-            <button v-for="k in (isOffer ? ['desc'] : editing && ed && canQuoteCost ? ['desc', 'ck', 'files', 'cost'] : ['desc', 'ck', 'files'])" :key="k" type="button" class="od-sec" :data-guide-section="k" :class="{on: isOpen(k), has: secHas(k)}" :aria-pressed="isOpen(k)" @click="toggleSec(k)">
-              <Icon :name="isOpen(k) ? 'down' : 'plus'" :size="13"/>{{ secLabel(k) }}</button></div>
-          <section data-order-section="desc" v-if="isOpen('desc')" class="od-card"><div class="od-ch"><Icon name="file" :size="18"/><b>الوصف</b><button type="button" class="od-fold" aria-label="طي الوصف" title="طي (يبقى المحتوى)" @click="secOpen.desc = false"><Icon name="x" :size="14"/></button><span class="m od-r hint">يظهر في البون والعرض إن فُعّل في الإعدادات</span></div>
-            <div class="od-pad"><textarea class="input od-desc" v-model="f.description" rows="3" placeholder="المقاسات، الورق، الكمية، ملاحظات العميل…" aria-label="الوصف"></textarea></div></section>
-
-          <section data-order-section="ck" v-if="!isOffer && isOpen('ck')" class="od-card"><div class="od-ch"><Icon name="check" :size="18"/><b>قائمة المهام</b><button type="button" class="od-fold" aria-label="طي قائمة المهام" title="طي (يبقى المحتوى)" @click="secOpen.ck = false"><Icon name="x" :size="14"/></button><span v-if="f.checklist.length" class="m">{{ f.checklist.filter((c) => c.done).length }} / {{ f.checklist.length }}</span>
-              <span class="od-r od-pop-host"><button type="button" class="cl-btn ns-dropdown-trigger" :aria-expanded="!!ckTpls" @click.stop="openCkTpls">من قالب</button>
-                <div v-if="ckTpls" class="tm-pop od-pop ns-dropdown-menu" data-guide-window="checklist-template" @click.stop><button v-for="tp in ckTpls" :key="tp.title" type="button" class="tm-pop-row" @click="useCkTpl(tp)">{{ tp.title }} <span class="m">· {{ tp.items.length }}</span></button>
-                  <span v-if="!ckTpls.length" class="m tm3-hint">لا قوالب بعد.</span>
-                  <button v-if="f.checklist.length" type="button" class="tm-pop-row" @click="ckTpls = null; saveCkTpl()">+ احفظ هذه القائمة كقالب</button></div></span></div>
-            <div class="od-pad od-ck">
-              <div v-for="(c, i) in f.checklist" :key="i" class="od-ck-row"><button type="button" class="od-box" :class="{on: c.done}" :aria-pressed="!!c.done" :aria-label="'إنجاز ' + c.text" @click="c.done = c.done ? 0 : 1">{{ c.done ? '✓' : '' }}</button>
-                <input class="input lb-in" :class="{done: c.done}" v-model="c.text" :aria-label="'مهمة ' + (i + 1)"><button type="button" class="lb-del" :aria-label="'حذف ' + c.text" @click="f.checklist.splice(i, 1)"><Icon name="x" :size="14"/></button></div>
-              <input class="input lb-in" v-model="newItem" placeholder="+ مهمة جديدة ثم Enter" aria-label="مهمة جديدة" @keydown.enter.prevent="addItem"></div></section>
-
-          <section data-order-section="files" v-if="!isOffer && isOpen('files')" class="od-card" data-guide-attachments><div class="od-ch"><Icon name="image" :size="18"/><b>المرفقات</b><button type="button" class="od-fold" aria-label="طي المرفقات" title="طي (يبقى المحتوى)" @click="secOpen.files = false"><Icon name="x" :size="14"/></button><span v-if="uploading" class="m">جارٍ الرفع…</span>
-              <span class="od-r btn-row"><label class="cl-btn sm"><Icon name="image" :size="14"/>تصوير<input type="file" accept="image/*" capture="environment" class="sr-only" @change="onFiles"></label>
-                <label class="cl-btn sm"><Icon name="plus" :size="14"/>إضافة<input ref="fileIn" type="file" multiple class="sr-only" @change="onFiles"></label></span></div>
-            <div class="od-pad">
-              <div v-if="!editing && queued.length" class="od-files"><span v-for="(q, i) in queued" :key="i" class="od-file" :class="{cover: f.coverIdx === i}"><span class="ellipsis">{{ q.name }}</span>
-                  <span class="od-file-acts"><button v-if="isImg({file_name: q.name})" type="button" class="cl-link" @click="f.coverIdx = f.coverIdx === i ? -1 : i; f.cover_color = ''">{{ f.coverIdx === i ? '✓ الغلاف' : 'غلاف' }}</button>
-                    <button type="button" class="cl-link bad" @click="queued.splice(i, 1); if (f.coverIdx === i) f.coverIdx = -1; else if (f.coverIdx > i) f.coverIdx--">إزالة</button></span></span>
-                <span class="m hint">تُرفع عند حفظ الطلب.</span></div>
-              <div v-if="!editing" class="od-cover"><span class="m">لون الغلاف:</span><button v-for="c in COVER_COLORS" :key="c" type="button" class="bs-sw" :style="{background: c}" :aria-pressed="f.coverIdx < 0 && f.cover_color === c" :aria-label="'لون ' + c" @click="f.cover_color = f.cover_color === c ? '' : c; f.coverIdx = -1"></button>
-                <button v-if="f.cover_color || f.coverIdx >= 0" type="button" class="cl-link" @click="f.cover_color = ''; f.coverIdx = -1">بلا غلاف</button></div>
-              <div v-if="editing && files.length" class="od-files">
-                <div v-for="x in files" :key="x.name" class="od-file" :class="{img: isImg(x), cover: ed.cover === x.file_url, final: ed.final === x.file_url}">
-                  <a :href="x.file_url" target="_blank" rel="noopener" class="od-thumb"><img v-if="isImg(x)" :src="x.file_url" alt=""><Icon v-else name="file" :size="22"/></a>
-                  <span class="ellipsis" :title="x.file_name">{{ x.file_name }}</span>
-                  <span class="od-file-acts"><button v-if="isImg(x)" type="button" class="cl-link" @click="cardSet(ed.cover === x.file_url ? {cover: ''} : {cover: x.file_url})">{{ ed.cover === x.file_url ? 'إزالة الغلاف' : 'غلاف' }}</button>
-                    <button type="button" class="cl-link" @click="cardSet({final: ed.final === x.file_url ? '' : x.file_url})">{{ ed.final === x.file_url ? '✓ نهائي' : 'نهائي' }}</button>
-                    <button type="button" class="cl-link bad" @click="delFile(x)">حذف</button></span></div></div>
-              <span v-if="(editing ? !files.length : !queued.length)" class="m">لا مرفقات.<span class="hint"> أضف الشعار أو ملف التصميم أو صورة من الحاسوب.</span></span>
-              <div v-if="editing && ed" class="od-meta"><div class="od-cover"><span class="od-k">الغلاف</span><button v-for="c in COVER_COLORS" :key="c" type="button" class="bs-sw" :style="{background: c}" :aria-pressed="!ed.cover && ed.cover_color === c" :aria-label="'لون ' + c" @click="cardSet({cover: '', cover_color: c})"></button>
-                <button type="button" class="bs-sw none" :aria-pressed="!ed.cover && !ed.cover_color" title="بلا غلاف" aria-label="بلا غلاف" @click="cardSet({cover: '', cover_color: ''})"></button></div>
-              <div v-if="ed.folder" class="od-folder"><span class="od-k">المجلد</span><div class="od-path"><code dir="ltr" :title="ed.folder">{{ ed.folder }}</code><button type="button" class="od-pbtn" title="نسخ المسار" @click="copyPath">نسخ</button><a class="od-pbtn pri" :href="folderLink(ed.folder)" title="يفتح المجلد في مستكشف Windows" @click="folderHint">فتح المجلد</a></div></div></div></div></section>
-
-          <section data-order-section="cost" v-if="editing && ed && canQuoteCost && isOpen('cost')" class="od-card"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة</b><button type="button" class="od-fold" aria-label="طي التكلفة" title="طي" @click="secOpen.cost = false"><Icon name="x" :size="14"/></button><span class="m od-r">للمدير فقط</span></div>
-            <div class="od-pad"><CostSection :name="ed.name" :version="lineVersion" :key="ed.name" :units="billable" :selling="unpriced?null:priced" @use-price="acceptPrice"/></div></section>
-          <section v-if="editing && ed" class="od-card od-talk"><div class="od-ch"><Icon name="msg" :size="18"/><b>التعليقات والنشاط</b></div><div class="od-pad">
-            <form class="od-comment" @submit.prevent="addComment"><textarea class="input od-desc" v-model="comment" rows="2" placeholder="اكتب تعليقًا… (Ctrl + Enter للحفظ)" aria-label="تعليق" @keydown.ctrl.enter.prevent.stop="addComment"></textarea>
-              <button v-if="comment.trim()" type="submit" class="cl-btn primary sm">حفظ التعليق</button></form>
-            <div class="od-acts"><div v-for="a in (allActs ? ed.activity : ed.activity.slice(0, 3))" :key="a.name" class="od-act"><Avatar :name="a.by" :size="26"/>
-              <div style="flex:1;min-width:0"><b>{{ a.by }}</b> <span v-if="a.comment_type !== 'Comment'">{{ a.content }}</span>
-                <div v-if="a.comment_type === 'Comment'" class="tm3-bubble" v-html="a.content"></div><div class="m">{{ ago(a.creation) }}</div></div></div>
-              <span v-if="!ed.activity.length" class="m">لا نشاط بعد.</span>
-              <button v-if="ed.activity.length > 3" type="button" class="cl-link" @click="allActs = !allActs">{{ allActs ? 'عرض الأحدث فقط' : 'عرض الكل (' + ed.activity.length + ')' }}</button></div></div></section>
-        </div>
-
-        <aside class="od-side">
-          <section v-if="isOffer || (!worker && !editing && filled.length)" class="od-card r3-sum"><div class="od-ch"><Icon name="file" :size="18"/><b>{{isOffer?'ملخص عرض السعر':'ملخص الطلب'}}</b></div>
-            <div class="od-pad"><div class="live-lines"><b>{{f.customer?.customer_name || newName || "اختر العميل"}} · {{f.subject || 'دون اسم مشروع'}}</b><div v-for="l in filled"><bdi>{{l.text}}</bdi> × {{hourly(l)?(+l.hours||0)+' س '+(+l.workMinutes||0)+' د':calcOf(l)==='count'?num(+l.qty)+' '+uom(l.unit):lineCalc(l)}}</div></div><div v-if="offer" class="r3-sl"><span>صالح إلى</span><b>{{ date(offer.valid_till) }}</b></div>
-              <div class="r3-sl"><span>المجموع خارج الرسم</span><b>{{ money(priced) }}</b></div>
-              <div v-if="taxRate && filled.length > unpriced" class="r3-sl"><span>TVA {{ taxRate }}%</span><b>{{ money(tax) }}</b></div>
-              <div v-if="unpriced - noSize > 0" class="r3-sl"><span>بنود بلا سعر</span><b>{{ unpriced - noSize }}</b></div>
-              <div v-if="noSize" class="r3-sl warn"><span>ينقصها المقاس أو الكمية</span><b>{{ noSize }}</b></div>
-              <div v-if="!isOffer" class="r3-sl"><span>التسليم</span><b>{{ f.due ? dueWord(f.due) : 'بلا موعد' }}</b></div>
-              <div v-if="!isOffer && advanceValue > 0" class="r3-sl"><span>التسبيق</span><b class="num">− {{ money(advanceValue) }}</b></div>
-              <div class="r3-tot" aria-live="polite"><span>{{ unpriced ? 'مجموع البنود المسعّرة' : (isOffer ? 'الإجمالي للعميل' : 'الإجمالي') }}</span><b>{{ filled.length > unpriced ? money(gross) : '—' }}</b></div>
-              <div v-if="unpriced" class="r3-sl warn">{{ unpriced }} من البنود تحتاج سعرًا أو مقاسًا</div>
-              <div v-if="!isOffer && !unpriced && filled.length && advanceValue > 0" class="r3-sl" :class="{bad: remain < -0.005}"><span>{{ remain < -0.005 ? 'التسبيق يتجاوز الإجمالي بمقدار' : 'الباقي بعد التسبيق' }}</span><b class="num">{{ money(Math.abs(remain)) }}</b></div></div></section>
-          <template v-if="!isOffer">
-          <section class="od-card order-due"><div class="od-ch"><Icon name="calendar" :size="18"/><b>موعد التسليم</b><button type="button" class="cl-link od-nodue od-r" :aria-pressed="!f.due" @click="f.due = ''; f.due_time = ''">{{ f.due ? 'بلا موعد' : 'بلا موعد ✓' }}</button></div><div class="od-pad">
-            <div class="bd-chips od-due-chips"><button v-for="c in dueChips" :key="c[1]" type="button" class="bd-chip" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1])">{{ c[0] }}</button></div>
-            <div class="od-due"><input type="date" class="input" v-model="f.due" :min="editing ? null : isoIn(0)" aria-label="تاريخ التسليم"><input v-if="editing" type="time" class="input od-time" v-model="f.due_time" aria-label="الساعة"></div>
-            <span v-if="editing && f.due && daysFromToday(f.due) < 0 && !(ed && ed.per_delivered >= 100)" class="od-late">متأخر {{ countWord(-daysFromToday(f.due), 'يومًا', 'يومين', 'أيام', 'يومًا') }}</span></div></section>
-          <section v-if="editing && (ed?.material_used?.length || ed?.materials_pending)" class="od-card issue-overview">
-            <div class="od-ch"><Icon name="box" :size="18"/><b>صرف المواد</b>
-              <span v-if="ed.issue_status==='issued'" class="order-flag done">✓ اكتمل الصرف</span>
-              <span v-else-if="ed.issue_status==='review'" class="order-flag">يحتاج مراجعة</span>
-              <span v-else-if="ed.issue_status==='pending'" class="order-flag">بانتظار الصرف</span>
-            </div>
-            <div class="od-pad">
-              <article v-for="r in ed.material_used" class="issue-item">
-                <MaterialMark :item="r"/><bdi>{{r.item_name}}</bdi>
-                <div class="issue-compare">
-                  <span v-if="r.need!=null">المطلوب<b>{{num(r.need)}} {{r.uom}}</b></span>
-                  <span>المصروف فعليًا<b>{{num(r.qty)}} {{r.uom}}</b></span>
-                  <span v-if="r.need!=null">{{r.qty-r.need>0.000001?'الزيادة':'باقي الصرف'}}<b>{{num(Math.abs(r.need-r.qty))}} {{r.uom}}</b></span>
-                </div>
-                <table v-if="r.moves?.length"><thead><tr><th>البند وتاريخ الصرف</th><th>الكمية</th></tr></thead>
-                  <tbody><tr v-for="m in r.moves"><td><bdi>{{m.line_title || 'غير مرتبط ببند'}}</bdi><small>{{date(m.posting_date)}}</small></td>
-                    <td>{{num(m.qty)}} {{m.stock_uom}}<small v-if="m.amount!=null">{{money(m.amount)}}</small></td></tr></tbody>
-                </table>
-              </article>
-              <div v-if="ed.issue_cost !== undefined" class="issue-total">تكلفة المواد المصروفة <b>{{ed.issue_cost == null ? 'قيد التقييم' : money(ed.issue_cost)}}</b></div>
-              <button v-if="ed.materials_pending" type="button" class="cl-btn primary" @click="materials">{{ed.issue_status==='review'?'مراجعة الصرف':'مراجعة وصرف المواد'}}</button>
-
-            </div>
-          </section>
-          <section v-if="editing && ed && !worker" class="od-card order-balance">
-            <div class="od-ch"><Icon name="wallet" :size="18"/><b>دفع الطلب</b><span class="order-flag" :class="{done:ed.grand_total>0 && !ed.price_pending && ed.grand_total-ed.paid<=0.005}">{{ed.price_pending?'بلا سعر':!+ed.grand_total?'قيمة صفرية':ed.grand_total-ed.paid<=0.005?'مدفوع بالكامل':ed.paid>0?'مدفوع جزئيًا':'غير مدفوع'}}</span></div>
-            <div class="od-pad">
-              <template v-if="!ed.price_pending">
-                <div class="rc t1"><Icon name="layers" :size="22"/>قيمة الطلب<b>{{money(ed.grand_total)}}</b></div>
-              </template>
-              <span v-else>يُحدد المستحق بعد تسعير كل البنود</span>
-              <div class="rc t3"><Icon name="okring" :size="22"/>المدفوع<b>{{money(ed.paid-(ed.post_waiver||0))}}</b></div><div v-if="ed.waived">التنازل<b>{{money(ed.waived)}}</b></div>
-              <div class="balance-actions">
-                <span v-if="state.boot.can.order && !worker" class="od-pop-host od-docs"><button type="button" class="cl-btn od-docbtn ns-dropdown-trigger" :aria-expanded="hdPop === 'docs'" @click.stop="toggleDocsMenu">المستندات</button>
-            <div v-if="hdPop === 'docs'" class="tm-pop od-pop mx-pop ns-dropdown-menu" :class="{'od-docs-up': docsMenuUp}" :style="docsMenuHeight ? {maxHeight: docsMenuHeight + 'px'} : null" data-guide-window="order-docs" @click.stop>
-              <div class="doc-top">مستندات الطلب
-                <select class="input" aria-label="لغة المستند" v-model="orderDocLang"><option value="fr" lang="fr">Français</option><option value="ar">العربية</option></select>
-              </div>
-              <div class="mx-quick">
-                <button type="button" :disabled="unpriced > 0" @click="quoteDoc('devis')">عرض سعر</button>
-                <button type="button" :disabled="unpriced > 0" @click="quoteDoc('proforma')">Pro forma</button>
-                <button type="button" class="doc-primary" @click="quoteDoc('order')">بون الطلب</button></div>
-              <span v-if="unpriced > 0" class="m tm3-hint hint">سعّر كل البنود لإصدار عرض السعر أو Pro forma.</span>
-              <div v-if="editing" class="mx-grp"><button type="button" class="tm-pop-row mx-row" @click="openWorkSheet"><Icon name="file" :size="15"/><span class="mx-t"><b>ورقة العمل</b><small>للورشة، بلا أسعار: الكميات والمونتاج والخطوات</small></span></button></div>
-              <template v-if="state.boot.role === 'manager' && editing">
-                <div v-for="doc in correctionDocs" :key="doc.name" class="doc-line">
-                  <div><b>{{ doc.kind==='payment'?'وصل دفع':doc.title }}</b><small><bdi dir="ltr">{{doc.name}}</bdi></small></div>
-                  <a class="cl-btn doc-pdf" :aria-label="'PDF ' + doc.name" target="_blank" rel="noopener" :href="pdfUrl(doc.doctype,doc.name,'الورشة — عربي',orderDocLang)">PDF</a>
-                  <button type="button" v-if="doc.kind==='sales_invoice' && doc.grand_total>=0" class="cl-btn doc-chat" :disabled="invoiceBusy" @click="shareInvoice(doc)">مشاركة ملف PDF</button>
-                  <button type="button" class="cl-btn" :aria-label="'إجراءات ' + doc.name" :aria-expanded="docMore===doc.name" @click="docMore=docMore===doc.name?'':doc.name">•••</button>
-                  <div v-if="docMore===doc.name" class="doc-options"><small>{{date(doc.posting_date)}}</small><button type="button" class="cl-btn" @click="docMore='';correctCard(doc.kind,doc.name)">{{undoLabel(doc.doctype)}}</button></div>
-                </div>
-              </template>
-              <div v-if="editing && state.boot.can.deliver && !ed.price_pending && !(ed.per_delivered >= 100)" class="mx-grp"><span class="mx-gh">التسليم</span>
-                <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'partial', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>تسليم جزء من الطلب</b><small>يُصدر بون تسليم وفاتورة للجزء المسلَّم فقط</small></span></button></div>
-              <template v-if="state.boot.role === 'manager' && editing">
-                <div class="mx-grp">
-                  <button type="button" class="tm-pop-row mx-row" @click="hdPop = null; state.sheet = {type: 'return', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>إرجاع / فاتورة دائنة</b><small>يُخصم مبلغ الإرجاع من دين العميل.</small></span><span aria-hidden="true">‹</span></button></div>
-                <div class="mx-foot"><button type="button" class="tm-pop-row mx-row tm3-danger" @click="hdPop = null; state.sheet = {type: 'cancel', order: ed.name, title: f.subject || ed.title}"><span class="mx-t"><b>إلغاء الطلب</b><small>ستراجع أثر الإلغاء قبل التأكيد</small></span></button></div></template></div></span>
-              </div>
-            </div></section>
-
-          <section v-else-if="state.boot.can.payment" class="od-card order-payment"><div class="od-ch"><span v-if="editing" class="r3-k">4</span><Icon v-if="!editing" name="wallet" :size="18"/><b>التسبيق</b></div><div class="od-pad">
-            <div class="unit-wrap"><input data-amount inputmode="text" id="qo-adv" class="input num" v-model="f.advance" placeholder="0" aria-label="التسبيق"><AmountMax :limit="unpriced ? 0 : gross" @fill="f.advance=$event" /><span class="u">دج</span></div>
-            <div v-if="advanceValue > 0" class="bd-chips"><button v-for="m in state.boot.modes" :key="m.value" type="button" class="bd-chip" :aria-pressed="f.mode === m.value" @click="f.mode = m.value">{{ m.label }}</button></div></div></section>
-          <section class="od-card order-team"><div class="od-ch"><Icon name="users" :size="18"/><b>المسؤول عن الطلب</b></div><div class="od-pad">
-            <template v-if="editing"><button v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="members.includes(p)" @click="flipMember(p)"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="members.includes(p)" class="tm-tick">✓</span></button></template>
-            <button v-else v-for="p in state.boot.team" :key="p" type="button" class="od-person" :aria-pressed="f.assignee === p" @click="f.assignee = f.assignee === p ? '' : p"><Avatar :name="p" :size="28"/><span style="flex:1">{{ p }}</span><span v-if="f.assignee === p" class="tm-tick">✓</span></button>
-            <a v-if="!state.boot.team.length" href="/atelier/settings?tab=team" class="m" @click.prevent="go('/settings?tab=team')">أضف أسماء الفريق أولًا</a></div></section>
-          <section v-if="boardStatuses.length || boardLabels.length || canTag" class="od-card order-status" :class="{'od-miss': miss.status && !f.status.length && !editing}"><div class="od-ch"><Icon name="tag" :size="18"/><b>{{ editing ? 'حالة العمل والوسوم' : 'مكانه في اللوحة' }}</b>
-              <em v-if="miss.status && !f.status.length && !editing" class="od-misstxt od-r">اختر حالة واحدة على الأقل</em></div><p class="alert warn" v-if="editing && boardCols.some(c=>c.id===f.column && c.deliver) && f.status.some(id=>id!=='l-done')">تم التسليم. راجع حالة العمل السابقة المحددة أدناه.</p><div class="od-pad">
-            <div v-if="startColumns.length && !editing" class="cl-fgroup" :class="{'od-miss': miss.column && !f.column}"><span>يبدأ في مرحلة <b class="od-req">*</b></span><ListPicker id="qo-column" v-model="f.column" :list="startColumns" value-key="id" noun="عمود" placeholder="اختر العمود" :adapter="colAd" move-note="طلباته تنتقل إلى"/>
-              <em v-if="miss.column && !f.column" class="od-misstxt">اختر العمود الذي يبدأ فيه الطلب</em></div>
-            <div v-if="!editing && boardStatuses.length" class="ow-lab">حالة العمل <b class="od-req">*</b></div>
-            <template v-for="grp in [['statuses', boardStatuses, f.status, 'حالة'], ['labels', boardLabels, f.labels, 'وسم']]" :key="grp[0]">
-              <button v-if="grp[0] === 'labels' && !editing && (boardLabels.length || canTag)" type="button" class="ow-fold" :aria-expanded="tagsOpen" @click="tagsOpen = !tagsOpen">الوسوم<span>{{ f.labels.length ? f.labels.length + ' مختارة' : 'اختياري' }}</span><Icon name="down" :size="14"/></button>
-              <div v-else-if="grp[0] === 'labels' && (boardLabels.length || canTag)" class="od-sub od-tagh">الوسوم</div>
-              <template v-if="editing || grp[0] === 'statuses' || tagsOpen">
-              <div class="od-opts2" :class="'od-k-' + grp[0]"><span v-for="x in grp[1]" :key="x.id" class="od-o2"><button type="button" class="od-o2b" :title="x.name" :aria-pressed="grp[2].includes(x.id)" @click="flip(grp[2], x.id)"><i :style="{background: x.color}"></i><span>{{ x.name }}</span></button>
-                <template v-if="canTag"><button type="button" class="lp-ed" :aria-label="'تعديل ' + x.name" title="تعديل" @click="editTag(grp[0], x)"><Icon name="edit" :size="13"/></button><button type="button" class="lp-ed lp-rm" :aria-label="'حذف ' + x.name" title="حذف" @click="editTag(grp[0], x); delTag()"><Icon name="trash" :size="13"/></button></template></span></div>
-              <form v-if="tagEdit && tagEdit.kind === grp[0]" class="od-tagedit" @submit.prevent="saveTag">
-                <b>{{ tagEdit.id ? 'تعديل «' + grp[1].find((y) => y.id === tagEdit.id)?.name + '»' : grp[3] + ' جديد' + (grp[0] === 'statuses' ? 'ة' : '') }}</b>
-                <input class="input" v-model="tagEdit.name" aria-label="الاسم" placeholder="الاسم">
-                <div class="lp-sw" role="group" aria-label="اللون"><button v-for="c in BOARD_COLORS" :key="c" type="button" :aria-pressed="tagEdit.color === c" :aria-label="c" :style="{background: c}" @click="tagEdit.color = c"></button></div>
-                <div class="btn-row lp-btns"><button v-if="tagEdit.id" type="button" class="cl-btn sm lp-del" :disabled="tagBusy" @click="delTag">حذف</button><span class="spacer"></span><button type="button" class="cl-btn sm" @click="tagEdit = null">إلغاء</button><button type="submit" class="cl-btn sm primary" :disabled="tagBusy || !tagEdit.name.trim()">حفظ</button></div></form>
-              <div v-if="canTag" class="od-tagbar"><button type="button" class="cl-link" @click="editTag(grp[0], null)">+ {{ grp[3] }} {{ grp[0] === 'statuses' ? 'جديدة' : 'جديد' }}</button></div>
-              </template></template></div></section>
-          </template>
-          <section v-if="!editing && canQuoteCost && canChangeOffer" class="od-card quote-cost"><div class="od-ch"><Icon name="calc" :size="18"/><b>التكلفة والتسعير</b></div>
-            <div class="od-pad">
+          <div class="jw-tabs" role="tablist" aria-label="تفاصيل الطلب">
+            <button v-for="k in tabKeys" :key="k" type="button" role="tab" :data-guide-section="k" :aria-selected="tab === k" @click="tab = k">{{ secLabel(k) }}</button></div>
+          <section v-if="tab === 'desc'" class="jw-pn" data-order-section="desc" role="tabpanel">
+            <textarea class="input" v-model="f.description" rows="3" placeholder="تفاصيل يحتاجها من ينفّذ الطلب: المقاسات، الورق، ملاحظات العميل" aria-label="الوصف" title="يظهر في البون والعرض إن فُعّل في الإعدادات"></textarea></section>
+          <section v-else-if="tab === 'ck'" class="jw-pn" data-order-section="ck" role="tabpanel">
+            <div v-for="(c, i) in f.checklist" :key="i" class="jw-ck"><button type="button" class="jw-box" :class="{on: c.done}" :aria-pressed="!!c.done" :aria-label="'إنجاز ' + c.text" @click="c.done = c.done ? 0 : 1"><Icon v-if="c.done" name="check" :size="14"/></button>
+              <input class="input" :class="{done: c.done}" v-model="c.text" :aria-label="'مهمة ' + (i + 1)" @keydown.enter.exact.prevent><button type="button" class="jw-ib del" :aria-label="'حذف ' + c.text" @click="f.checklist.splice(i, 1)"><Icon name="x" :size="15"/></button></div>
+            <div class="jw-ck new"><span></span><input class="input" v-model="newItem" placeholder="مهمة جديدة ثم Enter" aria-label="مهمة جديدة" @keydown.enter.prevent="addItem">
+              <span class="jw-pop"><button type="button" class="jw-bt" :aria-expanded="!!ckTpls" @click.stop="openCkTpls">من قالب</button>
+                <div v-if="ckTpls" class="tm-pop jw-menu" data-guide-window="checklist-template" @click.stop><button v-for="tp in ckTpls" :key="tp.title" type="button" class="tm-pop-row" @click="useCkTpl(tp)">{{ tp.title }} <small>{{ tp.items.length }}</small></button>
+                  <p v-if="!ckTpls.length">لا قوالب بعد.</p>
+                  <button v-if="f.checklist.length" type="button" class="tm-pop-row" @click="ckTpls = null; saveCkTpl()">+ احفظ هذه القائمة كقالب</button></div></span></div></section>
+          <section v-else-if="tab === 'files'" class="jw-pn" data-order-section="files" data-guide-attachments role="tabpanel">
+            <div class="jw-fbar"><label class="jw-bt"><Icon name="plus" :size="16"/>إضافة ملف<input ref="fileIn" type="file" multiple class="sr-only" @change="onFiles"></label>
+              <label class="jw-bt"><Icon name="camera" :size="16"/>تصوير<input type="file" accept="image/*" capture="environment" class="sr-only" @change="onFiles"></label>
+              <span role="status">{{ uploading ? 'جارٍ الرفع…' : !editing && queued.length ? 'تُرفع عند حفظ الطلب' : 'أو الصق صورة بـ Ctrl + V' }}</span>
+              <div class="jw-cover" role="group" aria-label="لون غلاف البطاقة"><span>الغلاف</span>
+                <template v-if="editing && ed"><button v-for="c in COVER_COLORS" :key="c" type="button" :style="{background: c}" :aria-pressed="!ed.cover && ed.cover_color === c" :aria-label="'لون ' + c" @click="cardSet({cover: '', cover_color: c})"></button>
+                  <button type="button" class="none" :aria-pressed="!ed.cover && !ed.cover_color" title="بلا غلاف" aria-label="بلا غلاف" @click="cardSet({cover: '', cover_color: ''})"></button></template>
+                <template v-else><button v-for="c in COVER_COLORS" :key="c" type="button" :style="{background: c}" :aria-pressed="f.coverIdx < 0 && f.cover_color === c" :aria-label="'لون ' + c" @click="f.cover_color = f.cover_color === c ? '' : c; f.coverIdx = -1"></button>
+                  <button type="button" class="none" :aria-pressed="!f.cover_color && f.coverIdx < 0" title="بلا غلاف" aria-label="بلا غلاف" @click="f.cover_color = ''; f.coverIdx = -1"></button></template></div></div>
+            <div v-if="editing ? files.length : queued.length" class="jw-files">
+              <template v-if="editing"><div v-for="x in files" :key="x.name" class="jw-file" :class="{cover: ed.cover === x.file_url, final: ed.final === x.file_url}">
+                <a :href="x.file_url" target="_blank" rel="noopener"><img v-if="isImg(x)" :src="x.file_url" alt=""><Icon v-else name="file" :size="24"/></a>
+                <b :title="x.file_name">{{ x.file_name }}</b>
+                <div class="btn-row"><button v-if="isImg(x)" type="button" class="cl-link" @click="cardSet(ed.cover === x.file_url ? {cover: ''} : {cover: x.file_url})">{{ ed.cover === x.file_url ? 'إزالة الغلاف' : 'غلاف' }}</button>
+                  <button type="button" class="cl-link" :aria-pressed="ed.final === x.file_url" @click="cardSet({final: ed.final === x.file_url ? '' : x.file_url})">{{ ed.final === x.file_url ? '✓ نهائي' : 'نهائي' }}</button>
+                  <button type="button" class="cl-link bad" @click="delFile(x)">حذف</button></div></div></template>
+              <div v-else v-for="(q, i) in queued" :key="i" class="jw-file" :class="{cover: f.coverIdx === i}"><span><Icon :name="isImg({file_name: q.name}) ? 'image' : 'file'" :size="24"/></span><b :title="q.name">{{ q.name }}</b>
+                <div class="btn-row"><button v-if="isImg({file_name: q.name})" type="button" class="cl-link" @click="f.coverIdx = f.coverIdx === i ? -1 : i; f.cover_color = ''">{{ f.coverIdx === i ? '✓ الغلاف' : 'غلاف' }}</button>
+                  <button type="button" class="cl-link bad" @click="queued.splice(i, 1); if (f.coverIdx === i) f.coverIdx = -1; else if (f.coverIdx > i) f.coverIdx--">إزالة</button></div></div></div>
+            <div v-if="editing && ed?.folder" class="jw-folder"><span>المجلد</span><code dir="ltr" :title="ed.folder">{{ ed.folder }}</code><button type="button" class="jw-bt" title="نسخ المسار" @click="copyPath">نسخ</button><a class="jw-bt" :href="folderLink(ed.folder)" title="يفتح المجلد في مستكشف Windows" @click="folderHint">فتح المجلد</a></div></section>
+          <section v-else-if="tab === 'cost'" class="jw-pn" data-order-section="cost" role="tabpanel">
+            <CostSection v-if="editing && ed" :name="ed.name" :version="lineVersion" :key="ed.name" :units="billable" :selling="unpriced?null:priced" @use-price="acceptPrice"/>
+            <div v-else class="quote-cost">
               <p v-if="costBusy" role="status">جارٍ حساب التكلفة…</p>
               <div v-if="costError" class="alert error" role="alert">{{ costError }}</div>
               <template v-if="quoteCost">
@@ -3983,46 +3877,128 @@ const BoardPanel = {
               </template>
               <button v-else-if="!costBusy" type="button" class="cl-link" :disabled="!filled.length" @click="calculateCost">حساب التكلفة</button>
             </div></section>
+        </div>
+
+        <aside class="jw-side" aria-label="خصائص الطلب">
+          <template v-if="isOffer">
+            <dl class="jw-facts"><template v-if="offer"><dt>صالح إلى</dt><dd :class="{bad: offerExpired}">{{ date(offer.valid_till) }}<small v-if="offerExpired">انتهت صلاحيته</small></dd></template>
+              <dt>بنود العرض</dt><dd>{{ filled.length }}</dd>
+              <template v-if="canQuoteCost && profit !== null"><dt>التكلفة</dt><dd>{{ money(estimate-reserve) }}</dd><dt>{{ profit < 0 ? 'خسارة' : 'ربح تقديري' }}</dt><dd :class="{bad: profit < 0}">{{ money(Math.abs(profit)) }}</dd></template></dl>
+            <p class="jw-hint">{{ offer?.order ? 'حُوّل هذا العرض إلى بون طلب.' : 'يمكن تحويل العرض إلى بون بعد موافقة العميل.' }}</p>
+          </template>
+          <template v-else>
+          <JobAsk icon="calendar" label="التسليم" name="due" :open="asked === 'due'" @flip="flipAsk('due')">
+            <template #value><template v-if="f.due">{{ date(f.due) }}<small :class="{bad: ticketLate && editing}">{{ editing && ticketLate ? 'متأخر ' + ticketLate : dueWord(f.due) }}<template v-if="f.due_time"> · {{ f.due_time }}</template></small></template><i v-else>بلا موعد</i></template>
+            <button v-for="c in dueChips" :key="c[1]" type="button" :aria-pressed="f.due === isoIn(c[1])" @click="f.due = isoIn(c[1]); asked = ''">{{ c[0] }}</button>
+            <button type="button" :aria-pressed="!f.due" @click="f.due = ''; f.due_time = ''; asked = ''">بلا موعد</button>
+            <label class="wide"><span>تاريخ آخر</span><input type="date" class="input" v-model="f.due" :min="editing ? null : isoIn(0)" aria-label="تاريخ التسليم" @keydown.enter.exact.prevent="asked = ''"></label>
+            <label v-if="editing && f.due" class="wide"><span>الساعة</span><input type="time" class="input" v-model="f.due_time" aria-label="الساعة" @keydown.enter.exact.prevent="asked = ''"></label>
+          </JobAsk>
+
+          <template v-for="grp in tagGroups" :key="grp.kind">
+          <JobAsk :icon="grp.kind === 'statuses' ? 'cycle' : 'tag'" :label="grp.title" :name="grp.ask" :open="asked === grp.ask" :need="grp.kind === 'statuses' && !editing && !f.status.length" :alarm="grp.kind === 'statuses' && miss.status && !f.status.length" @flip="flipAsk(grp.ask)">
+            <template #value><span v-for="x in grp.rows.filter((r) => grp.on.includes(r.id))" :key="x.id" class="jw-dot"><u :style="{background: x.color}"></u>{{ x.name }}</span><i v-if="!grp.rows.some((r) => grp.on.includes(r.id))">{{ grp.kind === 'statuses' ? 'اختر الحالة' : 'بلا وسوم' }}</i></template>
+            <p v-if="grp.kind === 'statuses' && staleStatus" class="jw-hint wide warn">سُلّم الطلب. راجع حالة العمل السابقة.</p>
+            <template v-if="!tagMode[grp.kind]"><button v-for="x in grp.rows" :key="x.id" type="button" :title="x.name" :aria-pressed="grp.on.includes(x.id)" @click="pickTag(grp, x.id)"><u :style="{background: x.color}"></u><span>{{ x.name }}</span></button></template>
+            <div v-else v-for="x in grp.rows" :key="'e' + x.id" class="jw-tag wide"><u :style="{background: x.color}"></u><span>{{ x.name }}</span><button type="button" class="jw-ib" :aria-label="'تعديل ' + x.name" title="تعديل" @click="editTag(grp.kind, x)"><Icon name="edit" :size="15"/></button><button type="button" class="jw-ib del" :aria-label="'حذف ' + x.name" title="حذف" @click="editTag(grp.kind, x); delTag()"><Icon name="trash" :size="15"/></button></div>
+            <form v-if="tagEdit && tagEdit.kind === grp.kind" class="jw-tagedit wide" @submit.prevent="saveTag">
+              <b>{{ tagEdit.id ? 'تعديل «' + grp.rows.find((y) => y.id === tagEdit.id)?.name + '»' : grp.kind === 'statuses' ? 'حالة جديدة' : 'وسم جديد' }}</b>
+              <input class="input" v-model="tagEdit.name" aria-label="الاسم" placeholder="الاسم">
+              <div class="lp-sw" role="group" aria-label="اللون"><button v-for="c in BOARD_COLORS" :key="c" type="button" :aria-pressed="tagEdit.color === c" :aria-label="c" :style="{background: c}" @click="tagEdit.color = c"></button></div>
+              <div class="btn-row"><button type="submit" class="jw-bt pr" :disabled="tagBusy || !tagEdit.name.trim()">حفظ</button><button type="button" class="jw-bt" @click="tagEdit = null">إلغاء</button></div></form>
+            <div class="jw-links wide"><button v-if="grp.kind === 'statuses' && !manyStatus && f.status.length === 1" type="button" class="cl-link" @click="statusMany = true">أكثر من حالة</button>
+              <template v-if="canTag"><button type="button" class="cl-link" @click="editTag(grp.kind, null)">+ {{ grp.kind === 'statuses' ? 'حالة جديدة' : 'وسم جديد' }}</button><button v-if="grp.rows.length" type="button" class="cl-link" :aria-pressed="tagMode[grp.kind]" @click="tagMode[grp.kind] = !tagMode[grp.kind]">{{ tagMode[grp.kind] ? 'إنهاء التعديل' : 'تعديل القائمة' }}</button></template></div>
+          </JobAsk>
+          <JobAsk v-if="grp.kind === 'statuses'" icon="users" label="المسؤول" name="who" :open="asked === 'who'" @flip="flipAsk('who')">
+            <template #value><template v-if="people.length">{{ people.join('، ') }}</template><i v-else>غير مسند</i></template>
+            <button v-for="p in state.boot.team" :key="p" type="button" :aria-pressed="people.includes(p)" @click="pickPerson(p)"><Avatar :name="p" :size="22"/><span>{{ p }}</span></button>
+            <a v-if="!state.boot.team.length" class="wide" href="/atelier/settings?tab=team" @click.prevent="go('/settings?tab=team')">أضف أسماء الفريق أولًا</a>
+          </JobAsk></template>
+
+          <JobAsk v-if="!editing && state.boot.can.payment" icon="wallet" label="التسبيق" name="adv" :open="asked === 'adv'" @flip="flipAsk('adv')">
+            <template #value><template v-if="advanceValue > 0">{{ money(advanceValue) }}<small v-if="f.mode">{{ (state.boot.modes.find((m) => m.value === f.mode) || {}).label }}</small><small v-else class="warn">اختر طريقة الدفع</small></template><i v-else>لا تسبيق</i></template>
+            <div class="unit-wrap wide"><input data-amount inputmode="text" id="qo-adv" class="input num" v-model="f.advance" placeholder="المبلغ" aria-label="التسبيق" @keydown.enter.exact.prevent="asked = f.mode || !advanceValue ? '' : asked"><AmountMax :limit="unpriced ? 0 : gross" @fill="f.advance=$event" /><span class="u">دج</span></div>
+            <template v-if="advanceValue > 0"><button v-for="m in state.boot.modes" :key="m.value" type="button" :aria-pressed="f.mode === m.value" @click="f.mode = m.value">{{ m.label }}</button></template>
+          </JobAsk>
+
+          <JobAsk v-if="editing && (ed?.material_used?.length || ed?.materials_pending)" icon="box" label="المواد" name="mat" :open="asked === 'mat'" :need="ed.issue_status !== 'issued'" @flip="flipAsk('mat')">
+            <template #value>{{ ed.issue_status === 'issued' ? 'اكتمل الصرف' : ed.issue_status === 'review' ? 'يحتاج مراجعة' : ed.issue_status === 'pending' ? 'بانتظار الصرف' : 'صُرفت مواد' }}</template>
+            <button v-if="ed.materials_pending" type="button" class="wide pr" @click="materials">{{ed.issue_status==='review'?'مراجعة الصرف':'مراجعة وصرف المواد'}}</button>
+            <article v-for="r in ed.material_used" class="jw-mat wide">
+              <b><MaterialMark :item="r"/><bdi>{{r.item_name}}</bdi></b>
+              <dl><template v-if="r.need!=null"><dt>المطلوب</dt><dd>{{num(r.need)}} {{r.uom}}</dd></template><dt>المصروف</dt><dd>{{num(r.qty)}} {{r.uom}}</dd>
+                <template v-if="r.need!=null && Math.abs(r.need-r.qty)>0.000001"><dt>{{r.qty-r.need>0?'الزيادة':'باقي الصرف'}}</dt><dd>{{num(Math.abs(r.need-r.qty))}} {{r.uom}}</dd></template></dl>
+              <p v-for="m in r.moves || []"><bdi>{{m.line_title || 'غير مرتبط ببند'}}</bdi><small>{{date(m.posting_date)}} · {{num(m.qty)}} {{m.stock_uom}}<template v-if="m.amount!=null"> · {{money(m.amount)}}</template></small></p>
+            </article>
+            <div v-if="ed.issue_cost !== undefined" class="jw-mat wide"><dl><dt>تكلفة المصروف</dt><dd>{{ed.issue_cost == null ? 'قيد التقييم' : money(ed.issue_cost)}}</dd></dl></div>
+          </JobAsk>
+
+          <JobAsk v-if="editing && ed && state.boot.can.order && !worker" icon="file" label="المستندات" name="docs" :open="asked === 'docs'" @flip="flipAsk('docs')">
+            <template #value><i>عرض وتحميل</i></template>
+            <div class="jw-docs wide">
+              <div class="jw-lang" role="group" aria-label="لغة المستند"><button type="button" lang="fr" :aria-pressed="orderDocLang === 'fr'" @click="orderDocLang = 'fr'">Français</button><button type="button" :aria-pressed="orderDocLang === 'ar'" @click="orderDocLang = 'ar'">العربية</button></div>
+              <div class="jw-ch"><button type="button" @click="quoteDoc('order')">بون الطلب</button><button type="button" title="للورشة، بلا أسعار: الكميات والمونتاج والخطوات" @click="openWorkSheet">ورقة العمل</button>
+                <button type="button" :disabled="unpriced > 0" @click="quoteDoc('devis')">عرض سعر</button><button type="button" :disabled="unpriced > 0" @click="quoteDoc('proforma')">Pro forma</button></div>
+              <p v-if="unpriced > 0" class="jw-hint">سعّر كل البنود لإصدار عرض السعر أو Pro forma.</p>
+              <template v-if="state.boot.role === 'manager'">
+                <div v-for="doc in correctionDocs" :key="doc.name" class="jw-doc">
+                  <b>{{ doc.kind==='payment'?'وصل دفع':doc.title }}<small><bdi dir="ltr">{{doc.name}}</bdi> · {{date(doc.posting_date)}}</small></b>
+                  <a class="jw-bt" :aria-label="'PDF ' + doc.name" target="_blank" rel="noopener" :href="pdfUrl(doc.doctype,doc.name,'الورشة — عربي',orderDocLang)">PDF</a>
+                  <button type="button" class="jw-ib" :aria-label="'إجراءات ' + doc.name" :aria-expanded="docMore===doc.name" @click="docMore=docMore===doc.name?'':doc.name"><Icon name="more" :size="16"/></button>
+                  <div v-if="docMore===doc.name" class="btn-row"><button type="button" v-if="doc.kind==='sales_invoice' && doc.grand_total>=0" class="jw-bt" :disabled="invoiceBusy" @click="shareInvoice(doc)">مشاركة PDF</button><button type="button" class="jw-bt" @click="docMore='';correctCard(doc.kind,doc.name)">{{undoLabel(doc.doctype)}}</button></div>
+                </div></template>
+              <div class="jw-links">
+                <button v-if="state.boot.can.deliver && !ed.price_pending && !(ed.per_delivered >= 100)" type="button" class="cl-link" title="يُصدر بون تسليم وفاتورة للجزء المسلَّم فقط" @click="state.sheet = {type: 'partial', order: ed.name, title: f.subject || ed.title}">تسليم جزء من الطلب</button>
+                <template v-if="state.boot.role === 'manager'"><button type="button" class="cl-link" title="يُخصم مبلغ الإرجاع من دين العميل" @click="state.sheet = {type: 'return', order: ed.name, title: f.subject || ed.title}">إرجاع / فاتورة دائنة</button>
+                  <button type="button" class="cl-link bad" title="ستراجع أثر الإلغاء قبل التأكيد" @click="state.sheet = {type: 'cancel', order: ed.name, title: f.subject || ed.title}">إلغاء الطلب</button></template></div>
+            </div>
+          </JobAsk>
+
+          <section v-if="editing && ed" class="jw-talk"><h3>التعليقات والنشاط</h3>
+            <form @submit.prevent="addComment"><textarea class="input" v-model="comment" :rows="comment ? 3 : 1" placeholder="اكتب تعليقًا…" aria-label="تعليق" title="Ctrl + Enter للحفظ" @keydown.ctrl.enter.prevent.stop="addComment"></textarea>
+              <button v-if="comment.trim()" type="submit" class="jw-bt pr">حفظ التعليق</button></form>
+            <div v-for="a in (allActs ? ed.activity : ed.activity.slice(0, 4))" :key="a.name" class="jw-act"><Avatar :name="a.by" :size="26"/>
+              <div><div v-if="a.comment_type === 'Comment'" class="say" v-html="a.content"></div><template v-else>{{ a.content }}</template><small>{{ a.by }} · {{ ago(a.creation) }}</small></div></div>
+            <p v-if="!ed.activity.length" class="jw-hint">لا نشاط بعد.</p>
+            <button v-if="ed.activity.length > 4" type="button" class="cl-link" @click="allActs = !allActs">{{ allActs ? 'عرض الأحدث فقط' : 'عرض الكل (' + ed.activity.length + ')' }}</button></section>
+          </template>
         </aside>
       </div>
-      <footer class="od-ft">
-        <div v-if="editing" class="od-actions btn-row">
-          <button v-if="stepTo" type="button" class="cl-btn primary od-btn od-step" :disabled="sv === 'saving'" :title="stepTo.deliver ? 'يُصدر بون التسليم والفاتورة بعد التأكيد' : 'المرحلة التالية في اللوحة'" @click="f.column = stepTo.id">{{ stepTo.deliver ? 'تسليم للعميل' : 'نقل إلى: ' + stepTo.name }}</button>
-          <button v-if="owes" type="button" class="cl-btn od-btn" :class="{primary: !stepTo}" data-g="card-pay" @click="payNow">تسجيل دفعة</button>
-          <button type="button" class="cl-btn od-btn" :class="{primary: !stepTo && !owes}" @click="closeEdit">إغلاق</button>
-        </div>
-        <div v-else-if="isOffer" class="od-actions btn-row quote-actions">
-          <template v-if="offerPreview"><button type="button" class="cl-btn od-btn" @click="offerPreview = false">رجوع إلى العرض</button><a class="cl-btn primary od-btn" :href="quoteLink + '&download=1'" download>تنزيل PDF</a></template>
-          <template v-else>
-            <button v-if="canChangeOffer" type="submit" class="cl-btn primary od-btn" :disabled="saving || (!!offer && !offerDirty && !offerExpired)">{{ saving ? 'جارٍ الحفظ…' : offerExpired ? 'تجديد صلاحية العرض' : 'حفظ عرض السعر' }}</button>
-            <button v-if="offer" type="button" class="cl-btn od-btn" :disabled="saving || (canChangeOffer && offerDirty)" @click="previewOffer()">معاينة المستند</button>
-            <button v-if="offer?.order" type="button" class="cl-btn od-btn" @click="$emit('close'); go('/orders/' + encodeURIComponent(offer.order))">افتح البون</button>
-            <button v-else-if="offer && canChangeOffer" type="button" class="cl-btn od-btn" :disabled="saving || offerDirty || offerExpired" @click="offerAction('convert_sales_offer', 'تحويل عرض السعر المحفوظ إلى بون طلب بالسعر المعتمد؟')">تحويل إلى بون</button>
-            <details v-if="offer && canChangeOffer && (offer.can_undo || offer.can_delete)" class="quote-more"><summary class="cl-btn od-btn ns-dropdown-trigger">المزيد</summary><div class="cl-pop cl-menu">
-              <button v-if="offer.can_undo" type="button" :disabled="saving" @click="offerAction('undo_sales_offer', 'استعادة آخر نسخة محفوظة من هذا العرض؟')">استعادة آخر نسخة</button>
-              <button v-if="offer.can_delete" type="button" :disabled="saving" @click="offerAction('delete_sales_offer', 'حذف عرض السعر؟')">حذف عرض السعر</button></div></details>
-            <button type="button" class="cl-btn od-btn" :disabled="saving" @click="cancelNew">إغلاق</button>
-          </template></div>
-        <div v-else class="od-actions btn-row"><button type="submit" class="cl-btn primary od-btn" :disabled="saving" title="Ctrl + Enter">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الطلب' }}</button>
-          <button type="button" class="cl-btn od-btn" :disabled="saving" @click="save(true)">حفظ وفتح البطاقة</button>
-          <button type="button" class="cl-btn od-btn" title="Esc" @click="cancelNew">إلغاء</button></div>
-        <div v-if="error" class="alert error od-err" role="alert">{{ error }}</div>
-        <template v-if="editing && ed">
-          <span class="od-sv ow-sv" :class="sv || 'idle'" role="status" :title="sv === 'error' ? svMsg : null">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : ed.can_edit ? 'التعديلات محفوظة' : '' }}</span>
+
+      <div v-if="error" class="alert error jw-err" role="alert">{{ error }}</div>
+      <footer class="jw-ft">
+        <template v-if="editing">
+          <div class="btn-row">
+            <button v-if="stepTo" type="button" class="jw-bt main" :disabled="sv === 'saving'" :title="stepTo.deliver ? 'يُصدر بون التسليم والفاتورة بعد التأكيد' : 'المرحلة التالية في اللوحة'" @click="f.column = stepTo.id">{{ stepTo.deliver ? 'تسليم للعميل' : 'نقل إلى: ' + stepTo.name }}</button>
+            <button v-if="owes" type="button" class="jw-bt" :class="{main: !stepTo}" data-g="card-pay" @click="payNow">تسجيل دفعة</button>
+            <button type="button" class="jw-bt" :class="{main: !stepTo && !owes}" @click="closeEdit">إغلاق</button></div>
+          <span v-if="ed" class="jw-sv" :class="sv || 'idle'" role="status" :title="sv === 'error' ? svMsg : null">{{ sv === 'saving' ? 'جارٍ الحفظ…' : sv === 'pending' ? 'غير محفوظ: ' + svMsg : sv === 'error' ? 'تعذّر الحفظ: ' + svMsg : ed.can_edit ? 'التعديلات محفوظة' : '' }}</span>
           <span class="spacer"></span>
-          <div v-if="!worker" class="ow-due" :class="{ok: !ed.price_pending && +ed.grand_total > 0 && ed.grand_total - ed.paid <= 0.005}"><template v-if="ed.price_pending"><b>بلا سعر</b><small>سعّر البنود لمعرفة الباقي</small></template>
-            <template v-else><small>{{ ed.grand_total - ed.paid > 0.005 ? 'الباقي على العميل' : 'مدفوع بالكامل' }}</small><b class="num">{{ money(ed.grand_total - ed.paid > 0.005 ? ed.grand_total - ed.paid : ed.grand_total) }}</b></template></div>
+          <div v-if="ed && !worker" class="jw-due"><template v-if="ed.price_pending"><span v-if="ed.paid > 0.005">المدفوع<b>{{ money(ed.paid) }}</b></span><span class="warn">سعّر كل البنود لمعرفة الباقي</span></template>
+            <template v-else><span v-if="ed.paid > 0.005 && ed.grand_total - ed.paid > 0.005">{{ ed.post_waiver ? 'المسدّد مع التخفيض' : 'المدفوع' }}<b>{{ money(ed.paid) }}</b></span><span v-if="ed.waived">التنازل<b>{{ money(ed.waived) }}</b></span>
+              <span :class="{ok: +ed.grand_total > 0 && ed.grand_total - ed.paid <= 0.005}">{{ !+ed.grand_total ? 'قيمة الطلب' : ed.grand_total - ed.paid > 0.005 ? 'الباقي على العميل' : 'مدفوع بالكامل' }}<strong>{{ money(ed.grand_total - ed.paid > 0.005 ? ed.grand_total - ed.paid : ed.grand_total) }}</strong></span></template></div>
         </template>
-        <div v-if="!editing && !worker && !offerPreview && !offer && filled.length && !error" class="order-readout" role="status">
-          <button v-if="unpriced" class="cl-link" type="button" @click="reviewLine">مراجعة البنود غير المكتملة ({{ unpriced }})</button>
-          <template v-else><span>{{ isOffer ? 'إجمالي العرض' : 'إجمالي الطلب' }}</span><b class="num">{{ money(gross) }}</b>
-            <small v-if="!isOffer && canQuoteCost && profit!=null && !costBusy && !costError" class="order-net">
-              التكلفة {{money(estimate-reserve)}} · <strong :class="{bad:profit<0}">{{profit<0?'خسارة':!quoteCost?.designParts?.length&&!+quoteCost?.overhead && filled.some(hourly)?'الربح قبل التشغيل':'ربح تقديري'}} {{money(Math.abs(profit))}}</strong>
-            </small>
-            <template v-if="!isOffer && advanceValue > 0 && remain >= 0"><span>الباقي</span><b class="num">{{ money(remain) }}</b></template>
-          </template>
-        </div>
-        <span v-else-if="!editing && !isOffer && !error" class="m od-kb">Ctrl Enter للحفظ · Esc للإلغاء</span>
+        <template v-else>
+          <div v-if="isOffer" class="btn-row">
+              <button v-if="canChangeOffer" type="submit" class="jw-bt main" :disabled="saving || (!!offer && !offerDirty && !offerExpired)">{{ saving ? 'جارٍ الحفظ…' : offerExpired ? 'تجديد صلاحية العرض' : 'حفظ عرض السعر' }}</button>
+              <button v-if="offer" type="button" class="jw-bt" :disabled="saving || (canChangeOffer && offerDirty)" @click="previewOffer()">معاينة المستند</button>
+              <button v-if="offer?.order" type="button" class="jw-bt" @click="$emit('close'); go('/orders/' + encodeURIComponent(offer.order))">افتح البون</button>
+              <button v-else-if="offer && canChangeOffer" type="button" class="jw-bt" :disabled="saving || offerDirty || offerExpired" @click="offerAction('convert_sales_offer', 'تحويل عرض السعر المحفوظ إلى بون طلب بالسعر المعتمد؟')">تحويل إلى بون</button>
+              <span v-if="offer && canChangeOffer && (offer.can_undo || offer.can_delete)" class="jw-pop"><button type="button" class="jw-bt" :aria-expanded="hdPop === 'offer'" @click.stop="hdPop = hdPop === 'offer' ? null : 'offer'">المزيد<Icon name="down" :size="14"/></button><div v-if="hdPop === 'offer'" class="tm-pop jw-menu up">
+                <button v-if="offer.can_undo" type="button" class="tm-pop-row" :disabled="saving" @click="offerAction('undo_sales_offer', 'استعادة آخر نسخة محفوظة من هذا العرض؟')">استعادة آخر نسخة</button>
+                <button v-if="offer.can_delete" type="button" class="tm-pop-row tm3-danger" :disabled="saving" @click="offerAction('delete_sales_offer', 'حذف عرض السعر؟')">حذف عرض السعر</button></div></span>
+              <button type="button" class="jw-bt" :disabled="saving" @click="cancelNew">إغلاق</button></div>
+          <div v-else class="btn-row"><button type="submit" class="jw-bt main" :disabled="saving" title="Ctrl + Enter">{{ saving ? 'جارٍ الحفظ…' : 'حفظ الطلب' }}</button>
+            <button type="button" class="jw-bt" :disabled="saving" @click="save(true)">حفظ وفتح البطاقة</button>
+            <button type="button" class="jw-bt" title="Esc" @click="cancelNew">إلغاء</button></div>
+          <span class="spacer"></span>
+          <div v-if="canChangeOffer && missing.length" class="jw-miss" role="status">ينقص: <button v-for="m in missing" :key="m[0]" type="button" @click="goMissing(m[0])">{{ m[1] }}</button></div>
+          <div v-else-if="!worker && filled.length" class="jw-due" role="status">
+            <span v-if="!isOffer && canQuoteCost && profit!=null && !costBusy && !costError">التكلفة<b>{{money(estimate-reserve)}}</b></span>
+            <span v-if="!isOffer && canQuoteCost && profit!=null && !costBusy && !costError" :class="{bad: profit < 0}">{{profit<0?'خسارة':!quoteCost?.designParts?.length&&!+quoteCost?.overhead && filled.some(hourly)?'الربح قبل التشغيل':'ربح تقديري'}}<b>{{money(Math.abs(profit))}}</b></span>
+            <span v-if="advanceValue > 0 && !isOffer && !unpriced" :class="{bad: remain < -0.005}">{{ remain < -0.005 ? 'التسبيق يتجاوز الإجمالي بـ' : 'الباقي بعد التسبيق' }}<strong>{{ money(Math.abs(remain)) }}</strong></span>
+            <span v-else>{{ unpriced ? 'مجموع البنود المسعّرة' : isOffer ? 'إجمالي العرض' : 'إجمالي الطلب' }}<strong>{{ filled.length > unpriced ? money(gross) : 'بلا سعر' }}</strong></span></div>
+        </template>
       </footer>
     </form>
     </div>
@@ -8625,9 +8601,9 @@ const TourLayer = {
           state.sheet = { type: "order", edit: lesson.card };
         }
         if (st.level === "window" && !document.querySelector("[data-guide-order-ready]")) {
-          blocked.value ||= visibleSel(".od-edit .alert.error") ? "تعذّر فتح بطاقة العمل. عُد إلى اللوحة وحاول فتحها."
+          blocked.value ||= visibleSel(".jw-edit .alert.error, .od-loading .primary") ? "تعذّر فتح بطاقة العمل. عُد إلى اللوحة وحاول فتحها."
             : "جارٍ تحميل بطاقة العمل…";
-          el = find({ sel: [".od-edit .od-hd", ".tb .ph-title"] });
+          el = find({ sel: [".jw-edit .jw-hd", ".tb .ph-title"] });
         }
       }
       if (!el && lesson.cardTour) { rect.value = null; return; }
@@ -8645,7 +8621,7 @@ const TourLayer = {
     };
     const visibleSel = (q) => [...document.querySelectorAll(q)].some(visible);
     const OPENERS = { order: () => { state.sheet = { type: "order" }; }, // the first card: the board shows its summary beside it, and «فتح الطلب كاملًا» there opens the order window
-      card: () => { document.querySelector(".tb-cols .tc2")?.click(); setTimeout(() => { if (!visibleSel(".od")) document.querySelector(".production-rail .rail-actions .primary")?.click(); }, 300); },
+      card: () => { document.querySelector(".tb-cols .tc2")?.click(); setTimeout(() => { if (!visibleSel(".jw")) document.querySelector(".production-rail .rail-actions .primary")?.click(); }, 300); },
       // a customer profile: the one already open, or the first in the directory
       customer: () => { if (!visibleSel(".cp-acts")) document.querySelector("[data-cs]")?.click(); },
       // a new order for the customer on screen, through the profile's own «طلب جديد» (the customer comes prefilled)
@@ -11349,7 +11325,7 @@ function parseAmount(v) {
 function afterColumnEnter(c, col, canCost, cols) {
   if (!col) return;
   const stock = (cols || []).some((x) => x.materials) ? !!col.materials : !!col.deliver;
-  if (col.supplier) { call("mark_outsourced", { order: c.name }, true).catch(() => {}); if (canCost) showSheet({ type: "outsource", order: c.name, title: c.title, column: col.name }); }
+  if (col.supplier) call("mark_outsourced", { order: c.name }, true).catch(() => null).then((r) => { if (canCost && !r?.known) showSheet({ type: "outsource", order: c.name, title: c.title, column: col.name }); });
   else if (stock) offerMaterials(c.name);
   if (col.deliver) offerPayment(c);
 }

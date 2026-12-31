@@ -1363,7 +1363,9 @@ def mark_outsourced(order, on=1):
 		custom_fields()
 		frappe.clear_cache(doctype="Sales Order")
 	so.db_set("atelier_outsourced", 1 if cint(on) else 0)
-	return True
+	from atelier.labour import record
+	# nothing to ask when the lines already say what their supplier takes
+	return {"known": any(x.get("outside") and flt(x.get("other")) > 0 for x in record(so.name)["items"])}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1611,6 +1613,11 @@ def booked_expenses(projects):
 	return out
 
 
+def _supplier_labels(names):
+	names = {n for n in names if n}
+	return names | set(frappe.get_all("Supplier", filters={"name": ["in", list(names)]}, pluck="supplier_name")) if names else names
+
+
 def order_profits(start=None, end=None, names=None):
 	"""What each priced order brings, costs and leaves: the only place this is worked out (the profit report, the card and
 	the export read it). Sale = _net_sales. Cost = materials taken from stock (their estimate until then) + the supplier's
@@ -1644,11 +1651,12 @@ def order_profits(start=None, end=None, names=None):
 		if roll:
 			m2[so] = m2.get(so, 0) + flt(qty)
 	matl = material_cost_types()
-	sup, other = {}, {}
+	sup, other, billed = {}, {}, {}
 	for est, so_name in frappe.db.sql("select name, sales_order from `tabCost Estimate` where sales_order in %s", [[s.name for s in sos] or [""]]):
 		for l in frappe.get_all("Cost Estimate Line", filters={"parent": est}, fields=["cost_type", "amount"]):
 			if l.cost_type == "Sous-traitance":
 				sup[so_name] = sup.get(so_name, 0) + flt(l.amount)
+				billed[so_name] = {"*"}
 			elif l.cost_type in matl and (so_name in mat or so_name in rec):
 				continue  # already counted from the stock it took
 			else:
@@ -1680,8 +1688,10 @@ def order_profits(start=None, end=None, names=None):
 				other[order.name] = other.get(order.name, 0) + extra
 			if legacy > 0:
 				sup[order.name] = legacy
+				billed[order.name] = _supplier_labels(r.supplier for r in legacy_bills if r.scope != "other")
 			continue
 		charges, extras = subcontract_costs(order.project, plans)
+		billed[order.name] = _supplier_labels(r.supplier for r in unallocated_bills(order.project) if r.scope != "other")
 		sup[order.name] = sum(r["amount"] for r in charges.values()) + sum(r["amount"] for r in extras if r["scope"] != "other")
 		other[order.name] = other.get(order.name, 0) + sum(r["amount"] for r in extras if r["scope"] == "other")
 	sales = _net_sales(sos)
@@ -1690,7 +1700,7 @@ def order_profits(start=None, end=None, names=None):
 		so = projects[project]
 		other[so] = other.get(so, 0) + sum(flt(r.amount) for r in lines)
 	from atelier.labour import period_costs
-	work = period_costs(sos,issued_codes,ink_cost,by_order)
+	work = period_costs(sos,issued_codes,ink_cost,by_order,billed)
 	rows = []
 	for s in sos:
 		parts = {"materials": round(mat.get(s.name, 0), 2), "supplier": round(sup.get(s.name, 0), 2), "recipes": round(rec.get(s.name, 0), 2),

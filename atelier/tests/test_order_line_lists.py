@@ -96,3 +96,54 @@ class TestOrderLineLists(unittest.TestCase):
 		self.assertIsNone(row["service"])
 		simple.update_lines(doc.name, json.dumps([{**row, "rate": 120}]), simple.card(doc.name)["lines_revision"])
 		self.assertEqual(labour.record(doc.name)["items"], [])
+
+	def outside_line(self, **more):
+		return {"text": "لوحة مضيئة", "unit": "قطعة", "qty": 1, "rate": 48000, "service": "other", "outside": True, "supplier": "مورد لوحات", **more}
+
+	def as_seller(self):
+		"""The same user without the manager's cost access."""
+		from unittest.mock import patch
+		return patch("atelier.simple.cost_admin", return_value=False)
+
+	def test_supplier_and_his_cost_are_kept_with_the_line(self):
+		with self.as_seller():
+			doc = self.order(self.outside_line(pay=1))
+			self.assertNotIn("pay", simple._card_lines(doc)[0])
+		row = simple._card_lines(doc)[0]
+		self.assertEqual((row["supplier"], row["pay"]), ("مورد لوحات", 0))  # a seller names him, the cost waits for the manager
+		simple.update_lines(doc.name, json.dumps([{**row, "supplier": " مورد  ثانٍ ", "pay": 35000}]), simple.card(doc.name)["lines_revision"])
+		row = simple._card_lines(doc)[0]
+		self.assertEqual((row["supplier"], row["pay"]), ("مورد ثانٍ", 35000))
+		with self.as_seller():
+			shown = simple._card_lines(doc)[0]
+			simple.update_lines(doc.name, json.dumps([{**shown, "rate": 50000, "pay": 5}]), simple.card(doc.name)["lines_revision"])
+		self.assertEqual(simple._card_lines(doc)[0]["pay"], 35000)
+		copy = frappe.get_doc("Sales Order", simple.copy_card(doc.name))
+		self.assertEqual([simple._card_lines(copy)[0][k] for k in ("supplier", "pay")], ["مورد ثانٍ", 35000])
+		row = simple._card_lines(doc)[0]
+		simple.update_lines(doc.name, json.dumps([{**row, "outside": False, "pay": 0}]), simple.card(doc.name)["lines_revision"])
+		entry = labour.record(doc.name)["items"][0]
+		self.assertEqual((entry["outside"], entry["supplier"], entry["other"]), (False, "", 0))
+
+	def test_supplier_cost_in_an_offer_reaches_the_order(self):
+		offer = offers.save_sales_offer(json.dumps({"customer": self.customer, "lines": [self.outside_line(pay=35000)]}))
+		self.assertEqual((offer["lines"][0]["supplier"], offer["lines"][0]["pay"]), ("مورد لوحات", 35000))
+		with self.as_seller():
+			seen = offers.get_sales_offer(offer["name"])
+			self.assertNotIn("pay", seen["lines"][0])
+			seen = offers.save_sales_offer(json.dumps({"customer": self.customer, "lines": [{**seen["lines"][0], "rate": 49000}]}), seen["name"], seen["modified"])
+			order = offers.convert_sales_offer(seen["name"], seen["modified"])
+		line = simple._card_lines(frappe.get_doc("Sales Order", order))[0]
+		self.assertEqual((line["supplier"], line["pay"]), ("مورد لوحات", 35000))
+
+	def test_supplier_invoice_replaces_the_expected_cost(self):
+		from atelier import materials
+		supplier = frappe.get_doc({"doctype": "Supplier", "supplier_name": "مورد لوحات", "supplier_group": frappe.db.get_value("Supplier Group", {}, "name")}).insert().name
+		doc = self.order(self.outside_line(), self.outside_line(text="تركيب", rate=5000, supplier="مورد آخر"))
+		rows = simple._card_lines(doc)
+		simple.update_lines(doc.name, json.dumps([{**rows[0], "pay": 35000}, {**rows[1], "pay": 2000}]), simple.card(doc.name)["lines_revision"])
+		self.assertEqual(materials.order_profits(names=[doc.name])[0]["cost"], 37000)
+		self.assertTrue(materials.mark_outsourced(doc.name)["known"])
+		simple.create_supplier_invoice(supplier, "لوحة", 36000, order=doc.name)
+		row = materials.order_profits(names=[doc.name])[0]
+		self.assertEqual((row["parts"]["supplier"], row["parts"]["work"], row["cost"]), (36000, 2000, 38000))

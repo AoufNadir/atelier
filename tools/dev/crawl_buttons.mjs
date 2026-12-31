@@ -53,7 +53,7 @@ async function press(page, label, scope) {
   await page.locator("[data-crawl='1']").click({ timeout: 4000 }).catch(async () => page.evaluate(() => document.querySelector("[data-crawl='1']").click()));
   await page.waitForTimeout(1200);
 }
-const WIN = ".overlay, [role=dialog], .cl-pop, .tm-pop, .od";
+const WIN = ".overlay, [role=dialog], .cl-pop, .tm-pop, .jw";
 const inner = (page) => page.evaluate((WIN) => {
   const out = new Set();
   for (const w of document.querySelectorAll(WIN)) for (const b of w.querySelectorAll("button, a[role=button], [role=tab], [role=menuitem]")) {

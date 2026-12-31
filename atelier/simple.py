@@ -1034,7 +1034,7 @@ def _edit_revision(so, lines=False):
 	if lines:
 		from atelier.labour import record
 
-		work = {x["row"]: (x.get("service") or "", bool(x.get("outside"))) for x in record(so.name)["items"]}
+		work = {x["row"]: (x.get("service") or "", bool(x.get("outside")), *([x["supplier"]] if x.get("supplier") else [])) for x in record(so.name)["items"]}
 		values = [(i.name, i.item_code, flt(i.qty), flt(i.rate), i.description, cint(i.get("atelier_price_pending")),
 			[i.get(k) or None for k in LINE_KEYS], work.get(i.name)) for i in so.items]
 	else:
@@ -1303,11 +1303,13 @@ def _card_lines(so):
 	can_price = can_view_cost()
 	from atelier.labour import record
 	services = {x["row"]:x for x in record(so.name)["items"]}
+	money, costs = not is_worker(), cost_admin()
 	out = []
 	for i in so.items:
 		text = frappe.utils.strip_html(i.description or "").strip()
 		meta = services.get(i.name,{})
 		out.append({"row": i.name, "service":meta.get("service"), "outside":meta.get("outside"), "minutes":flt(meta.get("minutes")),
+			**({"supplier": meta.get("supplier") or ""} if money else {}), **({"pay": flt(meta.get("other"))} if costs and meta.get("outside") else {}),
 			"way": i.get("atelier_way") or "", "item_code": i.item_code, "item_name": i.item_name, "text": text or i.item_name,
 			"unit": i.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(i.uom, i.uom) or "", "width": flt(i.get("atelier_width")), "height": flt(i.get("atelier_height")),
 			"length": flt(i.get("atelier_length")), "pieces": flt(i.get("atelier_pieces")) or 1, "qty": flt(i.qty),
@@ -1459,6 +1461,9 @@ def copy_card(name):
 		"lines": lines or None, "price": None,
 		"delivery_date": max(str(src.delivery_date), nowdate()) if src.delivery_date else add_days(nowdate(), 3)}, ensure_ascii=False))
 	new = res["sales_order"]
+	if any(l.get("pay") for l in lines):  # the same job at the same supplier: his price is the first guess
+		from atelier.labour import carry_pay
+		carry_pay(new, [l.get("pay") for l in lines])
 	checklist = [{"text": c.get("text"), "done": 0} for c in _jl(src.get("atelier_checklist"))]
 	for k, v in {"atelier_column": col, "atelier_labels": src.get("atelier_labels"), "atelier_members": src.get("atelier_members"),
 			"atelier_assignee": src.get("atelier_assignee"), "atelier_description": src.get("atelier_description"),
@@ -3869,7 +3874,7 @@ def save_card_template(name, title):
 		frappe.throw(_("اكتب اسم القالب"))
 	so = frappe.get_doc("Sales Order", name)
 	so.check_permission("read")
-	lines = [{k: l.get(k) for k in ("text", "item_code", "unit", "width", "height", "length", "pieces", "qty", "rate", "category", "stock_role", "material", "way", "service", "outside")} for l in _card_lines(so)]
+	lines = [{k: l.get(k) for k in ("text", "item_code", "unit", "width", "height", "length", "pieces", "qty", "rate", "category", "stock_role", "material", "way", "service", "outside", "supplier")} for l in _card_lines(so)]
 	for l in lines:
 		if l["item_code"] == "SRV-GENERAL":
 			l["item_code"] = None

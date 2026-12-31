@@ -2,7 +2,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 const { pageGuide, windows, settingGuide, fallbackWindow } = await import(`./guide-context-data.js${new URL(import.meta.url).search}`);
 
 const surfaceSelector = "dialog[open], [role=dialog], [role=alertdialog], [data-guide-window]";
-const headingSelector = ".sh-head, .od-hd, header";
+const headingSelector = ".sh-head, header";
 const shown = (el) => el?.getClientRects().length && getComputedStyle(el).visibility === "visible";
 function find(root, selectors) {
   for (const sel of selectors?.split(",") || []) {
@@ -82,7 +82,7 @@ export default {
       const details = page?.key === "settings" && settingsContext(main);
       let ctx = surface ? windowContext(surface) : details || page;
       const specializedBoard = !surface && page?.key === "orders" && ["designer", "printer"].includes(props.boot.role);
-      if (specializedBoard || (surface && find(surface, "[aria-label='جولة هذه النافذة']:not(.ctx-help), .od-help"))) ctx = null;
+      if (specializedBoard || (surface && find(surface, "[aria-label='جولة هذه النافذة']:not(.ctx-help)"))) ctx = null;
       // a menu, or a picture of the guide, explains itself: no guide button inside it
       if (ctx?.kind === "window" && ctx.root.matches(".tm-pop, .cl-pop, .cl-menu, .gd-dlg, .mg .dg, .mg .fe")) ctx = null;
       // the montage page opened over another page has its own button too

@@ -34,7 +34,7 @@ const at = async (p, sel, box = { x: 0, y: 0, width: W, height: H }) => {
 // what «open» does before the picture (the live tour does the same)
 const OPEN = {
   // the price and quantity fields appear once the work has a description
-  order: async (p) => { await p.locator("[data-tour=new-order]").first().click(); await p.locator(".od .lb-desc").first().fill("بطاقات زيارة 350غ وجهان"); await p.keyboard.press("Tab"); },
+  order: async (p) => { await p.locator("[data-tour=new-order]").first().click(); await p.locator("#jw .jw-desc").first().fill("بطاقات زيارة 350غ وجهان"); await p.keyboard.press("Tab"); },
   card: async (p) => { await p.locator(".tb-cols .tc2").first().click(); await p.locator(".production-rail .rail-actions .primary").click(); },
   // the customer profile: the directory's first customer, unless one is already open
   supplier: (p) => p.locator("[data-supplier]").first().click(),
@@ -43,7 +43,7 @@ const OPEN = {
 // the windows of the lessons that have written steps (`read.image`): the page, how to open the window, the window, one point a step
 const button = (text) => `button:text-is("${text}")`;
 const WINDOWS = {
-  "order-form": { path: "/", open: (p) => p.locator("[data-tour=new-order]").first().click(), box: ".od", h: 860, points: ["#qo-customer", ".od .lb-desc", "#qo-adv", ".od .od-btn.primary"] },
+  "order-form": { path: "/", open: (p) => p.locator("[data-tour=new-order]").first().click(), box: "#jw", h: 860, points: ["#qo-customer", "#jw .jw-desc", "#jw [data-ask=adv]", "#jw .jw-ft .main"] },
   "payment-form": { path: "/customers", open: async (p) => { await OPEN.customer(p); await p.waitForTimeout(800); await p.locator("[data-g=cust-pay]").first().click(); await p.locator("#pz-a").fill("3000"); },
     box: ".sheet.pz", points: [".sheet.pz header, .sheet.pz .sh-head", "#pz-a", `.sheet.pz ${button("نقد")}`, `.sheet.pz ${button("تسجيل الدفعة")}`] },
   "expense-form": { path: "/money?action=expense", open: async (p) => { await p.locator("#e-amount").fill("2500"); await p.locator("#e-description").fill("نقل لافتة إلى العميل"); },

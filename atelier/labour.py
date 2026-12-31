@@ -239,13 +239,18 @@ def values(d):
 		revisions=number(d.get("revisions",0),600000))
 
 
+def supplier_of(data):
+	"""Who makes the line outside: a name the workshop wrote, not necessarily a registered supplier."""
+	return " ".join(str(data.get("supplier") or "").split())[:140] if data.get("outside") else ""
+
+
 def new_row(line, data):
 	pricing = rates()
 	design = data.get("service")=="design" and not data.get("outside")
 	detailed = design and pricing["detailed"]
 	return dict(row=line.name, hourly=pricing["designRate"], overhead=0 if detailed else overhead() or 0,
 		parts=pricing["parts"] if detailed else [], productivePct=pricing["productivePct"],
-		seconds=0, started=0, service=data.get("service",""), outside=bool(data.get("outside")), fixed=bool(data.get("fixed")), saleHour=number(data.get("saleHour") or 0), **values(data))
+		seconds=0, started=0, service=data.get("service",""), outside=bool(data.get("outside")), supplier=supplier_of(data), fixed=bool(data.get("fixed")), saleHour=number(data.get("saleHour") or 0), **values(data))
 
 
 def signature(line):
@@ -263,9 +268,20 @@ def record_services(order, rows):
 			continue
 		outside = bool(raw.get("outside"))
 		minutes = raw.get("designMinutes",0) if kind=="design" and not outside else 0
-		items.append(new_row(line,dict(service=kind, outside=outside, minutes=minutes)))
+		items.append(new_row(line,dict(service=kind, outside=outside, supplier=raw.get("supplier"), minutes=minutes)))
 	if items:
 		_store_archive(_key("time",order), [dict(items=items, shared=0, rev=1)])
+
+
+def carry_pay(order, pays):
+	"""An accepted offer keeps what its suppliers were to take, whoever turns it into an order."""
+	doc = frappe.get_doc("Sales Order", order)
+	rec = record(order, True)
+	by_id = {x["row"]: x for x in rec["items"]}
+	for line, pay in zip(doc.items, pays):
+		if pay and (row := by_id.get(line.name)) and row["outside"]:
+			row["other"] = number(pay)
+	save(order, rec)
 
 
 def freeze(order, rows, extra):
@@ -273,7 +289,7 @@ def freeze(order, rows, extra):
 	doc = frappe.get_doc("Sales Order", order)
 	if len(doc.items) != len(rows):
 		frappe.throw("راجع ترتيب البنود")
-	items = [new_row(line, row.get("work") or {}) for line,row in zip(doc.items,rows)]
+	items = [new_row(line, {"supplier": row.get("supplier"), **(row.get("work") or {})}) for line,row in zip(doc.items,rows)]
 	from atelier.offers import sales_offer_cost
 	for entry,row,line in zip(items,rows,doc.items):
 		if not row.get("montage") and (row.get("material") or row.get("item_code")):
@@ -319,10 +335,17 @@ def pause(name):
 def restate(line, entry, sent):
 	"""The window says what the line is and who does it. Recorded time and expenses stay; rates follow the new work."""
 	service, outside = sent.get("service"), bool(sent.get("outside"))
-	if service not in ("design","print","other") or (entry and (entry.get("service"),bool(entry.get("outside")))==(service,outside)):
+	if service not in ("design","print","other"):
 		return entry
-	fresh = new_row(line,dict(service=service,outside=outside))
-	return {**fresh, **{k:v for k,v in (entry or {}).items() if k not in ("service","outside","hourly","overhead","parts","productivePct")}}
+	if not entry or (entry.get("service"),bool(entry.get("outside")))!=(service,outside):
+		fresh = new_row(line,dict(service=service,outside=outside))
+		entry = {**fresh, **{k:v for k,v in (entry or {}).items() if k not in ("service","outside","hourly","overhead","parts","productivePct")}}
+	if "supplier" in sent or not outside:
+		entry["supplier"] = supplier_of(sent)
+	from atelier.simple import cost_admin
+	if "pay" in sent and cost_admin():
+		entry["other"] = number(sent.get("pay") or 0)
+	return entry
 
 
 def remap(name, rows):
@@ -413,8 +436,16 @@ def line_time(name, data):
 	return view(doc,order_costs(doc))
 
 
-def period_costs(orders, issued, ink, by_order):
-	"""Use posted consumption in preference to the corresponding quote component."""
+def _covered(row, suppliers):
+	"""The supplier's invoice, or the cost entered for the whole order, replaces what was expected for his line."""
+	if not row.get("outside") or not suppliers:
+		return False
+	return "*" in suppliers or not row.get("supplier") or row["supplier"] in suppliers
+
+
+def period_costs(orders, issued, ink, by_order, billed=None):
+	"""Use posted consumption in preference to the corresponding quote component. `billed` = {order: suppliers whose
+	real charge is already counted}."""
 	import hashlib
 	from atelier.calculator import archive_batch
 	from atelier.simple import cost_admin
@@ -439,7 +470,7 @@ def period_costs(orders, issued, ink, by_order):
 			duration = (x["seconds"]+elapsed)/60+x["revisions"] or x["minutes"]
 			minutes += duration
 			duration_exact = (decimal_amount(x["seconds"]+elapsed)/60 + decimal_amount(x["revisions"])) or decimal_amount(x["minutes"])
-			amount += float(cash(duration_exact*decimal_amount(x["hourly"])/60*(1+decimal_amount(x["overhead"])/100)+decimal_amount(x["other"])))
+			amount += float(cash(duration_exact*decimal_amount(x["hourly"])/60*(1+decimal_amount(x["overhead"])/100)+(0 if _covered(x,(billed or {}).get(name)) else decimal_amount(x["other"]))))
 			snap = rolls.get(x["row"])
 			if snap and snap["signature"]==signatures.get(x["row"]):
 				r = snap["result"]

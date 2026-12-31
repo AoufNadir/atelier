@@ -10,6 +10,7 @@ from frappe import _
 from frappe.utils import add_days, flt, getdate, nowdate
 
 from atelier import api, calculator, ink, materials, montage, montage_saved, simple, studio
+from atelier.labour import supplier_of
 
 KIND = "devis"
 
@@ -51,7 +52,7 @@ def _state(doc):
 		"customer": {"name": doc.party_name, "customer_name": doc.customer_name,
 			"customer_type": frappe.db.get_value("Customer", doc.party_name, "customer_type"), "price_kind": api._price_kind(doc.party_name)},
 		"subject": doc.atelier_subject, "description": doc.atelier_description,
-		"lines": [{**row, "montage": montage.public_plan(row.get("montage"))} for row in record["lines"]], "grand_total": doc.grand_total,
+		"lines": [{**{k: v for k, v in row.items() if k != "pay" or _cost_access()}, "montage": montage.public_plan(row.get("montage"))} for row in record["lines"]], "grand_total": doc.grand_total,
 		**cost}
 
 
@@ -77,9 +78,28 @@ def _copy_lines(rows, cooked):
 		"length": line.get("atelier_length"), "pieces": line.get("atelier_pieces"), "category": line.get("atelier_category"),
 		"stock_role": line.get("atelier_stock_role"), "material": line.get("atelier_material"), "per": line.get("atelier_per_sheet"),
 		"way": line.get("atelier_way"),
-		**({"service": raw["service"], "outside": bool(raw.get("outside"))} if raw.get("service") in simple.UNIT_KINDS else {}),
+		**({"service": raw["service"], "outside": bool(raw.get("outside")), "supplier": supplier_of(raw)} if raw.get("service") in simple.UNIT_KINDS else {}),
+		**({"pay": raw["pay"]} if raw.get("outside") and raw.get("pay") else {}),
 		"montage": montage.actual_plan(line) or montage.saved(line.get("atelier_montage")),
 	} for raw, line in zip(rows, cooked, strict=True)]
+
+
+def _supplier_costs(rows, old, *, trusted):
+	"""What the supplier takes is entered by who sees costs. For anyone else the recorded amount stays with its line."""
+	if trusted:
+		for r in rows:
+			if api._amount(r.get("pay"), optional=True) < 0:
+				frappe.throw(_("تكلفة المورد لا تكون سالبة."))
+		return [{**r, "pay": api._amount(r.get("pay"), optional=True)} for r in rows]
+	kept = {}
+	for r in old:
+		if r.get("pay"):
+			kept.setdefault((r.get("text"), r.get("supplier") or ""), []).append(r["pay"])
+	out = []
+	for r in rows:
+		found = kept.get(((r.get("text") or "").strip(), supplier_of(r)))
+		out.append({**r, "pay": found.pop(0) if found and r.get("outside") else 0})
+	return out
 
 
 def _options(rows):
@@ -106,6 +126,7 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 			frappe.throw(_("اعتمد مونتاج اللفّة في البند «{0}».").format(row.get("text")))
 	old_plans = [r.get("montage") for r in (previous or {}).get("lines", [])]
 	rows = [{**r, "montage": montage.restore_private_rate(r.get("montage"), old_plans)} for r in rows]
+	rows = _supplier_costs(rows, (previous or {}).get("lines", []), trusted=restoring or _cost_access())
 	cooked = simple._order_lines({"lines": rows})
 	if sum(r["qty"] * r["rate"] for r in cooked) <= 0:
 		frappe.throw(_("حدّد سعر البيع قبل حفظ العرض."))
@@ -375,6 +396,7 @@ def convert_sales_offer(name, modified):
 	doc.submit()
 	cfg = simple.get_config()
 	column = next((c["id"] for c in cfg["columns"] if not c.get("deliver")), None)
+	pays = [l.pop("pay", 0) for l in lines]
 	frappe.flags.montage_offer = ("Quotation", doc.name)  # its saved montages follow the job into the order
 	try:
 		order = simple.quick_order({"customer": doc.party_name, "subject": doc.atelier_subject,
@@ -382,6 +404,9 @@ def convert_sales_offer(name, modified):
 			"status": [s["id"] for s in cfg["statuses"][:1]]})["sales_order"]
 	finally:
 		frappe.flags.montage_offer = None
+	if any(pays):
+		from atelier.labour import carry_pay
+		carry_pay(order, pays)
 	so = frappe.get_doc("Sales Order", order)
 	if abs(so.grand_total - doc.grand_total) > 0.005 or abs(so.net_total - doc.net_total) > 0.005:
 		frappe.throw(_("تغيّر الرسم أو مجموع البيع. راجع العرض واحفظه قبل التحويل."))

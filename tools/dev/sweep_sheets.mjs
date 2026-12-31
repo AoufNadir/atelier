@@ -50,7 +50,7 @@ for (const [w, h] of [[1280, 720], [1366, 768], [1440, 900], [1920, 1080]]) {
       await page.waitForTimeout(1200);
     } catch (e) { console.log(`skip  ${name}: ${e.message.split("\n")[0]}`); await page.close(); continue; }
     const r = await page.evaluate((inline) => {
-      const box = inline ? document.querySelector("main, #app") || document.body : document.querySelector(".overlay .sheet, .overlay form, .od, [role=dialog]");
+      const box = inline ? document.querySelector("main, #app") || document.body : document.querySelector(".overlay .sheet, .overlay form, [role=dialog]");
       if (!box) return { none: true };
       const small = new Set(), wrapped = [];
       for (const el of box.querySelectorAll("*")) {
@@ -58,9 +58,9 @@ for (const [w, h] of [[1280, 720], [1366, 768], [1440, 900], [1920, 1080]]) {
         const fs = parseFloat(getComputedStyle(el).fontSize);
         if (fs < 12) small.add(`"${el.textContent.trim().slice(0, 20)}" ${fs}px`);
       }
-      for (const row of box.querySelectorAll(".btn-row, .sh-foot, .od-ft")) {
+      for (const row of box.querySelectorAll(".btn-row, .sh-foot")) {
         const bs = [...row.querySelectorAll(":scope > button")].filter((b) => b.offsetParent);
-        if (bs.length > 1 && new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size > 1 && !row.classList.contains("od-ft")) wrapped.push(bs.map((b) => b.textContent.trim()).join(" | "));
+        if (bs.length > 1 && new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size > 1) wrapped.push(bs.map((b) => b.textContent.trim()).join(" | "));
         for (const b of bs) if (b.scrollWidth > b.clientWidth + 2) wrapped.push("cut: " + b.textContent.trim());
       }
       const rect = box.getBoundingClientRect();
