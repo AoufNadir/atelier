@@ -214,7 +214,8 @@ const latinDigits = (v) => v.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660)
 const digitsOnly = (v) => latinDigits(v).replace(/٫/g, ".").replace(/[\s\u00a0\u202f٬]/g, "");
 const phoneDigits = (phone) => latinDigits(String(phone || "")).replace(/\D/g, "").replace(/^00/, "");
 const validPhone = (phone) => /^\+?[0-9 ()-]+$/.test(latinDigits(phone.trim())) && /^\d{8,15}$/.test(phoneDigits(phone));
-const validCustomerType = (kind) => kind === "Individual" || kind === "Company";
+// the one choice asked about a customer; person or company is read from the legal numbers (api._customer_kind)
+const RELATIONS = [["final", "نهائي"], ["subcontract", "مناولة"]];
 // "Company" is the subcontract price list, "Individual" the final client's (see api._price_kind)
 const priceKindOf = (c) => c?.price_kind || (c?.relation === "subcontract" ? "Company" : "Individual");
 const validMode = (mode) => (state.boot.modes || []).some((m) => m.value === mode);
@@ -2409,7 +2410,7 @@ const RollMontage = {
 const BoardPanel = {
   props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill", "offerMode", "offerName"], emits: ["close", "saved", "move"], components: { LineDesigns, get QuoteChat(){return QuoteChat;}, Icon, Avatar, CustomerField, RollMontage, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
-    const f = reactive({ from_archive: null, customer: props.preset || null, phone: "", type: "", subject: "", lines: [newLine()], advance: "", due: "", assignee: "", tags: [], column: null, mode: "", description: "", checklist: [], cover_color: "", coverIdx: -1 });
+    const f = reactive({ from_archive: null, customer: props.preset || null, phone: "", relation: "final", subject: "", lines: [newLine()], advance: "", due: "", assignee: "", tags: [], column: null, mode: "", description: "", checklist: [], cover_color: "", coverIdx: -1 });
     // opened from any page: the board settings come with it, or are fetched once
     const cfg = ref(null);
     onMounted(async () => { if (props.mode === "new" && !props.columns) { try { cfg.value = (await call("board2")).config; } catch { /* columns stay empty */ } } });
@@ -2460,13 +2461,13 @@ const BoardPanel = {
     });
     // a new order is a draft kept in this browser until it is saved: a misclick, a closed tab or a power cut lose nothing
     const DRAFT = "atelier.orderDraft." + state.boot.user, DRAFT_VERSION = 2, draftNote = ref(""), otherDraft = ref(null);
-    const draftKeys = ["customer", "phone", "type", "subject", "lines", "advance", "due", "assignee", "tags", "column", "mode", "description", "checklist", "cover_color", "status", "labels"];
+    const draftKeys = ["customer", "phone", "relation", "subject", "lines", "advance", "due", "assignee", "tags", "column", "mode", "description", "checklist", "cover_color", "status", "labels"];
     const hasContent = () => !!(f.customer || newName.value || f.subject.trim() || f.description.trim() || f.checklist.length || f.lines.some((l) => l.text.trim()));
     const draftPick = (o) => Object.fromEntries(draftKeys.map((k) => [k, o[k]]));
     const applyDraft = (d) => {
       Object.assign(f, JSON.parse(JSON.stringify(d.f)));
-      // Older drafts may contain the payment method or customer type automatically chosen by the form.
-      if (d.version !== DRAFT_VERSION) { f.type = ""; f.mode = ""; }
+      // Older drafts may contain the payment method automatically chosen by the form.
+      if (d.version !== DRAFT_VERSION) f.mode = "";
       f.lines.forEach(fitLine);
       if (d.newName) newName.value = d.newName; if (d.f.customer) pickCust.value = false;
       nextTick(() => { const el = document.getElementById("qo-customer"); if (el && !f.customer && d.newName) el.value = d.newName; }); draftNote.value = "استُعيدت مسودة لم تُحفظ"; };
@@ -2503,10 +2504,9 @@ const BoardPanel = {
     const toggle = (l, v) => { const i = l.indexOf(v); if (i >= 0) l.splice(i, 1); else l.push(v); };
     const onCustomerInput = () => { newName.value = document.getElementById("qo-customer")?.value?.trim() || ""; };
     // a line is a known service (its price follows the customer's type) or free text
-    const customerType = computed(() => f.customer?.customer_type || f.type);
-    // final client or subcontract: the relation picks the price; a customer created here is a final client
-    const priceKind = computed(() => (f.customer ? priceKindOf(f.customer) : validCustomerType(f.type) ? "Individual" : ""));
-    const priceOf = (it) => { if (!priceKind.value) return ""; const v = priceKind.value === "Company" ? it.price_company : it.price_individual; return v === null || v === undefined ? "" : v; };
+    // final client or subcontract: the relation picks the price, also for a customer created here
+    const priceKind = computed(() => priceKindOf(f.customer || { relation: f.relation }));
+    const priceOf = (it) => { const v = priceKind.value === "Company" ? it.price_company : it.price_individual; return v === null || v === undefined ? "" : v; };
     // free text; the price list only suggests (unit, price for this customer type, category)
     const lineInput = (l) => {
       l.focus = true;
@@ -2765,7 +2765,7 @@ const BoardPanel = {
       finally{archiveBusy.value=false;}
     };
     const offerData = () => ({ customer: f.customer?.name || null, subject: f.subject.trim(), description: f.description,
-      new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, type: f.type },
+      new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, relation: f.relation },
       lines: filled.value.map(lineData), extra: effectiveExtra.value, margin: readAmount(margin.value) });
     const offerSignature = () => JSON.stringify(offerData(),compact);
     const savedSignature = ref("");
@@ -2913,7 +2913,7 @@ const BoardPanel = {
       return [{...r,cost,unit,sale,gain,even:priceFor(cost,0,+l.qty),
         pct:sale>0?+(100*gain/sale).toFixed(2):null,goal:unit?cents(unit*l.qty):null}];
     };
-    const costPayload = () => ({ customer_type: priceKind.value || null,
+    const costPayload = () => ({ customer_type: priceKind.value,
       lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); if(pricedRoll(l))spec.rollQuote={cut:l.includeCut??!!spec.montage.block_count,speed:l.rollSpeed||14}; return spec; }) });
     const costKey = computed(()=>JSON.stringify([costPayload(),filled.value.map(l=>[kindOf(l),outside(l)])],(k,v)=>k==='text'?undefined:compact(k,v)));
     let costTimer, costRequest = 0;
@@ -2982,7 +2982,6 @@ const BoardPanel = {
         document.getElementById("qo-customer")?.focus();
         return;
       }
-      if (!f.customer && !validCustomerType(f.type)) return (error.value = "اختر نوع العميل");
       if (isOffer.value) return saveOffer();
       if(filled.value.some(l=>hourly(l)&&+l.saleHour>0&&!minutesOf(l)))return error.value="أدخل الساعات أو الدقائق في البند المسعّر بالساعة";
       if(filled.value.some(l=>hourly(l) && (![+l.hours||0,+l.workMinutes||0].every(Number.isInteger)||+l.hours<0||+l.workMinutes>=60||+l.saleHour<0)))return (error.value="راجع الساعات وسعر الساعة وأدخل الدقائق من 0 إلى 59");
@@ -3007,7 +3006,7 @@ const BoardPanel = {
       saving.value = true;
       try {
         const res = await call("quick_order", { data: JSON.stringify({
-          customer: f.customer?.name || null, subject: f.subject.trim(), new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, type: f.type },
+          customer: f.customer?.name || null, subject: f.subject.trim(), new_customer: f.customer ? {} : { name: newName.value, phone: f.phone, relation: f.relation },
           workExtra:canQuoteCost.value?effectiveExtra.value||0:0,
           lines: filled.value.map(l=>({...lineData(l),designMinutes:workInput(l).minutes,...(canQuoteCost.value?{work:workInput(l)}:{}),...(canQuoteCost.value&&pricedRoll(l)?{rollQuote:{cut:l.includeCut??!!l.montage.input.block_count,speed:l.rollSpeed||14}}:{})})),proofs:approvedProofs(),
           from_archive: f.from_archive || null, status: f.status, labels: f.labels, checklist: (f.checklist || []).map((c) => c.text), description: f.description || "", advance, mode: advance > 0 ? f.mode : null, delivery_date: f.due, assignee: f.assignee, tags: f.tags, column: f.column,
@@ -3417,7 +3416,7 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { openWorkSheet, priceKind, countWord, lineDesigns, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, customerType, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+    return { openWorkSheet, priceKind, RELATIONS, countWord, lineDesigns, stepTo, owes, tagsOpen: ref(false), ready, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,reviewLine, windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketMeta, ticketLate, stages, stageAt, nextStage, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secOpen, isOpen, toggleSec, secHas, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, imagesOf, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, docsMenuUp, docsMenuHeight, toggleDocsMenu, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, boardCols, editing, ed, locked, members, flipMember, saveEdit, paid, unitChanged, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, boardStatuses, boardLabels, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, colName, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stored, stockPrice, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, wayName, engineOf, engineName, printMethods, selectWay, canLayout, listed, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -3495,14 +3494,14 @@ const BoardPanel = {
               <div class="od-cust-detail" style="flex:1;min-width:0">
                 <div class="od-cn"><b>{{ f.customer.customer_name }}</b>
                   <span v-if="f.customer.mobile_no || (!editing && credit?.mobile_no)" class="od-phone"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ f.customer.mobile_no || credit.mobile_no }}</bdi></span></div>
-                <span class="od-cmeta">{{ customerType === 'Company' ? 'مؤسسة' : 'فرد' }}<template v-if="!worker"> · {{ priceKind === 'Company' ? 'سعر المناولة' : 'سعر الزبون النهائي' }}</template><template v-if="credit && credit.owes > 0.005"> · <b class="bad">عليه {{ fig(credit.owes) }} دج</b></template></span>
+                <span class="od-cmeta"><template v-if="!worker">{{ priceKind === 'Company' ? 'مناولة' : 'نهائي' }}</template><template v-if="credit && credit.owes > 0.005"> · <b class="bad">عليه {{ fig(credit.owes) }} دج</b></template></span>
               </div>
               <button v-if="!editing" type="button" class="cl-link" @click="pickCust = true">تغيير العميل</button></div>
             <div v-else class="f"><label for="qo-customer" :class="{'sr-only': !editing}">العميل</label><CustomerField v-model="f.customer" @input="onCustomerInput"/>
               <div v-if="!editing && !f.customer && !newName && recent.length" class="r3-recent"><span class="m">الأخيرون:</span><button v-for="c in recent" :key="c.name" type="button" class="r3-chip" @click="f.customer = c; pickCust = false">{{ c.customer_name }}</button></div>
               <div v-if="!f.customer && newName" class="bd-newc"><span class="m hint">سيُنشأ عميل جديد عند الحفظ</span><div class="bd-newc-row">
                 <input class="input" v-model="f.phone" type="tel" dir="ltr" placeholder="الهاتف (مطلوب)" aria-label="هاتف العميل الجديد" required>
-                <div class="seg" role="group" aria-label="نوع العميل"><button type="button" :aria-pressed="f.type==='Individual'" @click="f.type='Individual'">فرد</button><button type="button" :aria-pressed="f.type==='Company'" @click="f.type='Company'">مؤسسة</button></div></div></div></div>
+                <div class="lb-seg" role="group" aria-label="نوع العميل"><button v-for="r in RELATIONS" :key="r[0]" type="button" :aria-pressed="f.relation===r[0]" @click="f.relation=r[0]">{{ r[1] }}</button></div></div></div></div>
             <div v-if="credit && credit.note" class="sh-note warn">ملاحظة العميل: {{ credit.note }}</div>
             <div v-if="credit && credit.limit && (credit.over || credit.owes + (total || 0) > credit.limit)" class="sc2-alert" role="alert">سقف دين هذا العميل {{ fig(credit.limit) }} دج: عليه الآن {{ fig(credit.owes) }}<template v-if="total"> ومع هذا الطلب {{ fig(credit.owes + total) }}</template>، أي تجاوز بـ {{ fig(credit.owes + (total || 0) - credit.limit) }} دج.</div>
             </div>
@@ -5550,7 +5549,7 @@ const SimpleCustomers = {
     const openFilters = () => { Object.assign(draft, f); fopen.value = !fopen.value; more.value = false; };
     const applyFilters = () => { Object.assign(f, draft); fopen.value = false; };
     const resetFilters = () => { Object.assign(draft, EMPTY); Object.assign(f, EMPTY); fopen.value = false; };
-    const TYPES = [["all", "الكل"], ["company", "مؤسسات"], ["person", "أفراد"]];
+    const TYPES = [["all", "الكل"], ...RELATIONS];
     const STATUSES = [["all", "الكل"], ["debt", "عليهم دين"], ["late", "متأخرون"], ["away", "غابوا عنك"], ["off", "موقوفون"]];
     const SORTS = [["last", "آخر طلب"], ["orders", "الأكثر طلبًا"], ["debt", "الأكثر دينًا"], ["name", "الاسم"]];
     const everyone = computed(() => s.data?.rows || []);
@@ -5568,7 +5567,7 @@ const SimpleCustomers = {
     const sorter = { last: (a, b) => String(b.last_order || "").localeCompare(String(a.last_order || "")), orders: (a, b) => b.orders - a.orders || b.sales - a.sales,
       debt: (a, b) => (b.balance || 0) - (a.balance || 0), name: (a, b) => a.customer_name.localeCompare(b.customer_name, "ar") };
     const rows = computed(() => (f.status === "off" ? everyone.value.filter((c) => c.disabled) : ["debt", "late"].includes(f.status) ? counted.value : all.value)
-      .filter((c) => f.type === "all" || (f.type === "company") === (c.customer_type === "Company"))
+      .filter((c) => f.type === "all" || c.relation === f.type)
       .filter((c) => f.status !== "debt" || owes(c)).filter((c) => f.status !== "late" || lateOf(c) > 0.005).filter((c) => f.status !== "away" || c.away)
       .filter((c) => !f.tag || (c.tags || []).includes(f.tag))
       .filter((c) => !q.value || (c.customer_name + " " + (c.mobile_no || "")).toLowerCase().includes(q.value.trim().toLowerCase()))
@@ -5619,8 +5618,8 @@ const SimpleCustomers = {
       const text = "﻿" + [head, ...lines].map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n");
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })); a.download = name; a.click();
     };
-    const exportList = () => { more.value = false; csv("العملاء.csv", ["العميل", "النوع", "الهاتف", "الطلبات", "آخر طلب", "الرصيد"],
-      rows.value.map((c) => [c.customer_name, c.customer_type === "Company" ? "مؤسسة" : "فرد", c.mobile_no || "", c.orders || 0, c.last_order || "", (c.balance || 0).toFixed(2)])); };
+    const exportList = () => { more.value = false; csv("العملاء.csv", ["العميل", "نوع العميل", "الهاتف", "الطلبات", "آخر طلب", "الرصيد"],
+      rows.value.map((c) => [c.customer_name, c.relation === "subcontract" ? "مناولة" : "نهائي", c.mobile_no || "", c.orders || 0, c.last_order || "", (c.balance || 0).toFixed(2)])); };
     const newOrderFor = (c) => { state.sheet = { type: "order", customer: { name: c.name, customer_name: c.customer_name, customer_type: c.customer_type, price_kind: priceKindOf(c), mobile_no: c.mobile_no } }; };
     const pay = (credit) => (state.sheet = { type: "partypay", kind: "Customer", party: d.value.name, name: d.value.customer_name, credit: credit === true });
 
@@ -5796,8 +5795,7 @@ const SimpleCustomers = {
     const chips = computed(() => [
       { k: "all", t: "الكل", n: all.value.length, on: f.type === "all" && f.status === "all", run: () => quickF() },
       { k: "debt", t: "عليهم دين", n: all.value.filter(owes).length, on: f.status === "debt", run: () => quickF("all", "debt") },
-      { k: "company", t: "مؤسسات", n: all.value.filter((c) => c.customer_type === "Company").length, on: f.type === "company" && f.status === "all", run: () => quickF("company") },
-      { k: "person", t: "أفراد", n: all.value.filter((c) => c.customer_type !== "Company").length, on: f.type === "person" && f.status === "all", run: () => quickF("person") },
+      ...RELATIONS.map(([k, t]) => ({ k, t, n: all.value.filter((c) => c.relation === k).length, on: f.type === k && f.status === "all", run: () => quickF(k) })),
       { k: "away", t: "غابوا عنا", n: kpi.value.away, on: f.status === "away", run: () => quickF("all", "away") },
     ]);
     // list + side panel: one click shows a summary beside the list, double click / «فتح الملف» opens the full profile
@@ -6034,7 +6032,7 @@ const SimpleCustomers = {
                   <button type="button" class="cl-btn icon" aria-label="تصفية العملاء" :class="{on: active.length}" :aria-expanded="fopen" @click.stop="openFilters"><Icon name="filter" :size="16"/></button>
                   <div v-if="fopen" class="cl-pop cl-filters" data-guide-window="customers-filter" @click.stop>
                     <label class="cl-fgroup"><span>عرض</span><select class="input" aria-label="عرض العملاء" v-model="draft.status"><option v-for="x in STATUSES" :key="x[0]" :value="x[0]">{{ x[1] }}</option></select></label>
-                    <div class="cl-fgroup"><span>النوع</span><div class="cl-seg"><button v-for="x in TYPES" :key="x[0]" type="button" :aria-pressed="draft.type === x[0]" @click="draft.type = x[0]">{{ x[1] }}</button></div></div>
+                    <div class="cl-fgroup"><span>نوع العميل</span><div class="cl-seg"><button v-for="x in TYPES" :key="x[0]" type="button" :aria-pressed="draft.type === x[0]" @click="draft.type = x[0]">{{ x[1] }}</button></div></div>
                     <label v-if="s.data && s.data.rows.some((c) => (c.tags || []).length)" class="cl-fgroup"><span>التصنيف</span><select class="input" v-model="draft.tag"><option value="">كل التصنيفات</option><option v-for="x in s.data.customer_tags" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
                     <label class="cl-fgroup"><span>الترتيب</span><select class="input" v-model="draft.sort"><option v-for="x in SORTS" :key="x[0]" :value="x[0]">{{ x[1] }}</option></select></label>
                     <div class="cl-pop-foot"><button type="button" class="cl-link" @click="resetFilters">إعادة ضبط</button><button type="button" class="cl-btn primary" @click="applyFilters">تطبيق</button></div>
@@ -6070,7 +6068,7 @@ const SimpleCustomers = {
                 <h2 ref="profileHeading" tabindex="-1">{{ d.customer_name }}</h2>
                 <div class="c4-sub">
                   <button v-if="d.can_edit" type="button" class="cl-star-btn" :aria-pressed="!!d.vip" :aria-label="d.vip ? 'إلغاء زبون مميز' : 'زبون مميز'" @click="saveExtra({vip: d.vip ? 0 : 1})"><Icon name="star" :size="16"/></button>
-                  <span>{{ d.customer_type === 'Company' ? 'مؤسسة' : 'فرد' }}</span><span v-if="d.relation === 'subcontract'">مناولة</span><span v-for="id in d.tags.filter(x => ctags[x])" :key="id">{{ ctags[id].name }}</span>
+                  <span>{{ d.relation === 'subcontract' ? 'مناولة' : 'نهائي' }}</span><span v-for="id in d.tags.filter(x => ctags[x])" :key="id">{{ ctags[id].name }}</span>
                 </div>
                 <div v-if="d.mobile_no" class="cl-pop-host">
                   <button type="button" class="c4-phone" :aria-expanded="phOpen" @click.stop="phOpen = !phOpen; pmenu = false; stOpen = false"><Icon name="phone" :size="14"/><bdi dir="ltr">{{ d.mobile_no }}</bdi></button>
@@ -6159,7 +6157,7 @@ const SimpleCustomers = {
           <b>دمج «{{ d.customer_name }}» في عميل آخر</b>
           <span class="muted">تنتقل كل طلباته وفواتيره ودفعاته وملفاته إلى العميل المختار، ويُحذف هذا الاسم. لا يمكن التراجع.</span>
           <select class="input" v-model="merging" aria-label="العميل الذي يبقى"><option value="">اختر العميل الذي يبقى…</option>
-            <option v-for="c in everyone.filter(x => x.name !== d.name && x.customer_type === d.customer_type)" :key="c.name" :value="c.name">{{ c.customer_name }}</option></select>
+            <option v-for="c in everyone.filter(x => x.name !== d.name)" :key="c.name" :value="c.name">{{ c.customer_name }}</option></select>
           <div class="row" style="gap:8px"><button type="button" class="cl-btn danger" :disabled="!merging" @click="doMerge">دمج</button><button type="button" class="cl-btn ghost" @click="merging = null">إلغاء</button></div>
         </div>
         <div v-if="remind !== null" class="cp-card cp-pad"><label class="muted" for="remind-t">رسالة التذكير (عدّلها قبل الإرسال)</label><textarea id="remind-t" class="input" v-model="remind" rows="5"></textarea>
@@ -6324,7 +6322,7 @@ const SimpleCustomers = {
               <div v-for="p in d.contacts" :key="p.name + p.phone" class="cp-kv"><span>{{ p.role || 'شخص' }}</span><b>{{ p.name }}<template v-if="p.phone"> · <a dir="ltr" :href="'tel:' + p.phone">{{ p.phone }}</a></template></b></div>
               <div v-if="d.email_id" class="cp-kv"><span>البريد</span><b dir="ltr">{{ d.email_id }}</b></div>
               <div v-if="[d.address, d.city].some(x => x && x !== '—')" class="cp-kv"><span>العنوان</span><b>{{ [d.address, d.city].filter(x => x && x !== '—').join('، ') }}</b></div>
-              <template v-if="d.customer_type === 'Company'"><template v-for="k in [['rc','RC'],['nif','NIF'],['nis','NIS'],['ai','AI']]" :key="k[0]"><div v-if="d.legal[k[0]]" class="cp-kv"><span>{{ k[1] }}</span><b dir="ltr">{{ d.legal[k[0]] }}</b></div></template></template>
+              <template v-for="k in [['rc','RC'],['nif','NIF'],['nis','NIS'],['ai','AI']]" :key="k[0]"><div v-if="d.legal[k[0]]" class="cp-kv"><span>{{ k[1] }}</span><b dir="ltr">{{ d.legal[k[0]] }}</b></div></template>
               <div v-if="missing.length && d.can_edit" class="c4-miss">يمكنك إضافة بيانات الفوترة عند الحاجة.</div>
             </section>
             <section class="cp-card cp-sc"><h3>السجل<button type="button" class="cl-link" :aria-expanded="logOpen" @click="toggleLog">{{ logOpen ? 'إلغاء' : 'أضف ملاحظة' }}</button></h3>
@@ -6367,7 +6365,7 @@ const CustomerSheet2 = {
   props: ["opts"], components: { Icon },
   setup(props) {
     const editing = !!props.opts.name;
-    const f = reactive({ name: props.opts.name || null, customer_name: "", customer_type: "", relation: "final", mobile_no: "", email_id: "", address: "", city: "",
+    const f = reactive({ name: props.opts.name || null, customer_name: "", relation: "final", mobile_no: "", email_id: "", address: "", city: "",
       nif: "", rc: "", nis: "", ai: "", contacts: [], credit_limit: "", tags: [], note: "", tva_exempt: 0, doc_lang: "fr" });
     const dialog = ref(null), heading = ref(null);
     const tags = ref([]), loading = ref(editing), loadError = ref(null), tagsError = ref(null);
@@ -6380,7 +6378,7 @@ const CustomerSheet2 = {
       loading.value = true; loadError.value = null;
       try {
         const d = await call("customer2", { name: f.name });
-        Object.assign(f, { image:d.image, customer_name: d.customer_name, customer_type: d.customer_type, relation: d.relation || "final", mobile_no: d.mobile_no || "", email_id: d.email_id || "",
+        Object.assign(f, { image:d.image, customer_name: d.customer_name, relation: d.relation || "final", mobile_no: d.mobile_no || "", email_id: d.email_id || "",
           address: d.address || "", city: d.city || "", nif: d.legal.nif || "", rc: d.legal.rc || "", nis: d.legal.nis || "", ai: d.legal.ai || "",
           contacts: d.contacts.map((c) => ({ ...c })), credit_limit: d.credit_limit || "", tags: [...d.tags], note: d.note || "", tva_exempt: d.tva_exempt || 0, doc_lang: d.doc_lang || "fr" });
         tags.value = d.customer_tags;
@@ -6391,9 +6389,8 @@ const CustomerSheet2 = {
       heading.value.focus({ preventScroll: true });
       if (editing) loadCustomer(); else loadTags();
     });
-    const company = computed(() => f.customer_type === "Company");
-    const errs = computed(() => ({ type: validCustomerType(f.customer_type) ? null : "اختر نوع العميل",
-      name: !f.customer_name.trim() ? "اكتب اسم العميل" : null,
+    const company = computed(() => [f.rc, f.nif, f.nis, f.ai].some((x) => String(x || "").trim()));
+    const errs = computed(() => ({ name: !f.customer_name.trim() ? "اكتب اسم العميل" : null,
       phone: validPhone(f.mobile_no) ? null : "أدخل رقم هاتف صالحًا للتواصل",
       email: f.email_id && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email_id) ? "البريد غير صالح" : null,
       limit: !(moneyValue(f.credit_limit) >= 0) ? "أدخل سقف دين صالحًا" : null }));
@@ -6444,7 +6441,7 @@ const CustomerSheet2 = {
         if (!editing) go("/customers?c=" + encodeURIComponent(name));
       } catch (e) { error.value = e.message; } finally { saving.value = false; }
     }
-    return { state, f, editing, dialog, heading, tags, loading, loadError, loadCustomer, tagsError, loadTags, saving, error, company, errs, fieldError,
+    return { state, f, editing, dialog, heading, tags, loading, loadError, loadCustomer, tagsError, loadTags, saving, error, company, errs, fieldError, RELATIONS,
       toggleTag, close, save, canTag, tagMode, toggleTagMode, tagEd, tagBusy, tagError, editCTag, saveCTag, BOARD_COLORS };
   },
   template: `
@@ -6465,17 +6462,11 @@ const CustomerSheet2 = {
           <section class="customer-editor-core" aria-labelledby="c2-core">
             <h3 id="c2-core">بيانات العميل</h3>
             <PartyPhoto :form="f"/><div class="customer-editor-fields identity-fields">
-              <div class="customer-editor-field"><label for="c2-type">نوع العميل <span class="required-indicator" aria-hidden="true">*</span></label>
-                <div role="group" aria-label="نوع العميل" class="ns-party-type">
-                  <button id="c2-type" type="button" :aria-pressed="f.customer_type==='Individual'" @click="f.customer_type='Individual'">فرد</button>
-                  <button type="button" :aria-pressed="f.customer_type==='Company'" @click="f.customer_type='Company'">مؤسسة</button></div>
-                <span v-if="fieldError('type')" id="c2-type-error" class="error-text">{{ errs.type }}</span></div>
-              <div class="customer-editor-field"><label for="c2-relation">السعر المطبّق عليه</label>
-                <div role="group" aria-label="السعر المطبّق عليه" class="ns-party-type">
-                  <button id="c2-relation" type="button" :aria-pressed="f.relation==='final'" @click="f.relation='final'">زبون نهائي</button>
-                  <button type="button" :aria-pressed="f.relation==='subcontract'" @click="f.relation='subcontract'">مناولة</button></div></div>
-              <div class="customer-editor-field"><label for="c2-name">{{ company ? 'اسم المؤسسة' : 'الاسم' }} <span class="required-indicator" aria-hidden="true">*</span></label>
-                <input id="c2-name" class="input" v-model="f.customer_name" :autocomplete="company ? 'organization' : 'name'" required :aria-invalid="!!fieldError('name')" :aria-describedby="fieldError('name')">
+              <div class="customer-editor-field"><span id="c2-relation">نوع العميل</span>
+                <div role="group" aria-labelledby="c2-relation" class="ns-party-type">
+                  <button v-for="r in RELATIONS" :key="r[0]" type="button" :aria-pressed="f.relation===r[0]" @click="f.relation=r[0]">{{ r[1] }}</button></div></div>
+              <div class="customer-editor-field"><label for="c2-name">الاسم <span class="required-indicator" aria-hidden="true">*</span></label>
+                <input id="c2-name" class="input" v-model="f.customer_name" placeholder="الشخص أو المؤسسة" autocomplete="off" required :aria-invalid="!!fieldError('name')" :aria-describedby="fieldError('name')">
                 <span v-if="fieldError('name')" id="c2-name-error" class="error-text">{{ errs.name }}</span></div>
               <div class="customer-editor-field"><label for="c2-phone">الهاتف <span class="required-indicator" aria-hidden="true">*</span></label>
                 <input id="c2-phone" class="input" v-model="f.mobile_no" type="tel" autocomplete="tel" dir="ltr" required :aria-invalid="!!fieldError('phone')" :aria-describedby="fieldError('phone')">
@@ -6503,8 +6494,8 @@ const CustomerSheet2 = {
                 </div>
               </div>
             </details>
-            <details v-if="company">
-              <summary><Icon name="file" :size="16"/><span>البيانات القانونية</span><Icon name="down" :size="15" class="customer-caret"/></summary>
+            <details>
+              <summary><Icon name="file" :size="16"/><span>البيانات القانونية<small>{{ company ? 'مسجّل كمؤسسة' : 'للمؤسسات فقط' }}</small></span><Icon name="down" :size="15" class="customer-caret"/></summary>
               <div class="customer-editor-detail customer-editor-fields">
                 <label class="customer-editor-field"><span>السجل التجاري RC</span><input class="input" v-model="f.rc" dir="ltr"></label>
                 <label class="customer-editor-field"><span>الرقم الجبائي NIF</span><input class="input" v-model="f.nif" dir="ltr"></label>
@@ -8811,7 +8802,7 @@ const PastWorksSheet = {
   props: ["stages", "start"], emits: ["close", "saved", "start-saved"], components: { Icon, PastCustomer, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     let rowId = 0;
-    const blank = () => ({ id: ++rowId, customer: "", cid: "", phone: "", customer_type: "", title: "", amount: "", paid: "", mode: "", pick: "", date: "", due: "", image: "", uploading: false, fileName: "" });
+    const blank = () => ({ id: ++rowId, customer: "", cid: "", phone: "", relation: "final", title: "", amount: "", paid: "", mode: "", pick: "", date: "", due: "", image: "", uploading: false, fileName: "" });
     // the program's first day decides: delivered before it = archive with an old debt; from it on = a real sale
     const startDay = ref(props.start || todayISO()), startEd = ref(null), startBusy = ref(false), heading = ref(null), addButton = ref(null);
     onMounted(() => heading.value?.focus());
@@ -8863,8 +8854,8 @@ const PastWorksSheet = {
       if (busy.value || startBusy.value || rows.value.some((r) => r.uploading)) return;
       const bad = filled.value.findIndex((r) => !r.customer.trim() || !r.title.trim() || !r.pick);
       if (bad >= 0) return toast(`السطر ${bad + 1}: اكتب العميل والعمل واختر أين هو`, "error");
-      const missingIdentity = filled.value.findIndex((r) => !r.cid && (!validPhone(r.phone) || !validCustomerType(r.customer_type)));
-      if (missingIdentity >= 0) return toast(`السطر ${missingIdentity + 1}: اختر نوع العميل الجديد وأدخل هاتفه`, "error");
+      const missingIdentity = filled.value.findIndex((r) => !r.cid && !validPhone(r.phone));
+      if (missingIdentity >= 0) return toast(`السطر ${missingIdentity + 1}: أدخل هاتف العميل الجديد`, "error");
       const invalidAmount = filled.value.findIndex((r) => !(moneyValue(r.amount) >= 0 && moneyValue(r.paid) >= 0));
       if (invalidAmount >= 0) return toast(`السطر ${invalidAmount + 1}: راجع السعر والمقبوض`, "error");
       const big = filled.value.findIndex(over);
@@ -8874,12 +8865,12 @@ const PastWorksSheet = {
       const nm = filled.value.findIndex((r) => needMode(r) && !modesOf(r).some(([value]) => value === r.mode));
       if (nm >= 0) return toast(`السطر ${nm + 1}: اختر طريقة الدفع`, "error");
       busy.value = true;
-      try { const res = await call("save_past_works", { rows: JSON.stringify(filled.value.map((r) => ({ customer: r.customer.trim(), customer_id: r.cid || null, phone: r.phone, customer_type: r.customer_type, title: r.title.trim(),
+      try { const res = await call("save_past_works", { rows: JSON.stringify(filled.value.map((r) => ({ customer: r.customer.trim(), customer_id: r.cid || null, phone: r.phone, relation: r.relation, title: r.title.trim(),
           amount: moneyValue(r.amount) || 0, paid: moneyValue(r.paid) || 0, mode: needMode(r) ? r.mode : null, state: st(r), column: st(r) === "active" ? r.pick : null,
           date: st(r) === "done" ? r.date || null : null, due: st(r) !== "done" ? r.due || null : null, image: r.image }))) }, true);
         toast(`حُفظ ${res.saved} عمل`); emit("saved"); emit("close"); }
       catch (x) { toast(x.message, "error"); } finally { busy.value = false; } };
-    return { rows, busy, cols, st, over, what, upload, sum, save, blank, close, removeRow, heading, addButton, money, colAd, FIXED, fixedEnd,
+    return { RELATIONS, rows, busy, cols, st, over, what, upload, sum, save, blank, close, removeRow, heading, addButton, money, colAd, FIXED, fixedEnd,
       startDay, startEd, startBusy, old, modesOf, needMode, saveStart, date, keepDialogFocus };
   },
   template: `
@@ -8896,7 +8887,7 @@ const PastWorksSheet = {
           <div class="pw-fields">
             <div class="pw-field"><label :for="'pw-customer-' + r.id">العميل</label><PastCustomer :row="r" :input-id="'pw-customer-' + r.id"/></div>
             <template v-if="r.customer.trim() && !r.cid">
-              <label class="pw-field"><span>نوع العميل الجديد *</span><select class="input" v-model="r.customer_type" required><option value="" disabled>اختر النوع</option><option value="Individual">فرد</option><option value="Company">مؤسسة</option></select></label>
+              <label class="pw-field"><span>نوع العميل الجديد</span><select class="input" v-model="r.relation"><option v-for="x in RELATIONS" :key="x[0]" :value="x[0]">{{ x[1] }}</option></select></label>
               <label class="pw-field"><span>هاتف العميل الجديد *</span><input class="input" v-model="r.phone" type="tel" dir="ltr" required></label>
             </template>
             <label class="pw-field"><span>اسم العمل</span><input class="input" name="title" v-model="r.title" placeholder="مثلًا: شعار، مطوية…"></label>

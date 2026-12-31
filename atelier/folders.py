@@ -98,9 +98,11 @@ def customer_path(name, create=True):
 
 
 def write_info(name, path):
+	from atelier.api import _relation
+
 	c = frappe.get_doc("Customer", name)
 	rows = [
-		("الاسم", c.customer_name), ("النوع", "مؤسسة" if c.customer_type == "Company" else "فرد"),
+		("الاسم", c.customer_name), ("نوع العميل", "مناولة" if _relation(c.customer_group) == "subcontract" else "نهائي"),
 		("الهاتف", c.get("mobile_no")), ("البريد", c.get("email_id")),
 		("RC", c.get("atelier_rc")), ("NIF", c.get("tax_id")), ("NIS", c.get("atelier_nis")), ("AI", c.get("atelier_ai")),
 		("ملاحظة", c.get("atelier_note")), ("الرمز في البرنامج", c.name),

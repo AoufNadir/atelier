@@ -12,7 +12,7 @@ from frappe.utils import cstr, flt, getdate, nowdate
 
 # kind → columns (header, key, required)
 KINDS = {
-	"customers": ("العملاء", [("الاسم", "name", 1), ("الهاتف", "phone", 0), ("النوع (فرد/مؤسسة)", "type", 0), ("NIF", "tax_id", 0),
+	"customers": ("العملاء", [("الاسم", "name", 1), ("الهاتف", "phone", 0), ("نوع العميل (نهائي/مناولة)", "type", 0), ("NIF", "tax_id", 0),
 		("RC", "rc", 0), ("البريد", "email", 0), ("العنوان", "address", 0), ("لغة المستندات (ar/fr)", "lang", 0), ("ملاحظة", "note", 0)]),
 	"suppliers": ("الموردون", [("الاسم", "name", 1), ("الهاتف", "phone", 0), ("ماذا يورّد", "supplies", 0), ("NIF", "tax_id", 0),
 		("RC", "rc", 0), ("البريد", "email", 0), ("العنوان", "address", 0)]),
@@ -24,12 +24,16 @@ KINDS = {
 		("التاريخ", "date", 0), ("ملاحظة", "note", 0)]),
 }
 EXAMPLES = {
-	"customers": ["مكتبة النور", "0661 22 33 44", "مؤسسة", "001919012345678", "", "", "سطيف", "fr", ""],
+	"customers": ["مكتبة النور", "0661 22 33 44", "نهائي", "001919012345678", "", "", "سطيف", "fr", ""],
 	"suppliers": ["مورد الورق", "0550 11 22 33", "ورق A4 وA3", "", "", "", "العلمة"],
 	"materials": ["ورق A4 80g", "ورقة", 500, 2500, 1.6],
 	"services": ["بطاقات زيارة", "Cartes de visite", "طباعة رقمية", "قطعة", 15, 12, "خدمة"],
 	"opening": ["عميل", "مكتبة النور", 12000, "31/12/2025", "رصيد الدفتر القديم"],
 }
+# what the column may say → (relation, person or company). فرد/مؤسسة come from older templates; a file that says
+# nothing about it leaves the kind to the legal numbers
+CUSTOMER_KINDS = {"نهائي": ("final", None), "زبون نهائي": ("final", None), "مناولة": ("subcontract", None),
+	"فرد": ("final", "Individual"), "مؤسسة": ("final", "Company"), "Individual": ("final", "Individual"), "Company": ("final", "Company")}
 MAX_ROWS = 2000
 
 
@@ -112,6 +116,8 @@ def _rows(kind, content):
 	if head_at is None:
 		frappe.throw(_("لم يُعثر على عمود «{0}». استعمل قالب «{1}» دون تغيير أسماء الأعمدة.").format(cols[0][0], _title))
 	old = {"سعر الأفراد": "سعر الزبون النهائي", "سعر المؤسسات": "سعر المناولة"}  # templates downloaded before the rename
+	if kind == "customers":
+		old.update({"النوع (فرد/مؤسسة)": "نوع العميل", "النوع": "نوع العميل"})
 	header = [old.get(cstr(c).strip(), cstr(c).strip()) for c in data[head_at]]
 	index = {}
 	for label, key, _req in cols:
@@ -153,8 +159,8 @@ def _check_party(kind, rows):
 			r["error"] = _("هاتف غير صحيح")
 		elif r.get("email") and not frappe.utils.validate_email_address(cstr(r["email"])):
 			r["error"] = _("بريد غير صحيح")
-		elif kind == "customers" and r.get("type") and cstr(r["type"]) not in ("فرد", "مؤسسة", "Individual", "Company"):
-			r["error"] = _("النوع: فرد أو مؤسسة")
+		elif kind == "customers" and r.get("type") and cstr(r["type"]) not in CUSTOMER_KINDS:
+			r["error"] = _("نوع العميل: نهائي أو مناولة")
 		elif kind == "customers" and r.get("lang") and cstr(r["lang"]).lower() not in ("ar", "fr"):
 			r["error"] = _("لغة المستندات: ar أو fr")
 		elif name.lower() in names:
@@ -284,9 +290,9 @@ def import_errors(kind, content):
 def _add_customer(r):
 	from atelier import api
 
-	company = cstr(r.get("type")) in ("مؤسسة", "Company")
-	name = api._save_customer({"customer_name": r["name"], "mobile_no": cstr(r["phone"]), "customer_type": "Company" if company else "Individual",
-		"tax_id": cstr(r.get("tax_id")), "email_id": cstr(r.get("email")), "address": cstr(r.get("address")), "notes": cstr(r.get("note"))}, historical_import=True)
+	relation, company = CUSTOMER_KINDS.get(cstr(r.get("type")), ("final", None))
+	name = api._save_customer({"customer_name": r["name"], "mobile_no": cstr(r["phone"]), "relation": relation, "customer_type": company,
+		"rc": cstr(r.get("rc")), "tax_id": cstr(r.get("tax_id")), "email_id": cstr(r.get("email")), "address": cstr(r.get("address")), "notes": cstr(r.get("note"))}, historical_import=True)
 	extra = {}
 	if r.get("rc") and frappe.db.has_column("Customer", "atelier_rc"):
 		extra["atelier_rc"] = cstr(r["rc"])

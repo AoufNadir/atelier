@@ -5036,6 +5036,7 @@ button.money-stat:focus-visible { outline: 2px solid var(--accent); outline-offs
 }
 .customer-editor-details summary::-webkit-details-marker { display: none; }
 .customer-editor-details summary > svg { flex: none; color: var(--primary); }
+.customer-editor-details summary small { margin-inline-start: 8px; font-size: 12px; font-weight: 400; color: var(--ink-3); }
 .customer-editor-details summary .customer-caret { margin-inline-start: auto; color: var(--ink-3); }
 .customer-editor-details details[open] > summary, .customer-editor-details summary:hover { background: var(--workspace-tint); }
 .customer-editor-details details:first-child > summary { border-start-start-radius: var(--r); border-start-end-radius: var(--r); }

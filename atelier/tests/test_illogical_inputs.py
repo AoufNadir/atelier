@@ -61,10 +61,10 @@ class TestIllogicalInputs(unittest.TestCase):
 
 	def test_customer_form_requires_identity_and_contact(self):
 		name = "Strict Customer " + frappe.generate_hash(length=8)
-		self.refused(simple.save_customer2, {"customer_name": name, "mobile_no": "", "customer_type": ""})
-		self.assertEqual(set(frappe.local.response["errors"]), {"mobile_no", "customer_type"})
+		self.refused(simple.save_customer2, {"customer_name": name, "mobile_no": ""})
+		self.assertEqual(set(frappe.local.response["errors"]), {"mobile_no"})
 		self.assertFalse(frappe.db.exists("Customer", {"customer_name": name}))
-		self.assertEqual(api._customer_identity_errors(name, "٠٥٥٥ ١٢ ٣٤ ٥٦", "Company"), {})
+		self.assertEqual(api._customer_identity_errors(name, "٠٥٥٥ ١٢ ٣٤ ٥٦"), {})
 
 	def test_transfer_more_than_the_box_holds_refused(self):
 		cash = self._cash()

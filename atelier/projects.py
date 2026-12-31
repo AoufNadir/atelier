@@ -163,14 +163,14 @@ def projects():
 # ---------------------------------------------------------------- the jobs that existed before رقمي
 
 
-def _customer(name, phone=None, kind=None):
+def _customer(name, phone=None, relation=None):
 	from atelier import api
 
 	name = (name or "").strip()
 	if not name:
 		frappe.throw(_("اكتب اسم العميل"))
 	found = frappe.db.get_value("Customer", {"customer_name": name}) or (frappe.db.exists("Customer", name) and name)
-	return found or api.save_customer({"customer_name": name, "mobile_no": phone, "customer_type": kind})
+	return found or api.save_customer({"customer_name": name, "mobile_no": phone, "relation": relation})
 
 
 def _stage_column(cfg, want):
@@ -226,7 +226,7 @@ def _save_one(r, cfg):
 	if paid > 0.005 and not old and not api._payment_mode_enabled(mode):
 		frappe.throw(_("اختر طريقة الدفع في «{0}»").format(title))
 	cid = r.get("customer_id")
-	customer = cid if cid and frappe.db.exists("Customer", cid) else _customer(r.get("customer"), r.get("phone"), r.get("customer_type"))
+	customer = cid if cid and frappe.db.exists("Customer", cid) else _customer(r.get("customer"), r.get("phone"), r.get("relation"))
 	image = (r.get("image") or "").strip()[:500] or None
 	if state == "done" and not old:
 		return _sale(customer, title, amount, paid, mode, date, image, r, cfg)

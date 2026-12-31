@@ -2186,14 +2186,13 @@ def save_customer2(data):
 	d = frappe.parse_json(data)
 	d["tax_id"] = d.get("nif")
 	name = api.save_customer(json.dumps(d, ensure_ascii=False))
-	company = d.get("customer_type") == "Company"
 	people = [{"name": (p.get("name") or "").strip()[:80], "role": (p.get("role") or "").strip()[:60], "phone": (p.get("phone") or "").strip()[:30]}
 		for p in d.get("contacts") or [] if (p.get("name") or "").strip()]
 	ids = {t["id"] for t in customer_tags()}
 	frappe.db.set_value("Customer", name, {
-		"atelier_rc": (d.get("rc") or "").strip() or None if company else None,
-		"atelier_nis": (d.get("nis") or "").strip() or None if company else None,
-		"atelier_ai": (d.get("ai") or "").strip() or None if company else None,
+		"atelier_rc": (d.get("rc") or "").strip() or None,
+		"atelier_nis": (d.get("nis") or "").strip() or None,
+		"atelier_ai": (d.get("ai") or "").strip() or None,
 		"atelier_credit_limit": flt(d.get("credit_limit")),
 		"atelier_tags": json.dumps([t for t in d.get("tags") or [] if t in ids]),
 		"atelier_contacts": json.dumps(people, ensure_ascii=False),
@@ -2278,9 +2277,18 @@ def merge_customers(source, target):
 		frappe.throw(_("الدمج للمدير فقط"), frappe.PermissionError)
 	if source == target:
 		frappe.throw(_("اختر عميلًا آخر"))
-	if frappe.db.get_value("Customer", source, "customer_type") != frappe.db.get_value("Customer", target, "customer_type"):
-		frappe.throw(_("لا يمكن دمج فرد مع مؤسسة"))
+	legal = {"tax_id": "NIF", "atelier_rc": "RC", "atelier_nis": "NIS", "atelier_ai": "AI"}
+	a, b = (frappe.db.get_value("Customer", c, [*legal, "customer_type"], as_dict=True) or frappe._dict() for c in (source, target))
+	# two different NIF or RC are two different companies; otherwise the card that stays takes the numbers it lacks
+	clash = [legal[f] for f in ("tax_id", "atelier_rc") if a[f] and b[f] and a[f].strip() != b[f].strip()]
+	if clash:
+		frappe.throw(_("لا يمكن الدمج: {0} مختلف في البطاقتين، فهما مؤسستان مختلفتان. إن كان الرقم خطأ فصحّحه أولًا.").format("، ".join(clash)))
+	keep = {f: a[f] for f in legal if a[f] and not b[f]}
+	if a.customer_type == "Company":
+		keep["customer_type"] = "Company"
 	frappe.rename_doc("Customer", source, target, merge=True, force=True)
+	if keep:
+		frappe.db.set_value("Customer", target, keep)
 	return target
 
 

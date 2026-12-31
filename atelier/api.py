@@ -549,6 +549,8 @@ def customers(q=None, full=0, include_disabled=0):
 	rows = frappe.get_list("Customer", filters=filters, or_filters=or_filters,
 		fields=["name", "customer_name", "mobile_no", "customer_type", "email_id", "customer_group","image"], order_by="modified desc",
 		limit=500 if cint(full) else 20)
+	for r in rows:
+		r.relation = _relation(r.customer_group)
 	if not cint(full) or not rows:
 		return rows
 	names = [r.name for r in rows]
@@ -583,7 +585,6 @@ def customers(q=None, full=0, include_disabled=0):
 		r.overdue_days = overdue.get(r.name, 0)
 		r.overdue_amount = overdue_amount.get(r.name, 0)
 		r.invoiced_due = invoiced.get(r.name, 0)
-		r.relation = _relation(r.customer_group)
 		r.open_orders = open_orders.get(r.name, 0)
 		r.last_order = last_order.get(r.name)
 		r.balance = flt(balances.get(r.name)) if balances is not None else None
@@ -625,7 +626,7 @@ def customer_profile(name):
 _PHONE_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 
 
-def _customer_identity_errors(name, phone, kind):
+def _customer_identity_errors(name, phone):
 	errors = {}
 	if not isinstance(name, str) or not name.strip():
 		errors["customer_name"] = _("اكتب اسم العميل")
@@ -633,9 +634,22 @@ def _customer_identity_errors(name, phone, kind):
 	digits = re.sub(r"[^0-9]", "", number).removeprefix("00")
 	if not re.fullmatch(r"\+?[0-9 ()-]+", number) or not 8 <= len(digits) <= 15:
 		errors["mobile_no"] = _("أدخل رقم هاتف صالحًا للتواصل")
-	if kind not in ("Individual", "Company"):
-		errors["customer_type"] = _("اختر نوع العميل")
 	return errors
+
+
+def _customer_kind(data, doc):
+	"""Person or company is never asked: a customer with a legal number (RC, NIF, NIS, AI) is a company.
+	Otherwise what the caller states, then what the card already says, then a person."""
+	if any((data.get(k) or "").strip() for k in ("tax_id", "rc", "nis", "ai")):
+		return "Company"
+	stated = data.get("customer_type")
+	return stated if stated in ("Individual", "Company") else (None if doc.is_new() else doc.customer_type) or "Individual"
+
+
+def _new_customer(new):
+	"""The customer typed inside an order or a quote: a final client unless مناولة was chosen."""
+	return _save_customer({"customer_name": new.get("name"), "mobile_no": new.get("phone"), "relation": new.get("relation"),
+		"customer_type": new.get("type")})
 
 
 @frappe.whitelist(methods=["POST"])
@@ -647,7 +661,7 @@ def save_customer(data):
 def _save_customer(data, *, historical_import=False):
 	"""Create or edit a customer. Phone/email live on the primary Contact, the address on the primary Address,
 	as in ERPNext itself, so Desk, print formats and documents stay consistent."""
-	errors = _customer_identity_errors(data.get("customer_name"), data.get("mobile_no"), data.get("customer_type"))
+	errors = _customer_identity_errors(data.get("customer_name"), data.get("mobile_no"))
 	if historical_import:
 		errors.pop("mobile_no", None)
 	email = (data.get("email_id") or "").strip()
@@ -665,12 +679,11 @@ def _save_customer(data, *, historical_import=False):
 			frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 		doc = frappe.new_doc("Customer")
 	doc.customer_name = data["customer_name"].strip()
-	doc.customer_type = data["customer_type"]
+	doc.customer_type = _customer_kind(data, doc)
 	if doc.is_new() or data.get("relation"):
 		doc.customer_group = _group(data.get("relation"))
 	doc.default_price_list = _price_list("Company" if _relation(doc.customer_group) == "subcontract" else "Individual")
-	# Tax ID belongs to companies; an individual keeps none.
-	doc.tax_id = ((data.get("tax_id") or "").strip() or None) if doc.customer_type == "Company" else None
+	doc.tax_id = (data.get("tax_id") or "").strip() or None
 	doc.customer_details = (data.get("notes") or "").strip() or None
 	doc.save()
 
@@ -885,7 +898,7 @@ def _create_order(data, *, with_montage=False):
 	customer = data.get("customer")
 	new_customer = data.get("new_customer") or {}
 	if not customer:
-		errors.update(_customer_identity_errors(new_customer.get("name"), new_customer.get("phone"), new_customer.get("type")))
+		errors.update(_customer_identity_errors(new_customer.get("name"), new_customer.get("phone")))
 	if not (data.get("subject") or "").strip():
 		errors["subject"] = _("اكتب موضوع الطلب")
 	if data.get("delivery_date") and getdate(data["delivery_date"]) < getdate(nowdate()):
@@ -909,8 +922,7 @@ def _create_order(data, *, with_montage=False):
 		frappe.throw(_("راجع الحقول المشار إليها"), title=_("بيانات ناقصة"))
 
 	if not customer:
-		customer = _save_customer({"customer_name": new_customer["name"], "relation": "final",
-			"customer_type": new_customer["type"], "mobile_no": new_customer["phone"]})
+		customer = _new_customer(new_customer)
 
 	subject = data["subject"].strip()
 	# the same job for the same customer again (a repeat order) is normal: number the project name, never refuse

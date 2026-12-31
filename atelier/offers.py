@@ -111,9 +111,7 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 		frappe.throw(_("حدّد سعر البيع قبل حفظ العرض."))
 	customer = data.get("customer")
 	if not customer:
-		new = data.get("new_customer") or {}
-		customer = api._save_customer({"customer_name": new.get("name"), "mobile_no": new.get("phone"),
-			"customer_type": new.get("type"), "relation": "final"})
+		customer = api._new_customer(data.get("new_customer") or {})
 	party = frappe.get_doc("Customer", customer)
 	party.check_permission("read")
 	doc.party_name = party.name
