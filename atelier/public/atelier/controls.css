@@ -2785,9 +2785,8 @@ html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary{min-width:112px}
 #main#main#main#main#main#main#main .stock-page .sk-main{display:grid;gap:12px;min-width:0;align-content:start}
 #main#main#main#main#main#main#main .stock-page .sk-sec>header{min-height:42px;background:#EAF1F6;border-bottom:1px solid #D3DEE8}
 #main#main#main#main#main#main#main .stock-page .sk-sec>header svg{color:#0B4F6C}
-#main#main#main#main#main#main#main .stock-page .sk-shelf{display:grid;gap:10px;min-width:0}
-#main#main#main#main#main#main#main .stock-page .sk-shelf+.sk-shelf{margin-top:8px}
-#main#main#main#main#main#main#main .stock-page .sk-hd{box-sizing:border-box;display:flex;align-items:center;gap:9px;width:100%;height:auto!important;min-height:34px!important;padding:0 4px!important;background:none!important;border:0!important;border-radius:6px!important;box-shadow:none!important;cursor:pointer;font:800 15px Cairo,sans-serif!important;color:#04304A!important}
+#main#main#main#main#main#main#main .stock-page .sk-shelf{display:grid;gap:8px;min-width:0}
+#main#main#main#main#main#main#main .stock-page .sk-hd{box-sizing:border-box;display:flex;align-items:center;gap:9px;width:100%;height:auto!important;min-height:42px!important;padding:0 14px!important;background:#EAF1F6!important;border:1px solid #D3DEE8!important;border-radius:8px!important;box-shadow:none!important;cursor:pointer;font:800 15px Cairo,sans-serif!important;color:#04304A!important}
 #main#main#main#main#main#main#main .stock-page .sk-mat>header{min-height:42px;padding:0 14px;gap:10px;border-bottom:1px solid #E1E9F0;background:#fff}
 #main#main#main#main#main#main#main .stock-page .sk-mat>header h3{margin:0;font-size:14.5px;font-weight:700!important;color:#0B1F2E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #main#main#main#main#main#main#main .stock-page .sk-mat>header span{font-size:13px;color:#4B6272;white-space:nowrap}
@@ -2804,7 +2803,7 @@ html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary{min-width:112px}
 #main#main#main#main#main#main#main .stock-page .sk-row small{display:block;font-size:12.5px;font-weight:400;color:#4B6272;overflow:hidden;text-overflow:ellipsis}
 #main#main#main#main#main#main#main .stock-page .sk-row .sz{font-size:15.5px;font-weight:800}
 #main#main#main#main#main#main#main .stock-page .sk-row .n{font-size:14.5px;font-weight:700;white-space:normal;line-height:1.5;padding:5px 0;overflow-wrap:anywhere}
-#main#main#main#main#main#main#main .stock-page .sk-buy>header small{font-size:12.5px;color:#4B6272}
+#main#main#main#main#main#main#main .stock-page .sk-buy>header small{font-size:13px;font-weight:600;color:#36505F}
 #main#main#main#main#main#main#main .stock-page .sk-row .q{font-weight:700}
 #main#main#main#main#main#main#main .stock-page .sk-row .z{font-size:13.5px;color:#5F7482}
 #main#main#main#main#main#main#main .stock-page .sk-row .b{font-weight:700;color:#9B0F33}
@@ -2822,11 +2821,11 @@ html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary{min-width:112px}
 #main#main#main#main#main#main#main .stock-page .sk-facts :is(dt,dd){margin:0;padding:5px 0;border-bottom:1px solid #EFF3F7}
 #main#main#main#main#main#main#main .stock-page .sk-facts dt{color:#4B6272}
 #main#main#main#main#main#main#main .stock-page .sk-facts dd{text-align:end;font-weight:700}
-#main#main#main#main#main#main#main .stock-page .sk-sup div{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0}
+#main#main#main#main#main#main#main .stock-page .sk-sup div:not(.btn-row){display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0}
 #main#main#main#main#main#main#main .stock-page .sk-sup div b{white-space:nowrap}
-#main#main#main#main#main#main#main .stock-page .sk-sup div button{all:unset;cursor:pointer;min-width:0;color:#0B4F6C;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 13px/1.7 Cairo,sans-serif}
-#main#main#main#main#main#main#main .stock-page .sk-sup div button small{display:block;font-size:12.5px;font-weight:400;color:#4B6272}
-#main#main#main#main#main#main#main .stock-page .sk-sup div button:hover{text-decoration:underline}
+#main#main#main#main#main#main#main .stock-page .sk-sup div:not(.btn-row)>button{all:unset;cursor:pointer;min-width:0;color:#0B4F6C;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 13.5px/1.7 Cairo,sans-serif}
+#main#main#main#main#main#main#main .stock-page .sk-sup div button small{display:block;font-size:13px;font-weight:600;color:#36505F}
+#main#main#main#main#main#main#main .stock-page .sk-sup div:not(.btn-row)>button:hover{text-decoration:underline}
 #main#main#main#main#main#main#main .stock-page .sk-sup div button:focus-visible{outline:2px solid #0B6B78;border-radius:4px}
 #main#main#main#main#main#main#main .stock-page .sk-hd:focus-visible{outline:2px solid #0B6B78!important;outline-offset:-2px}
 #main#main#main#main#main#main#main .stock-page .sk-hd svg{color:#0B4F6C;flex:none}
@@ -2875,10 +2874,13 @@ html body .overlay .pz:not(#ns-x) .sh-foot .cl-btn.primary{min-width:112px}
 #main#main#main#main#main#main#main .stock-page .sk-cost dt{color:#4B6272}
 #main#main#main#main#main#main#main .stock-page .sk-cost dd{margin:0;text-align:end;font-weight:600}
 #main#main#main#main#main#main#main .stock-page .sk-sup{padding:11px 14px;border-bottom:1px solid #E1E9F0}
-#main#main#main#main#main#main#main .stock-page .sk-sup h3{margin:0 0 4px;font-size:13.5px;display:flex;justify-content:space-between;gap:10px}
+#main#main#main#main#main#main#main .stock-page .sk-sup h3{margin:0 0 4px;font-size:14px;font-weight:800!important;color:#0B1F2E;display:flex;justify-content:space-between;gap:10px}
 #main#main#main#main#main#main#main .stock-page .sk-sup>.cl-btn{margin-top:7px;max-width:100%}
-#main#main#main#main#main#main#main .stock-page .sk-hint{margin:0;padding:9px 14px;font-size:12.5px;color:#4B6272}
-#main#main#main#main#main#main#main .stock-page .sk-test{padding:11px 14px;font-size:13px}
+#main#main#main#main#main#main#main .stock-page .sk-hint{margin:0;padding:9px 14px;font-size:13px;font-weight:600;color:#36505F}
+#main#main#main#main#main#main#main .stock-page .sk-doubt .sk-sup p{margin:0 0 8px;font-size:13px;font-weight:600;line-height:1.8;color:#36505F}
+#main#main#main#main#main#main#main .stock-page .sk-doubt .sk-sup .btn-row{margin:0;gap:8px;flex-wrap:nowrap}
+#main#main#main#main#main#main#main .stock-page .sk-doubt .sk-sup .cl-btn{white-space:nowrap}
+#main#main#main#main#main#main#main .stock-page .sk-test{padding:11px 14px;font-size:13.5px;font-weight:600}
 #main#main#main#main#main#main#main .stock-page .sk-test p{margin:0 0 8px}
 #main#main#main#main#main#main#main .stock-page .sk-test .btn-row{margin:0;gap:8px}
 #main#main#main#main#main#main#main .stock-page .sk-test select{height:32px;min-width:0;flex:1;border:1px solid #C9D6E1;border-radius:8px;font:13px Cairo,sans-serif;background-color:#fff}

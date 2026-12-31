@@ -10,7 +10,7 @@ def fmt(amount):
 def inventory(items):
 	rows = []
 	for item in items:
-		minimum = D(str(item["safety_stock"]))
+		minimum = D(str(item.get("limit", item["safety_stock"])))
 		free = D(str(item["available"]))
 		if minimum <= free:
 			continue

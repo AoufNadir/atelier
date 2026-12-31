@@ -3983,8 +3983,13 @@ def morning():
 	unpriced = frappe.db.sql("""select count(distinct so.name) from `tabSales Order` so join `tabSales Order Item` soi on soi.parent=so.name
 		where so.docstatus=0 and soi.atelier_price_pending=1 and so.creation < %s""", frappe.utils.add_days(today, -2))[0][0] \
 		if frappe.db.has_column("Sales Order Item", "atelier_price_pending") else 0
-	low = frappe.db.sql("""select i.item_name, coalesce(sum(b.actual_qty), 0) qty, i.safety_stock from `tabItem` i left join `tabBin` b on b.item_code=i.name
+	low = frappe.db.sql("""select i.name, i.item_name, coalesce(sum(b.actual_qty), 0) qty, i.safety_stock from `tabItem` i left join `tabBin` b on b.item_code=i.name
 		where i.is_stock_item=1 and i.disabled=0 and i.safety_stock > 0 group by i.name having qty < i.safety_stock order by i.item_name""", as_dict=True)
+	from atelier.materials import doubtful_limits
+	limits = doubtful_limits(company)
+	for m in low:
+		m.safety_stock = limits.get(m.name, m.safety_stock)
+	low = [m for m in low if flt(m.qty) < flt(m.safety_stock)]
 	check = frappe.parse_json(frappe.db.get_default("atelier_books_check") or "{}") or {}
 	# each decision: a short title, one line of detail, and the action that settles it (text kept for older screens)
 	decisions = []

@@ -82,6 +82,7 @@ def purchase_request_form():
 		order_by="item_name asc, name asc")
 	bins = {b.item_code: b for b in frappe.get_all("Bin", filters={"warehouse": materials.store_for(company)},
 		fields=["item_code", "actual_qty", "ordered_qty"])} if stock else {}
+	limits = materials.doubtful_limits(company) if stock else {}
 	asked = _open_requests(company)
 	out = []
 	for item in items:
@@ -91,7 +92,7 @@ def purchase_request_form():
 		if stock:
 			held = bins.get(item.name) or {}
 			# what a purchase order is still bringing: the material is short, but nobody has to ask for it again
-			row.update(have=flt(held.get("actual_qty")), coming=max(0, flt(held.get("ordered_qty"))), min=flt(item.safety_stock))
+			row.update(have=flt(held.get("actual_qty")), coming=max(0, flt(held.get("ordered_qty"))), min=limits.get(item.name, flt(item.safety_stock)))
 			row["low"] = row["min"] > 0 and row["have"] < row["min"]
 		out.append(row)
 	return out

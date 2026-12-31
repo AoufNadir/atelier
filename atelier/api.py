@@ -290,14 +290,18 @@ def home():
 				{"amount": pi.outstanding_amount})
 
 	if _can("Bin"):
+		from atelier.materials import doubtful_limits
+		doubtful = doubtful_limits(_company())
 		for b in frappe.db.sql(
 			"""select bin.item_code, item.item_name, sum(bin.actual_qty) qty, item.safety_stock, item.stock_uom
 			from `tabBin` bin join `tabItem` item on item.name = bin.item_code
 			where item.safety_stock > 0 group by bin.item_code having qty < item.safety_stock""",
 			as_dict=True,
 		):
+			if flt(b.qty) >= doubtful.get(b.item_code, flt(b.safety_stock)):
+				continue
 			add("stock", 3, _("مخزون منخفض: {0}").format(b.item_name),
-				_("المتبقي {0} {1} · الحد {2}").format(flt(b.qty), b.stock_uom, flt(b.safety_stock)),
+				_("المتبقي {0} {1} · الحد {2}").format(flt(b.qty), b.stock_uom, doubtful.get(b.item_code, flt(b.safety_stock))),
 				f"/desk/item/{b.item_code}", {"qty": b.qty})
 
 	actions.sort(key=lambda a: a["priority"])
@@ -1397,8 +1401,12 @@ def stock(workshop=0):
 			it["warehouses"].append({"warehouse": r.warehouse, "qty": flt(r.actual_qty)})
 	extra = [f for f in ("atelier_family", "atelier_packs") if frappe.db.has_column("Item", f)]
 	units = {r.name: r for r in frappe.get_all("Item", filters={"name": ["in", list(items) or [""]]}, fields=["name", *extra])} if extra else {}
+	from atelier.materials import doubtful_limits
+	doubtful = doubtful_limits(_company(), list(items))
 	for it in items.values():
-		it["low"] = bool(it["safety_stock"]) and it["qty"] < it["safety_stock"]
+		# the minimum it is judged by: the recorded one, unless that one still waits for a decision
+		it["limit"] = doubtful.get(it["item_code"], it["safety_stock"])
+		it["low"] = bool(it["limit"]) and it["qty"] < it["limit"]
 		u = units.get(it["item_code"]) or {}
 		it["family"] = u.get("atelier_family") or ""
 		from atelier.materials import material_cfg
@@ -2099,7 +2107,7 @@ from atelier.simple import reports2, save_email, test_email  # noqa: E402, F401
 from atelier.simple import supplier_buys, forget_supplier_buy, create_purchase_order, create_supplier_invoice, save_supplier, set_supplier_disabled, supplier2, suppliers2  # noqa: E402, F401
 from atelier.simple import money3, pay_supplier, transfer_funds, close_cash, clear_cheque  # noqa: E402, F401
 from atelier.simple import backup_now, rename_fund, reset_link, save_alerts, save_doc_settings, save_profile, save_user, set_mode_account, settings  # noqa: E402, F401
-from atelier.materials import issue_order_materials, order_materials, recipes, save_recipe, add_material, remove_material, stock_count, stock_count_many, stock_moves, stock_issue, stock_purchase, update_material, material_ledger, supplier_names, open_pack, set_closed_packs, mark_outsourced, outsource_cost, skip_materials, reopen_materials, pack_cycle, close_pack, materials_report, material_detail, profit_report, pricing_info, set_target_margin, supplier_materials, create_material_po
+from atelier.materials import issue_order_materials, order_materials, recipes, save_recipe, add_material, remove_material, stock_count, settle_limit, stock_count_many, stock_moves, stock_issue, stock_purchase, update_material, material_ledger, supplier_names, open_pack, set_closed_packs, mark_outsourced, outsource_cost, skip_materials, reopen_materials, pack_cycle, close_pack, materials_report, material_detail, profit_report, pricing_info, set_target_margin, supplier_materials, create_material_po
 from atelier.quotes import card_quote
 from atelier.simple import save_list, add_fund, add_mode, remove_fund, remove_mode, card_cost, save_card_cost, cancel_opening, opening_balances, save_opening, save_units, add_customer_log, customer_credit, merge_customers, save_customer2, save_customer_tags, set_customer_disabled  # noqa: E402, F401
 from atelier.simple import customer2, customers2, reorder_card, set_customer_extra  # noqa: E402, F401

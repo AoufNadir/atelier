@@ -3,7 +3,7 @@ import unittest
 
 import frappe
 
-from atelier import api, materials, simple
+from atelier import api, assistant, materials, purchase_requests, simple
 
 
 class TestStockShelf(unittest.TestCase):
@@ -44,6 +44,34 @@ class TestStockShelf(unittest.TestCase):
 		self.assertAlmostEqual(value["count"], -100, 2)
 		month = materials.material_ledger(self.paper)["month"]
 		self.assertEqual(month, {"start": 0, "in": 1000, "out": 120, "count": -10, "now": 870})
+
+	def test_minimum_typed_in_metres_waits_for_the_manager(self):
+		roll = materials.add_material("ZZ shelf vinyl", None, 530, "roll", json.dumps({"width": 1.06, "length": 50}))
+		materials.stock_purchase(roll, 2, 5000, self.sup, uom="لفّة")
+		materials.switch_roll(roll, "new", "", 106)
+		materials.stock_issue(roll, qty=36, note="ZZ")
+		row = lambda: next(i for i in api.stock(workshop=1)["items"] if i["item_code"] == roll)
+		short = lambda: [(m["low"], m["min"]) for m in purchase_requests.purchase_request_form() if m["name"] == roll]
+		seen = row()
+		# 36 m² in a first week: one roll is enough, and one is still closed on the shelf
+		self.assertEqual((seen["qty"], seen["safety_stock"], seen["limit"], seen["low"]), (70, 530, 53, False))
+		self.assertEqual(short(), [(False, 53)])
+		self.assertFalse([d for d in simple.morning()["decisions"] if "ZZ shelf vinyl" in d["text"]])
+		self.assertIn("0 مواد", assistant.inventory([row()])["summary"])
+		# kept as it is: the alert is his own, and other edits do not ask again
+		materials.settle_limit(roll, keep=1)
+		self.assertEqual((row()["limit"], row()["low"], short()), (530, True, [(True, 530)]))
+		materials.update_material(roll, "ZZ shelf vinyl 2", 530, "roll", json.dumps({"width": 1.06, "length": 50}))
+		self.assertEqual(row()["limit"], 530)
+		# another doubtful number asks again, and the proposal is recorded only by his answer
+		materials.update_material(roll, "ZZ shelf vinyl 2", 1060, "roll", json.dumps({"width": 1.06, "length": 50}))
+		self.assertEqual((row()["safety_stock"], row()["limit"]), (1060, 53))
+		materials.settle_limit(roll)
+		self.assertEqual((row()["safety_stock"], row()["limit"], row()["low"]), (53, 53, False))
+		materials.update_material(roll, "ZZ shelf vinyl 2", 106, "roll", json.dumps({"width": 1.06, "length": 50}))
+		self.assertEqual((row()["limit"], row()["low"]), (106, True))
+		# a plausible minimum is never questioned: 100 sheets of a 250 pack, one bottle
+		self.assertEqual({i["item_code"]: i["limit"] for i in api.stock(workshop=1)["items"] if i["item_code"] in (self.paper, self.ink)}, {self.paper: 100, self.ink: 1})
 
 	def test_matching_count_moves_nothing_and_is_dated(self):
 		entries = frappe.db.count("Stock Ledger Entry", {"item_code": self.ink})

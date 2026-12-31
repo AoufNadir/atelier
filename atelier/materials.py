@@ -97,7 +97,7 @@ def material_cfg(raw):
 		"pack_qty": flt(v.get("pack_qty")), "waste": flt(v.get("waste")),
 		"color": color if isinstance(color, str) and color.startswith("#") and len(color) in (4, 7) else "",
 		"kind": (v.get("kind") or "")[:40], "gsm": flt(v.get("gsm")), "grain": v.get("grain") if v.get("grain") in ("long", "short") else "", "size": (v.get("size") or "")[:30], "section": (v.get("section") or "")[:60],
-		"checked": str(v.get("checked") or "")[:10], "print_grade": " ".join(str(v.get("print_grade") or "").split())[:80],
+		"checked": str(v.get("checked") or "")[:10], "min_ok": flt(v.get("min_ok")), "print_grade": " ".join(str(v.get("print_grade") or "").split())[:80],
 		"parked": v.get("parked") or {}, "roll_id": v.get("roll_id"), "closed": cint(v.get("closed")), "opens": (v.get("opens") or [])[-12:] if isinstance(v.get("opens"), list) else []}
 
 
@@ -152,7 +152,7 @@ def _set_units(item_code, family=None, packs=None):
 	if packs is not None and _has("atelier_packs"):
 		p = frappe.parse_json(packs)
 		if isinstance(p, dict):
-			c = material_cfg(json.dumps({"print_grade": old["print_grade"], "grain": old["grain"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"], "roll_id": old["roll_id"], "parked": old["parked"], "checked": old["checked"]}))
+			c = material_cfg(json.dumps({"print_grade": old["print_grade"], "grain": old["grain"], **p, "closed": p.get("closed", old["closed"]), "opens": old["opens"], "roll_id": old["roll_id"], "parked": old["parked"], "checked": old["checked"], "min_ok": old["min_ok"]}))
 			if family == "roll" and c["width"] > 0 and c["length"] > 0:
 				c["pack"], c["pack_qty"] = c["pack"] or "لفّة", round(c["width"] * c["length"], 9)
 			if old["parked"] and any(old[k] != c[k] for k in ("width", "length", "pack_qty", "closed")):
@@ -803,6 +803,42 @@ def usage(store, codes):
 	return out
 
 
+def doubtful_limits(company, codes=None):
+	"""{material: the minimum to judge it by} where the recorded one cannot be right.
+
+	The minimum is typed in rolls or packs. Ten meant as metres asks for ten rolls, and the store then looks short with a closed
+	roll on the shelf. A week of use, in whole packs and never under one, is proposed; a recorded minimum over four times
+	that waits for the manager, who takes the proposal or keeps his own (min_ok). The recorded one is never changed here."""
+	if not _has("atelier_packs"):
+		return {}
+	asked = {}
+	for it in frappe.get_all("Item", filters={"disabled": 0, "safety_stock": [">", 0], **({"name": ["in", list(codes) or [""]]} if codes is not None else {})},
+			fields=["name", "safety_stock", "atelier_packs"]):
+		cfg = material_cfg(it.atelier_packs)
+		if cfg["pack_qty"] > 0 and flt(it.safety_stock) > 4 * cfg["pack_qty"] and cfg["min_ok"] != flt(it.safety_stock):
+			asked[it.name] = (flt(it.safety_stock), cfg["pack_qty"])
+	use, out = usage(store_for(company), list(asked)), {}
+	for code, (minimum, pack) in asked.items():
+		enough = max(1, math.ceil(7 * flt((use.get(code) or {}).get("daily")) / pack - 1e-9)) * pack
+		if minimum > 4 * enough:
+			out[code] = flt(enough, 4)
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def settle_limit(item_code, keep=0):
+	"""The manager's answer to a doubtful minimum: the proposed one, or his own for good."""
+	_need("Item")
+	_material(item_code)
+	cfg = _cfg_of(item_code, lock=True)
+	proposed = doubtful_limits(api._company(), [item_code]).get(item_code)
+	if proposed and cint(keep):
+		_save_cfg(item_code, {**cfg, "min_ok": flt(frappe.db.get_value("Item", item_code, "safety_stock"))})
+	elif proposed:
+		frappe.db.set_value("Item", item_code, "safety_stock", proposed)
+	return True
+
+
 MOVE_KINDS = {"Purchase Invoice": "in", "Purchase Receipt": "in", "Stock Entry": "out", "Stock Reconciliation": "count"}
 
 
@@ -1397,6 +1433,7 @@ def materials_report(period="month", start=None, end=None):
 	buy = {r[0]: flt(r[1]) for r in frappe.db.sql("""select pii.item_code, sum(pii.base_net_amount) / nullif(sum(pii.stock_qty), 0) from `tabPurchase Invoice Item` pii
 		join `tabPurchase Invoice` pi on pi.name=pii.parent where pi.docstatus=1 group by pii.item_code""")}
 	bins = {r.item_code: r for r in frappe.get_all("Bin", filters={"warehouse": store}, fields=["item_code", "actual_qty", "stock_value", "valuation_rate"])}
+	doubtful = doubtful_limits(company)
 	rows = []
 	for it in items:
 		way = it.get("atelier_family") or ("roll" if it.stock_uom in ("م²", "m²") else "")
@@ -1408,7 +1445,7 @@ def materials_report(period="month", start=None, end=None):
 			"cycles": c.get("n", 0), "good": c.get("good", 0), "waste": round(c.get("gap", 0), 3), "waste_pct": round(c["gap"] / c["size"] * 100, 1) if c.get("size") else None,
 			"waste_value": round(c.get("gap_value", 0), 2), "weak": round(c.get("weak", 0), 3), "weak_value": round(c.get("weak_value", 0), 2), "unit_buy": round(unit, 4), "unit_real": round(real, 4) if real else None, "good_all": good_all,
 			"diff_pct": round((real - unit) / unit * 100, 1) if real and unit else None,
-			"stock_value": flt((bins.get(it.name) or {}).get("stock_value")), "low": bool(it.safety_stock) and flt((bins.get(it.name) or {}).get("actual_qty")) < flt(it.safety_stock)})
+			"stock_value": flt((bins.get(it.name) or {}).get("stock_value")), "low": bool(it.safety_stock) and flt((bins.get(it.name) or {}).get("actual_qty")) < doubtful.get(it.name, flt(it.safety_stock))})
 	from atelier.studio_production import presses
 
 	names = {p["id"]: p["name"] for p in presses(company)}
