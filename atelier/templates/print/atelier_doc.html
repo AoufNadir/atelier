@@ -72,7 +72,7 @@
       {%- set u = "خدمة" if outside else i.get("atelier_unit") or i.uom %}
       {%- set unit = t.units.get(u, u) %}
       <tr><td class="i">{{ loop.index }}</td>
-        <td><b>{% if free %}{{ d }}{% else %}{{ iname | e }}{% endif %}</b>{% if i.get("atelier_size") %}<div class="muted">{{ c.sizes[i.name] | e }}</div>{% endif %}{% if d and not free and d != i.item_name and d != iname %}<div class="muted">{{ d }}</div>{% endif %}{% if c.designs.get(i.name) %}<div class="muted">{{ c.designs[i.name] }}</div>{% endif %}</td>
+        <td><b>{% if free %}{{ d }}{% else %}{{ iname | e }}{% endif %}</b>{% if i.get("atelier_size") %}<div class="muted">{{ c.sizes[i.name] | e }}</div>{% endif %}{% if d and not free and d != i.item_name and d != iname %}<div class="muted">{{ d }}</div>{% endif %}{% if c.designs.get(i.name) %}<div class="muted">{{ c.designs[i.name] }}</div>{% endif %}{% if c.additions.get(i.name) %}<div class="muted">{{ "Avec" if c.lang == "fr" else "مع" }}: {{ c.additions[i.name] | e }}</div>{% endif %}</td>
         {%- if priced %}<td class="n">{{ dz_qty(i.qty, c.lang) }}</td><td class="u">{{ unit | e }}</td>
           {%- if pending %}<td class="n pending" colspan="2">{{ t.waiting }}</td>
           {%- else %}<td class="n">{{ dz_money(i.rate, c.lang) }}</td><td class="n">{{ dz_money(i.amount, c.lang) }}</td>{% endif %}

@@ -332,6 +332,8 @@ def print_context(doc):
 	prof, docs = frappe.flags.get("atelier_paper") or (workshop_profile(), doc_settings())
 	paid_out = doc.doctype == "Payment Entry" and doc.get("payment_type") == "Pay"
 	from atelier.logo import brand
+	from atelier.additions import shown
+
 	logo = brand(dict(prof,logo=prof.get("logo") or company.company_logo))
 	address = "، ".join(x for x in (prof.get("address"), prof.get("city")) if x) or _address("Company", company.name)
 	lang = doc_lang(doc)
@@ -349,6 +351,7 @@ def print_context(doc):
 		"against": short_ref(doc.get("atelier_waiver_invoice") or doc.get("return_against")) if doc.get("is_return") else None,
 		"show_description": docs.get("show_description", 1),
 		"designs": _designs(doc, lang),
+		"additions": {i.name: names for i in doc.get("items") or [] if (names := ("، " if lang == "ar" else ", ").join(shown(i)))},
 		"date": formatdate(doc.get("posting_date") or doc.get("transaction_date"), "dd/MM/yyyy"),
 		# the demo banner only while the workshop has not given its own name in Settings → بيانات المطبعة
 		"is_demo": ("DÉMO" in company.name or "Démo" in company.name or "تجريبي" in company.name)

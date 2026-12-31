@@ -9,7 +9,7 @@ from frappe.utils import cint, escape_html, flt
 from atelier import printing
 
 WORDS = {
-	"ar": {"lang": "ar", "title": "ورقة عمل", "job": "العمل", "due": "موعد التسليم", "machine": "الماكينة", "paper": "الورق", "material": "الخامة", "at_supplier": "عند مورد",
+	"ar": {"lang": "ar", "title": "ورقة عمل", "adds": "إضافات", "job": "العمل", "due": "موعد التسليم", "machine": "الماكينة", "paper": "الورق", "material": "الخامة", "at_supplier": "عند مورد",
 		"supplier_paper": "خامة المورد", "design": "التصميم", "unnamed": "تصميم", "poses": "في الورقة", "on_roll": "في اللفة", "on_sheets": "في الأوراق", "all": "كلها", "total": "المجموع", "montage": "المونتاج",
 		"setup": "الإعداد", "notes": "ملاحظات", "sheets": "عدد الأوراق", "calage": "ضبط", "spoil": "تالف", "sheet": "ورقة", "runs": "نسخة", "finished": "المقاس بعد القص",
 		"finished_page": "مقاس الصفحة", "print": "الطباعة", "cut": "القص", "grip": "مسكة الورق", "length": "طول السحب", "metre": "م", "rows": "بلوكات", "pages": "الصفحات",
@@ -17,7 +17,7 @@ WORDS = {
 		"one": "وجه واحد", "recto-verso": "وجهان", "bascule": "وجهان بنفس الألواح، قلب جانبي", "double-pince": "وجهان بنفس الألواح، قلب من الرأس",
 		"long": "اقلب على الضلع الطويل", "short": "اقلب على الضلع القصير", "shape": "على شكل التصميم", "common": "قصّة واحدة بين القطع المتلاصقة", "double": "قصّتان بين القطع",
 		"step": "الخطوة", "good": "الكمية السليمة", "waste": "التالف", "by": "المنفّذ"},
-	"fr": {"lang": "fr", "title": "Fiche de travail", "job": "Travail", "due": "À livrer le", "machine": "Machine", "paper": "Papier", "material": "Matière", "at_supplier": "chez un fournisseur",
+	"fr": {"lang": "fr", "title": "Fiche de travail", "adds": "Finitions", "job": "Travail", "due": "À livrer le", "machine": "Machine", "paper": "Papier", "material": "Matière", "at_supplier": "chez un fournisseur",
 		"supplier_paper": "Papier du fournisseur", "design": "Modèle", "unnamed": "Modèle", "poses": "Poses", "on_roll": "Poses", "on_sheets": "Feuilles", "all": "toutes", "total": "Total", "montage": "Montage",
 		"setup": "Réglages", "notes": "Remarques", "sheets": "Feuilles", "calage": "calage", "spoil": "gâche", "sheet": "Feuille", "runs": "ex.", "finished": "Format fini",
 		"finished_page": "Format de la page", "print": "Impression", "cut": "Coupe", "grip": "Prise de pince", "length": "Longueur", "metre": "m", "rows": "Blocs", "pages": "Pages",
@@ -193,17 +193,18 @@ def _simple(plan, w):
 
 
 def _lines(so, lang):
+	from atelier.additions import is_delivery, told
 	from atelier.montage import actual_plan, public_plan, saved
 
 	w, units, out = WORDS[lang], printing.WORDS[lang]["units"], []
-	for no, i in enumerate(so.items, 1):
+	for no, i in enumerate([x for x in so.items if not is_delivery(x)], 1):
 		text, name = frappe.utils.strip_html(i.description or "").strip(), printing.item_name(i, lang)
 		free = i.item_code == "SRV-GENERAL" and text
 		plan, unit = public_plan(actual_plan(i), False), i.get("atelier_unit") or i.uom
 		older = None if plan else saved(i.get("atelier_montage"))
 		material = i.get("atelier_material")
 		out.append(frappe._dict(no=no, name=text if free else name, more=text if text and not free and text not in (name, i.item_name) else "", size=printing.size_text(i.get("atelier_size"), lang),
-			qty=flt(i.qty), unit=units.get(unit, unit) or "", way=i.get("atelier_way") or "",
+			qty=flt(i.qty), unit=units.get(unit, unit) or "", way=i.get("atelier_way") or "", adds=" · ".join(told(i, lang)),
 			material=(frappe.db.get_value("Item", material, "item_name") or "") if material else "",
 			plan=_montage(plan, flt(i.qty), lang) if plan else _simple(older, w) if older else None))
 	return out

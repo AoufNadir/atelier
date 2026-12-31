@@ -1003,10 +1003,14 @@ def studio_paper(code):
 
 
 def _needed(so, planned=None):
+	from atelier.additions import goods
+
 	totals = {}
 	for line in so.items:
 		if getattr(line, "atelier_stock_role", None):
 			continue
+		for code, qty in goods(line).items():
+			totals[code] = totals.get(code, 0) + qty
 		plan = (planned or {}).get(line.name)
 		codes = {row["item_code"] for row in plan["stock"]} if plan and "stock" in plan else {plan["item_code"]} if plan else set()
 		if plan and plan.get("plate_stock"):
@@ -1630,7 +1634,8 @@ def order_profits(start=None, end=None, names=None):
 	issued_codes = {}
 	actual_stock = {}
 	sos = frappe.get_all("Sales Order", filters={"docstatus": ["<", 2], **({"name": ["in", names]} if names is not None else {"transaction_date": ["between", [start, end]]})},
-		fields=["name", "atelier_subject", "customer_name", "net_total", "grand_total", "status", "project", "transaction_date", "atelier_expected_stock"], order_by="transaction_date desc", limit=500)
+		fields=["name", "atelier_subject", "customer_name", "net_total", "grand_total", "status", "project", "transaction_date", "atelier_expected_stock",
+			*(["atelier_delivery"] if frappe.db.has_column("Sales Order", "atelier_delivery") else [])], order_by="transaction_date desc", limit=500)
 	pending = set(frappe.get_all("Sales Order Item", filters={"parent": ["in", [s.name for s in sos] or [""]], "atelier_price_pending": 1}, pluck="parent"))
 	sos = [s for s in sos if s.name not in pending and flt(s.net_total) > 0]
 	projects = {s.project: s.name for s in sos if s.project}
@@ -1701,6 +1706,11 @@ def order_profits(start=None, end=None, names=None):
 		other[so] = other.get(so, 0) + sum(flt(r.amount) for r in lines)
 	from atelier.labour import period_costs
 	work = period_costs(sos,issued_codes,ink_cost,by_order,billed)
+	from atelier.additions import carriage, paid_deliveries
+	deliveries = paid_deliveries([s.name for s in sos])
+	for s in sos:
+		if due := carriage(s, deliveries.get(s.name), paid.get(s.project, [])):
+			other[s.name] = other.get(s.name, 0) + due
 	rows = []
 	for s in sos:
 		parts = {"materials": round(mat.get(s.name, 0), 2), "supplier": round(sup.get(s.name, 0), 2), "recipes": round(rec.get(s.name, 0), 2),

@@ -9,7 +9,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, flt, getdate, nowdate
 
-from atelier import api, calculator, ink, materials, montage, montage_saved, simple, studio
+from atelier import additions, api, calculator, ink, materials, montage, montage_saved, simple, studio
 from atelier.labour import supplier_of
 
 KIND = "devis"
@@ -51,7 +51,7 @@ def _state(doc):
 		"can_undo": bool(record.get("previous")), "valid_till": str(doc.valid_till),
 		"customer": {"name": doc.party_name, "customer_name": doc.customer_name,
 			"customer_type": frappe.db.get_value("Customer", doc.party_name, "customer_type"), "price_kind": api._price_kind(doc.party_name)},
-		"subject": doc.atelier_subject, "description": doc.atelier_description,
+		"subject": doc.atelier_subject, "description": doc.atelier_description, "delivery": flt(record.get("delivery")),
 		"lines": [{**{k: v for k, v in row.items() if k != "pay" or _cost_access()}, "montage": montage.public_plan(row.get("montage"))} for row in record["lines"]], "grand_total": doc.grand_total,
 		**cost}
 
@@ -77,7 +77,7 @@ def _copy_lines(rows, cooked):
 		"unit": line.get("atelier_unit"), "width": line.get("atelier_width"), "height": line.get("atelier_height"),
 		"length": line.get("atelier_length"), "pieces": line.get("atelier_pieces"), "category": line.get("atelier_category"),
 		"stock_role": line.get("atelier_stock_role"), "material": line.get("atelier_material"), "per": line.get("atelier_per_sheet"),
-		"way": line.get("atelier_way"),
+		"way": line.get("atelier_way"), "additions": additions.of(line), "delivery": additions.is_delivery(line),
 		**({"service": raw["service"], "outside": bool(raw.get("outside")), "supplier": supplier_of(raw)} if raw.get("service") in simple.UNIT_KINDS else {}),
 		**({"pay": raw["pay"]} if raw.get("pay") and (raw.get("outside") or raw.get("service") == "other") else {}),
 		**({"minutes": api._amount(raw["minutes"])} if raw.get("service") == "design" and not raw.get("outside") and raw.get("minutes") else {}),
@@ -142,7 +142,7 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 	doc.atelier_description = (data.get("description") or "").strip()[:5000]
 	doc.set("items", [])
 	for line in cooked:
-		doc.append("items", {k: line[k] for k in ("item_code", "qty", "rate", "description", "atelier_unit", "atelier_size") if k in line})
+		doc.append("items", {k: line[k] for k in ("item_code", "qty", "rate", "description", "atelier_unit", "atelier_size", "atelier_additions") if k in line})
 	doc.taxes_and_charges = None
 	doc.set("taxes", [])
 	if restoring:
@@ -153,7 +153,7 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 		if getdate(doc.valid_till) < getdate(nowdate()):
 			doc.valid_till = add_days(nowdate(), max(1, int(simple.doc_settings().get("quote_days") or 15)))
 		simple.apply_tva(doc, customer=party.name)
-	doc.atelier_offer = montage.dumps({"lines": _copy_lines(rows, cooked), "previous": previous})
+	doc.atelier_offer = montage.dumps({"lines": _copy_lines(rows, cooked), "delivery": max(0, api._amount(data.get("delivery"), optional=True)), "previous": previous})
 	doc.save()
 	prior = prior_cost.get("current", {})
 	cost = {}
@@ -175,7 +175,7 @@ def _write_offer(doc, data, *, previous=None, restoring=False):
 def _previous(doc):
 	return {"customer": doc.party_name, "subject": doc.atelier_subject, "description": doc.atelier_description,
 		"valid_till": str(doc.valid_till), "taxes_and_charges": doc.taxes_and_charges, "taxes": _taxes(doc),
-		"lines": json.loads(doc.atelier_offer)["lines"]}
+		"lines": json.loads(doc.atelier_offer)["lines"], "delivery": json.loads(doc.atelier_offer).get("delivery")}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -430,7 +430,10 @@ def line_costs(lines, customer_type=None, estimate=False):
 	basis = "ثمن الساعة المعتمد في «التكاليف»" if wage.get("designApproved") else "تكلفة محددة يدويًا" if wage["manualHour"] else f'الأجر الشهري ÷ {wage["productiveHours"]:.6g} ساعة إنتاجية شهريًا'
 	for code, qty in required.items():
 		roll_needs[code] += qty
-	return {"individual":individual, "breakdown": breakdown, "needs": dict(roll_needs), "hourly":wage["designRate"], "hourBasis":basis, "designParts":wage["parts"] if wage["detailed"] else [], "rolls": rolls, "gaps": gaps, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	added, goods = additions.quote(rows)
+	for code, qty in goods.items():
+		roll_needs[code] += qty
+	return {"additions": added, "individual":individual, "breakdown": breakdown, "needs": dict(roll_needs), "hourly":wage["designRate"], "hourBasis":basis, "designParts":wage["parts"] if wage["detailed"] else [], "rolls": rolls, "gaps": gaps, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -461,6 +464,7 @@ def convert_sales_offer(name, modified):
 	try:
 		order = simple.quick_order({"customer": doc.party_name, "subject": doc.atelier_subject,
 			"description": doc.atelier_description, "lines": lines, "column": column,
+			"delivery": json.loads(doc.atelier_offer).get("delivery"),
 			"status": [s["id"] for s in cfg["statuses"][:1]]})["sales_order"]
 	finally:
 		frappe.flags.montage_offer = None

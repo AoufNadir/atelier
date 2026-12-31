@@ -197,6 +197,14 @@ def rates():
 	return for_orders(own_rates())
 
 
+def worker_hour():
+	"""An hour of work by hand: the wage approved in «التكاليف», else the print worker's, else the wage of the only
+	person who is paid."""
+	from atelier.costing import person_hour
+	own = own_rates()
+	return person_hour() or own["printRate"] or own["parts"][0]["rate"]
+
+
 def own_rates():
 	key = _key("wages", api._company())
 	cache = frappe.local
@@ -379,6 +387,7 @@ def remap(name, rows):
 
 
 def view(doc, costs):
+	from atelier.additions import frozen
 	rec = record(doc.name)
 	old = {x["row"]:x for x in rec["items"]}
 	items = []
@@ -391,9 +400,9 @@ def view(doc, costs):
 			parts.append(part)
 		items.append(dict(row, label=frappe.utils.strip_html(line.description or line.item_name),
 			sale=None if line.atelier_price_pending else float(line.net_amount),
-			base=round(sum(x["amount"] or 0 for x in parts),2),
+			base=round(sum(x["amount"] or 0 for x in parts)+frozen(row),2), added=frozen(row),
 			reserve=sum(x.get("reserve",0) for x in parts),
-			incomplete=any(x["amount"] is None for x in parts),
+			incomplete=any(x["amount"] is None for x in parts) or bool((row.get("adds") or {}).get("gap")),
 			issued=any(x.get("issued") is not None for x in parts), production=bool(parts), material=bool(line.get("atelier_material"))))
 	return dict(rec,items=items,now=int(time.time()))
 
@@ -447,6 +456,7 @@ def period_costs(orders, issued, ink, by_order, billed=None):
 	"""Use posted consumption in preference to the corresponding quote component. `billed` = {order: suppliers whose
 	real charge is already counted}."""
 	import hashlib
+	from atelier.additions import frozen
 	from atelier.calculator import archive_batch
 	from atelier.simple import cost_admin
 
@@ -471,6 +481,7 @@ def period_costs(orders, issued, ink, by_order, billed=None):
 			minutes += duration
 			duration_exact = (decimal_amount(x["seconds"]+elapsed)/60 + decimal_amount(x["revisions"])) or decimal_amount(x["minutes"])
 			amount += float(cash(duration_exact*decimal_amount(x["hourly"])/60*(1+decimal_amount(x["overhead"])/100)+(0 if _covered(x,(billed or {}).get(name)) else decimal_amount(x["other"]))))
+			amount += frozen(x, issued.get(name,()))
 			snap = rolls.get(x["row"])
 			if snap and snap["signature"]==signatures.get(x["row"]):
 				r = snap["result"]

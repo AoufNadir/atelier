@@ -27,6 +27,7 @@ ROLE_WORDS = [
 	("roll", ["locor", "roll", "رولو", "لفّ", "لفة", "كبيرة", "grand format", "eco", "dtf", "uv"]),
 	("design", ["pc", "حاسوب", "ordinateur", "laptop", "مصمم", "تصميم", "design"]),
 ]
+PERSON = "أجر من يعمل عليها"
 WAGE_WORDS = ["أجر", "أجور", "راتب", "رواتب", "salaire", "wage", "مصمم", "عمال"]
 # what every workshop pays; one that does not apply is hidden with ×
 ESSENTIAL = {"الكهرباء": 3, "الإنترنت": 1, "الكراء": 1, "الأجور": 1}
@@ -196,7 +197,7 @@ def propose(doc, month, paid):
 				parts[l["name"]] = parts.get(l["name"], 0) + l["rate"]
 		row["parts"] = [dict(name=n, rate=v) for n, v in parts.items()]
 		if row["wage"] and row["hours"]:
-			row["parts"].insert(0, dict(name="أجر من يعمل عليها", rate=row["wage"]))
+			row["parts"].insert(0, dict(name=PERSON, rate=row["wage"]))
 		ok = p.get("ok")
 		row["state"] = ("empty" if not row["rate"] else "wait" if not ok else
 			"changed" if abs(row["rate"] - ok["rate"]) > ok["rate"] * DRIFT / 100 else "ok")
@@ -380,6 +381,17 @@ def order_rates(own, doc):
 		out.update(printRate=0, setupRate=roll["rate"] if roll else own["printRate"], printConfigured=True, finishConfigured=True,
 			machineRate=roll["rate"] if roll else old_hour(own, "roll"), finishRate=cut["rate"] if cut else old_hour(own, "cut"))
 	return out
+
+
+def person_hour(doc):
+	"""The wage inside an approved hour, without its machine: work done by hand costs the person's time only."""
+	if not (doc.get("orders") or {}).get("on"):
+		return 0
+	for key in ("cut", "roll", "design"):
+		for part in (approved(doc, key) or {}).get("parts", []):
+			if part["name"] == PERSON and part["rate"] > 0:
+				return part["rate"]
+	return 0
 
 
 def old_hour(own, key):

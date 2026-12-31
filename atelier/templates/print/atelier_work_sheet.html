@@ -2,7 +2,7 @@
 {%- from "templates/print/atelier_paper.html" import paper_page, paper_head, facts_table, num with context -%}
 {%- set t = c.t -%}
 {%- macro day(v) %}{{ num(frappe.utils.formatdate(v, "dd/MM/yyyy")) }}{% endmacro -%}
-{%- macro job(l) %}<b><bdi>{{ l.name | e }}</bdi></b>{% if l.size %}<div class="muted">{{ l.size | e }}</div>{% endif %}{% if l.more %}<div class="muted text"><bdi>{{ l.more | e }}</bdi></div>{% endif %}
+{%- macro job(l) %}<b><bdi>{{ l.name | e }}</bdi></b>{% if l.size %}<div class="muted">{{ l.size | e }}</div>{% endif %}{% if l.adds and not alone %}<div class="muted">{{ w.adds }}: {{ l.adds | e }}</div>{% endif %}{% if l.more %}<div class="muted text"><bdi>{{ l.more | e }}</bdi></div>{% endif %}
   {%- if l.plan and l.plan.text %}<div class="muted">{{ l.plan.text }}</div>{% endif %}
   {%- if not alone %}{% set of = [l.material | e, l.way | e] | select | list %}{% if of and not l.plan %}<div class="muted">{{ of | join(" · ") }}</div>{% endif %}{% endif %}{% endmacro -%}
 {%- macro designs(p) %}
@@ -53,6 +53,7 @@
   {%- set facts = [(w.due, '<span class="due">' ~ day(so.delivery_date) ~ (" · " ~ num((so.atelier_due_time | string)[:5]) if so.get("atelier_due_time") else "") ~ "</span>" if so.delivery_date else t.later)] %}
   {%- if plan %}{% if plan.machine %}{% set _ = facts.append((w.machine, plan.machine | e)) %}{% endif %}{% set _ = facts.append((w.paper, plan.paper)) %}
   {%- elif alone %}{% if alone.way %}{% set _ = facts.append((w.print, alone.way | e)) %}{% endif %}{% if alone.material %}{% set _ = facts.append((w.material, alone.material | e)) %}{% endif %}{% endif %}
+  {%- if alone and alone.adds %}{% set _ = facts.append((w.adds, alone.adds | e)) %}{% endif %}
   <div class="party"><table><tr><td class="who">
     <div class="muted">{{ c.party_label }}</div>
     <div class="name"><bdi>{{ c.customer.name | e }}</bdi></div>

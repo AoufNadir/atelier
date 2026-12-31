@@ -634,14 +634,23 @@ def cost_orders(rev, on, prices=None):
 	return _view(_keep(doc))
 
 
-def for_orders(own):
-	"""Called for every order price: the document is read once per request."""
+def _order_doc():
+	"""Read once per request."""
 	cache, company = frappe.local, api._company()
 	if not getattr(cache, "atelier_order_costs", None) or cache.atelier_order_costs[0] != company:
 		rows = _archive_rows(_storage())
 		cache.atelier_order_costs = (company, rows[0] if rows else {})
-	doc = cache.atelier_order_costs[1]
+	return cache.atelier_order_costs[1]
+
+
+def for_orders(own):
+	"""Called for every order price."""
+	doc = _order_doc()
 	return cost_proposal.order_rates(own, doc) if doc else own
+
+
+def person_hour():
+	return cost_proposal.person_hour(_order_doc())
 
 
 def from_old_settings(old, today):

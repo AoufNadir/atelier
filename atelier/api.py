@@ -947,7 +947,7 @@ def _create_order(data, *, with_montage=False):
 				**({"description": i["description"]} if i.get("description") else {}),
 				"rate": 0 if i.get("rate") in (None, "") else flt(i["rate"]),
 				"atelier_price_pending": 1 if i.get("rate") in (None, "") else 0,
-				**{k: i[k] for k in ("atelier_unit", "atelier_width", "atelier_height", "atelier_length", "atelier_pieces", "atelier_size", "atelier_category", "atelier_material", "atelier_per_sheet", "atelier_way") if i.get(k) is not None},
+				**{k: i[k] for k in ("atelier_unit", "atelier_width", "atelier_height", "atelier_length", "atelier_pieces", "atelier_size", "atelier_category", "atelier_material", "atelier_per_sheet", "atelier_way", "atelier_additions") if i.get(k) is not None},
 				**({"atelier_stock_role": i["atelier_stock_role"]} if with_montage and i.get("atelier_stock_role") else {}),
 				**({"atelier_montage": i["atelier_montage"]} if with_montage and i.get("atelier_montage") else {}),
 			}

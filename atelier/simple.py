@@ -150,6 +150,12 @@ def _order_lines(d, order=None):
 				from atelier.montage import for_line
 
 				line["atelier_montage"] = for_line(line, options, company=company)
+		if (row.get("additions") or row.get("delivery")) and not row.get("stock_role"):
+			from atelier import additions
+
+			if not frappe.db.has_column("Sales Order Item", additions.FIELD):
+				line_fields()
+			line[additions.FIELD] = additions.pack(row.get("additions"), line, row.get("delivery"))
 		_allow_fraction(line)
 		lines.append(line)
 	return lines
@@ -178,6 +184,7 @@ LINE_FIELDS = [
 	{"fieldname": "atelier_material", "label": "المادة", "fieldtype": "Data", "insert_after": "atelier_category"},
 	{"fieldname": "atelier_per_sheet", "label": "في كل ورقة", "fieldtype": "Float", "insert_after": "atelier_material"},
 	{"fieldname": "atelier_way", "label": "طريقة الطباعة", "fieldtype": "Data", "insert_after": "atelier_per_sheet"},
+	{"fieldname": "atelier_additions", "label": "إضافات البند", "fieldtype": "Long Text", "insert_after": "atelier_way", "hidden": 1, "read_only": 1, "print_hide": 1},
 ]
 MONTAGE_FIELD = {"fieldname": "atelier_montage", "label": "مونتاج اللفّات", "fieldtype": "Long Text",
 	"insert_after": "atelier_per_sheet", "module": "Atelier", "hidden": 1, "no_copy": 1, "read_only": 1}
@@ -192,7 +199,9 @@ def line_fields():
 	create_custom_fields({dt: fields for dt in ("Quotation Item", "Sales Order Item", "Delivery Note Item", "Sales Invoice Item")})
 	create_custom_fields({"Sales Order Item": [MONTAGE_FIELD], "Sales Order": [{
 		"fieldname": "atelier_expected_stock", "fieldtype": "Data", "label": "تقدير صرف المواد",
-		"module": "Atelier", "hidden": 1, "read_only": 1, "no_copy": 1, "permlevel": 1}]})
+		"module": "Atelier", "hidden": 1, "read_only": 1, "no_copy": 1, "permlevel": 1},
+		{"fieldname": "atelier_delivery", "fieldtype": "Currency", "label": "توصيل على حساب الورشة",
+		"module": "Atelier", "hidden": 1, "read_only": 1, "print_hide": 1, "no_copy": 1}]})
 	create_custom_fields({"Item": [{"fieldname": "atelier_category", "label": "التصنيف", "fieldtype": "Data", "insert_after": "item_group", "module": "Atelier"}]})
 
 
@@ -235,6 +244,9 @@ def _measure(row, qty):
 
 
 def _order_subject(lines):
+	from atelier.additions import is_delivery
+
+	lines = [x for x in lines if not is_delivery(x)]
 	if not lines:
 		return ""
 	first = lines[0]["description"] or frappe.db.get_value("Item", lines[0]["item_code"], "item_name")
@@ -266,6 +278,9 @@ def quick_order(data):
 	elif any(r.get("service") for r in d.get("lines") or []):
 		from atelier.labour import record_services
 		record_services(so,d["lines"])
+	from atelier import additions
+	additions.set_delivery(so, d.get("delivery"))
+	additions.freeze(so)
 	column = d.get("column")
 	if column:
 		cfg = get_config()
@@ -1037,6 +1052,8 @@ def _edit_revision(so, lines=False):
 		work = {x["row"]: (x.get("service") or "", bool(x.get("outside")), *([x["supplier"]] if x.get("supplier") else [])) for x in record(so.name)["items"]}
 		values = [(i.name, i.item_code, flt(i.qty), flt(i.rate), i.description, cint(i.get("atelier_price_pending")),
 			[i.get(k) or None for k in LINE_KEYS], work.get(i.name)) for i in so.items]
+		if flt(so.get("atelier_delivery")):
+			values.append(flt(so.atelier_delivery))
 	else:
 		values = [so.get(k) for k in ("atelier_subject", "atelier_description", "atelier_status", "atelier_labels",
 			"atelier_members", "atelier_checklist", "delivery_date", "atelier_due_time", "customer")]
@@ -1087,7 +1104,7 @@ def card(name):
 		"can_delete": bool(frappe.has_permission("Sales Order", "write", so)) and not worker and not _delete_blockers(name),
 		# designers and production see what to make, never the prices
 		"lines": [{**l, "rate": None, "amount": None} for l in _card_lines(so)] if worker else _card_lines(so), "lines_locked": _lines_locked(name),
-		"money": not worker,
+		"money": not worker, "delivery": None if worker else flt(so.get("atelier_delivery")),
 		"correction_docs": api._order_docs(so) if _is_manager() and not worker and so.docstatus < 2 else [],
 		**_card_materials(so),
 	}
@@ -1301,6 +1318,7 @@ def _card_lines(so):
 	from atelier.montage import can_view_cost, saved, visible_plan
 
 	can_price = can_view_cost()
+	from atelier import additions
 	from atelier.labour import record
 	services = {x["row"]:x for x in record(so.name)["items"]}
 	money, costs = not is_worker(), cost_admin()
@@ -1310,6 +1328,7 @@ def _card_lines(so):
 		meta = services.get(i.name,{})
 		out.append({"row": i.name, "service":meta.get("service"), "outside":meta.get("outside"), "minutes":flt(meta.get("minutes")),
 			**({"supplier": meta.get("supplier") or ""} if money else {}), **({"pay": flt(meta.get("other"))} if costs and meta.get("outside") else {}),
+			"additions": additions.of(i), "delivery": additions.is_delivery(i),
 			"way": i.get("atelier_way") or "", "item_code": i.item_code, "item_name": i.item_name, "text": text or i.item_name,
 			"unit": i.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(i.uom, i.uom) or "", "width": flt(i.get("atelier_width")), "height": flt(i.get("atelier_height")),
 			"length": flt(i.get("atelier_length")), "pieces": flt(i.get("atelier_pieces")) or 1, "qty": flt(i.qty),
@@ -1320,7 +1339,7 @@ def _card_lines(so):
 
 
 @frappe.whitelist(methods=["POST"])
-def update_lines(name, lines, revision=None):
+def update_lines(name, lines, revision=None, delivery=None):
 	"""Edit the order's lines from the card, measured by their unit like a new order."""
 	api.lock_order(name)
 	so = _so_write(name)
@@ -1369,6 +1388,10 @@ def update_lines(name, lines, revision=None):
 	snapshot_materials(name)
 	from atelier.labour import remap
 	remap(name,frappe.parse_json(lines))
+	from atelier import additions
+	additions.freeze(name)
+	if delivery is not None:
+		additions.set_delivery(name, delivery)
 	from atelier.montage_saved import sync_order
 	sync_order(name)
 	_log(name, _("عدّل البنود"))
@@ -1458,7 +1481,7 @@ def copy_card(name):
 			l["montage"] = plan["input"] if plan else {**old["options"], "roll_width": old["roll_width"]}
 		lines.append({k: v for k, v in l.items() if k not in ("row", "amount", "item_name")})
 	res = quick_order(json.dumps({"customer": src.customer, "what": f"{src.atelier_subject or src.name} (نسخة)", "subject": f"{src.atelier_subject or src.name} (نسخة)",
-		"lines": lines or None, "price": None,
+		"lines": lines or None, "price": None, "delivery": flt(src.get("atelier_delivery")),
 		"delivery_date": max(str(src.delivery_date), nowdate()) if src.delivery_date else add_days(nowdate(), 3)}, ensure_ascii=False))
 	new = res["sales_order"]
 	if any(l.get("pay") for l in lines):  # the same job at the same supplier: his price is the first guess
@@ -3280,6 +3303,7 @@ DEFAULT_LISTS = {
 		{"name": "لافتة 3×1 م", "engine": "roll", "way": "رولو · Grand Format", "width": 3000, "height": 1000, "qty": 1, "faces": 1},
 		{"name": "كتيّب A5", "engine": "book", "way": "كتيّب", "width": 148, "height": 210, "qty": 100, "faces": 2, "pages": 16}],
 }
+DEFAULT_LISTS["additions"] = []  # what is added to a line; its first rows are in additions.py
 PRINT_ENGINES = {"sheet": ("digital", "offset"), "book": ("digital", "offset"), "roll": ("roll",), "none": ()}
 # lists edited from a picker, and the material setting that carries their value (a rename follows the materials)
 PICKER_LISTS = {"stock_sections": "section", "paper_kinds": "kind", "paper_sizes": "size", "categories": None, "cost_types": None, "units": None,
@@ -3288,9 +3312,14 @@ PICKER_LISTS = {"stock_sections": "section", "paper_kinds": "kind", "paper_sizes
 
 def custom_list(key):
 	try:
-		return json.loads(frappe.db.get_default("atelier_list_" + key) or "null") or DEFAULT_LISTS[key]
+		rows = json.loads(frappe.db.get_default("atelier_list_" + key) or "null")
 	except ValueError:
-		return DEFAULT_LISTS[key]
+		rows = None
+	if key == "additions":  # a workshop may want none: only a list that was never saved starts filled
+		from atelier import additions
+
+		return additions.defaults() if rows is None else rows
+	return rows or DEFAULT_LISTS[key]
 
 
 @frappe.whitelist()
@@ -3435,6 +3464,10 @@ def save_list(key, rows):
 			clean["days"] = max(0, cint(row.get("days")))
 		elif key in ("paper_kinds", "paper_sizes", "count_units", "pack_names", "roles"):
 			pass
+		elif key == "additions":
+			from atelier.additions import definition
+
+			clean.update(definition(row), first=cint(row.get("first")))
 		elif key == "stock_sections":
 			clean["way"] = row.get("way") if row.get("way") in ("roll", "bottle", "count") else "count"
 			c = str(row.get("color") or "")
@@ -3455,7 +3488,7 @@ def save_list(key, rows):
 			if (row.get("material") or "").strip():
 				clean["material"] = row["material"].strip()[:140]
 		out.append(clean)
-	if not out:
+	if not out and key != "additions":
 		frappe.throw(_("أبقِ عنصرًا واحدًا على الأقل"))
 	frappe.db.set_default("atelier_list_" + key, json.dumps(out, ensure_ascii=False))
 	return out
@@ -3874,7 +3907,7 @@ def save_card_template(name, title):
 		frappe.throw(_("اكتب اسم القالب"))
 	so = frappe.get_doc("Sales Order", name)
 	so.check_permission("read")
-	lines = [{k: l.get(k) for k in ("text", "item_code", "unit", "width", "height", "length", "pieces", "qty", "rate", "category", "stock_role", "material", "way", "service", "outside", "supplier")} for l in _card_lines(so)]
+	lines = [{k: l.get(k) for k in ("text", "item_code", "unit", "width", "height", "length", "pieces", "qty", "rate", "category", "stock_role", "material", "way", "service", "outside", "supplier", "additions", "delivery")} for l in _card_lines(so)]
 	for l in lines:
 		if l["item_code"] == "SRV-GENERAL":
 			l["item_code"] = None
