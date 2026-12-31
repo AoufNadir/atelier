@@ -1552,7 +1552,7 @@ button.rp-rank { display: flex; align-items: center; gap: 12px; padding: 10px 18
 .od-late { color: var(--danger); font-weight: 700; font-size: 12px; }
 .od-money { display: flex; align-items: baseline; justify-content: space-between; } .od-money b { font-size: 20px; font-weight: 800; } .od-money b.bad { color: var(--danger); }
 .od-comment { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; } .od-comment textarea { width: 100%; }
-.od-acts { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; }
+.od-acts { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; padding-block: 2px; }
 .od-act { display: flex; gap: 8px; font-size: 13px; } .od-act .m { font-size: 12px; }
 
 /* settings: search, flags, readiness */

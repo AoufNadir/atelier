@@ -1671,9 +1671,10 @@ html body .unit-wrap:has(>.amount-max)>.u{position:absolute;top:50%;transform:tr
 :root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses{grid-template-columns:1fr 1fr!important;gap:6px!important;padding:0!important;background:none!important;border:0!important}
 :root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2{background:#fff;border:1px solid #C2CFDA;border-radius:2px;height:36px;flex-wrap:nowrap!important;overflow:hidden}
 :root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2:has([aria-pressed=true]){border-color:#0E2F44;box-shadow:inset 0 0 0 1px #0E2F44;font-weight:700}
-:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2b{white-space:nowrap!important}
+:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2b{white-space:nowrap!important;min-width:0}
+:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2b span{overflow:hidden;text-overflow:ellipsis}
 :root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .lp-ed{display:none}
-:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2:is(:hover,:focus-within) .lp-ed{display:inline-flex}
+:root:root:root:root:root .od-ov .od.od-new .order-status .od-k-statuses .od-o2:is(:hover,:focus-within) .lp-ed:not(.lp-rm){display:inline-flex;flex:none}
 :root:root:root:root:root .od-ov .od.od-new .ow-lab{font-size:13px;margin-top:4px}
 :root:root:root:root:root .od-ov .od .ow-fold{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;height:36px;cursor:pointer;font-size:13px;font-weight:700;color:#1C3A4E;border-top:1px solid #D5DFE7}
 :root:root:root:root:root .od-ov .od .ow-fold span{margin-inline-start:auto;font-weight:400;color:#4B6272}
@@ -2218,7 +2219,9 @@ body:has(.od-ov) .toast.toast{top:12px;bottom:auto;justify-content:center}
 :root:root:root:root:root:root .od-ov .od.od.od.od.od.od.od .od-hd .od-chat-btn{height:36px!important;min-height:36px!important}
 :root:root:root:root:root:root .od-ov .od.od.od.od.od.od.od .od-hd .quote-switch{height:38px;padding:3px!important}
 :root:root:root:root:root:root .od-ov .od.od.od.od.od.od.od .od-hd .quote-switch button{height:32px!important;min-height:32px!important}
-:root:root:root:root:root:root .od-ov .od.od.od.od.od.od.od .tk-stamps,:root:root:root:root:root:root .od-ov .od.od.od.od.od.od.od .tk-stamps .tk-stamp{height:44px!important;min-height:44px!important}
+/* the bar holds the 44px stages and its own 1px line; less makes the browser add a scrollbar */
+:root:root:root:root:root:root .od-ov .od.od.od.od.od.od.od .tk-stamps{height:45px!important;min-height:45px!important;overflow-y:hidden}
+:root:root:root:root:root:root .od-ov .od.od.od.od.od.od.od .tk-stamps .tk-stamp{height:44px!important;min-height:44px!important}
 :root:root:root:root:root:root .od-ov .od.od.od.od.od.od.od .tk-stamps .tk-stamp.now{border-bottom-width:3px!important}
 :root:root:root:root:root:root .od-ov .od.od.od.od.od.od.od .od-ch>svg:first-child{width:28px!important;height:28px!important;padding:6px}
 :root:root:root:root:root:root .od-ov .od.od.od.od.od.od.od .od-ch>b{font-size:14px!important}
