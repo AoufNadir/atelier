@@ -243,8 +243,8 @@ export function makeCosts({ PricingTabs, call, money, toast, ask, go, state, Ico
         if (c.freq === "avg") return c.amount ? dz(c.amount) + " تغطي " + covers(c.span || 1) : "لا دفعة مسجّلة بعد";
         return c.freq === "n" ? dz(c.amount) + " على " + covers(c.every) : "كل شهر";
       };
-      const proposed = (r) => (r.kind === "replace" ? "مكتوب " + dz(r.was) + "، و«المال» يقول غيره" : r.kind === "fund" ? r.note + "، بدل " + dz(r.was) : r.kind === "price" ? r.note + "، والمكتوب " + dz(r.was) : r.read ? "من «المال»: " + rhythm(r.read) : r.note);
-      const verb = (r) => ({ aim: "وجّهه", add: "أضف", machine: "أضف" })[r.kind] || "حدّث";
+      const proposed = (r) => (r.kind === "replace" ? "كتبتَ " + dz(r.was) + "، والمسجّل في «المال» غيره" : r.kind === "fund" ? r.note + "، بدل " + dz(r.was) : r.kind === "price" ? "كتبتَ " + dz(r.was) + ". " + r.note : r.read ? "من «المال»: " + rhythm(r.read) : r.note);
+      const verb = (r) => ({ aim: "وجّهه", add: "أضف", machine: "أضف" })[r.kind] || "صحّح";
       const figures = computed(() => {
         const c = saved.value, n = s.data?.questions.length;
         return [

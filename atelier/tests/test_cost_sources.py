@@ -67,6 +67,24 @@ class TestWhomItServes(unittest.TestCase):
 		self.assertEqual((saved["costs"][0]["split"], saved["costs"][0]["to"]), (None, ["p1"]))
 		self.assertEqual(costing.clean(self.doc(places=[dict(place(), to=["p1"])]))["places"][0]["to"], None)
 
+	def test_a_machine_paid_in_several_times_is_one_machine(self):
+		self.line("تسبيق شراء ماكينة قص SKY CUT V48", 100000)
+		self.line("تكملة الباقي لمكينة SKY CUT V48", 125000, day="2026-10-20")
+		self.line("Câble machin skycut 5m", 9500, day="2026-11-02")
+		self.line("Mini PC Lenovo ThinkCentre M710q + écran", 52000)
+		self.line("LOCOR EASYJET 1801", 1308800)
+		pages = [place(name="locor", price=2300000), place("p2", "SkyCut", 250000), place("p3", "PC", 250000), place("p4", "PC Operateur", 55000)]
+		view = costing.cost_save(frappe.as_json(self.doc(places=pages)))
+		rows = [r for r in view["suggested"] if r["kind"] in ("machine", "price", "part")]
+		self.assertEqual({(r["kind"], r["name"], r["amount"]) for r in rows},
+			{("price", "locor", 1308800), ("price", "SkyCut", 234500), ("price", "PC Operateur", 52000)})
+		view = costing.cost_accept(view["doc"]["rev"], frappe.as_json([r["key"] for r in rows]))
+		self.assertEqual({p["name"]: p["price"] for p in view["doc"]["places"]}, {"locor": 1308800, "SkyCut": 234500, "PC": 250000, "PC Operateur": 52000})
+		self.assertFalse([r for r in view["suggested"] if r["kind"] in ("machine", "price", "part")])
+		# on a page with no machine yet, both payments still make one
+		view = costing.cost_save(frappe.as_json(dict(view["doc"], places=[])))
+		self.assertEqual(sorted(r["amount"] for r in view["suggested"] if r["kind"] == "machine"), [52000, 234500, 1308800])
+
 	def test_questions_until_answered(self):
 		self.line("quittance impot", 4500, "ex")
 		view = costing.cost_save(frappe.as_json(self.doc(places=self.machines(), costs=[cost("w", "أجر المصمم", 50000, to=["p3"], cat="k2")])))

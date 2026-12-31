@@ -283,6 +283,8 @@ def suggestions(doc, paid, month, old=None, cancelled=()):
 			cost=dict(people=staff if about == "الأجور" else 1, name=label, cat=target, freq="avg", account=code, amount=0, span=0, to="all"))
 		if typed:
 			c = typed[0]
+			if abs(c["amount"] / c["every"] - read["amount"]) < 1:
+				continue  # the books say the same
 			row.update(kind="replace", name=c["name"], was=c["amount"] / c["every"],
 				cost=dict(c, freq="avg", account=code, amount=0, every=1, span=0))
 		rows.append(row)

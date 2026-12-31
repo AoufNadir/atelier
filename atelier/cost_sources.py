@@ -13,6 +13,10 @@ MACHINE = ["press", "مكبس", "machine", "machin", "ماكينة", "طابعة
 EXTRA = ["cable", "câble", "كابل", "transport", "نقل", "توصيل", "livraison", "installation", "تركيب"]
 TOOLS = ["wifi", "router", "flash", "outil", "أدوات", "souris", "clavier", "tapis", "clé"]
 MONTHLY = ["gpt", "canva", "adobe", "abonnement", "اشتراك", "claude", "gemini"]
+# one machine is often paid in several times: «تسبيق شراء SKY CUT», then «تكملة الباقي»
+INSTALMENT = ["تسبيق", "تكملة", "الباقي", "دفعة", "قسط", "avance", "acompte", "solde", "reste", "tranche"]
+COMPUTER = ["pc", "حاسوب", "ordinateur", "laptop", "lenovo", "dell", "imac", "macbook"]
+GENERIC = {"machine", "machin", "press", "presse", "achat", "pour", "شراء", "ماكينة", "لماكينة", "مكينة", "لمكينة", "ماكينات", "طابعة", "مكبس", "دفعة", "باقي"}
 # months a first bill covers when nothing else is known
 COVERS = {"الضرائب": 3, "الكهرباء": 3}
 KEY = "founding:"
@@ -37,9 +41,24 @@ def namesake(name, places):
 	for p in places:
 		mark = "".join(ch for ch in p["name"].casefold() if ch.isalnum())
 		words = [w for w in _tokens(p["name"].casefold()) if w not in ("machine", "pc", "press", "presse")]
+		# «SKY CUT V48» is written «skycut» on its cable
+		order = [w for w in frappe.scrub(p["name"].casefold()).split("_") if w.isascii()]
+		words += [a + b for a, b in zip(order, order[1:]) if a not in GENERIC and b not in GENERIC]
 		if len(mark) > 3 and mark in flat or any(len(w) > 4 and w in flat for w in words):
 			return p
 	return None
+
+
+def _computer(name):
+	words = {w for w in frappe.scrub(name.casefold()).split("_")}
+	return any(w in words or len(w) > 2 and w in name.casefold() for w in COMPUTER)
+
+
+def _alike(a, b):
+	"""Two payments of the register that speak of one machine: a long word of its name, or two short ones."""
+	words = lambda x: {w for w in _tokens(x.casefold()) if w not in GENERIC and not _has(w, INSTALMENT)}
+	both = words(a) & words(b)
+	return len(both) > 1 or any(len(w) > 4 for w in both)
 
 
 def rows(company):
@@ -105,6 +124,16 @@ def suggestions(doc, books, covered, month, company, pending=()):
 			tools.append(r)
 	# what was paid to bring or connect a machine is part of its price
 	parts, fit = {}, [r for r in left if r.kind == "fit"]
+	# the payments of one machine make one price
+	whole = [r for r in machines if not _has(r.title.casefold(), INSTALMENT)]
+	for r in (r for r in machines if _has(r.title.casefold(), INSTALMENT)):
+		first = next((m for m in whole if _alike(m.title, r.title)), None)
+		done = None if first else namesake(r.title, [p for p in places if p.get("pieces")])
+		if first or done:
+			parts.setdefault(first.name if first else done["id"], []).append(r)
+		else:
+			whole.append(r)
+	machines = whole
 	for r in extras:
 		mine = namesake(r.title, places) or namesake(r.title, [dict(id=m.name, name=m.title) for m in machines])
 		if mine:
@@ -115,14 +144,17 @@ def suggestions(doc, books, covered, month, company, pending=()):
 	prices = [p for p in places if not p.get("pieces") and not p.get("asset")]
 	for r in machines:
 		amount = flt(r.amount)
-		mine = next((p for p in prices if abs(p["price"] - amount) < 1), None) or namesake(r.title, prices)
+		paid = amount + sum(flt(x.amount) for x in parts.get(r.name, []))
+		mine = next((p for p in prices if abs(p["price"] - amount) < 1 or abs(p["price"] - paid) < 1), None) or namesake(r.title, prices) or next(
+			# a computer has no name of its own: «PC Operateur» and «Lenovo M710q» are one when their prices are close
+			(p for p in prices if _computer(p["name"]) and _computer(r.title) and abs(p["price"] - paid) <= 0.1 * paid), None)
 		if mine:
 			prices.remove(mine)
 			found = parts.pop(mine["id"], []) + parts.pop(r.name, [])
 			if not found and abs(mine["price"] - amount) < 1:
 				continue  # already on the page at this price
 			out.append(dict(key=f"price:{mine['id']}:{r.name}", kind="price", name=mine["name"], place=mine["id"], amount=amount + sum(flt(x.amount) for x in found),
-				was=mine["price"], pieces=[piece(x) for x in [r, *found]], bought=str(r.posting_date)[:7] if r.posting_date else None, note="ثمنه في سجل التأسيس" + extra(found)))
+				was=mine["price"], pieces=[piece(x) for x in [r, *found]], bought=str(r.posting_date)[:7] if r.posting_date else None, note=f"المدفوع في سجل التأسيس: {r.title[:60]}" + extra(found)))
 			continue
 		kind, found = cp.role(dict(name=r.title)), parts.pop(r.name, [])
 		amount += sum(flt(x.amount) for x in found)
