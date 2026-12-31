@@ -4,7 +4,8 @@ Nothing here writes: `costing.py` stores the document and what the manager appro
 - an hour costs the month's costs divided by the productive hours, not by every paid hour;
 - whoever runs a machine is paid for the whole hour, so an hour of work is added to the machine's hour. Sharing one
   salary among all the machines a person runs would suppose that all of them are run at the same time;
-- a machine that only serves the others has no hour price: its cost goes to the machines that produce;
+- every line names whom it serves: one work, several (by their hours, or by written shares) or the whole workshop;
+- a machine that only serves the others has no hour price: its cost goes to the machines it serves, or to all;
 - an expense is read from «المال» with its own rhythm (every month, every three months…).
 """
 from statistics import median
@@ -29,6 +30,9 @@ ROLE_WORDS = [
 WAGE_WORDS = ["أجر", "أجور", "راتب", "رواتب", "salaire", "wage", "مصمم", "عمال"]
 # what every workshop pays; one that does not apply is hidden with ×
 ESSENTIAL = {"الكهرباء": 3, "الإنترنت": 1, "الكراء": 1, "الأجور": 1}
+# other subjects a payment may speak of, to recognise the same expense in two places
+MORE_SUBJECTS = [("الضرائب", ["impot", "impôt", "ضريب", "ضرائب", "cnas", "casnos", "tva"]), ("التنظيف", ["تنظيف", "nettoyage", "ménage"]),
+	("التنقلات", ["in drive", "indrive", "yassir", "تنقل", "taxi", "carburant", "بنزين", "وقود"]), ("الهاتف", ["mobilis", "djezzy", "ooredoo", "flexy", "رصيد الهاتف"])]
 # paper, ink, outside work, stock and depreciation are already in the job's cost; repairs are in the machine's fund
 NOT_MONTHLY = ("60111", "60112", "603", "611", "615", "609", "68")
 NOT_MONTHLY_TYPES = ("Cost of Goods Sold", "Stock Adjustment", "Expenses Included In Valuation", "Depreciation", "Round Off")
@@ -46,7 +50,8 @@ def subject(name):
 	name = (name or "").casefold()
 	if any(w in name for w in WAGE_WORDS):
 		return "الأجور"
-	return next((r["label"] for r in EXPENSE_RULES if any(w.casefold() in name for w in r["words"])), None)
+	return next((r["label"] for r in EXPENSE_RULES if any(w.casefold() in name for w in r["words"])), None) or next(
+		(label for label, words in MORE_SUBJECTS if any(w in name for w in words)), None)
 
 
 def rhythm(amounts, current, span=0):
@@ -100,53 +105,96 @@ def propose(doc, month, paid):
 		monthly[c["id"]] = read["amount"] if read else c["amount"] / ((c.get("span") or 1) if c["freq"] == "avg" else c["every"])
 	producers = [p for p in doc["places"] if role(p) != "support"] or doc["places"]
 	makes = {p["id"] for p in producers}
+	everyone = [p["id"] for p in producers]
 	hours = {p["id"]: productive_hours(doc, p) for p in producers}
 	share = {p["id"]: {} for p in producers}
+	lines = {p["id"]: [] for p in producers}
 	lost, people = [], {p["id"]: [] for p in producers}
+	by_id = {p["id"]: p for p in doc["places"]}
 
-	def spread(targets, key, amount):
-		total = sum(hours[x] for x in targets)
-		if not total:
-			return False
-		for x in targets:
-			share[x][key] = share[x].get(key, 0) + amount * hours[x] / total
-		return True
+	def serves(row, own=None, seen=()):
+		"""Who gets this line: [(works, part of the line, is it shared by the whole workshop)]."""
+		split, to = row.get("split"), row.get("to")
+		if split:
+			asked = [("all" if k == "all" else [k], v / 100) for k, v in split.items()]
+		else:
+			asked = [(to or own or "all", 1)]
+		out = []
+		for target, part in asked:
+			if target == "all":
+				out.append((everyone, part, True))
+				continue
+			direct = [x for x in target if x in makes]
+			if direct:
+				out.append((direct, part, False))
+				continue
+			# only a serving machine: the line follows it to the works it serves
+			after = next((by_id[x] for x in target if x in by_id and x not in seen), None)
+			out += [(ids, part * p, shared) for ids, p, shared in (serves(after, seen=(*seen, after["id"])) if after else [(everyone, 1, True)])]
+		return out
+
+	def spread(row, key, amount, own=None):
+		found = False
+		for targets, part, shared in serves(row, own):
+			total = sum(hours[x] for x in targets)
+			if not total:
+				continue
+			found = True
+			for x in targets:
+				value = amount * part * hours[x] / total
+				if key:
+					share[x][key] = share[x].get(key, 0) + value
+				same = next((l for l in lines[x] if l["id"] == row["id"] and l["shared"] == shared), None)
+				if same:
+					same["month"] += value
+				else:
+					lines[x].append(dict(id=row["id"], name=row["name"], month=value, shared=shared))
+		return found
 
 	for c in doc["costs"]:
-		# an expense of a serving machine alone follows that machine: it goes to all that produce
-		targets = [x for x in makes if c["to"] == "all" or x in c["to"]] or list(makes)
-		if c["cat"] == WAGES and targets:
-			for x in targets:
-				people[x].append((monthly[c["id"]], c.get("people") or 1))
-		elif not spread(targets, c["cat"], monthly[c["id"]]):
+		if c["cat"] == WAGES and makes:
+			# a wage enters whole in every work the person does
+			for x in dict.fromkeys(x for targets, _part, _shared in serves(dict(c, split=None)) for x in targets):
+				people[x].append((monthly[c["id"]], c.get("people") or 1, c))
+		elif not spread(c, c["cat"], monthly[c["id"]]):
 			lost.append(c["id"])
 	# one person per machine: the average hour of those who may run it
 	person_hours = doc["days"] * doc["open"] * doc["workPct"] / 100
-	wage = {x: sum(a for a, _ in rows) / sum(n for _, n in rows) / person_hours if rows else 0 for x, rows in people.items()}
+	wage = {x: sum(a for a, _n, _c in rows) / sum(n for _a, n, _c in rows) / person_hours if rows else 0 for x, rows in people.items()}
 	own = {}
 	for p in doc["places"]:
 		life = p.get("life") or doc["life"]
 		age = max(0, month_index(month) - month_index(p["bought"]))
 		ended = age >= life and p["price"] > 0
-		own[p["id"]] = dict(age=age, life=life, ended=ended, fund=effective_fund(p),
+		o = own[p["id"]] = dict(age=age, life=life, ended=ended, fund=effective_fund(p),
 			wear=p["price"] / life * (doc["keep"] / 100 if ended else 1))
-	serving = [p for p in doc["places"] if p["id"] not in makes]
-	if serving:
-		spread(list(makes), "support", sum(own[p["id"]]["wear"] + own[p["id"]]["fund"] for p in serving))
+		if o["wear"] + o["fund"]:
+			makes_it = p["id"] in makes
+			# what a machine gives to other works than its own is told apart from what is only its own
+			mine = makes_it and not p.get("split") and p.get("to") in (None, "", [], [p["id"]])
+			spread(p, None if mine else "support", o["wear"] + o["fund"], [p["id"]] if makes_it else "all")
+	skipped = set(doc.get("skip") or [])
 	places = {}
 	for p in doc["places"]:
-		o = own[p["id"]]
-		row = places[p["id"]] = dict(o, role=role(p), guessed=p.get("role") not in ROLES, cats=share.get(p["id"], {}),
-			hours=hours.get(p["id"], 0), full=p["perDay"] >= doc["open"], month=o["wear"] + o["fund"],
-			wage=wage.get(p["id"], 0))
-		if p["id"] not in makes:
+		o, x = own[p["id"]], p["id"]
+		row = places[x] = dict(o, role=role(p), guessed=p.get("role") not in ROLES, cats=share.get(x, {}),
+			hours=hours.get(x, 0), full=p["perDay"] >= doc["open"], month=o["wear"] + o["fund"],
+			wage=wage.get(x, 0), noWage=False, lines=[])
+		if x not in makes:
 			row.update(rate=0, state="support", parts=[])
 			continue
-		row["month"] += sum(row["cats"].values())
+		row["month"] = sum(l["month"] for l in lines[x])
 		row["rate"] = round(row["month"] / row["hours"] + row["wage"], 2) if row["hours"] else 0
-		names = {c["id"]: c["name"] for c in doc["cats"]} | {"support": "ماكينات تخدمها"}
-		row["parts"] = [dict(name=n, rate=v / row["hours"]) for n, v in
-			[("من ثمنها", o["wear"]), ("الصيانة", o["fund"]), *((names.get(k, k), v) for k, v in row["cats"].items())] if v and row["hours"]]
+		row["noWage"] = not row["wage"] and "nowage:" + x not in skipped
+		if row["hours"]:
+			row["lines"] = [dict(id=c["id"], name=c["name"], kind="wage", rate=a / sum(k for _a, k, _c in people[x]) / person_hours) for a, _n, c in people[x] if a]
+			row["lines"] += sorted((dict(id=l["id"], name=l["name"], kind="shared" if l["shared"] else "own", rate=l["month"] / row["hours"]) for l in lines[x] if l["month"]),
+				key=lambda l: -l["rate"])
+		parts = {}
+		for l in row["lines"]:
+			if l["kind"] != "wage":
+				parts[l["name"]] = parts.get(l["name"], 0) + l["rate"]
+		row["parts"] = [dict(name=n, rate=v) for n, v in parts.items()]
 		if row["wage"] and row["hours"]:
 			row["parts"].insert(0, dict(name="أجر من يعمل عليها", rate=row["wage"]))
 		ok = p.get("ok")
@@ -176,6 +224,7 @@ def _label(account):
 
 def suggestions(doc, paid, month, old=None, cancelled=()):
 	"""What the books and the old settings know and the page does not hold yet. Each row says where it comes from."""
+	from atelier import cost_sources
 	from atelier.costing import WAGES, effective_fund
 	from atelier.expenses import _clean
 	rows, seen = [], set(doc.get("skip") or [])
@@ -183,8 +232,10 @@ def suggestions(doc, paid, month, old=None, cancelled=()):
 	cat = next((c["id"] for c in doc["cats"] if c["id"] != WAGES), None)
 	wages = WAGES if any(c["id"] == WAGES for c in doc["cats"]) else cat
 	used = {x.get("asset") for x in [*doc["places"], *doc["costs"]] if x.get("asset")}
-	prices = [p["price"] for p in doc["places"] if not p.get("asset")]
-	for a in _assets():
+	prices = [p["price"] for p in doc["places"] if not p.get("asset") and not p.get("pieces")]
+	prices += [b["amount"] for x in [*doc["places"], *doc["costs"]] for b in x.get("pieces") or []]
+	bought = _assets()
+	for a in bought:
 		name = _clean(a.remark)[:100] or a.account_name
 		if a.journal in used:
 			continue
@@ -243,6 +294,11 @@ def suggestions(doc, paid, month, old=None, cancelled=()):
 			rows.append(dict(key="wage:" + name, kind="add", name=name, amount=amount, note="من «تكاليف التشغيل» في الإعدادات",
 				cost=dict(name=name, cat=wages, people=int(count), freq="m", amount=amount, to=to or "all")))
 			found.add("الأجور")
+	covered = found | set(written) | {c["name"] for c in doc["costs"]}
+	before = cost_sources.suggestions(doc, [(a.date, flt(a.amount)) for a in bought], covered, month, api._company(),
+		[dict(id=r["key"], name=r["name"]) for r in rows if r["kind"] == "machine"])
+	rows += before + cost_sources.aims(doc)
+	found |= {subject(r["name"]) for r in before if r["key"] not in seen}
 	since = add_months(nowdate(), -12)
 	for p in doc["places"]:
 		if month_index(month) - month_index(p["bought"]) < 12:
@@ -275,6 +331,17 @@ def apply(doc, rows):
 			for p in doc["places"]:
 				if p["id"] == r["place"]:
 					p["fund"] = round(r["amount"])
+		elif r["kind"] in ("price", "part", "aim"):
+			p = next((p for p in doc["places"] if p["id"] == r["place"]), None)
+			if not p:
+				continue
+			if r["kind"] == "aim":
+				p.update(to=r.get("to") or "all", split=r.get("split"))
+				continue
+			p["price"] = r["amount"] if r["kind"] == "price" else p["price"] + r["amount"]
+			p["pieces"] = [*(p.get("pieces") or []), *r["pieces"]]
+			if r.get("bought"):
+				p["bought"] = r["bought"]
 	return doc
 
 
@@ -318,11 +385,18 @@ def old_hour(own, key):
 	return own["printRate"] + (rate if rate or known else default)
 
 
-def orders_view(doc, own, missing):
-	rows = []
+def orders_view(doc, own, missing, calc=None):
+	"""The old hour of each kind of work beside the one the page proposes. A machine whose worker has no wage yet
+	is not offered: its hour would look cheaper than it is."""
+	rows, places = [], (calc or {}).get("places") or {}
 	for key, label in ORDER_WORK:
 		new = approved(doc, key)
+		mine = [p for p in doc["places"] if role(p) == key and places.get(p["id"], {}).get("rate")]
+		whole = [p for p in mine if not places[p["id"]]["noWage"]]
+		hours = sum(places[p["id"]]["hours"] for p in whole)
 		rows.append(dict(key=key, label=label, now=round(old_hour(own, key), 2), next=new and new["rate"], places=new["places"] if new else [],
+			offer=round(sum(places[p["id"]]["rate"] * places[p["id"]]["hours"] for p in whole) / hours, 2) if hours else None,
+			machines=[p["name"] for p in mine], lacking=[p["name"] for p in mine if p not in whole],
 			waiting=any(role(p) == key and not p.get("ok") for p in doc["places"])))
 	state = doc.get("orders") or {}
 	return dict(on=bool(state.get("on")), since=state.get("since"), rows=rows, noWages=any(m["name"] == "الأجور" for m in missing),
