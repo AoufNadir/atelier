@@ -3030,3 +3030,30 @@ html body .stk-win.stk-win.stk-win>.sh-foot{display:flex;gap:8px;justify-content
 .shell .costing .cx-sum b:last-child{font-size:16px}
 .shell .costing .cx-side .ce-foot{position:sticky;bottom:0;z-index:1;background:#fff;border-radius:0 0 10px 10px}
 @media(max-width:1100px){.shell .costing .cx-side{position:static;max-height:none}.shell .costing .cx-w{grid-template-columns:130px minmax(0,1fr) 130px}}
+
+/* costs, simply: the result, one question, what the workshop pays */
+.shell .money-page.costing .money-body.cz{display:grid!important;gap:14px!important;align-content:start;grid-template-columns:minmax(0,1fr)}.shell .costing .cz>.fm-card{margin:0!important}
+.shell .costing .cz-res{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);overflow:hidden}
+.shell .costing .cz-res>button{padding:14px 20px;border:0;border-inline-end:1px solid #E1E9F0;background:none;font:inherit;color:inherit;text-align:start;cursor:pointer}.shell .costing .cz-res>button:hover{background:#F7FAFB}
+.shell .costing .cz-res small{display:block;font-size:13.5px;color:#3A5060}.shell .costing .cz-res b{font-size:30px;line-height:1.35;font-weight:700;color:#04304A;white-space:nowrap}
+.shell .costing .cz-res p{margin:0;padding:14px 20px;background:#EEF6F7;display:grid;align-content:center;font-size:13.5px;color:#3A5060}
+.shell .costing .cz-step{padding:20px 24px 22px;position:relative}.shell .costing .cz-step h2{margin:0;font-size:22px;line-height:1.5;font-weight:700}.shell .costing .cz-step h2+p{margin:4px 0 16px;color:#3A5060;font-size:14.5px}.shell .costing .cz-step form{margin:0}
+.shell .costing .cz-dots{display:flex;align-items:center;gap:6px;font-size:13px;color:#566B7A;margin-bottom:8px}.shell .costing .cz-dots i{width:30px;height:5px;border-radius:3px;background:#DCE5EB}.shell .costing .cz-dots i.on{background:#0B6B78}.shell .costing .cz-dots span{margin-inline-start:8px}
+.shell .costing .cz-ans{display:flex;gap:10px;align-items:center;margin-top:16px}.shell .costing .cz-ans .cl-btn{height:48px;padding-inline:22px;font-size:15px;font-weight:700;white-space:nowrap}.shell .costing .cz-ans .cl-btn small{font-size:12.5px;font-weight:500;margin-inline-start:8px;opacity:.85}
+.shell .costing .cz-ans .cl-btn.on{border-color:#0B6B78;background:#EEF6F7}
+.shell .costing .cz-later,.shell .costing .cz-back{border:0;background:none;font:inherit;font-size:14px;font-weight:600;color:#0B6B78;cursor:pointer;height:40px;padding-inline:10px}.shell .costing .cz-back{position:absolute;inset-inline-end:24px;top:12px}
+.shell .costing .cz-news{border-top:1px solid #E1E9F0;max-height:380px;overflow:auto}.shell .costing .cz-news label{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid #E1E9F0;cursor:pointer}.shell .costing .cz-news label:hover{background:#F7FAFB}
+.shell .costing .cz-news input{width:18px;height:18px;accent-color:#0B6B78}.shell .costing .cz-news b{font-size:14px;font-weight:600}.shell .costing .cz-news small{display:block;font-size:12.5px;color:#566B7A}
+.shell .costing .cz-amt{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:15px}.shell .costing .cz-amt .input{width:220px!important;height:46px!important;font-size:18px!important}
+.shell .costing .cz .ce-chips .ce-chip{min-width:44px;height:36px;font-size:14px;font-weight:600}.shell .costing .cz .ce-chips .input,.shell .costing .cz-dlg .ce-chips .input{width:76px!important;height:36px!important;min-height:36px!important}
+.shell .costing .cz-hr{display:grid;grid-template-columns:200px auto minmax(0,1fr);gap:20px;align-items:center;padding:8px 0;border-bottom:1px solid #E1E9F0;font-size:14px}.shell .costing .cz-hr>b{font-size:15px;overflow-wrap:anywhere}
+.shell .costing .cz-cmp{display:grid;grid-template-columns:230px 150px 150px;font-size:15px}.shell .costing .cz-cmp>*{padding:7px 0;border-bottom:1px solid #E1E9F0}.shell .costing .cz-cmp small{font-size:13px;color:#566B7A}
+.shell .costing .cz-h{margin:4px 0 0!important;line-height:1.6;font-size:16px;font-weight:700;scroll-margin-top:12px}
+.shell .costing .cz-pay{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}.shell .costing .cz-pay>.fm-card{margin:0!important}.shell .costing .cz-pay header .cl-btn{margin-inline-start:auto}
+.shell .costing .cz-i{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;border:0;border-bottom:1px solid #E1E9F0;background:none;padding:9px 16px;font:inherit;color:inherit;text-align:start}.shell .costing button.cz-i{cursor:pointer}.shell .costing button.cz-i:hover{background:#F7FAFB}
+.shell .costing .cz-i>span{min-width:0}.shell .costing .cz-i b{font-size:14px;font-weight:600;overflow-wrap:anywhere}.shell .costing .cz-i>b{white-space:nowrap;font-weight:700}.shell .costing .cz-i small{display:block;font-size:12.5px;color:#566B7A}
+.shell .costing .cz-sum{display:flex;justify-content:space-between;padding:10px 16px;font-size:14px;font-weight:700;color:#04304A;background:#F6F8F9;border-radius:0 0 10px 10px}
+.shell .costing .cz-det{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}.shell .costing .cz-det>section+section{border-inline-start:1px solid #E1E9F0}.shell .costing .cz-det h3{margin:0;padding:12px 16px 6px;font-size:14px;font-weight:700;background:#F6F8F9;border-bottom:1px solid #E1E9F0}
+.shell .costing .cz-ov{align-items:center}.shell .costing .cz-ov .cz-dlg{width:600px;display:flex;flex-direction:column;gap:0;padding:0}.shell .costing .cz-dlg>.ce-form{margin:0;overflow-y:auto;padding:18px 20px}.shell .costing .cz-dlg .sh-head .ce-x{margin-inline-start:auto}
+.shell .costing .cz-dlg .ce-f{font-size:14px;color:var(--ink)}.shell .costing .cz-dlg .ce-chips .ce-chip{height:36px;min-width:44px;font-size:13.5px}.shell .costing .cz-dlg .sh-foot{flex-wrap:nowrap;margin:0}
+.shell .costing .ce-form p.cz-eff{margin:0;background:#04304A;color:#fff;border-radius:9px;padding:11px 16px;font-size:14.5px}.shell .costing .cz-eff b{font-size:18px}

@@ -223,7 +223,7 @@ def merges(doc):
 			continue
 		if main:
 			out.append(dict(key=f"merge:{p['id']}:{main['id']}", kind="merge", name=p["name"], place=p["id"], into=main["id"], amount=amount, pieces=p["pieces"],
-				bought=min(p["bought"], main["bought"]), note=f"مكرر مع «{main['name']}». يُدمجان في بند واحد، ثمنه {frappe.utils.fmt_money(amount, 0)} دج"))
+				bought=min(p["bought"], main["bought"]), other=main["name"], paid=[main["price"], p["price"]] if amount != p["price"] else None, note=f"مكرر مع «{main['name']}». يُدمجان في بند واحد، ثمنه {frappe.utils.fmt_money(amount, 0)} دج"))
 	return out
 
 
@@ -257,7 +257,7 @@ def aims(doc):
 	designers = [p for p in doc["places"] if cp.role(p) == "design" and p["id"] not in twice]
 	if len(designers) == 1 and len(doc["places"]) > 1 and not designers[0].get("to") and not designers[0].get("split") and designers[0]["price"]:
 		p = designers[0]
-		out.append(dict(key="aim:" + p["id"], kind="aim", name=p["name"], place=p["id"], split={p["id"]: 70, "all": 30},
+		out.append(dict(key="aim:" + p["id"], kind="aim", name=p["name"], place=p["id"], split={p["id"]: 70, "all": 30}, shared=True,
 			note="70٪ للتصميم و30٪ لكل الورشة، إن كنت تستقبل به الزبائن أيضًا"))
 	return out
 

@@ -11635,7 +11635,7 @@ const InkHistory={
   </details>`
 };
 const canCost = () => !!state.boot?.admin;
-const CostSetup = makeCosts({ PricingTabs, call, money, toast, ask, go, state, Icon, listPicker: () => ListPicker });
+const CostSetup = makeCosts({ PricingTabs, call, money, toast, ask, go, state, Icon, listPicker: () => ListPicker, keepFocus: (e) => keepDialogFocus(e) });
 // مسودة الحاسبة تبقى عند مغادرة الصفحة والعودة إليها داخل الجلسة
 let calcKept = null;
 const calcShape = ({ title, item_code, qty, width, height, waste_percent, lines, client }) =>

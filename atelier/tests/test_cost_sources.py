@@ -199,6 +199,17 @@ class TestWhomItServes(unittest.TestCase):
 		doc = costing.clean(costing.from_old_settings(old, nowdate()))
 		self.assertEqual([c["to"] for c in doc["costs"]], [["d0"], ["d1"]])
 
+	def test_answers_are_kept_when_hidden_suggestions_return(self):
+		view = costing.cost_save(frappe.as_json(self.doc(places=self.machines())))
+		ids = [p["id"] for p in view["doc"]["places"]]
+		for key in ("hours:" + ",".join([*ids, "zz"]), "hours:" + ids[0], "who:c1", "aim:" + ids[0]):
+			view = costing.cost_skip(view["doc"]["rev"], key)
+		answered = [*("hours:" + x for x in ids), "who:c1"]
+		self.assertEqual(view["doc"]["skip"], [*answered, "aim:" + ids[0]])  # once each, unknown places left out
+		view = costing.cost_skip(view["doc"]["rev"])
+		self.assertEqual(view["doc"]["skip"], answered)
+		self.assertEqual(costing.cost_save(frappe.as_json(view["doc"]))["doc"]["skip"], answered)
+
 	def test_only_managers(self):
 		user = frappe.session.user
 		self.addCleanup(frappe.set_user, user)

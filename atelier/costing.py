@@ -542,6 +542,10 @@ def cost_accept(rev, keys):
 	return _view(save(doc))
 
 
+# answers kept beside the hidden suggestions: nobody is paid there, whom a wage serves, the daily hours
+ANSWERED = ("nowage:", "who:", "hours:")
+
+
 @frappe.whitelist(methods=["POST"])
 def cost_skip(rev, key=None):
 	"""Hide a suggestion that does not concern the workshop; without a key, show the hidden ones again."""
@@ -557,9 +561,12 @@ def cost_skip(rev, key=None):
 				c["ask"] = False
 				if c["freq"] == "avg":
 					c["span"] = c.get("span") or 1
+	elif key.startswith("hours:"):  # the manager confirmed the daily hours of these works
+		new = ["hours:" + x for x in key[6:].split(",") if any(p["id"] == x for p in doc["places"])]
 	else:
 		new = [key[:200]] if key else None
-	doc["skip"] = [*doc["skip"], *new][-300:] if new is not None else []
+	# showing the hidden suggestions again does not forget what the manager answered
+	doc["skip"] = list(dict.fromkeys([*doc["skip"], *new]))[-300:] if new is not None else [x for x in doc["skip"] if x.startswith(ANSWERED)]
 	doc["rev"] += 1
 	return _view(_keep(doc))
 
