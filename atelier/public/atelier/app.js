@@ -6120,8 +6120,8 @@ const SimpleCustomers = {
                 </section><iframe v-if="sitURL" :srcdoc="sitPage" sandbox="allow-same-origin" title="معاينة كشف الأعمال"></iframe><div v-else class="sit-empty">اختر الأعمال ثم اضغط «معاينة الكشف»</div></div>
               </dialog></Teleport>
               <div v-if="stOpen" class="cl-pop cp-stpop" data-guide-window="statement" @click.stop>
-                <div class="st-h"><b>كشف الحساب</b><span class="muted">{{ d.customer_name }}</span></div>
-                <button v-if="eligible.length && state.boot.can.order" type="button" class="cl-btn primary" @click="openSituation">كشف أعمال محددة · Situation</button>
+                <div class="st-h"><div><b>كشف الحساب</b><span class="muted">{{ d.customer_name }}</span></div>
+                  <button v-if="eligible.length && state.boot.can.order" type="button" class="cl-btn" title="كشف لأعمال تختارها بدل فترة كاملة" @click="openSituation">كشف أعمال محددة · Situation</button></div>
                 <div class="st-sec"><span class="st-l">الفترة</span>
                   <div class="st-seg"><button v-for="p in ST_PERIODS" :key="p.id" type="button" :aria-pressed="stPeriod === p.id" @click="setPeriod(p.id)">{{ p.label }}</button></div>
                   <div v-if="stPeriod==='custom'" class="cp-stdates"><label class="cl-fgroup">من<input type="date" class="input" v-model="stFrom"></label><label class="cl-fgroup">إلى<input type="date" class="input" v-model="stTo"></label></div>
