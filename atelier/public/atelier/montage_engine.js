@@ -1141,5 +1141,10 @@ export function draw(R, s, bw, bh, u, o = {}) {
     g += `<path d="M${f1(at[0])} ${f1(yy)}H${f1(at[3])}${at.map((a) => `M${f1(a)} ${f1(yy - 4)}v8`).join("")}" stroke="#0B6B78" fill="none"/>`;
     [[left, 0], [W - left - right, 1], [right, 2]].forEach(([v, i]) => { if (v > 0.05) { const wide = u.f(v).length * 7 + 4, mid = (at[i] + at[i + 1]) / 2, a = i === 0 ? Math.min(mid, at[1] - wide / 2 + 4) : i === 2 ? Math.max(mid, at[2] + wide / 2 - 4) : mid; g += text(a, yy + 18, u.f(v), 'style="fill:#0B6B78"'); } });
   }
+  if (!mini && s.kind === "roll" && L.length && !from && H >= R.H - 0.01) { // and the length: blank start, print, blank end
+    const [y0, y1] = R.kind === "blk" ? [t, H - b] : [Math.min(...R.L.map((p) => p.y - p.b.top)), Math.max(...R.L.map((p) => p.y + p.h + p.b.bottom))], xx = X + w + 9, at = [0, y0, y1, H].map((v) => Y + v * K);
+    g += `<path d="M${f1(xx)} ${f1(at[0])}V${f1(at[3])}${at.map((a) => `M${f1(xx - 4)} ${f1(a)}h8`).join("")}" stroke="#0B6B78" fill="none"/>`;
+    [y0, y1 - y0, H - y1].forEach((v, i) => { if (v > 0.05) { const wide = u.f(v).length * 7 + 4, mid = (at[i] + at[i + 1]) / 2, a = i === 0 ? Math.min(mid, at[1] - wide / 2 + 4) : i === 2 ? Math.max(mid, at[2] + wide / 2 - 4) : mid; g += `<text transform="translate(${f1(xx + 18)} ${f1(a)}) rotate(-90)" text-anchor="middle" font-size="12" font-weight="600" fill="#0B6B78">${u.f(v)}</text>`; } });
+  }
   return `<svg width="${SW.toFixed(0)}" height="${SH.toFixed(0)}" direction="ltr" role="img" aria-label="الرسم">${g}</svg>`;
 }

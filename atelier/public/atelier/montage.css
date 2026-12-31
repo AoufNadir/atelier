@@ -131,6 +131,8 @@
   .g3>.op.sm{justify-content:center;text-align:center}
   .nmi{all:unset;flex:1;min-width:0;font:600 13px Cairo,sans-serif;color:#0B1F2E;height:26px;border-bottom:1px dashed transparent}
   .nmi:hover{border-bottom-color:#8CA0B3}
+  .ds header .nmi{border:1px solid #C9D6E1;border-radius:8px;height:36px;box-sizing:border-box;padding:0 10px;background:#fff} .ds header .nmi:focus{border:1px solid #0B6B78} .ds header .nmi::placeholder{color:#6B7C8A;font-weight:500}
+  .cuts button{padding:0 6px;font-size:12.5px}
   .nmi:focus{border-bottom:1px solid #0B6B78}
   .lks{gap:14px;min-height:24px}
   .lks .l{font-size:12px}

@@ -2432,13 +2432,13 @@ const RollMontage = {
     });
     return { calculate, apply, open, valid, busy, error, result, plan, options, num, savingText, grade };
   },
-  template: `<section v-if="!readonly || plan" class="montage-box" aria-label="مونتاج اللفّة">
+  template: `<section v-if="plan || !readonly && (valid || grades?.length || line.montage)" class="montage-box" aria-label="مونتاج اللفّة">
     <template v-if="plan"><div class="montage-details"><b>المونتاج المختار</b><button v-if="!readonly" type="button" class="cl-link" @click="$emit('clear')">إزالة المونتاج</button></div><RollLayout :plan="plan"/></template>
     <template v-if="!readonly">
       <span v-if="line.montage && !plan" class="muted">تغيّر قياس البند أو مادته. أعد حساب المونتاج.</span>
       <div class="montage-actions quote-montage-actions"><label v-if="grades?.length" class="lb-c"><span>خامة المونتاج</span>
         <select class="input lb-in" v-model="grade"><option value="">{{ line.material ? 'خامة اللفّة المختارة' : line.item_code ? 'حسب وصفة الخدمة' : 'اختر نوع الخامة' }}</option><option v-for="g in grades" :key="g" :value="g">{{ g }}</option></select></label>
-        <button type="button" class="cl-btn sm" :disabled="!valid || busy" @click="calculate">{{ busy ? 'جارٍ الحساب…' : 'اقترح المونتاج' }}</button></div>
+        <button v-if="valid" type="button" class="cl-btn sm" title="يقارن لفّات هذه الخامة ويختار الأقل هدرًا وتكلفة" :disabled="busy" @click="calculate">{{ busy ? 'جارٍ الحساب…' : 'اختر أوفر لفّة' }}</button></div>
       <details v-if="open"><summary>هوامش الطباعة والقص · {{ num(options.edge) }} سم لكل جانب · {{ num(options.lead) }} سم في البداية</summary><div class="montage-options">
         <label>حافة كل جانب (سم)<input class="input" type="number" min="0" max="1000" step="any" v-model.number="options.edge"></label>
         <label>الفاصل بين القطع (سم)<input class="input" type="number" min="0" max="1000" step="any" v-model.number="options.gap"></label>
