@@ -94,14 +94,14 @@ def suggestions(doc, books, covered, month, company, pending=()):
 		left.append(r)
 	piece = lambda r: dict(key=KEY + r.name, name=r.title[:100], amount=flt(r.amount))
 
-	def add(key, name, found, every, note, **more):
+	def add(key, name, found, every, note, gear=True, **more):
 		if not cat or not found:
 			return
 		amount = sum(flt(r.amount) for r in found)
 		if amount <= 0:
 			return
 		out.append(dict(key=key, kind="add", name=name, amount=amount / every, total=amount, every=every, note=note,
-			cost=dict(name=name, cat=cat, freq="n" if every > 1 else "m", amount=round(amount, 2), every=every, to="all", pieces=[piece(r) for r in found], **more)))
+			cost=dict(name=name, cat=cat, gear=gear, freq="n" if every > 1 else "m", amount=round(amount, 2), every=every, to="all", pieces=[piece(r) for r in found], **more)))
 
 	def names(found):
 		each = list(dict.fromkeys(r.title[:28] for r in sorted(found, key=lambda r: -flt(r.amount))))
@@ -175,7 +175,7 @@ def suggestions(doc, books, covered, month, company, pending=()):
 	add("fit:" + mark(fit), "تهيئة المحل", fit, 60, names(fit) + ". تُحسب على 5 سنوات")
 	rent = [r for r in left if r.kind == "pre"]
 	if "الكراء" not in covered:
-		add("rent:" + mark(rent), "كراء المحل", rent, 12, "دفعة سنة كاملة، من سجل التأسيس")
+		add("rent:" + mark(rent), "كراء المحل", rent, 12, "دفعة سنة كاملة، من سجل التأسيس", gear=False)
 	again, start = {}, []
 	for r in (r for r in left if r.kind == "ex"):
 		about = cp.subject(r.title)
@@ -281,6 +281,6 @@ def questions(doc, calc, missing):
 
 def cint_months(value):
 	n = cint(value)
-	if not 1 <= n <= 120:
+	if not 1 <= n <= 600:
 		frappe.throw("راجع عدد الأشهر")
 	return n

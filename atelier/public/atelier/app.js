@@ -11109,7 +11109,7 @@ const ExpenseSheet = {
     const settle = props.opts.settle || null, refund = settle?.source === "due", clearing = settle?.source === "advance";
     const modes = state.boot.modes || [];
     const f = reactive({ kind: "expense", way: "bought", amount: settle ? String(settle.left) : "", date: todayISO(), description: refund ? "ردّ · " + settle.description : "", account: refund ? settle.account : "",
-      payer: modes[0]?.value || "", owe: "due", order: props.opts.order || "", reason: "" });
+      payer: modes[0]?.value || "", owe: "due", order: props.opts.order || "", reason: "", cost: "" });
     const opts = ref(null), loadError = ref(null), saving = ref(false), error = ref(null), attempted = ref(false), twin = ref(null);
     const receipt = ref(null), receiptError = ref(null), amountInput = ref(null);
     const returning = computed(() => clearing && f.way === "return");
@@ -11128,7 +11128,14 @@ const ExpenseSheet = {
     const accounts = computed(() => opts.value ? { expense: opts.value.accounts, asset: opts.value.assets, advance: opts.value.advances }[f.kind] || [] : []);
     const top = computed(() => f.kind === "expense" ? accounts.value.filter((a) => a.used).sort((a, b) => b.used - a.used).slice(0, 6) : accounts.value.filter((a) => a.common));
     const more = computed(() => f.kind === "expense" ? accounts.value : accounts.value.filter((a) => !a.common));
-    const setKind = (kind) => { if (f.kind !== kind) Object.assign(f, { kind, account: "" }); };
+    const setKind = (kind) => { if (f.kind !== kind) Object.assign(f, { kind, account: "", cost: "" }); };
+    // what is paid again and again: one press fills the entry, and the costs page reads the payment on that line
+    const usual = computed(() => (settle ? [] : opts.value?.usual || []));
+    const setUsual = (x) => {
+      if (f.cost === x.id) return Object.assign(f, { cost: "", description: "", amount: "", account: "" });
+      Object.assign(f, { kind: "expense", cost: x.id, description: x.name, amount: x.amount ? String(cents(x.amount)) : "", account: accounts.value.some((a) => a.name === x.account) ? x.account : "", order: "" });
+      nextTick(() => { amountInput.value?.focus(); amountInput.value?.select(); });
+    };
     const amount = computed(() => cents(moneyValue(f.amount)));
     const errs = computed(() => ({
       amount: !(amount.value >= 0.01) ? "اكتب مبلغًا صحيحًا" : clearing && amount.value > settle.left + 0.005 ? "أكبر مما بقي: " + money(settle.left) : null,
@@ -11158,6 +11165,7 @@ const ExpenseSheet = {
       const args = { description: returning.value ? "إرجاع باقي التسبيق · " + settle.description : f.description.trim(), amount: amount.value, account: f.account || settle?.account, date: f.date, kind: plain.value ? "expense" : f.kind,
         source: refund ? "refund" : returning.value ? "return" : clearing ? "advance" : partner.value ? f.owe : "cash", original: settle?.id || null,
         partner: partner.value, mode: partner.value || (clearing && !returning.value) ? null : f.payer, sales_order: f.kind === "expense" && !plain.value ? f.order || null : null };
+      if (f.cost && f.kind === "expense") args.cost = f.cost;
       const { request_id, ...payload } = token(args);
       const file = receipt.value?.file, why = plain.value || file ? null : f.reason.trim() || null;
       saving.value = true;
@@ -11172,14 +11180,14 @@ const ExpenseSheet = {
         toast(note, tone);
         state.rev++;
         if (!again) { state.sheet = null; return; }
-        Object.assign(f, { amount: "", description: "", account: "", reason: "" });
+        Object.assign(f, { amount: "", description: "", account: "", reason: "", cost: "" });
         setReceipt(null); twin.value = null; attempted.value = false;
         nextTick(() => amountInput.value?.focus());
       } catch (e) { error.value = e.message; }
       finally { saving.value = false; }
     }
     const title = refund ? "ردّ مبلغ للشريك" : clearing ? "تسوية تسبيق" : "تسجيل مصروف";
-    return { f, settle, refund, clearing, returning, plain, partner, opts, loadError, saving, error, twin, receipt, receiptError, setReceipt, amountInput, top, more, setKind, show, close, save, title, modes, money, date, todayISO, state, HINTS: EXPENSE_HINTS };
+    return { f, settle, refund, clearing, returning, plain, partner, opts, loadError, saving, error, twin, receipt, receiptError, setReceipt, amountInput, top, more, usual, setUsual, setKind, show, close, save, title, modes, money, date, todayISO, state, HINTS: EXPENSE_HINTS };
   },
   template: `
   <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="exp-h" @click.self="close" @keydown.esc.stop="close">
@@ -11194,6 +11202,7 @@ const ExpenseSheet = {
           <div v-if="clearing" class="ex-seg" role="group" aria-label="طريقة التسوية"><button type="button" :aria-pressed="f.way === 'bought'" @click="f.way = 'bought'">قدّم بونًا</button><button type="button" :aria-pressed="f.way === 'return'" @click="f.way = 'return'">أعاد الباقي نقدًا</button></div>
           <template v-if="opts.partners && !plain"><div class="ex-seg" role="group" aria-label="ماذا دفعنا؟"><button v-for="(label, key) in (clearing ? {expense: 'مصروف', asset: 'أصل'} : {expense: 'مصروف', asset: 'أصل', advance: 'تسبيق'})" :key="key" type="button" :aria-pressed="f.kind === key" @click="setKind(key)">{{ label }}</button></div>
             <p class="ex-hint">{{ HINTS[f.kind] }}</p></template>
+          <div v-if="usual.length && f.kind === 'expense'" class="ex-usual" role="group" aria-labelledby="exp-u"><span id="exp-u">مصاريفك المعتادة</span><div><button v-for="x in usual" :key="x.id" type="button" :aria-pressed="f.cost === x.id" :title="x.name" @click="setUsual(x)"><b>{{ x.name }}</b><small>{{ x.amount ? money(x.amount) : 'اكتب المبلغ' }}</small></button></div></div>
           <div class="ex-two"><label>المبلغ بالدينار<input id="e-amount" ref="amountInput" data-amount class="big" :class="{bad: show('amount')}" :disabled="refund" inputmode="text" autocomplete="off" v-model="f.amount" placeholder="مثلًا 5000 أو 2000+3000"><em v-if="show('amount')">{{ show('amount') }}</em></label>
             <label>التاريخ<input id="e-date" type="date" :class="{bad: show('date')}" v-model="f.date" :max="todayISO()"><em v-if="show('date')">{{ show('date') }}</em></label></div>
           <label v-if="!plain">البيان<input id="e-description" :class="{bad: show('description')}" v-model="f.description" maxlength="140" autocomplete="off" :placeholder="f.kind === 'advance' ? 'لمن ولماذا؟' : 'ماذا اشترينا؟'"><em v-if="show('description')">{{ show('description') }}</em></label>
@@ -11742,7 +11751,7 @@ const InkHistory={
   </details>`
 };
 const canCost = () => !!state.boot?.admin;
-const CostSetup = makeCosts({ PricingTabs, call, money, toast, ask, go, state, Icon, listPicker: () => ListPicker, keepFocus: (e) => keepDialogFocus(e) });
+const CostSetup = makeCosts({ PricingTabs, call, money, toast, ask, Icon, keepFocus: (e) => keepDialogFocus(e) });
 // مسودة الحاسبة تبقى عند مغادرة الصفحة والعودة إليها داخل الجلسة
 let calcKept = null;
 const calcShape = ({ title, item_code, qty, width, height, waste_percent, lines, client }) =>

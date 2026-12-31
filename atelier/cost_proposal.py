@@ -8,6 +8,7 @@ Nothing here writes: `costing.py` stores the document and what the manager appro
 - a machine that only serves the others has no hour price: its cost goes to the machines it serves, or to all;
 - an expense is read from «المال» with its own rhythm (every month, every three months…).
 """
+import re
 from statistics import median
 
 import frappe
@@ -73,18 +74,84 @@ def rhythm(amounts, current, span=0):
 		last=max(m for m, v in amounts.items() if v > 0))
 
 
-def paid_by_month(linked, today=None):
-	"""Expenses in the books for the last twelve months, by account and month. What was charged to an order
+def lasts(cost):
+	"""Bought once and used for years (furniture, the shop's fitting-out), unlike a bill that comes back."""
+	return bool(cost["gear"]) if cost.get("gear") is not None else cost["freq"] == "n" and (bool(cost.get("asset")) or cost["every"] > 24)
+
+
+def _words(text, joined=False):
+	"""Words without «ال»; `joined` also reads «وماء» as «ماء»."""
+	out = set()
+	for w in re.findall(r"\w+", (text or "").casefold()):
+		w = w.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+		for start in ("وال", "بال", "ال", "لل"):
+			if w.startswith(start) and len(w) - len(start) > 1:
+				w = w[len(start):]
+				break
+		out.add(w)
+		if joined and w.startswith("و") and len(w) > 3:
+			out.add(w[1:])
+	return out
+
+
+def payments(linked, today=None):
+	"""Expenses in the books for the last twelve months, one row per payment and account. What was charged to an order
 	is in that order's cost, and what a machine's fund paid for is already in its fund."""
-	today = today or nowdate()
-	out = {}
-	for account, month, amount in frappe.db.sql("""select g.account, date_format(g.posting_date,'%%Y-%%m'), sum(g.debit-g.credit)
+	from atelier.expenses import TABLE, _clean
+	today, company = today or nowdate(), api._company()
+	rows = frappe.db.sql("""select g.account, g.voucher_no journal, g.posting_date date, sum(g.debit-g.credit) amount, max(j.user_remark) remark
 			from `tabGL Entry` g join tabAccount a on a.name=g.account
+			left join `tabJournal Entry` j on j.name=g.voucher_no and g.voucher_type='Journal Entry'
 			where g.company=%s and g.is_cancelled=0 and g.is_opening='No' and a.root_type='Expense'
 			and g.voucher_type in ('Journal Entry','Purchase Invoice') and ifnull(g.project,'')=''
-			and g.voucher_no not in %s and g.posting_date between %s and %s group by 1, 2""",
-			(api._company(), list(linked) or [""], get_first_day(add_months(today, -12)), today)):
-		out.setdefault(account, {})[month] = flt(amount)
+			and g.voucher_no not in %s and g.posting_date between %s and %s group by 1, 2, 3 order by 3, 2""",
+			(company, list(linked) or [""], get_first_day(add_months(today, -12)), today), as_dict=True)
+	tags = {}
+	if frappe.db.exists("DocType", TABLE):
+		for t in frappe.get_all(TABLE, dict(company=company, details=["like", '%"cost"%']), ["journal", "details"], limit=0):
+			tags[t.journal] = frappe.parse_json(t.details).get("cost")
+	return [dict(account=r.account, date=str(r.date), amount=flt(r.amount), name=_clean(r.remark) if r.remark else "", cost=tags.get(r.journal)) for r in rows]
+
+
+def assign(doc, rows):
+	"""Each payment to one line only, so that no amount is counted twice: the line it was paid for, else the line its text
+	names, else what is left of the account, which the first line reading that account takes (see `readings_of`)."""
+	costs = {c["id"]: c for c in doc["costs"] if not lasts(c)}
+	names = [(c, _words(c["name"])) for c in costs.values()]
+	first = {}
+	for c in costs.values():
+		if c["freq"] == "avg":
+			first.setdefault(c["account"], c["id"])
+	paid, last = {}, {}
+	for r in rows:
+		mine = r["cost"] if r["cost"] in costs else None
+		if not mine:
+			said = _words(r["name"], True)
+			found = sorted(((len(w), c["id"]) for c, w in names if w and w <= said and (c["freq"] != "avg" or c["account"] == r["account"])), reverse=True)
+			if found and (len(found) == 1 or found[0][0] > found[1][0]):
+				mine = found[0][1]
+		months = paid.setdefault("card:" + mine if mine else r["account"], {})
+		months[r["date"][:7]] = months.get(r["date"][:7], 0) + r["amount"]
+		mine = mine or first.get(r["account"])
+		if mine and r["amount"] > 0:
+			last[mine] = dict(date=r["date"], amount=r["amount"], account=r["account"])
+	return paid, last
+
+
+def paid_by_month(doc, linked, today=None):
+	return assign(doc, payments(linked, today))[0]
+
+
+def readings_of(doc, paid):
+	"""What was paid for each line, by month. An account read by several lines is given once, to the first of them."""
+	out, taken = {}, set()
+	for c in doc["costs"]:
+		months = dict(paid.get("card:" + c["id"], {}))
+		if c["freq"] == "avg" and c["account"] not in taken:
+			taken.add(c["account"])
+			for m, v in paid.get(c["account"], {}).items():
+				months[m] = months.get(m, 0) + v
+		out[c["id"]] = months
 	return out
 
 
@@ -99,11 +166,16 @@ def productive_hours(doc, place):
 def propose(doc, month, paid):
 	"""Pure arithmetic on the document: the proposed hour price of each machine and how it was reached."""
 	from atelier.costing import WAGES, effective_fund
-	readings = {c["id"]: rhythm(paid.get(c["account"], {}), month, c.get("span") or 0) for c in doc["costs"] if c["freq"] == "avg"}
-	monthly = {}
+	books = readings_of(doc, paid)
+	readings = {c["id"]: rhythm(books[c["id"]], month, c.get("span") or 0) for c in doc["costs"] if c["freq"] == "avg"}
+	monthly, over = {}, []
 	for c in doc["costs"]:
 		read = readings.get(c["id"])
 		monthly[c["id"]] = read["amount"] if read else c["amount"] / ((c.get("span") or 1) if c["freq"] == "avg" else c["every"])
+		# furniture that gave back its price keeps the share set aside for the next one, as a machine does
+		if lasts(c) and c.get("bought") and month_index(month) - month_index(c["bought"]) >= c["every"]:
+			monthly[c["id"]] *= doc["keep"] / 100
+			over.append(c["id"])
 	producers = [p for p in doc["places"] if role(p) != "support"] or doc["places"]
 	makes = {p["id"] for p in producers}
 	everyone = [p["id"] for p in producers]
@@ -201,7 +273,7 @@ def propose(doc, month, paid):
 		ok = p.get("ok")
 		row["state"] = ("empty" if not row["rate"] else "wait" if not ok else
 			"changed" if abs(row["rate"] - ok["rate"]) > ok["rate"] * DRIFT / 100 else "ok")
-	return dict(places=places, personHours=round(person_hours, 1), costs=monthly, readings=readings, lost=lost,
+	return dict(places=places, personHours=round(person_hours, 1), costs=monthly, readings=readings, lost=lost, over=over,
 		total=sum(monthly.values()) + sum(o["wear"] + o["fund"] for o in own.values()),
 		cats={c["id"]: sum(monthly[x["id"]] for x in doc["costs"] if x["cat"] == c["id"]) for c in doc["cats"]},
 		wear=sum(o["wear"] for o in own.values()), fund=sum(o["fund"] for o in own.values()),
@@ -223,7 +295,7 @@ def _label(account):
 	return _plain_account(account)
 
 
-def suggestions(doc, paid, month, old=None, cancelled=()):
+def suggestions(doc, paid, month, old=None, cancelled=(), last=None):
 	"""What the books and the old settings know and the page does not hold yet. Each row says where it comes from."""
 	from atelier import cost_sources
 	from atelier.costing import WAGES, effective_fund
@@ -248,7 +320,7 @@ def suggestions(doc, paid, month, old=None, cancelled=()):
 			if cat:
 				rows.append(dict(key="asset:" + a.journal, kind="add", name=name, amount=a.amount / doc["life"],
 					note=f"اشتريته في «المال»، ويُحسب على {doc['life']} شهرًا",
-					cost=dict(name=name, cat=cat, freq="n", amount=flt(a.amount), every=min(120, doc["life"]), to="all", asset=a.journal)))
+					cost=dict(name=name, cat=cat, freq="n", gear=True, bought=str(a.date)[:7], amount=flt(a.amount), every=min(120, doc["life"]), to="all", asset=a.journal)))
 		else:
 			rows.append(dict(key="asset:" + a.journal, kind="machine", name=name, amount=flt(a.amount), note="ماكينة مشتراة في «المال»",
 				place=dict(name=name, price=flt(a.amount), bought=str(a.date)[:7], perDay=doc["open"], asset=a.journal, buys=[])))
@@ -275,6 +347,8 @@ def suggestions(doc, paid, month, old=None, cancelled=()):
 		found.add(about)
 		label = _label(a.account_name)
 		typed = [c for c in written.get(about, []) if c["freq"] != "avg"] if about else []
+		if any("card:" + c["id"] in paid for c in typed):
+			continue  # its own payments are known one by one: the rest of the account is something else
 		if len(typed) > 1:
 			continue  # several salaries written by name say more than one total
 		target = wages if about == "الأجور" else cat
@@ -289,6 +363,16 @@ def suggestions(doc, paid, month, old=None, cancelled=()):
 			row.update(kind="replace", name=c["name"], was=c["amount"] / c["every"],
 				cost=dict(c, freq="avg", account=code, amount=0, every=1, span=0))
 		rows.append(row)
+	# a bill typed by hand that is paid at another price: which figure is right is the manager's to say. Wages stay as agreed,
+	# since a payment may be an advance
+	for c in doc["costs"]:
+		read = None if c["freq"] == "avg" or c["cat"] == WAGES or lasts(c) else rhythm(paid.get("card:" + c["id"], {}), month, c["every"])
+		was = c["amount"] / c["every"]
+		if read and abs(read["amount"] - was) > was * DRIFT / 100:
+			account = (last or {}).get(c["id"], {}).get("account")
+			if account:
+				rows.append(dict(key=f"paid:{c['id']}:{round(read['amount'])}", kind="replace", name=c["name"], amount=read["amount"], was=was, read=read,
+					cost=dict(c, freq="avg", account=account, every=1, span=c["every"])))
 	if old and not written.get("الأجور") and "الأجور" not in found and wages:
 		people = [("أجر " + x["name"], x["amount"] * x.get("count", 1), producers["design"], x.get("count", 1)) for x in old.get("team") or []]
 		if old.get("operator") and old.get("workers"):

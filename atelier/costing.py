@@ -34,6 +34,8 @@ def _load(lock=False):
 	doc = rows[0] if rows else _empty()
 	for key, value in (("workPct", 80), ("machinePct", 85), ("skip", [])):
 		doc.setdefault(key, value)
+	for c in doc["costs"]:  # furniture was told from bills by its months only
+		c.setdefault("gear", cost_proposal.lasts(c))
 	unknown = [c for c in doc["costs"] if c["cat"] == WAGES and "people" not in c]
 	if "open" not in doc or unknown:
 		old = _old_settings() or {}
@@ -182,14 +184,20 @@ def clean(data, today=None):
 		if freq == "avg" and not frappe.db.exists("Account",
 				dict(name=account, company=api._company(), root_type="Expense", is_group=0)):
 			frappe.throw("اختر البند من «المال»")
+		bought = str(c.get("bought") or "")
+		if bought:
+			month_index(bought)
+			if bought > month:
+				frappe.throw("تاريخ الشراء في المستقبل")
 		costs.append(dict(id=_id(c.get("id"), ids), name=_name(c.get("name"), "اسم المصروف", names),
 			cat=c["cat"], freq=freq, account=account, to=to, split=split if c["cat"] != WAGES else None,
-			pieces=_pieces(c), ask=bool(c.get("ask")),
+			pieces=_pieces(c), ask=bool(c.get("ask")), bought=bought,
+			gear=cost_proposal.lasts(dict(c, every=frappe.utils.cint(c.get("every")) or 1)),
 			# for a line read from «المال»: the amount of one payment, used only until the books hold one
 			amount=_number(c.get("amount") or 0, "المبلغ") if freq == "avg" else _number(c.get("amount"), "المبلغ"),
-			span=_whole(c.get("span") or 0, "عدد الأشهر", 120, 0), asset=str(c.get("asset") or ""),
+			span=_whole(c.get("span") or 0, "المدة", 600, 0), asset=str(c.get("asset") or ""),
 			people=_whole(c.get("people") or 1, "عدد العمال", 500),
-			every=_whole(c.get("every") or 1, "عدد الأشهر", 120) if freq == "n" else 1))
+			every=_whole(c.get("every") or 1, "المدة", 600) if freq == "n" else 1))
 	out["costs"] = costs
 	return out
 
@@ -235,8 +243,14 @@ def saved_in_fund(place, month):
 def compute(doc, month, averages=None, cancelled=()):
 	"""Pure arithmetic: what each place costs per month and per hour. Full precision, rounded on screen."""
 	averages = averages or {}
-	monthly = {c["id"]: (averages.get(c["account"], {}).get("amount", 0) if c["freq"] == "avg"
-		else c["amount"] / c["every"]) for c in doc["costs"]}
+	monthly, taken = {}, set()
+	for c in doc["costs"]:
+		if c["freq"] != "avg":
+			monthly[c["id"]] = c["amount"] / c["every"]
+			continue
+		# an account read by two lines is counted once
+		monthly[c["id"]] = 0 if c["account"] in taken else averages.get(c["account"], {}).get("amount", 0)
+		taken.add(c["account"])
 	hours = {p["id"]: round(p["perDay"] * doc["days"]) for p in doc["places"]}
 	share = {p["id"]: {} for p in doc["places"]}
 	lost = []
@@ -306,11 +320,18 @@ def _averages(doc, today=None):
 	return out
 
 
-def _result(doc, paid=None):
+def _book(doc):
+	"""What was paid for each line of the page, and its last payment."""
+	return cost_proposal.assign(doc, cost_proposal.payments(_linked(doc)))
+
+
+def _result(doc, book=None):
 	"""Today's figures and, in `next`, what the program proposes."""
 	month, linked = nowdate()[:7], _linked(doc)
+	paid, last = book or _book(doc)
 	out = compute(doc, month, _averages(doc), _cancelled(linked))
-	out["next"] = cost_proposal.propose(doc, month, cost_proposal.paid_by_month(linked) if paid is None else paid)
+	out["next"] = cost_proposal.propose(doc, month, paid)
+	out["next"]["last"] = last
 	for p in doc["places"]:
 		out["next"]["places"][p["id"]]["now"] = in_use(p, out["places"][p["id"]]["rate"])
 	return out
@@ -367,13 +388,13 @@ def _view(doc):
 	from atelier import ink, labour
 	from atelier.studio_production import presses
 	old, linked, month = _old_settings(), _linked(doc), nowdate()[:7]
-	paid = cost_proposal.paid_by_month(linked)
-	rows, missing = cost_proposal.suggestions(doc, paid, month, old, _cancelled(linked))
+	paid, last = _book(doc)
+	rows, missing = cost_proposal.suggestions(doc, paid, month, old, _cancelled(linked), last)
 	names = {p["id"]: p["name"] for p in presses(api._company())}
 	accounts = _accounts(doc)
 	for m in missing:  # the bill typed once is replaced by the books as soon as they hold one
 		m["account"] = next((a["value"] for a in accounts if cost_proposal.subject(a["label"]) == m["name"]), "")
-	calc = _result(doc, paid)
+	calc = _result(doc, (paid, last))
 	return dict(doc=doc, calc=calc, questions=cost_sources.questions(doc, calc["next"], missing), outside=cost_sources.outside(api._company()), suggested=[{k: v for k, v in r.items() if k not in ("cost", "place", "pieces", "split", "to")} for r in rows],
 		missing=missing, orders=cost_proposal.orders_view(doc, labour.own_rates(), missing, calc["next"]), drift=cost_proposal.DRIFT,
 		ink=[dict(name=names.get(k) or k, rate=v["rate"], pending=v["pending"], cycles=v["cycles"]) for k, v in ink.rates(api._company()).items()],
@@ -467,8 +488,37 @@ def save(data):
 			if not row or not row[0][0]:
 				frappe.throw("الحركة المختارة من «المال» غير متاحة")
 			b["amount"] = float(row[0][0])
+	for c in draft["costs"]:
+		if c["gear"] and not c["bought"]:
+			c["bought"] = _bought(c, month)
 	draft["rev"] = stored["rev"] + 1
 	return _keep(draft)
+
+
+def _bought(cost, month):
+	"""The month furniture was bought: its entry in «المال» or in the founding register, else the month it is written."""
+	from atelier.founding import TABLE
+	keys = [b["key"][len(cost_sources.KEY):] for b in cost["pieces"] if b["key"].startswith(cost_sources.KEY)]
+	day = cost["asset"] and frappe.db.get_value("Journal Entry", cost["asset"], "posting_date") or keys and frappe.db.exists("DocType", TABLE) and min(
+		filter(None, frappe.get_all(TABLE, dict(name=["in", keys], company=api._company()), pluck="posting_date")), default=None)
+	return min(str(day)[:7], month) if day else month
+
+
+def usual():
+	"""What is paid again and again, for the expense window: name, last known amount, and the account it went to."""
+	doc = _load()
+	_paid, last = _book(doc)
+	accounts, rows = _accounts(doc), []
+	for c in doc["costs"]:
+		if cost_proposal.lasts(c):
+			continue
+		seen, about = last.get(c["id"], {}), cost_proposal.subject(c["name"]) or (c["cat"] == WAGES and "الأجور")
+		said = cost_proposal._words(c["name"])
+		account = seen.get("account") or c["account"] or next((a["value"] for a in accounts if about and cost_proposal.subject(a["label"]) == about), "") or next(
+			(a["value"] for a in accounts if said & cost_proposal._words(a["label"], True)), "")
+		amount = seen.get("amount") if c["freq"] == "avg" and seen else c["amount"]
+		rows.append(dict(id=c["id"], name=c["name"], amount=amount or 0, account=account, wage=c["cat"] == WAGES))
+	return rows
 
 
 def _open(rev):
@@ -529,11 +579,11 @@ def cost_accept(rev, keys):
 	require_cost_admin()
 	doc, keys = _open(rev), set(frappe.parse_json(keys))
 	linked = _linked(doc)
-	paid, old, cancelled, found = cost_proposal.paid_by_month(linked), _old_settings(), _cancelled(linked), False
+	(paid, last), old, cancelled, found = _book(doc), _old_settings(), _cancelled(linked), False
 	# machines first, so that a salary goes to the machine it works on
 	kinds = ("machine", "price", "merge")
 	for machines in (True, False):
-		rows, _missing = cost_proposal.suggestions(doc, paid, nowdate()[:7], old, cancelled)
+		rows, _missing = cost_proposal.suggestions(doc, paid, nowdate()[:7], old, cancelled, last)
 		rows = [r for r in rows if r["key"] in keys and (r["kind"] in kinds) == machines]
 		found = found or bool(rows)
 		doc = cost_proposal.apply(doc, rows)
@@ -577,7 +627,7 @@ def cost_answer(rev, key, amount=None, every=None, people=None):
 	require_cost_admin()
 	doc, key = _open(rev), str(key or "")
 	linked = _linked(doc)
-	paid = cost_proposal.paid_by_month(linked)
+	paid = cost_proposal.paid_by_month(doc, linked)
 	_rows, missing = cost_proposal.suggestions(doc, paid, nowdate()[:7], _old_settings(), _cancelled(linked))
 	calc = cost_proposal.propose(doc, nowdate()[:7], paid)
 	ask = next((q for q in cost_sources.questions(doc, calc, missing) if q["key"] == key), None)
@@ -626,7 +676,7 @@ def cost_orders(rev, on, prices=None):
 		doc = approve(doc, prices)
 	if on:
 		linked = _linked(doc)
-		_rows, missing = cost_proposal.suggestions(doc, cost_proposal.paid_by_month(linked), nowdate()[:7], _old_settings())
+		_rows, missing = cost_proposal.suggestions(doc, cost_proposal.paid_by_month(doc, linked), nowdate()[:7], _old_settings())
 		if not cost_proposal.orders_view(doc, labour.own_rates(), missing)["ready"]:
 			frappe.throw("اعتمد ثمن ساعة ماكينة واحدة على الأقل، وأضف الأجور أولًا")
 	doc["orders"] = dict(on=bool(on), since=nowdate())

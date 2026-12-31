@@ -188,6 +188,61 @@ class TestProposal(unittest.TestCase):
 		self.pay(power, 15000, 0)
 		self.assertEqual(costing.cost_setup()["calc"]["next"]["costs"]["c1"], 5000)
 
+	def test_two_lines_on_one_account_count_it_once(self):
+		read = lambda i, name: cost(i, name, 0, freq="avg", account="E")
+		out = cost_proposal.propose(self.doc(costs=[read("c1", "كهرباء"), read("c2", "ماء"), read("c3", "غاز")]), MONTH, {"E": {"2026-10": 9000, "2026-11": 9000}})
+		self.assertEqual((out["total"], out["costs"]["c1"]), (9000, 9000))
+		power = self.account("كهرباء وماء تجريبية")
+		self.pay(power, 9000, 1)
+		doc = self.doc(costs=[cost("c1", "كهرباء", 0, freq="avg", account=power), cost("c2", "ماء", 0, freq="avg", account=power)])
+		self.assertEqual(costing._averages(doc)[power]["amount"], 9000)
+		self.assertEqual(sum(costing.compute(doc, MONTH, costing._averages(doc))["costs"].values()), 9000)
+
+	def test_each_payment_goes_to_its_own_line(self):
+		power = self.account("كهرباء وماء وغاز تجريبية")
+		doc = costing.save(self.doc(costs=[cost("c1", "الكهرباء", 0, freq="avg", account=power), cost("c2", "الماء", 0, freq="avg", account=power), cost("c3", "الغاز", 1500)]))
+		self.pay(power, 6000, 1, "فاتورة الكهرباء")
+		self.pay(power, 2000, 1, "تسديد فاتورة وماء ديسمبر")
+		self.pay(power, 1500, 1, "الغاز")
+		self.pay(power, 500, 1, "تسوية")  # no line is named: what is left goes to the first one, once
+		out = costing._result(doc)["next"]
+		self.assertEqual(out["costs"], {"c1": 6500, "c2": 2000, "c3": 1500})
+		self.assertEqual(out["total"], 10000)
+		self.assertEqual((out["last"]["c2"]["amount"], out["last"]["c3"]["amount"]), (2000, 1500))
+
+	def test_a_payment_made_for_a_line_is_read_there(self):
+		from uuid import uuid4
+		from atelier import expenses
+		expenses.install()
+		power = self.account("كهرباء وماء وغاز تجريبية")
+		doc = costing.save(self.doc(costs=[cost("c1", "الكهرباء", 6000), dict(cost("c2", "الماء", 2000), every=2, freq="n"), cost("w1", "مصمم", 45000, cat="k2"),
+			dict(cost("g1", "مكتب", 60000), every=120, freq="n")]))
+		usual = {x["id"]: x for x in expenses.options()["usual"]}
+		self.assertEqual({k: x["amount"] for k, x in usual.items()}, {"c1": 6000, "c2": 2000, "w1": 45000})  # a desk is not paid again
+		self.assertEqual(usual["c2"]["account"], next((a["value"] for a in costing._accounts(doc) if "ماء" in a["label"]), ""))
+		book = lambda amount, line, text="دفعة": expenses.book(str(uuid4()), text, amount, power, "due", nowdate(), partner="work", cost=line)
+		book(3000, "c2")
+		book(20000, "w1", "تسبيق")
+		view = costing.cost_setup()
+		ask = [r for r in view["suggested"] if r["key"].startswith("paid:")]
+		self.assertEqual([(r["name"], r["was"], r["amount"]) for r in ask], [("الماء", 1000, 1500)])  # an advance never changes a wage
+		self.assertNotIn("account:" + power, [r["key"] for r in view["suggested"]])
+		self.assertEqual(view["calc"]["next"]["costs"], {"c1": 6000, "c2": 1000, "w1": 45000, "g1": 500})
+		self.assertEqual(next(x for x in expenses.options()["usual"] if x["id"] == "c2")["account"], power)
+		view = costing.cost_accept(view["doc"]["rev"], [ask[0]["key"]])
+		self.assertEqual(view["calc"]["next"]["costs"], {"c1": 6000, "c2": 1500, "w1": 45000, "g1": 500})
+		journal = book(100, "deleted")  # the line is gone: the payment still stands
+		self.assertEqual(frappe.db.get_value("Journal Entry", journal, "docstatus"), 1)
+		self.assertEqual(doc["costs"][3]["gear"], True)
+
+	def test_furniture_ends_as_a_machine_does(self):
+		desk = dict(cost("g1", "مكتب", 60000, freq="n", every=60), gear=True)
+		at = lambda month: cost_proposal.propose(self.doc(costs=[dict(desk, bought="2026-01")]), month, {})
+		self.assertEqual((at("2030-12")["total"], at("2031-01")["total"]), (1000, 300))
+		self.assertEqual(at("2031-01")["over"], ["g1"])
+		saved = costing.save(self.doc(costs=[cost("g1", "مكتب", 60000, freq="n", every=120), cost("c1", "كراء سنة", 480000, freq="n", every=12)]))
+		self.assertEqual([(c["gear"], c["bought"]) for c in saved["costs"]], [(True, nowdate()[:7]), (False, "")])
+
 	def test_hidden_suggestion_comes_back(self):
 		view = costing.cost_setup()
 		self.assertIn("الكراء", [m["name"] for m in view["missing"]])
