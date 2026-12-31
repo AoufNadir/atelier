@@ -15,32 +15,38 @@
 #jw .cl-link{font-size:13.5px;font-weight:600;color:#0A5964;background:none;border:0;padding:4px 0;min-height:0;text-decoration:none;white-space:nowrap}
 #jw .cl-link:hover{text-decoration:underline;text-underline-offset:3px}#jw .cl-link.bad{color:var(--red)}#jw .cl-link:disabled{color:var(--mid)}
 
-/* header */
-#jw .jw-hd{display:flex;align-items:center;gap:12px;height:88px;padding:0 20px;background:var(--navy);color:#fff}
+/* header: one bar, every control in it the same height */
+#jw .jw-hd{min-width:0;display:flex;align-items:center;gap:10px;height:60px;padding:0 16px;background:var(--navy);color:#fff}
 #jw .jw-hd :focus-visible{outline-color:#fff}
-#jw .jw-av{flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:10px;overflow:hidden;background:#fff;color:var(--navy);font-size:24px;font-weight:700}
+#jw .jw-av{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:8px;overflow:hidden;background:#fff;color:var(--navy);font-size:17px;font-weight:700}
 #jw .jw-av.tone{color:#fff}#jw .jw-av img{width:100%;height:100%;object-fit:cover}
-#jw .jw-cn{min-width:0;display:grid}
-#jw .jw-cn h2{font-size:24px;line-height:1.35;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#jw .jw-cn{min-width:0;display:flex;align-items:center;gap:14px}
+#jw .jw-cn h2{min-width:0;font-size:18px;line-height:1.5;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #jw .jw-cn h2 a{color:inherit;text-decoration:none}#jw .jw-cn h2 a:hover{text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:1px}
-#jw .jw-cn p{display:flex;gap:14px;font-size:14px;color:#C6D8E2;white-space:nowrap}#jw .jw-cn p b{color:#FFD79A;font-weight:600}
-#jw .jw-hb{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 13px;border:1px solid #4C7086;border-radius:8px;background:none;color:#fff;font-size:13px;font-weight:600;white-space:nowrap}
-#jw .jw-hb:hover,#jw .jw-hb[aria-expanded=true]{background:var(--navy2)}#jw .jw-hb.sq{width:36px;padding:0}
-#jw .jw-no{display:grid;justify-items:end;flex:none;font-size:14px;color:#C6D8E2;white-space:nowrap}#jw .jw-no small{font-size:12.5px;color:#C6D8E2}
-#jw .ticket-copy{display:inline-flex;align-items:center;gap:6px;min-height:0;padding:0;border:0;background:none;color:#C6D8E2;font-size:14px;font-weight:500}#jw .ticket-copy b{color:#fff;font-size:16px}#jw .ticket-copy:hover{color:#fff}
-#jw .jw-kind{flex:none;display:flex;border:1px solid #4C7086;border-radius:8px;overflow:hidden}
-#jw .jw-kind button{height:34px;padding:0 13px;border:0;border-radius:0;background:none;color:#fff;font-size:13px;font-weight:600}#jw .jw-kind button[aria-pressed=true]{background:#fff;color:var(--navy)}#jw .jw-kind button:focus-visible{outline-offset:-3px;outline-color:#6FB9C3}
-#jw .cf{position:relative;flex:0 1 600px;min-width:260px;display:flex;align-items:center;gap:10px;height:52px;padding:0 14px;border-radius:10px;background:#fff;color:var(--teal)}
-#jw .cf>input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:none;box-shadow:none;font-size:18px;font-weight:600;color:var(--ink)}
-#jw .cf>input::placeholder,#jw .jw-newc>input::placeholder{color:#54697A;font-weight:600;opacity:1}
-#jw .cf:focus-within{outline:3px solid #6FB9C3;outline-offset:2px}
+#jw .jw-cn p{flex:none;display:flex;align-items:center;gap:12px;font-size:13.5px;color:#C6D8E2;white-space:nowrap}#jw .jw-cn p>*+*:not(b){padding-inline-start:12px;border-inline-start:1px solid #3C6076}
+#jw .jw-cn p b{padding:2px 9px;border-radius:6px;background:#FFE9C4;color:#6B3F00;font-weight:700}
+#jw .jw-change{flex:none;padding:4px 2px;border:0;background:none;color:#A9DCE3;font-size:13.5px;font-weight:600}#jw .jw-change:hover{color:#fff;text-decoration:underline;text-underline-offset:4px}
+#jw .jw-hb{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 13px;border:1px solid #3C6076;border-radius:8px;background:none;color:#fff;font-size:13px;font-weight:600;white-space:nowrap}
+#jw .jw-hb:hover,#jw .jw-hb[aria-expanded=true]{background:var(--navy2)}#jw .jw-hb.sq{width:38px;padding:0}
+#jw .jw-no{display:flex;align-items:center;gap:12px;flex:none;font-size:13.5px;color:#C6D8E2;white-space:nowrap}#jw .jw-no small{font-size:13px;color:#C6D8E2}
+#jw .ticket-copy{display:inline-flex;align-items:center;gap:6px;min-height:0;padding:0;border:0;background:none;color:#C6D8E2;font-size:13.5px;font-weight:500}#jw .ticket-copy b{color:#fff;font-size:15px}#jw .ticket-copy:hover{color:#fff}
+#jw .jw-kind{flex:none;display:flex;height:38px;padding:3px;border:0;border-radius:8px;background:#0F4562;overflow:hidden}
+#jw .jw-kind button{height:32px;padding:0 13px;border:0;border-radius:6px;background:none;color:#D5E4EC;font-size:13px;font-weight:600}#jw .jw-kind button:hover{color:#fff}#jw .jw-kind button[aria-pressed=true]{background:#fff;color:var(--navy);font-weight:700}#jw .jw-kind button:focus-visible{outline-offset:-3px;outline-color:#6FB9C3}
+/* who the order is for: search, and for a new client phone and kind, in one field */
+#jw .jw-who{display:flex;align-items:center;flex:0 1 auto;min-width:0;height:38px;border-radius:8px;background:#fff;color:var(--ink)}
+#jw .jw-who:focus-within{outline:2px solid #6FB9C3;outline-offset:2px}
+#jw .cf{position:relative;flex:0 1 430px;width:430px;min-width:200px;display:flex;align-items:center;gap:9px;height:38px;padding:0 12px;color:var(--teal)}
+#jw .jw-who :is(.cf,.jw-newc)>input{min-width:0;height:100%;padding:0;border:0;outline:0;background:none;box-shadow:none;font-size:15px;font-weight:600;color:var(--ink)}#jw .cf>input{flex:1}
+#jw .jw-who input::placeholder{color:#54697A;font-weight:500;opacity:1}
+#jw .jw-who:has(.jw-newc) .cf{flex-basis:260px}
 #jw .cf-list{position:absolute;inset:calc(100% + 8px) 0 auto;z-index:30;display:grid;max-height:min(420px,60vh);overflow:auto;padding:6px;border:0;border-radius:10px;background:#fff;color:var(--ink);box-shadow:0 12px 34px rgb(4 30 46/.3)}
 #jw .cf-list>span{padding:6px 10px;font-size:13px;color:var(--mid)}
 #jw .cf-list button{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(96px,auto);gap:18px;align-items:center;width:100%;min-height:42px;padding:7px 10px;border:0;border-radius:7px;background:none;text-align:start;font-size:15px}
 #jw .cf-list button b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#jw .cf-list small{font-size:13px;color:var(--mid)}#jw .cf-list small[dir]{text-align:left}
 #jw .cf-list button:is(:hover,:focus-visible){background:var(--tint);outline-color:var(--teal);outline-offset:-2px}#jw .cf-new{grid-template-columns:1fr!important;color:#0A5964!important}
 #jw .cf-new:not(:nth-child(2)){border-top:1px solid var(--line)}
-#jw .jw-newc{display:flex;align-items:center;gap:10px;flex:none}#jw .jw-newc>input{width:190px;height:52px;border:0;border-radius:10px;padding:0 14px;background:#fff;font-size:17px;font-weight:600;color:var(--ink);text-align:right}
+#jw .jw-newc{display:flex;align-items:center;flex:none;height:38px}#jw .jw-newc>input{width:158px;margin-inline-end:8px;padding-inline:12px!important;border-inline-start:1px solid var(--line)!important;text-align:right}
+#jw .jw-newc>.jw-kind{height:32px;margin-inline-end:3px;padding:2px;background:#E8EEF2}#jw .jw-newc>.jw-kind button{height:28px;color:var(--mid)}#jw .jw-newc>.jw-kind button:hover{color:var(--ink)}#jw .jw-newc>.jw-kind button[aria-pressed=true]{background:var(--teal);color:#fff}
 
 /* stages */
 #jw .jw-sg{display:flex;align-items:stretch;height:46px;padding:0 20px;border-bottom:1px solid var(--line);background:#fff;overflow-x:auto;scrollbar-width:none}
@@ -177,9 +183,9 @@
 
 /* the shared control rules read these sizes (they are !important in controls.css) */
 #jw{--ns-field-size:38px;--ns-field-radius:8px}
-#jw .jw-pj{--ns-field-size:42px}#jw .jw-ft{--ns-field-size:42px}#jw .jw-ch{--ns-field-size:36px}#jw .cf{--ns-field-size:50px}#jw .jw-newc{--ns-field-size:52px;--ns-field-radius:10px}#jw .jw-newc .jw-kind{--ns-field-size:34px;--ns-field-radius:0}
+#jw .jw-pj{--ns-field-size:42px}#jw .jw-ft{--ns-field-size:42px}#jw .jw-ch{--ns-field-size:36px}#jw .jw-who{--ns-field-size:36px;--ns-field-radius:0}
 #jw .btn-row>.cl-link{--ns-field-size:28px;padding-inline:0}
-#jw .jw-hd>.jw-x{order:3}#jw .jw-hd>.ctx-help{order:2;width:36px;min-width:36px;height:36px;min-height:36px;margin:0;border:1px solid #4C7086;border-radius:8px;background:none;color:#fff}#jw .jw-hd>.ctx-help:hover{background:var(--navy2)}
+#jw .jw-hd>.jw-x{order:3}#jw .jw-hd>.ctx-help{order:2;width:38px;min-width:38px;height:38px;min-height:38px;margin:0;border:1px solid #3C6076;border-radius:8px;background:none;color:#fff}#jw .jw-hd>.ctx-help:hover{background:var(--navy2)}
 
 /* material, montage and cost blocks kept from before: flat, inside the open line */
 #jw .montage-line-tools{display:grid;gap:10px;margin:0;padding:0;border:0;background:none}

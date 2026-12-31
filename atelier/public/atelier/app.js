@@ -1970,11 +1970,11 @@ const CustomerField = {
     const down = (e) => { open.value = true; nextTick(() => e.target.closest(".cf")?.querySelector(".cf-list button")?.focus()); };
     const step = (e, d) => { const all = [...e.currentTarget.querySelectorAll("button")], i = all.indexOf(document.activeElement) + d; (all[i] || (d < 0 ? field.value : all[0]))?.focus(); };
     const enter = () => { if (!q.value.trim()) return; if (searched.value !== q.value.trim()) return (wanted = true); if (list.value.length === 1) pick(list.value[0]); else if (!list.value.length) add(); };
-    const blur = () => setTimeout(() => { if (document.activeElement?.closest(".cf")) return; open.value = false; if (q.value.trim() && !props.modelValue) emit("new"); }, 150);
+    const blur = () => setTimeout(() => { if (document.activeElement?.closest(".cf")) return; open.value = false; if (q.value.trim() && !props.modelValue && !(searched.value === q.value.trim() && list.value.length)) emit("new"); }, 150);
     return { q, onType: () => (typed = true), rows, open, searched, field, kindOfClient, pick, add, down, step, enter, blur };
   },
   template: `
-  <div class="cf"><Icon name="search" :size="22"/>
+  <div class="cf"><Icon name="search" :size="18"/>
     <input id="qo-customer" ref="field" aria-required="true" aria-label="العميل" v-model="q" autocomplete="off" placeholder="لمن هذا الطلب؟ اكتب اسم العميل أو هاتفه" @beforeinput="onType" @click="open = true" @blur="blur" role="combobox" :aria-expanded="open && rows.length > 0" @keydown.down.prevent="down" @keydown.enter.exact.prevent="enter">
     <div v-if="open && (rows.length || searched)" class="cf-list" role="listbox" @focusout="blur" @keydown.down.prevent="step($event, 1)" @keydown.up.prevent="step($event, -1)">
       <span v-if="!q.trim()">آخر العملاء</span><span v-else-if="searched && !rows.length">لا يوجد عميل بهذا الاسم أو الهاتف</span>
@@ -3404,7 +3404,7 @@ const BoardPanel = {
     const clientPhone = computed(() => f.customer?.mobile_no || (!editing.value && credit.value?.mobile_no) || "");
     const addingClient = ref(false), lastClient = ref(null);
     const recentClients = computed(() => [...(lastClient.value ? [lastClient.value] : []), ...recent.value.filter((c) => c.name !== lastClient.value?.name)].slice(0, 5));
-    const changeClient = () => { lastClient.value = f.customer; f.customer = null; pickCust.value = true; newName.value = ""; nextTick(() => document.getElementById("qo-customer")?.focus()); };
+    const changeClient = () => { lastClient.value = f.customer; f.customer = null; pickCust.value = true; newName.value = ""; addingClient.value = false; nextTick(() => document.getElementById("qo-customer")?.focus()); };
     const addClient = () => { onCustomerInput(); if (!newName.value || addingClient.value) return; addingClient.value = true; nextTick(() => document.getElementById("qo-phone")?.focus()); };
     const clientPicked = () => nextTick(() => { const l = f.lines.find((x) => !x.text.trim()); if (l) openLine(l); });
     // what a new order or offer still needs, each one a way to its place
@@ -3526,15 +3526,16 @@ const BoardPanel = {
           <a v-if="ed && ed.cover" class="jw-av" :href="ed.cover" target="_blank" rel="noopener" title="عرض صورة الغلاف"><img :src="ed.cover" alt=""></a>
           <span v-else class="jw-av" :class="{tone: ed && ed.cover_color}" :style="ed && ed.cover_color ? {background: ed.cover_color} : null" aria-hidden="true"><img v-if="f.customer?.image" :src="f.customer.image" alt=""><template v-else>{{ initialOf(clientName) }}</template></span>
           <div class="jw-cn"><h2 id="od-h"><a v-if="editing && !worker && ed?.customer" :href="customerUrl(ed.customer)" target="_blank" rel="noopener" title="فتح ملف العميل">{{ clientName }}</a><template v-else>{{ clientName }}</template></h2>
-            <p><bdi v-if="clientPhone" dir="ltr">{{ clientPhone }}</bdi><span v-if="!worker">{{ priceKind === 'Company' ? 'مناولة' : 'نهائي' }}</span><b v-if="credit && credit.owes > 0.005">عليه {{ fig(credit.owes) }} دج{{ editing ? '' : ' من قبل' }}</b></p></div>
-          <button v-if="!editing && canChangeOffer" type="button" class="jw-hb" @click="changeClient"><Icon name="edit" :size="15"/>تغيير العميل</button>
+            <p><bdi v-if="clientPhone" dir="ltr">{{ clientPhone }}</bdi><span v-if="!worker">{{ priceKind === 'Company' ? 'مناولة' : 'نهائي' }}</span><b v-if="credit && credit.owes > 0.005" :title="editing ? null : 'دين سابق قبل هذا الطلب'">عليه {{ fig(credit.owes) }} دج</b></p>
+            <button v-if="!editing && canChangeOffer" type="button" class="jw-change" aria-label="تغيير العميل" @click="changeClient">تغيير</button></div>
         </template>
         <template v-else>
           <h2 id="od-h" class="sr-only">{{ isOffer ? 'عرض سعر جديد' : 'طلب جديد' }}</h2>
+          <div class="jw-who">
           <CustomerField v-model="f.customer" :name="newName" :recent="recentClients" @input="onCustomerInput" @new="addClient" @picked="clientPicked"/>
           <div v-if="addingClient && newName" class="jw-newc">
             <input id="qo-phone" v-model="f.phone" type="tel" dir="ltr" placeholder="الهاتف (مطلوب)" aria-label="هاتف العميل الجديد" required @keydown.enter.exact.prevent="clientPicked">
-            <div class="jw-kind" role="group" aria-label="نوع العميل"><button v-for="r in RELATIONS" :key="r[0]" type="button" :aria-pressed="f.relation===r[0]" @click="f.relation=r[0]">{{ r[1] }}</button></div></div>
+            <div class="jw-kind" role="group" aria-label="نوع العميل"><button v-for="r in RELATIONS" :key="r[0]" type="button" :aria-pressed="f.relation===r[0]" @click="f.relation=r[0]">{{ r[1] }}</button></div></div></div>
         </template>
         <span class="spacer"></span>
         <template v-if="editing && ed">
