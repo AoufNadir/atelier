@@ -526,14 +526,18 @@ def plan(raw, company):
 
 
 def purchase(plan, company):
+	from atelier.stock_cost import stock_rates
+
 	prices = []
 	for row in plan["stock"]:
 		last = montage._purchase(row["item_code"], company)
+		# a roll entered by a stock count has no purchase invoice: its value in the store is its price
+		rate = flt(last.rate) if last else stock_rates(company, [row["item_code"]]).get(row["item_code"])
 		lost = row.get("loss") or {}
-		prices.append({"lost": round(flt(last.rate) * (lost.get("setup", 0) + lost.get("spoil", 0)), 2) if last else 0,
+		prices.append({"lost": round(flt(rate) * (lost.get("setup", 0) + lost.get("spoil", 0)), 2),
 			"item_code": row["item_code"], "date": str(last.posting_date) if last else None,
-			"rate": flt(last.rate) if last else None,
-			"cost": round(flt(last.rate) * row.get("draw", row["need"]), 2) if last else None})
+			"rate": rate,
+			"cost": round(rate * row.get("draw", row["need"]), 2) if rate is not None else None})
 	return prices
 
 

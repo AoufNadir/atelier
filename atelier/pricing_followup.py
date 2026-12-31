@@ -90,6 +90,23 @@ def cost_links(order, row=None, calc=None, revision=None, previous=None):
 		link=links.get(l.name), stale=l.name in links and links[l.name]["signature"] != fingerprint(l)) for l in doc.items]
 
 
+def one_size(raw):
+	return all(d[:2] == raw["designs"][0][:2] for d in raw["designs"])
+
+
+def _priced_inks(materials):
+	return [m["rate"] for m in materials if m["stock_uom"]=="قارورة" and "encre" in m["item_name"].lower() and m.get("rate")]
+
+
+def roll_gap(code, context):
+	"""What the full cost of a roll job still needs, in words, or None. `item` is the stock card that lacks it."""
+	stock = next((m for m in context["materials"] if m["item_code"] == code), {})
+	if not stock.get("rate"):
+		return dict(item=code, text="لا سعر للخامة «%s». سجّل فاتورة شرائها، أو قيمتها عند جرد المخزون." % (stock.get("item_name") or code))
+	if (n := len(_priced_inks(context["materials"]))) < 4:
+		return dict(item=None, text="سعر الحبر ناقص: يلزم سعر أربعة أحبار في المخزون، والمسعّر منها الآن %s." % n)
+
+
 def studio_price(plan, request, context=None):
 	"""Price only the geometry just validated by studio.plan on the server."""
 	from atelier.simple import _cost_manager
@@ -99,7 +116,7 @@ def studio_price(plan, request, context=None):
 	raw = plan["input"]
 	if plan["kind"] != "roll" or plan["execution"]["mode"] != "inside":
 		frappe.throw("تسعير الملصقات في الدردشة يتطلب طباعة الرولو داخل المطبعة")
-	if any(d[:2] != raw["designs"][0][:2] for d in raw["designs"]) or sum(d[2] for d in raw["designs"]) != plan["qty"]:
+	if not one_size(raw) or sum(d[2] for d in raw["designs"]) != plan["qty"]:
 		frappe.throw("للتسعير المستقل، افصل المقاسات المختلفة في بنود")
 	produced = len(raw["pieces"])*raw["runs"]
 	area = amount(plan["consumed_m2"])
@@ -117,7 +134,15 @@ def roll_rates():
 	from atelier.calculator import calc_data, margins, overhead
 
 	_cost_manager()
-	return dict(materials=calc_data()["materials"], rates=ink_profile()["rates"], margins=margins(), overhead=overhead())
+	materials = calc_data()["materials"]
+	# used up or never valued: the last price paid still says what it costs
+	if bare := [m["item_code"] for m in materials if not m.get("rate")]:
+		from atelier.api import _company
+		from atelier.montage import last_rates
+		paid = last_rates(_company(), bare)
+		for m in materials:
+			m["rate"] = m.get("rate") or paid.get(m["item_code"])
+	return dict(materials=materials, rates=ink_profile()["rates"], margins=margins(), overhead=overhead())
 
 
 def price_roll(code, qty, produced, blocks, area, length, request, context, printed=None):
@@ -130,7 +155,7 @@ def price_roll(code, qty, produced, blocks, area, length, request, context, prin
 		frappe.throw("راجع الجودة والمصاريف")
 	materials = context["materials"]
 	stock = next((m for m in materials if m["item_code"] == code), {})
-	inks = [amount(m["rate"]) for m in materials if m["stock_uom"]=="قارورة" and "encre" in m["item_name"].lower() and m.get("rate")]
+	inks = [amount(rate) for rate in _priced_inks(materials)]
 	if not stock.get("rate") or len(inks)<4:
 		frappe.throw("أكمل سعر الخامة والأحبار قبل الاعتماد")
 	density = amount(context["rates"].get(str(speed),6.6))
@@ -144,6 +169,14 @@ def price_roll(code, qty, produced, blocks, area, length, request, context, prin
 	unit = unit_price(cost,target,qty)
 	return dict(cost=float(cost), sale=float(unit*qty), unit=float(unit), margin=target,
 		produced=produced, blocks=blocks, extra=float(extra), parts={k:float(v) for k,v in parts.items()})
+
+
+def billed_pieces(plan, line):
+	"""A line by the square metre sells the pieces of its layout; a line by the piece says its own number."""
+	from atelier.simple import units
+
+	unit = next((u for u in units() if u["name"] == line.get("atelier_unit")), None)
+	return plan["qty"] if unit and unit["calc"] == "area" else line.get("qty")
 
 
 def freeze_roll_costs(order, rows):
@@ -162,7 +195,9 @@ def freeze_roll_costs(order, rows):
 		plan = actual_plan(line)
 		if not plan or not plan["input"].get("studio"):
 			frappe.throw("راجع المونتاج قبل الحفظ")
-		result = studio_price(plan, dict(billed=line.qty, cut=bool(options.get("cut")), speed=options.get("speed",14)), context)
+		if not one_size(plan["input"]) or roll_gap(plan["input"]["item_code"], context):
+			continue  # a missing price must not hold the order back: its cost is worked out later from the stock issue
+		result = studio_price(plan, dict(billed=billed_pieces(plan, line), cut=bool(options.get("cut")), speed=options.get("speed",14)), context)
 		saved.append(dict(row=line.name, material=line.get("atelier_material"), signature=hashlib.sha256(line.atelier_montage.encode()).hexdigest(), result=result))
 	if saved:
 		_store_archive(_key("rollquote",order), saved)

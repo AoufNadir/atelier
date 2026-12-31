@@ -50,7 +50,10 @@ def montage_data():
 	media = studio.catalog(company)
 	cost = can_view_cost()
 	if cost:
-		for code, rate in last_rates(company, media).items():
+		paid = last_rates(company, media)
+		from atelier.stock_cost import stock_rates
+		# entered by a stock count, with no purchase invoice: its value in the store is its price
+		for code, rate in {**stock_rates(company, [c for c in media if c not in paid]), **paid}.items():
 			media[code]["rate"] = rate
 	from atelier.simple import app_role
 

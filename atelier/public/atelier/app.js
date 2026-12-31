@@ -2801,8 +2801,16 @@ const BoardPanel = {
       } catch (e) { error.value = e.message; } finally { saving.value = false; }
     };
     const priorRoll=l=>l.montage?.input?.studio&&pieceRoll(l)&&l.montage.kind==='roll'&&!validMontage(l);
-    const pricedRoll=l=>validMontage(l)&&pieceRoll(l)&&l.montage.kind==='roll'&&l.montage.execution?.mode==='inside';
+    const pricedRoll=l=>validMontage(l)&&!!l.montage.input?.studio&&(pieceRoll(l)||calcOf(l)==='area')&&l.montage.kind==='roll'&&l.montage.execution?.mode==='inside';
     const rollCost=l=>quoteCost.value?.rolls?.[filled.value.indexOf(l)];
+    // why a roll line has no cost yet: what is missing, and the stock card that lacks it
+    const costGap=l=>quoteCost.value?.gaps?.[filled.value.indexOf(l)];
+    // the width of the roll that the print leaves: the job pays for it with the rest
+    const sideRest=p=>{
+      const L=p?.input?.pieces; if(p?.kind!=="roll"||p.input.block_count||!L?.length)return 0;
+      const a=L.reduce((n,x)=>Math.min(n,x[1]-(x[8]||0)),Infinity),z=L.reduce((n,x)=>Math.max(n,x[1]+x[3]+(x[5]||0)),0);
+      return +((p.input.sheet_width-(z-a))/10).toFixed(2);
+    };
     const hasPlan=l=>!!(l.material||l.montage||l.stock_role);
     const kindOf=l=>{
       if(hasPlan(l))return "print";
@@ -2908,10 +2916,10 @@ const BoardPanel = {
       const r=rollCost(l); if(!r)return [];
       const sale=lineTotal(l); let cost=filled.value.length===1?estimate.value:cents(r.cost+fee(l)+(lineStudy(l)[0]?.share||0));
       if(cost==null)return [];
-      const unit=priceFor(cost,margin.value,+l.qty); cost=cents(cost-cents(r.parts.reserve));
+      const unit=priceFor(cost,margin.value,measure(l)); cost=cents(cost-cents(r.parts.reserve));
       const gain=sale==null?null:cents(sale-cost);
-      return [{...r,cost,unit,sale,gain,even:priceFor(cost,0,+l.qty),
-        pct:sale>0?+(100*gain/sale).toFixed(2):null,goal:unit?cents(unit*l.qty):null}];
+      return [{...r,cost,unit,sale,gain,per:calcOf(l)==="area"?l.unit:"قطعة",each:cost/measure(l),even:priceFor(cost,0,measure(l)),
+        pct:sale>0?+(100*gain/sale).toFixed(2):null,goal:unit?cents(unit*measure(l)):null}];
     };
     const costPayload = () => ({ customer_type: priceKind.value,
       lines: filled.value.map((l) => { const { rate, ...spec } = lineData(l); if(pricedRoll(l))spec.rollQuote={cut:l.includeCut??!!spec.montage.block_count,speed:l.rollSpeed||14}; return spec; }) });
@@ -2955,13 +2963,14 @@ const BoardPanel = {
       const pct = quoteCost.value?.overhead;
       return unit && pct != null && !costError.value && !costBusy.value ? sellingPrice(unit * (1 + pct / 100)) : null;
     };
-    const operating = computed(() => direct.value != null && quoteCost.value?.overhead != null
+    // a roll line carries its own operating cost: with nothing else on the order there is no share to ask for
+    const operating = computed(() => direct.value === 0 && rollSum.value ? 0 : direct.value != null && quoteCost.value?.overhead != null
       ? cents(direct.value * quoteCost.value.overhead / 100) : null);
     const estimate = computed(() => direct.value == null ? null : cents(direct.value + (operating.value || 0)+rollSum.value+fees.value));
     const hasOffset = computed(() => filled.value.some(l =>
       l.montage?.kind === "offset" && l.montage.execution?.mode === "inside"));
     const setupMissing = computed(() => effectiveExtra.value == null && hasOffset.value);
-    const recommended = computed(() => setupMissing.value || quoteCost.value?.ink_pending ? null : filled.value.length===1 && rollSum.value ? (cents(priceFor(estimate.value,margin.value,+filled.value[0].qty)*filled.value[0].qty)||null) : sellingPrice(estimate.value));
+    const recommended = computed(() => setupMissing.value || quoteCost.value?.ink_pending ? null : filled.value.length===1 && rollSum.value ? (cents(priceFor(estimate.value,margin.value,measure(filled.value[0]))*measure(filled.value[0]))||null) : sellingPrice(estimate.value));
     const profit = computed(() => !quoteCost.value?.ink_pending && !unpriced.value && filled.value.length && estimate.value !== null ? cents(priced.value - estimate.value + reserve.value) : null);
     const unitSuggestion = computed(() => {
       if (!quoteCost.value || quoteCost.value.ink_pending || operating.value === null ||
@@ -3421,7 +3430,7 @@ const BoardPanel = {
       overheadInput, history, historyLoad, saveOperating, direct, operating,
       producedPieces, pieceRoll, wayName, engineOf, engineName, printMethods, selectWay, canLayout, listed, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, lineCalc, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colAd, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, offerPreview, quoteLink, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
-      openRow,folded,rowName,unitOfName,readAmount,inferJob,hasPlan,kindOf,jobChanged,hourly,outside,plannedOutside,setOutside,selectUnit,billTime,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
+      openRow,folded,rowName,unitOfName,readAmount,inferJob,hasPlan,kindOf,jobChanged,hourly,outside,plannedOutside,setOutside,selectUnit,billTime,splitJob,lineStudy,fee,fees,reserve,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCost, costGap, sideRest, rollCard, rollSum, canQuoteCost, quoteCost, costBusy, costError, calculateCost, estimate, extra, margin, marginEdited, hasOffset, setupMissing, recommended, unitSuggestion, applySuggestion, profit, unknownCosts,
       QUICK_TAGS: computed(quickTags), tagTone, isoIn, money, date, dueWord, pdfUrl, go, state };
   },
   template: `
@@ -3598,24 +3607,26 @@ const BoardPanel = {
                         <span>طول السحب<b>{{ l.montage.length_mm/1000 }} م</b></span>
                         <span>استهلاك الخامة<b>{{ +Number(l.montage.consumed_m2).toFixed(4) }} م²</b></span>
                       </div>
+                      <small v-if="sideRest(l.montage)">باقي عرض اللفّة {{ sideRest(l.montage) }} سم، محسوب في الاستهلاك والتكلفة</small>
                       <small v-if="+l.montage.qty!==rollCapacity(l.montage)">الكمية قبل الاعتماد {{ num(l.montage.qty) }} · يمكنك تعديل كمية البيع.</small>
                       <small>للعميل {{ num(+l.qty) }} · الإنتاج {{ num(producedPieces(l.montage)) }} <template v-if="producedPieces(l.montage)>l.qty">· زيادة {{ num(producedPieces(l.montage)-l.qty) }}</template></small>
                       <template v-if="canQuoteCost && !editing && canChangeOffer">
                         <label><input type="checkbox" :checked="l.includeCut??!!l.montage.input.block_count" @change="l.includeCut=$event.target.checked"> احتساب القص</label>
                         <small v-if="costBusy">جارٍ حساب التكلفة…</small>
                         <small v-if="costError" role="alert">{{ costError }}</small>
+                        <div v-if="costGap(l)" class="alert warn cost-gap" role="status"><span>{{ costGap(l).text }}</span><a v-if="state.boot.can.stock" class="cl-link" href="/atelier/stock" target="_blank" rel="noopener">فتح المخزون</a></div>
                         <details v-for="r in rollCard(l)" class="line-cost roll-detail">
                           <summary><span>التكلفة <b>{{money(r.cost)}}</b></span>
                             <strong v-if="r.gain!=null" :class="{bad:r.gain<0}">{{r.gain<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(r.gain))}}</strong>
                           </summary>
                           <div class="cost-facts">
-                            <span>تكلفة القطعة <b>{{num(r.cost/l.qty)}} دج</b></span>
-                            <span v-if="r.goal!=null">اقتراح توش برينت <b>{{money(r.goal)}}</b> ({{r.unit}} دج للقطعة)</span>
+                            <span>{{ r.per === 'قطعة' ? 'تكلفة القطعة' : 'تكلفة ' + r.per }} <b>{{num(r.each)}} دج</b></span>
+                            <span v-if="r.goal!=null">اقتراح توش برينت <b>{{money(r.goal)}}</b> ({{r.unit}} دج / {{r.per}})</span>
                             <span v-if="r.pct!=null">الهامش <b>{{r.pct}}٪</b></span>
                             <span class="bad" v-if="r.sale!=null && r.sale<r.goal">أقل من المقترح بـ {{money(r.goal-r.sale)}}</span>
                           </div>
                           <small v-if="filled.length>1">يشمل حصة البند من المصاريف المشتركة حسب سعر البيع</small>
-                          <div class="ns-breakdown"><b>سعر التعادل {{r.even}} دج للقطعة</b>
+                          <div class="ns-breakdown"><b>سعر التعادل {{r.even}} دج / {{r.per}}</b>
                             <div class="ns-break-grid"><div class="ns-break-list">
                             <div v-for="(title,k) in {material:'الخامة',ink:'الحبر',printing:'الطباعة',cutting:'القص',labour:'العمل والتجهيز',operating:'المصاريف',reserve:'احتياطي التسعير فقط'}" class="ns-break-row"><span>{{ title }}</span><b>{{ money(r.parts[k]) }}</b></div></div><div class="ns-break-info">
                             <strong>بيانات التشغيل</strong>
@@ -3666,7 +3677,7 @@ const BoardPanel = {
                       </div>
                     </details>
                   </section>
-                  <template v-if="canQuoteCost&&!pricedRoll(l)&&kindOf(l)==='print'&&!outside(l)">
+                  <template v-if="canQuoteCost&&!rollCost(l)&&kindOf(l)==='print'&&!outside(l)">
                     <details v-for="r in lineStudy(l)" class="line-cost">
                       <summary><span>التكلفة <b>{{money(r.cost)}}</b></span>
                         <strong v-if="r.profit!=null" :class="{bad:r.profit<0}">{{r.profit<0?'خسارة':'ربح تقديري'}} {{money(Math.abs(r.profit))}}</strong>
@@ -3906,7 +3917,7 @@ const BoardPanel = {
                 <div v-if="operating !== null" class="r3-sl production-total"><span>التكلفة دون الاحتياطي</span><b>{{ money(estimate-reserve) }}</b></div>
                 <div v-if="setupMissing" class="m">أكمل تجهيز الأوفست في إعدادات التسعير، أو أدخل صفرًا إذا كان مشمولًا.</div>
                 <div v-if="quoteCost.ink_pending" class="m">التقدير جزئي حتى تكتمل دورة الحبر.</div>
-                <div v-if="quoteCost.overhead == null && !(quoteCost.designParts?.length && filled.every(hourly))" class="m">حدّد نسبة التشغيل في إعدادات التسعير لإكمال التقدير.</div>
+                <div v-if="quoteCost.overhead == null && operating === null && !(quoteCost.designParts?.length && filled.every(hourly))" class="m">حدّد نسبة التشغيل في إعدادات التسعير لإكمال التقدير.</div>
                 <template v-if="recommended !== null && !quoteCost.ink_pending && operating !== null">
                   <div class="r3-sl"><span>المقترح بهامش {{ margin }}٪</span><b>{{ money(recommended) }}</b></div>
                   <div v-if="profit !== null" class="r3-sl profit-line" :class="profit < 0 ? 'bad' : priced >= recommended ? 'ok' : ''"><span>{{!quoteCost?.designParts?.length&&!+quoteCost?.overhead && filled.some(hourly)?'الربح قبل التشغيل':'الربح التقديري'}}</span><b>{{ money(profit) }}</b></div>

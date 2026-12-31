@@ -82,7 +82,7 @@ def plate_cost(raw, company, stocked=None):
 		"cost": None if plates and rate is None else round(profile["base"] + plates * flt(rate), 2)}
 
 
-def _defaults(kind, margins, pince, bar=None, grip=None, loss=None):
+def _defaults(kind, margins, pince, bar=None, grip=None, loss=None, strip=None):
 	"""What a machine cannot print on. A job starts from these values; missing ones keep the studio's own."""
 	out = {}
 	if margins is not None:
@@ -92,6 +92,8 @@ def _defaults(kind, margins, pince, bar=None, grip=None, loss=None):
 		out["margins"] = {k: montage._number(raw.get(k) or 0, "هوامش الماكينة", 0, 1000) for k in ("top", "bottom", "right", "left")}
 	if loss is not None:
 		out["loss"] = clean_loss(frappe.parse_json(loss), kind == "roll")
+	if kind == "roll" and strip is not None:  # unprinted width under this is header; from here on it is a strip worth keeping
+		out["strip"] = montage._number(strip or 0, "حد الهيدر", 0, 10000)
 	if kind == "offset":
 		if pince is not None:
 			out["pince"] = montage._number(pince or 0, "مسكة الورق", 0, 1000)
@@ -124,7 +126,7 @@ def _store(company, rows):
 
 
 @frappe.whitelist(methods=["POST"])
-def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margins=None, pince=None, main=None, bar=None, grip=None, loss=None):
+def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margins=None, pince=None, main=None, bar=None, grip=None, loss=None, strip=None):
 	from atelier.simple import _manager_only
 
 	company = montage._company()
@@ -134,7 +136,7 @@ def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margi
 	if press_id == "roll":
 		if kind != "roll":
 			frappe.throw(_("ماكينة اللفّات مخصّصة للرولو."))
-		extra = _defaults(kind, margins, pince, loss=loss)
+		extra = _defaults(kind, margins, pince, loss=loss, strip=strip)
 		montage.save_montage_machine(name, width_mm)
 		if extra:
 			roll, *others = presses(company)
@@ -144,7 +146,7 @@ def save_studio_press(name, kind, width_mm, height_mm=None, press_id=None, margi
 		old = next((r for r in rows if r["id"] == press_id), None) if press_id else {}
 		if old is None:
 			frappe.throw(_("الماكينة غير متوفرة."))
-		row = {**old, **_defaults(kind, margins, pince, bar, grip, loss), "id": press_id or frappe.generate_hash(length=12), "kind": kind, "name": name.strip()[:80],
+		row = {**old, **_defaults(kind, margins, pince, bar, grip, loss, strip), "id": press_id or frappe.generate_hash(length=12), "kind": kind, "name": name.strip()[:80],
 			"width_mm": montage._number(width_mm, "عرض التغذية", 1, 10000)}
 		if kind != "roll":
 			row["height_mm"] = montage._number(height_mm, "طول الورقة", 1, 10000)

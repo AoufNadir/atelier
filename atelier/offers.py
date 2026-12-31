@@ -282,21 +282,27 @@ def sales_offer_cost(lines, customer_type=None):
 	if not _cost_access():
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	rows = frappe.parse_json(lines) or []
-	from atelier.pricing_followup import studio_price, roll_rates
+	from atelier.pricing_followup import billed_pieces, one_size, roll_gap, roll_rates, studio_price
 	from atelier.studio_production import plate_cost
-	rolls, other, context = {}, [], None
+	rolls, gaps, other, context = {}, {}, [], None
 	for index, row in enumerate(rows):
 		raw = row.get("montage")
 		if isinstance(raw, dict) and raw.get("studio") and raw.get("kind") == "roll" and row.get("rollQuote"):
 			plan = studio.plan(raw, api._company())
 			if plan["execution"]["mode"] == "inside":
-				line = frappe._dict(dict(qty=api._amount(row.get("qty")), **simple._measure(row, row["qty"])))
+				line = frappe._dict({"qty": api._amount(row.get("qty")), **simple._measure(row, row["qty"])})
 				line.atelier_material = row.get("material")
 				if not studio.fits_line(plan, line):
 					frappe.throw(_("راجع مقاس البند والكمية قبل التسعير"))
 				context = context or roll_rates()
+				gap = roll_gap(plan["input"]["item_code"], context) if one_size(plan["input"]) else dict(
+					item=None, text=_("للتسعير المستقل، افصل المقاسات المختلفة في بنود"))
+				if gap:
+					gaps[str(index)] = gap
+					other.append(row)
+					continue
 				options = row["rollQuote"]
-				rolls[str(index)] = studio_price(plan, dict(billed=row["qty"],company=customer_type=="Company",
+				rolls[str(index)] = studio_price(plan, dict(billed=billed_pieces(plan, line),company=customer_type=="Company",
 					cut=bool(options.get("cut")),speed=options.get("speed",14)), context)
 				continue
 		other.append(row)
@@ -312,7 +318,7 @@ def sales_offer_cost(lines, customer_type=None):
 		rate = (flt(purchase.rate) if purchase else 0) if is_studio else (
 			flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate")) if item and not item.disabled else 0)
 		valuation = False
-		if rate <= 0 and is_studio and item and not item.disabled and materials._cfg_family(code) == "count":
+		if rate <= 0 and is_studio and item and not item.disabled:  # entered by a stock count: no invoice, but a value
 			rate = flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate"))
 			valuation = rate > 0
 		costs.append({"item_code": code, "valuation": valuation, "unit_cost": rate or None, "name": item.item_name if item else code, "qty": qty, "uom": item.stock_uom if item else "",
@@ -342,9 +348,10 @@ def sales_offer_cost(lines, customer_type=None):
 		unit = {r["item_code"]:r["unit_cost"] for r in costs}
 		valid = not absent and all(unit.get(k) for k in need) and all(r["amount"] is not None for r in services)
 		individual[str(idx)] = round(sum(unit[k]*v for k,v in need.items())+sum(r["amount"] for r in services),2) if valid else None
+	gaps = {k: v for k, v in gaps.items() if individual.get(k) is None}  # priced from the purchase and the ink readings instead
 	wage = rates()
 	basis = "ثمن الساعة المعتمد في «التكاليف»" if wage.get("designApproved") else "تكلفة محددة يدويًا" if wage["manualHour"] else f'الأجر الشهري ÷ {wage["productiveHours"]:.6g} ساعة إنتاجية شهريًا'
-	return {"individual":individual, "hourly":wage["designRate"], "hourBasis":basis, "designParts":wage["parts"] if wage["detailed"] else [], "rolls": rolls, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	return {"individual":individual, "hourly":wage["designRate"], "hourBasis":basis, "designParts":wage["parts"] if wage["detailed"] else [], "rolls": rolls, "gaps": gaps, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])

@@ -3,7 +3,7 @@ const version = new URL(import.meta.url).search;
 const await0 = (load) => { let p; return () => (p ||= load().catch((e) => { p = null; throw e; })); }; // loaded when first needed
 const engine = await import(`./montage_engine.js${version}`);
 const { grouped: groupsOf, oneEdge, sameSize, compute, compare, ideas, quantities, better, draw, drawnAll, blockRows, colorOf, eff, feeds, newJob, newDesign, copyJob, layoutKey, drawKey, jobKey, fromJob, toJob, toGiven, formJob, toSimple, money: withCost,
-  materialGroups, baseName, machinesFor, usualMachine, techOf, toSaved, fromSavedJob, toInfo, drawLook, ownMaterial, blockForm, measureBlock, blockParts, drawBlock, drawCorner, MARK_LINE, MARK_GAP, machineEdges, machinePince, machineGrip, oneBleed, NO_LOSS, cleanLoss, dropPending, closeEngine, forget, sum, FAMILY, LAYERS, DESIGNS } = engine;
+  materialGroups, baseName, machinesFor, usualMachine, techOf, toSaved, fromSavedJob, toInfo, drawLook, ownMaterial, blockForm, measureBlock, blockParts, drawBlock, drawCorner, MARK_LINE, MARK_GAP, stripOf, machineEdges, machinePince, machineGrip, oneBleed, NO_LOSS, cleanLoss, dropPending, closeEngine, forget, sum, FAMILY, LAYERS, DESIGNS } = engine;
 
 const STUDIO = "/assets/atelier/atelier/printflow-studio/index.html", UNIT_KEY = "raqmi-studio-display-unit", LAST_KEY = "raqmi-montage-last-material";
 const UNITS = { mm: [1, 1, "مم"], cm: [10, 2, "سم"], m: [1000, 3, "م"] };
@@ -241,8 +241,17 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       const PAGES = [["A4", 210, 297], ["A5", 148, 210], ["A6", 105, 148]];
       const pageSize = computed(() => PAGES.find((p) => p[1] === s.value.bk.w && p[2] === s.value.bk.h)?.[0] || "x");
       const pickPage = (k) => { const p = PAGES.find((x) => x[0] === k); if (p) edit((x) => { x.bk.w = p[1]; x.bk.h = p[2]; }); };
-      const setEdge = (i, v) => edit((x) => { if (v == null) { x.mg = null; return; } const now = [...eff(x, D.value).mg]; x.mg = linkEdges.value ? [v, v, v, v] : now.map((o, k) => (k === i ? v : o)); });
+      const setEdge = (i, v) => edit((x) => {
+        if (x.kind === "roll") { // the length is what the user adds; a typed side leaves the rest of the width to the other one
+          const mg = [...(x.mg || [null, null, null, null])];
+          mg[i] = v; if (i < 2 ? linkEdges.value : calculator) mg[i ^ 1] = v; else if (i > 1 && v != null) mg[i ^ 1] = null;
+          x.mg = mg.some((n) => n != null) ? mg : null; return;
+        }
+        if (v == null) { x.mg = null; return; } const now = [...eff(x, D.value).mg]; x.mg = linkEdges.value ? [v, v, v, v] : now.map((o, k) => (k === i ? v : o)); });
       const linkEdges = ref(true);
+      /* the width of the roll that stays unprinted: under the limit it is header, above it a strip that can be kept. The job pays for both */
+      const edgeAuto = (i) => (i > 1 && s.value.kind === "roll" && !calculator && R.value?.side ? R.value.side[i === 2 ? "right" : "left"] : E.value.auto.mg[i]);
+      const sideRest = computed(() => { const r = R.value; if (s.value.kind !== "roll" || !r || r.err || !r.side || r.side.all < 0.05) return null; const k = u.value, all = r.side.all; return { all, strip: all >= stripOf(E.value?.mc), t: iso(k.f(all) + " " + k.n), d: `يمين ${k.f(r.side.right)} · يسار ${k.f(r.side.left)}` }; });
       const EDGE_NAME = { long: "الضلع الطويل", short: "الضلع القصير" };
       const setGrip = (k) => edit((x) => { x.grip = k === E.value.auto.grip ? null : k; });
       /* fibres of the chosen paper on the drawing: "x" across, "y" along the feed, "" when the stock card does not say */
@@ -252,7 +261,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       /* everything moved away from automatic, each with its way back */
       const custom = computed(() => {
         const x = s.value, out = [], one = x.ds.length === 1, add = (on, t, f) => on && out.push({ t, f });
-        add(x.bl != null, "زيادة القص", (c) => { c.bl = null; }); add(x.gap != null, "المسافة بين القطع", (c) => { c.gap = null; }); add(x.mg, "حواف الماكينة", (c) => { c.mg = null; }); add(x.pn != null, "مسكة الورق", (c) => { c.pn = null; }); add(x.bar != null, "شريط الألوان", (c) => { c.bar = null; }); add(x.grip, "جهة المسكة", (c) => { c.grip = null; }); add(x.ls, "الضبط والتالف", (c) => { c.ls = null; });
+        add(x.bl != null, "زيادة القص", (c) => { c.bl = null; }); add(x.gap != null, "المسافة بين القطع", (c) => { c.gap = null; }); add(x.mg, x.kind === "roll" ? "حول الطباعة" : "حواف الماكينة", (c) => { c.mg = null; }); add(x.pn != null, "مسكة الورق", (c) => { c.pn = null; }); add(x.bar != null, "شريط الألوان", (c) => { c.bar = null; }); add(x.grip, "جهة المسكة", (c) => { c.grip = null; }); add(x.ls, "الضبط والتالف", (c) => { c.ls = null; });
         add(x.kind === "sheet" && x.faces === 2 && E.value?.off && x.flip !== "rv", "طريقة الوجه الثاني", (c) => { c.flip = "rv"; });
         add(x.kind === "sheet" && x.fixOn, "عدد النسخ على الورقة", (c) => { c.fixOn = 0; }); add(x.kind === "sheet" && x.short > 0, "نقص مقبول", (c) => { c.short = 0; }); add(x.over != null, "تنبيه الزيادة", (c) => { c.over = null; });
         if (x.kind !== "book") x.ds.forEach((d, i) => { const z = one ? "" : ` · تصميم ${i + 1}`; add(d.o !== "auto", "الاتجاه" + z, (c) => { c.ds[i].o = "auto"; }); add(d.bl != null, "زيادة قص خاصة" + z, (c) => { c.ds[i].bl = null; }); add(d.gs != null, "تباعد خاص" + z, (c) => { c.ds[i].gs = null; }); add(d.bm !== "per", "قص مشترك" + z, (c) => { c.ds[i].bm = "per"; }); });
@@ -278,6 +287,16 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         if (r.m.gone) add("bd", "خطأ", "الخامة المحفوظة لم تعد في المخزون. اختر غيرها.");
         if (r.short) add("bd", "ناقص", `المخزون ينقصه ${grouped(r.short, 2)} ${uomOf(r)}.`, viewOnly.value ? "" : "مقاس آخر", () => open("cmp"));
         else if (x.kind === "roll" && r.m.open_length_mm != null && r.H + r.ls.start + r.ls.end > r.m.open_length_mm) add("wt", "انتبه", `المفتوحة فيها ${grouped(r.m.open_length_mm / 1000, 1)} م فقط. جهّز لفّة جديدة.`);
+        if (x.kind === "roll" && r.side && !calculator) {
+          const low = [r.side.right, r.side.left].map((v, i) => [v, E.value.auto.mg[i + 2], i ? "اليسار" : "اليمين"]).filter(([v, min]) => v < min - 0.05), typed = [2, 3].find((i) => x.mg?.[i] != null && x.mg[i] > r.side.all + 0.05), k = u.value;
+          if (typed && !r.hand) add("wt", "انتبه", `الباقي من عرض اللفّة ${iso(k.f(r.side.all) + " " + k.n)} فقط، فأخذته جهة ${typed === 2 ? "اليمين" : "اليسار"} كلّه.`);
+          else if (low.length && !viewOnly.value) add("wt", "انتبه", low.length > 1 ? `بقي من كل جهة أقل مما تطلبه الماكينة (${iso(k.f(low[0][1]) + " " + k.n)}). تأكد أن اللفّة تُمسك جيدًا.` : `جهة ${low[0][2]} ${iso(k.f(low[0][0]) + " " + k.n)}، أقل مما تطلبه الماكينة (${iso(k.f(low[0][1]) + " " + k.n)}).`, [2, 3].some((i) => x.mg?.[i] != null) ? "وسّط الطباعة" : "", () => { setEdge(2, null); setEdge(3, null); });
+          if (sideRest.value?.strip) { // in the middle the rest is cut in two: one click brings it to one side, as a strip that can be kept
+            const min = E.value.auto.mg[2], split = r.side.right > min + 0.05 && r.side.left > min + 0.05;
+            add("ok", "للعلم", split ? `يبقى من العرض ${sideRest.value.t} موزّعة على الجانبين. تكلفتها محسوبة على هذا العمل. اجمعها في جهة واحدة لتصلح لعمل آخر.` : `يبقى شريط عرضه ${iso(k.f(Math.max(r.side.right, r.side.left)) + " " + k.n)} على طول السحب. تكلفته محسوبة على هذا العمل، ويصلح لعمل آخر.`,
+              split && !viewOnly.value ? "اجمعها في جهة" : "", () => setEdge(2, min));
+          }
+        }
         if (x.over != null && r.want && ((r.got - r.want) / r.want) * 100 > x.over) add("wt", "انتبه", `الزيادة فوق ${x.over}%.`);
         if (r.fair?.none) add("wt", "انتبه", x.ds.some((d) => +d.w !== +x.ds[0].w || +d.h !== +x.ds[0].h) ? "«بلا زائد ولا ناقص» يعمل مع البطاقات المتساوية في المقاس." : "لا يمكن ضبط هذه الكميات تمامًا على هذه الورقة، فبقي زائد.");
         else if (r.fair?.more > 0) add("wt", "للعلم", `بلا زائد تلزم ${words(r.fair.more, "sheet")} أكثر من أرخص ترتيب${cost.value && r.fair.cost > 0 ? `، أي ${money(r.fair.cost)}` : ""}.`, viewOnly.value ? "" : "اقبل الزائد", () => set("ex", 0));
@@ -398,8 +417,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         const n = 500 + v.sheets + Math.ceil((500 * v.percent) / 100);
         return `مثال: عمل من 500 ورقة${f.kind === "offset" ? " بوجه واحد" : ""} يأخذ من المخزون ${grouped(n)}` + (f.kind === "offset" && v.sheets ? `، وبوجهين ${grouped(n + v.sheets)}.` : ".");
       });
-      const newMachine = (kind = s.value.kind === "roll" ? "roll" : "digital") => { form.value = { id: "", kind, name: "", w: "", h: "", mg: [...machineEdges(null, kind)], pn: 12, bar: 0, grip: "long", ls: { ...NO_LOSS }, pl: plateForm(null), main: false }; };
-      const editMachine = (p, copy) => { form.value = { id: copy ? "" : p.id, kind: p.kind, name: p.name + (copy ? " (نسخة)" : ""), w: p.width_mm, h: p.height_mm || "", mg: [...machineEdges(p, p.kind)], pn: machinePince(p), bar: p.bar || 0, grip: machineGrip(p), ls: { ...NO_LOSS, ...p.loss }, pl: plateForm(data.value.plates?.[p.id]), main: !copy && !!p.main }; };
+      const newMachine = (kind = s.value.kind === "roll" ? "roll" : "digital") => { form.value = { id: "", kind, name: "", w: "", h: "", mg: [...machineEdges(null, kind)], pn: 12, bar: 0, grip: "long", ls: { ...NO_LOSS }, strip: stripOf(null), pl: plateForm(null), main: false }; };
+      const editMachine = (p, copy) => { form.value = { id: copy ? "" : p.id, kind: p.kind, name: p.name + (copy ? " (نسخة)" : ""), w: p.width_mm, h: p.height_mm || "", mg: [...machineEdges(p, p.kind)], pn: machinePince(p), bar: p.bar || 0, grip: machineGrip(p), ls: { ...NO_LOSS, ...p.loss }, strip: stripOf(p), pl: plateForm(data.value.plates?.[p.id]), main: !copy && !!p.main }; };
       const setKind = (k) => { form.value = { ...form.value, kind: k, mg: [...machineEdges(null, k)], ls: { ...NO_LOSS } }; };
       const useModel = ([name, w, hh]) => { Object.assign(form.value, { name, w, h: hh || "" }); };
       async function presses(name, args) {
@@ -417,7 +436,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         if (!f.name.trim() || !(+f.w > 0) || (f.kind !== "roll" && !(+f.h > 0))) return toast("اكتب الاسم وأقصى مقاس.", "error");
         const had = new Set(data.value.presses.map((p) => p.id)), pl = f.pl, was = plateForm(data.value.plates?.[f.id]);
         const loss = cleanLoss(f.kind, f.ls);
-        let ok = await presses("save_studio_press", { loss: JSON.stringify(loss), name: f.name.trim(), kind: f.kind, width_mm: +f.w, height_mm: f.kind === "roll" ? null : +f.h, press_id: f.id || null, margins: JSON.stringify({ top: +f.mg[0] || 0, bottom: +f.mg[1] || 0, right: +f.mg[2] || 0, left: +f.mg[3] || 0 }), ...(f.kind === "offset" && { pince: +f.pn || 0, bar: +f.bar || 0, grip: f.grip }), main: f.main ? 1 : 0 });
+        let ok = await presses("save_studio_press", { loss: JSON.stringify(loss), name: f.name.trim(), kind: f.kind, width_mm: +f.w, height_mm: f.kind === "roll" ? null : +f.h, press_id: f.id || null, margins: JSON.stringify({ top: +f.mg[0] || 0, bottom: +f.mg[1] || 0, right: +f.mg[2] || 0, left: +f.mg[3] || 0 }), ...(f.kind === "roll" && { strip: +f.strip || 0 }), ...(f.kind === "offset" && { pince: +f.pn || 0, bar: +f.bar || 0, grip: f.grip }), main: f.main ? 1 : 0 });
         if (ok && f.kind === "offset" && cost.value && !samePlates(pl, was)) {
           const id = f.id || data.value.presses.find((p) => !had.has(p.id))?.id;
           f.id = id; // the machine itself is saved: another try must not add it twice
@@ -673,7 +692,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
           media: { ...m, ...(x.kind === "sheet" && !r.err && { width_mm: r.W, height_mm: r.H }), height_mm: (x.kind === "sheet" && !r.err ? r.H : m.height_mm) || 50000, available: undefined }, machine: { name: E.value.mc?.name || supplierName.value || "الماكينة المسجّلة", width_mm: Math.max(m.width_mm, E.value.mc?.width_mm || 0) }, target: "order", readOnly: viewOnly.value || !!part, saved: job, given: job && toGiven(x, r, job) } };
       }
       function held(job) { // the full editor knows margins only: say again which part of them is grippers and bar
-        const e = E.value, g = job.state?.margins || {};
+        const e = E.value, g = job.state?.margins || {}, was = full.value.context.saved?.state;
+        if (s.value.kind === "roll") { const { mg, ...own } = job.state?.raqmi || {}; return "mg" in (was?.raqmi || {}) && ["top", "bottom", "right", "left"].every((k) => (g[k] || 0) === (was.margins?.[k] || 0)) ? { ...own, mg: was.raqmi.mg } : own; }
         if (!e.off || (e.grip === "short" ? job.sheet_width > job.sheet_height : job.sheet_width < job.sheet_height)) return {};
         return { grip: e.grip, pn: e.grip === "short" ? Math.min(e.pn, g.bottom || 0) : job.state?.pinceMm ?? e.pn, bar: Math.min(e.bar, g.top || 0) };
       }
@@ -685,7 +705,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         else if (m?.type === "raqmi-studio-ready") reply("raqmi-studio-job", { context: full.value.context });
         else if (m?.type === "raqmi-studio-close") full.value = null;
         else if (m?.type === "raqmi-studio-adopt" && m.job && !viewOnly.value && !R.value.forms) {
-          const x = s.value, back = fromJob({ ...m.job, item_code: R.value.m.item_code, ...(!ownMaterial(x) && { loss: cleanLoss(x.kind, R.value.ls) }), execution: execution(), cover_code: x.bk.cover || null, state: { ...m.job.state, raqmi: { ...m.job.state?.raqmi, way: x.way, over: x.over, ...held(m.job) } } }, D.value);
+          const x = s.value, back = fromJob({ ...m.job, item_code: R.value.m.item_code, ...(!ownMaterial(x) && { loss: cleanLoss(x.kind, R.value.ls) }), execution: execution(), cover_code: x.bk.cover || null, state: { ...m.job.state, raqmi: { ...(x.kind !== "roll" && m.job.state?.raqmi), ...held(m.job), way: x.way, over: x.over } } }, D.value);
           past.value = [...past.value.slice(-49), x]; future.value = []; full.value = null; say(""); place(back, true); queue();
         }
       }
@@ -882,7 +902,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       onBeforeUnmount(() => { if (stores && (pend.state || pend.title)) void flush(); clearTimeout(timer); clearTimeout(typing); removeEventListener("beforeunload", unsaved); round++; removeEventListener("message", receive); document.removeEventListener("click", outside); document.removeEventListener("keydown", key); watcher?.disconnect(); clearTimeout(slowTimer); clearTimeout(noteTimer); closeEngine(); });
 
       return { ctx, calculator, readOnly, viewOnly, canAccept, manager, canVendor, data, D, error, busy, suppliers, unit, u, setUnit, cost, s, R, E, working, slow, refining, enoughNow, hints, fit, nearest, near10, setNear, note, past, future, edit, set, setD, setB, undo, redo,
-        ways, wayIcon, pickWay, machines, pickMachine, groups, pickGroup, covers, savedRate, pickSupplier, pickWhere, rate, blocks, setBlk, blockMiss, MARK_GAP, iso, addDesign, dropDesign, sizes, pageSize, pickPage, setEdge, linkEdges, startCount, custom, allAuto,
+        ways, wayIcon, pickWay, machines, pickMachine, groups, pickGroup, covers, savedRate, pickSupplier, pickWhere, rate, blocks, setBlk, blockMiss, MARK_GAP, iso, addDesign, dropDesign, sizes, pageSize, pickPage, setEdge, linkEdges, edgeAuto, sideRest, startCount, custom, allAuto,
         limit, setLimit, checks, stop, figures, sizeText, labelOf, stockName, baseName, summary, area, svg, zoom, page, backSide, band, wide, layers, menu, twoSided, bands, sheets, shownForm, setZoom, wheel, mini, altName, wayName, pair, dlg, pro, opened, open, close, applyFix,
         cmpAll, cmpRows, comparing, startCompare, cmpTop, cmpLow, inUse, pickSize, form, machineRows, edgeNames, newMachine, editMachine, setKind, useModel, saveMachine, machineAct, removing, rows, addRow, dropRow, jobWay, saveList, keepJob, keep,
         startJob, startFree, frame, full, fullReady, noFull, openFull, checked, useError, goal, canDraft, canOffer, verify, finish, priceOf, load, undoNote: () => { undo(); note.value = ""; },
@@ -1004,6 +1024,9 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
           <label v-if="s.kind === 'book' && (covers.length || s.bk.cover)" class="f">الغلاف<select class="in" :value="s.bk.cover" @change="setB('cover', $event.target.value)"><option value="">نفس ورق الداخل</option><option v-for="m in covers" :key="m.item_code" :value="m.item_code">{{ m.item_name }}</option></select></label>
           <button v-if="D.hidden.length && manager" type="button" class="l" @click="open('hidden')">{{ words(D.hidden.length, 'hidden') }} هنا. لماذا؟</button>
         </template>
+        <div v-if="s.kind === 'roll' && !calculator" class="f rse"><span class="lbt">حول الطباعة ({{ u.ar }})<button v-if="s.mg" type="button" class="l" title="الرجوع إلى القيم التلقائية" @click="set('mg', null)">تلقائي</button></span>
+          <div class="g4"><label v-for="(t, i) in edgeNames('roll')" :key="t" class="f">{{ t }}<Num :value="s.mg ? s.mg[i] : null" :auto="edgeAuto(i)" :unit="u" :label="'حافة ' + t" @set="setEdge(i, $event)"/></label></div>
+          <label class="cb"><input type="checkbox" v-model="linkEdges">نفس القيمة للبداية والنهاية</label><small>اليمين واليسار يأخذان ما بقي من عرض اللفّة. اكتب جهة لتأخذ الأخرى الباقي.</small></div>
       </section>
       <button type="button" class="prob" :aria-expanded="pro" @click="pro = !pro"><Ic n="tool"/><span><b>إعدادات إضافية</b><small>{{ custom.length ? words(custom.length, 'change') + ' عن التلقائي' : 'كلها تلقائية من الماكينة وطريقة الطباعة' }}</small></span><i></i></button>
       <div v-if="custom.length" class="cus"><span v-for="c in custom.slice(0, 6)" :key="c.t">{{ c.t }}<button type="button" class="cx1" :aria-label="'إرجاع ' + c.t + ' إلى التلقائي'" title="إرجاع إلى التلقائي" @click="edit(c.f)"><Ic n="x" :s="13"/></button></span><button v-if="custom.length > 1" type="button" class="l" @click="allAuto">كلها تلقائية</button></div>
@@ -1018,8 +1041,8 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
           <template v-if="s.kind === 'sheet'"><div class="f">النسخ على الورقة<Seg :value="s.fixOn" :of="[[0,'يحسبها النظام'],[1,'أحددها أنا']]" label="النسخ على الورقة" @set="startCount"/></div>
           <div v-if="s.fixOn" class="g2"><label v-for="(d, i) in s.ds" :key="d.id" class="f">{{ s.ds.length > 1 ? d.n || 'تصميم ' + (i + 1) : 'العدد' }}<Num :value="d.fx || 1" whole label="العدد على الورقة" @set="setD(i, 'fx', $event)"/></label></div>
           <div class="g2"><label class="f">أقبل نقصًا حتى (%)<Num :value="s.short" max="10" label="نقص مسموح" @set="set('short', $event)"/></label><Auto t="نبّهني إن زادت عن (%)" :value="s.over" :auto="null" @set="set('over', $event)"/></div><p class="nt">قبول نقص صغير قد يوفّر ورقًا. الصفر يعني الكمية كاملة.</p></template></div></details>
-        <details class="st" :open="opened.mach" @toggle="opened.mach = $event.target.open"><summary><Ic n="printer" :s="20"/><span><b>{{ E.off ? 'الحواف والمسكة' : 'الحواف التي لا تُطبع' }}</b><small>{{ s.mg || s.pn != null || s.bar != null || s.grip ? 'معدّلة لهذا العمل' : E.mc ? 'من ' + E.mc.name : 'القيم المعتادة' }}</small></span><i></i></summary><div>
-          <div class="g4"><label v-for="(t, i) in edgeNames(s.kind === 'roll' ? 'roll' : 'sheet')" :key="t" class="f">{{ t }}<Num :value="s.mg ? s.mg[i] : null" :auto="E.auto.mg[i]" :unit="u" :label="'حافة ' + t" @set="setEdge(i, $event)"/></label></div>
+        <details v-if="s.kind !== 'roll' || calculator" class="st" :open="opened.mach" @toggle="opened.mach = $event.target.open"><summary><Ic n="printer" :s="20"/><span><b>{{ E.off ? 'الحواف والمسكة' : 'الحواف التي لا تُطبع' }}</b><small>{{ s.mg || s.pn != null || s.bar != null || s.grip ? 'معدّلة لهذا العمل' : E.mc ? 'من ' + E.mc.name : 'القيم المعتادة' }}</small></span><i></i></summary><div>
+          <div class="g4"><label v-for="(t, i) in edgeNames(s.kind === 'roll' ? 'roll' : 'sheet')" :key="t" class="f">{{ t }}<Num :value="s.mg ? s.mg[i] : null" :auto="edgeAuto(i)" :unit="u" :label="'حافة ' + t" @set="setEdge(i, $event)"/></label></div>
           <div class="row lks"><label class="cb gr"><input type="checkbox" v-model="linkEdges">نفس القيمة للجهات</label><button v-if="s.mg" type="button" class="l" @click="set('mg', null)">تلقائي</button></div>
           <template v-if="E.off"><div class="f"><span class="lbt">جهة المسكة<button v-if="s.grip" type="button" class="l" title="الرجوع إلى القيمة التلقائية" @click="set('grip', null)">تلقائي</button></span><Seg :value="E.grip" :of="Object.entries(EDGE_NAME)" label="جهة المسكة" @set="setGrip"/><small>الورقة مرسومة كما تدخل الماكينة، والمسكة أسفلها.</small></div>
           <div class="g2"><Auto t="عمق المسكة" :value="s.pn" :auto="E.auto.pn" :unit="u" @set="set('pn', $event)"/><Auto t="شريط الألوان" :value="s.bar" :auto="E.auto.bar" :unit="u" @set="set('bar', $event)"/></div></template>
@@ -1062,10 +1085,12 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
       <template v-else-if="R">
         <section v-if="checks.length"><h3>ملاحظات</h3><div v-for="c in checks" :key="c.t" class="ck"><b :class="c.c">{{ c.w }}</b><span>{{ c.t }} <button v-if="c.a" type="button" class="l" @click="c.f">{{ c.a }}</button></span></div></section>
         <section><h3>{{ costRows.length ? 'التكلفة والمخزون' : 'المخزون' }}</h3><dl class="kv"><div v-for="x in costRows" :key="x.t" :class="{tt: x.sum}"><dt>{{ x.t }}<small v-if="x.d">{{ x.d }}</small></dt><dd :class="{wt: x.v == null}">{{ x.v == null ? 'لا سعر' : money(x.v) }}</dd></div>
+          <div v-if="s.kind === 'roll'"><dt>من اللفّة<small>{{ iso(u.f(R.W) + ' × ' + u.f(R.H) + ' ' + u.n) }}</small></dt><dd>{{ grouped(R.area, 3) }} م²</dd></div>
+          <div v-if="sideRest"><dt>{{ sideRest.strip ? 'شريط باقٍ' : 'هيدر الجانبين' }}<small>{{ sideRest.d }}</small></dt><dd>{{ sideRest.t }}</dd></div>
           <div v-if="!R.m.virt && !viewOnly && !R.m.gone"><dt>يبقى في المخزن</dt><dd :class="{bd: R.short}">{{ R.short ? 'لا يكفي' : grouped(R.m.available - R.use, 2) + (s.kind === 'roll' ? ' م²' : ' ورقة') }}</dd></div></dl>
           <p v-if="costMiss" class="nt wt">{{ costMiss }}</p><p v-if="R.m.virt" class="nt">الخامة عند المورد.</p>
           <p v-if="lossLine" class="nt">{{ lossLine }}</p>
-          <p v-if="askLoss" class="nt wt">لم تكتب ما يضيع في «{{ E.mc.name }}» من ورق{{ E.off && !R.plates ? '، ولا ثمن الألواح' : '' }}. <button type="button" class="l" @click="open('mach'); editMachine(E.mc)">اكتبه الآن</button></p></section>
+          <p v-if="askLoss" class="nt wt">لم تكتب ما يضيع في «{{ E.mc.name }}» من {{ s.kind === 'roll' ? 'اللفّة' : 'ورق' }}{{ E.off && !R.plates ? '، ولا ثمن الألواح' : '' }}. <button type="button" class="l" @click="open('mach'); editMachine(E.mc)">اكتبه الآن</button></p></section>
         <section v-if="hints.length || (nearest.length && !fit.full)"><h3>للتوفير</h3>
           <template v-if="fit && !fit.full"><div v-for="x in nearest" :key="x.dir" class="id nq" :class="{on: x.best}"><b><span>{{ x.t }} <em>{{ x.to }}</em></span><i v-if="x.best">الأفضل</i></b><span v-for="l in x.lines" :key="l">{{ l }}</span><button type="button" class="b" :aria-label="x.t + ' ' + x.to" @click="edit(x.f)">طبّق</button></div></template>
           <div v-for="x in hints" :key="x.t" class="id"><b>{{ x.t }}</b><span>{{ x.d.save ? 'يوفّر ' + money(x.d.save) + (x.d.why || ' من نفس الخامة') : x.d }}</span><button type="button" class="b" @click="edit(x.f)">طبّق</button></div></section>
@@ -1189,6 +1214,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
     <label class="f">الاسم<input class="in" v-model="form.name" dir="auto" maxlength="100"></label>
     <div class="g2"><label class="f">أقصى عرض (مم)<input class="in" type="number" min="1" max="10000" step="any" v-model.number="form.w"></label><label v-if="form.kind !== 'roll'" class="f">أقصى طول (مم)<input class="in" type="number" min="1" max="10000" step="any" v-model.number="form.h"></label></div>
     <div class="f">حواف لا تطبع عليها (مم)<div class="g4"><label v-for="(t, i) in edgeNames(form.kind)" :key="t" class="f">{{ t }}<input class="in" type="number" min="0" step="any" v-model.number="form.mg[i]"></label></div></div>
+    <label v-if="form.kind === 'roll'" class="f">الباقي من العرض هيدر إذا قلّ عن (مم)<input class="in" type="number" min="0" max="10000" step="any" v-model.number="form.strip"><small>وما زاد عنه يظهر كشريط يصلح لعمل آخر. العمل يدفع عرض اللفّة كلّه في الحالتين.</small></label>
     <template v-if="form.kind === 'offset'"><div class="f">جهة المسكة<Seg :value="form.grip" :of="Object.entries(EDGE_NAME)" label="جهة المسكة" @set="form.grip = $event"/><small>ضلع الورقة الذي تمسكه الماكينة. أسفل = المسكة، أعلى = آخر الورقة.</small></div>
     <div class="g2"><label class="f">عمق المسكة (مم)<input class="in" type="number" min="0" step="any" v-model.number="form.pn"></label><label class="f">شريط الألوان (مم)<input class="in" type="number" min="0" step="any" v-model.number="form.bar"></label></div></template>
     <div class="f">ما يضيع في كل عمل<div :class="form.kind === 'roll' ? 'g3' : 'g2'">
