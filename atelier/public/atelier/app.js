@@ -3154,14 +3154,41 @@ const BoardPanel = {
     let lastMeta = "", metaRevision, linesRevision, writes = Promise.resolve();
     const enqueue = fn => { const task = writes.then(fn); writes = task.catch(() => {}); return task; };
     const saveMeta = () => enqueue(async () => {
-      const changes = metaPayload();
+      let changes = metaPayload();
       if (changes === lastMeta) return;
       await run("meta", async () => {
-        const result = await call("update_card", { name: props.edit, changes, revision: metaRevision }, true);
+        const send = () => call("update_card", { name: props.edit, changes, revision: metaRevision }, true);
+        let result;
+        try { result = await send(); }
+        catch (e) {  // another field changed on the server meanwhile: take it, then save this one
+          const was = metaRevision;
+          try { syncMeta(await call("card", { name: props.edit })); } catch { /* the first reason counts */ }
+          if (metaRevision === was) throw e;
+          changes = metaPayload(); result = await send();
+        }
         metaRevision = result.meta_revision;
         lastMeta = changes;
       });
     });
+    // Moving, delivering or undoing a delivery changes the order on the server: take each field the person has not
+    // touched here. A field changed on both sides keeps the old version, so the save still warns.
+    const cardMeta = (d) => ({ title: d.title || props.edit, status: [...(d.status || [])], labels: [...(d.labels || [])], members: [...(d.members || [])], description: plain(d.description || ""),
+      checklist: (d.checklist || []).map((c) => ({ ...c })), due_time: d.due ? d.due_time || "" : "", due: d.due || null });
+    const syncMeta = (d) => {
+      if (!ready.value || !lastMeta || d.meta_revision === metaRevision) return;
+      const fresh = cardMeta(d), base = JSON.parse(lastMeta), mine = JSON.parse(metaPayload()), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const keys = Object.keys(fresh), kept = keys.filter((k) => !same(mine[k], base[k]));
+      if (kept.some((k) => !same(fresh[k], base[k]) && !same(fresh[k], mine[k]))) return;
+      for (const k of keys) {
+        if (kept.includes(k) || same(fresh[k], base[k])) continue;
+        if (k === "title") f.subject = fresh.title === props.edit ? "" : fresh.title;
+        else if (k === "members") members.value = fresh.members;
+        else if (k === "due") f.due = fresh.due || "";
+        else f[k] = fresh[k];
+      }
+      lastMeta = JSON.stringify(fresh); metaRevision = d.meta_revision;
+    };
+    const refresh = () => enqueue(async () => { const d = await call("card", { name: props.edit }); ed.value = d; syncMeta(d); });
     const saveLinesNow = () => enqueue(saveLines);
     const saveLines = () => {
       if (ro.value || !ready.value) return;
@@ -3226,7 +3253,7 @@ const BoardPanel = {
     const delFile = async (x) => { if (!(await ask(`حذف «${x.file_name}»؟\nيُحذف من البطاقة نهائيًا. لا يمكن التراجع.`))) return; try { ed.value = await call("delete_file", { name: props.edit, file: x.name }, true); state.rev++; } catch (e) { toast(e.message, "error"); } };
     const cardSet = async (changes) => { try { ed.value = await call("update_card", { name: props.edit, changes: JSON.stringify(changes) }, true); state.rev++; } catch (e) { toast(e.message, "error"); } };
     // money, payments and the card's conversation
-    watch(() => state.rev, async () => { if (props.edit && ready.value) { try { const d = await call("card", { name: props.edit }); ed.value = d; } catch { /* keep */ } } });
+    watch(() => state.rev, async () => { if (props.edit && ready.value) { try { await refresh(); } catch { /* keep */ } } });
     const payNow = () => { state.subsheet = { type: "payment", sub: 1, customer: { name: ed.value.customer, customer_name: ed.value.customer_name }, order: props.edit }; };
     const comment = ref("");
     const addComment = async () => { if (!comment.value.trim()) return; try { ed.value = await call("add_comment", { name: props.edit, text: comment.value }, true); comment.value = ""; } catch (e) { toast(e.message, "error"); } };

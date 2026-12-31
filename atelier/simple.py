@@ -1028,10 +1028,15 @@ def move_card(name, column):
 
 
 def _edit_revision(so, lines=False):
+	"""What an open window may overwrite. Content only: delivering, invoicing or moving the due date also touches the rows' own time."""
 	import hashlib
 
 	if lines:
-		values = [(i.name, i.modified, i.qty, i.rate, i.description) for i in so.items]
+		from atelier.labour import record
+
+		work = {x["row"]: (x.get("service") or "", bool(x.get("outside"))) for x in record(so.name)["items"]}
+		values = [(i.name, i.item_code, flt(i.qty), flt(i.rate), i.description, cint(i.get("atelier_price_pending")),
+			[i.get(k) or None for k in LINE_KEYS], work.get(i.name)) for i in so.items]
 	else:
 		values = [so.get(k) for k in ("atelier_subject", "atelier_description", "atelier_status", "atelier_labels",
 			"atelier_members", "atelier_checklist", "delivery_date", "atelier_due_time", "customer")]

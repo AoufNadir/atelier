@@ -246,6 +246,28 @@ class TestFinancePaths(unittest.TestCase):
 		self.assertEqual(simple.card(order)["title"], "QA one")
 		self.assertEqual(first["lines_revision"], before["lines_revision"])
 
+	def test_delivery_and_its_undo_keep_the_lines_version(self):
+		"""The window that delivered an order, then took it back, can still save its lines."""
+		from atelier import corrections
+
+		order = _order(1000)
+		before = simple.card(order)
+		columns = simple.get_config()["columns"]
+		simple.move_card(order, next(c["id"] for c in columns if c.get("deliver")))
+		self.assertEqual(simple.card(order)["lines_revision"], before["lines_revision"])
+		column = next(c["id"] for c in columns if not c.get("deliver"))
+		options = json.dumps({"column": column})
+		token = corrections.correction_preview("delivery", order, options)["token"]
+		corrections.reverse_mistaken_record("delivery", order, token, "QA undo", options)
+		after = simple.card(order)
+		self.assertEqual(after["lines_revision"], before["lines_revision"])
+		lines = after["lines"]
+		lines[0]["text"] = "QA after undo"
+		saved = simple.update_lines(order, json.dumps(lines, default=str), before["lines_revision"])
+		self.assertNotEqual(saved["lines_revision"], before["lines_revision"])
+		with self.assertRaises(frappe.ValidationError):
+			simple.update_lines(order, json.dumps(lines, default=str), before["lines_revision"])
+
 	def test_opening_rejects_invalid_amounts_before_posting(self):
 		from atelier import opening
 
