@@ -533,7 +533,7 @@ class TestFinancePaths(unittest.TestCase):
 
 		from atelier import materials
 
-		supplier = frappe.db.get_value("Supplier", {}, "name")
+		supplier = frappe.db.get_value("Supplier", {"disabled": 0, "is_internal_supplier": 0}, "name")
 		item = materials.add_material("ورق TVA اختبار", "Nos")
 		bill = materials.purchase_bill(supplier, json.dumps([{"item_code": item, "qty": 10, "rate": 800}]), paid=0, tva_rate=19)
 		self.assertAlmostEqual(bill["total"], 9520, places=2)

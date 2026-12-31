@@ -156,6 +156,9 @@ def save_margins(data):
 	d = frappe.parse_json(data) or {}
 	m = {k: max(0, min(90, flt(d.get(k, MARGIN_DEFAULTS[k])))) for k in MARGIN_DEFAULTS}
 	frappe.db.set_default(MARGINS_KEY, json.dumps(m))
+	if d.get("Floor") not in (None, ""):
+		from atelier.decision import save_floor
+		save_floor(d["Floor"])
 	return m
 
 

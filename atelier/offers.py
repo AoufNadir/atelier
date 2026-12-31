@@ -79,7 +79,8 @@ def _copy_lines(rows, cooked):
 		"stock_role": line.get("atelier_stock_role"), "material": line.get("atelier_material"), "per": line.get("atelier_per_sheet"),
 		"way": line.get("atelier_way"),
 		**({"service": raw["service"], "outside": bool(raw.get("outside")), "supplier": supplier_of(raw)} if raw.get("service") in simple.UNIT_KINDS else {}),
-		**({"pay": raw["pay"]} if raw.get("outside") and raw.get("pay") else {}),
+		**({"pay": raw["pay"]} if raw.get("pay") and (raw.get("outside") or raw.get("service") == "other") else {}),
+		**({"minutes": api._amount(raw["minutes"])} if raw.get("service") == "design" and not raw.get("outside") and raw.get("minutes") else {}),
 		"montage": montage.actual_plan(line) or montage.saved(line.get("atelier_montage")),
 	} for raw, line in zip(rows, cooked, strict=True)]
 
@@ -98,7 +99,7 @@ def _supplier_costs(rows, old, *, trusted):
 	out = []
 	for r in rows:
 		found = kept.get(((r.get("text") or "").strip(), supplier_of(r)))
-		out.append({**r, "pay": found.pop(0) if found and r.get("outside") else 0})
+		out.append({**r, "pay": found.pop(0) if found and (r.get("outside") or r.get("service") == "other") else 0})
 	return out
 
 
@@ -300,12 +301,52 @@ def _consumption(rows, rolls, *, availability=False, checked=False):
 
 @frappe.whitelist(methods=["POST"])
 def sales_offer_cost(lines, customer_type=None):
+	return line_costs(lines, customer_type)
+
+
+def _estimated_roll(row, catalog, context):
+	"""Cost of an area line from its roll alone, before any montage: pieces side by side, or in strips when wider than the roll."""
+	code = row.get("material")
+	if code not in catalog or row.get("montage") or row.get("outside") or row.get("stock_role") or materials._recipe(row.get("item_code") or simple.GENERAL_ITEM):
+		return None
+	unit = next((u for u in simple.units() if u["name"] == row.get("unit")), None)
+	width = materials.material_cfg(catalog[code].atelier_packs)["width"] * 1000
+	if not unit or unit["calc"] != "area" or width <= 0:
+		return None
+	scale = 10 if unit.get("scale") == "cm" else 1000
+	w, h, qty = flt(row.get("width")) * scale, flt(row.get("height")) * scale, math.ceil(flt(row.get("pieces") or row.get("qty")))
+	machine = montage._machine(api._company())
+	edge = machine.get("margins") or {}
+	side = max(flt(edge.get("left", 20)), flt(edge.get("right", 20)))
+	usable = width - 2 * side
+	if w <= 0 or h <= 0 or qty <= 0 or usable <= 0 or width > machine["width_mm"]:
+		return None
+	ways = []
+	for across, feed in ((w, h), (h, w)):
+		strips = math.ceil(round(across / usable, 6))
+		plan = montage._layout({"width_mm": across / strips, "height_mm": feed, "qty": qty * strips, "gap_mm": 0, "rotation": "fixed",
+			"side_mm": side, "lead_mm": flt(edge.get("top", 30)), "trail_mm": flt(edge.get("bottom", 0))}, width, machine["width_mm"])
+		ways.append((plan["consumed_m2"], strips))
+	area, strips = min(ways)
+	from atelier.pricing_followup import price_roll, roll_gap
+	from atelier.pricing_math import amount
+	from atelier.studio_production import roll_draw
+	if gap := roll_gap(code, context):
+		return {"gap": gap}
+	area = roll_draw(area, width, {"start": 0, "end": 0, "percent": 0, **(machine.get("loss") or {})})["draw"]
+	options = row.get("rollQuote") or {}
+	return {**price_roll(code, qty, qty, 1, amount(area), amount(0), {"speed": options.get("speed", 14), "company": context["company"]}, context, round(w * h * qty / 1e6, 6)),
+		"estimate": {"name": catalog[code].item_name, "area": round(area, 3), "strips": strips, "roll": round(width / 10, 1)}, "need": area}
+
+
+def line_costs(lines, customer_type=None, estimate=False):
 	if not _cost_access():
 		frappe.throw(_("ليست لديك صلاحية لهذا الإجراء."), frappe.PermissionError)
 	rows = frappe.parse_json(lines) or []
 	from atelier.pricing_followup import billed_pieces, one_size, roll_gap, roll_rates, studio_price
 	from atelier.studio_production import plate_cost
-	rolls, gaps, other, context = {}, {}, [], None
+	rolls, gaps, other, context, roll_needs = {}, {}, [], None, defaultdict(float)
+	catalog = None
 	for index, row in enumerate(rows):
 		raw = row.get("montage")
 		if isinstance(raw, dict) and raw.get("studio") and raw.get("kind") == "roll" and row.get("rollQuote"):
@@ -323,12 +364,25 @@ def sales_offer_cost(lines, customer_type=None):
 					other.append(row)
 					continue
 				options = row["rollQuote"]
+				for material in plan["stock"]:
+					roll_needs[material["item_code"]] += material["need"]
 				rolls[str(index)] = studio_price(plan, dict(billed=billed_pieces(plan, line),company=customer_type=="Company",
 					cut=bool(options.get("cut")),speed=options.get("speed",14)), context)
 				continue
+		if estimate and row.get("material"):
+			catalog = catalog or montage._rolls(api._company())
+			if row["material"] in catalog:
+				context = context or roll_rates()
+				guess = _estimated_roll(row, catalog, {**context, "company": customer_type == "Company"})
+				if guess and "gap" in guess:
+					gaps[str(index)] = guess["gap"]
+				elif guess:
+					roll_needs[row["material"]] += guess.pop("need")
+					rolls[str(index)] = guess
+					continue
 		other.append(row)
 	simple._check_finishes(rows)
-	catalog = montage._rolls(api._company())
+	catalog = catalog or montage._rolls(api._company())
 	store, required, missing, production_costs = _consumption(other, catalog, checked=True)
 	costs = []
 	for code, qty in required.items():
@@ -358,7 +412,8 @@ def sales_offer_cost(lines, customer_type=None):
 				setups.append((materials.offset_profile(api._company(), plan["execution"]["press"]) or {}).get("total"))
 	suggestion = flt(sum(setups), 2) if setups and None not in setups else None
 	from atelier.labour import rates
-	individual = {}
+	individual, breakdown = {}, {}
+	known = {r["item_code"]: r for r in costs}
 	for idx,row in enumerate(rows):
 		if str(idx) in rolls:
 			continue
@@ -368,11 +423,14 @@ def sales_offer_cost(lines, customer_type=None):
 			_store,need,absent,services = _consumption([row],catalog,checked=True)
 		unit = {r["item_code"]:r["unit_cost"] for r in costs}
 		valid = not absent and all(unit.get(k) for k in need) and all(r["amount"] is not None for r in services)
+		breakdown[str(idx)] = [*({**known[k], "qty": v, "amount": round(unit[k]*v, 2) if unit[k] else None} for k, v in need.items() if k in known), *services]
 		individual[str(idx)] = round(sum(unit[k]*v for k,v in need.items())+sum(r["amount"] for r in services),2) if valid else None
 	gaps = {k: v for k, v in gaps.items() if individual.get(k) is None}  # priced from the purchase and the ink readings instead
 	wage = rates()
 	basis = "ثمن الساعة المعتمد في «التكاليف»" if wage.get("designApproved") else "تكلفة محددة يدويًا" if wage["manualHour"] else f'الأجر الشهري ÷ {wage["productiveHours"]:.6g} ساعة إنتاجية شهريًا'
-	return {"individual":individual, "hourly":wage["designRate"], "hourBasis":basis, "designParts":wage["parts"] if wage["detailed"] else [], "rolls": rolls, "gaps": gaps, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
+	for code, qty in required.items():
+		roll_needs[code] += qty
+	return {"individual":individual, "breakdown": breakdown, "needs": dict(roll_needs), "hourly":wage["designRate"], "hourBasis":basis, "designParts":wage["parts"] if wage["detailed"] else [], "rolls": rolls, "gaps": gaps, "setup_suggestion": suggestion, "overhead": calculator.overhead(), "materials": [*costs, *(r for r in production_costs if r["amount"] is not None)], "ink_pending": pending, "missing": missing, "margin": calculator.margins().get(customer_type or "Individual", 40)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -397,6 +455,8 @@ def convert_sales_offer(name, modified):
 	cfg = simple.get_config()
 	column = next((c["id"] for c in cfg["columns"] if not c.get("deliver")), None)
 	pays = [l.pop("pay", 0) for l in lines]
+	for l in lines:
+		l["designMinutes"] = l.pop("minutes", 0)
 	frappe.flags.montage_offer = ("Quotation", doc.name)  # its saved montages follow the job into the order
 	try:
 		order = simple.quick_order({"customer": doc.party_name, "subject": doc.atelier_subject,

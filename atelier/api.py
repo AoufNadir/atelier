@@ -2171,6 +2171,7 @@ from atelier.quick_order import read_order_line  # noqa: E402, F401
 from atelier.home import home_today  # noqa: E402, F401
 from atelier.login_help import mail_ready  # noqa: E402, F401
 from atelier.montage import roll_grades, suggest_roll_montage  # noqa: E402, F401
+from atelier.decision import order_decision  # noqa: E402, F401
 from atelier.offers import (convert_sales_offer, delete_sales_offer, get_sales_offer, sales_offer_cost,  # noqa: E402, F401
 	sales_offers, save_sales_offer, undo_sales_offer, view_sales_offer)
 

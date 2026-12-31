@@ -279,7 +279,7 @@ def carry_pay(order, pays):
 	rec = record(order, True)
 	by_id = {x["row"]: x for x in rec["items"]}
 	for line, pay in zip(doc.items, pays):
-		if pay and (row := by_id.get(line.name)) and row["outside"]:
+		if pay and (row := by_id.get(line.name)) and (row["outside"] or row["service"] == "other"):
 			row["other"] = number(pay)
 	save(order, rec)
 
