@@ -198,7 +198,7 @@ def print_rate(line):
 	if not (sold and qty):
 		return flt(line.get("rate"))
 	rate = max(0, flt(line.get("rate")) - sold / qty)
-	return round(rate, 2) if abs(rate - round(rate, 2)) < 2e-6 else round(rate, 6)
+	return round(rate, 2) if abs(rate - round(rate, 2)) < 2e-6 else round(rate, 9)
 
 
 def split(line):

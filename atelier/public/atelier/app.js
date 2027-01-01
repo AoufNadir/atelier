@@ -1444,42 +1444,37 @@ const roundPrice=v=>{
 // Letters and drawings cut for a garment: with no cutting line in a file, their path is only an estimate.
 const SHAPED=/فل[اي]?كس|فلوك|ت[يـ]?\s?شيرت|t-?\s?shirt|\bflex\b|flock|thermocollant|حروف|lettrage|lettres? d[eé]coup/i;
 const addSale=(n,a)=>n>0&&+a.price>0?Math.max(+a.min||0,Math.floor(+(n*a.price*100).toFixed(4)+.5)/100):0;
-// The figures a price is decided on: what the job costs, the least to accept or the gain, and what to ask.
-// With additions it reads as a sum: the print, what is added to it, and what the client pays.
-const PriceBand={
-  props:["d","sum"],emits:["use"],components:{Icon},
+const materialLabel = m => {
+  const badge = materialMark(m);
+  const name = m?.item_name || m?.label || m?.name || "";
+  return badge ? badge.text+" · "+name : name;
+};
+// The foot of an open line: its price on one side, and the one thing to do with it on the other.
+const LinePrice={
+  props:{d:Object,total:Number,del:String},emits:["use","done","del"],components:{Icon},
   data:()=>({how:false}),
   computed:{
-    typed(){return this.d.sale!==null;},
-    gain(){return cents((this.typed?this.d.sale:this.d.target)-this.d.cost);},
-    parts(){const d=this.d,s=this.sum||(d.adds>0&&{adds:d.adds,sale:d.sale??d.target});return s?{adds:s.adds,all:s.sale,print:cents(s.sale-s.adds)}:null;},
+    typed(){return this.total!=null;},
+    all(){return this.typed?this.total:this.d?this.d.target:null;},
+    gain(){return cents(this.all-this.d.cost);},
+    low(){return this.typed&&this.d.sale<this.d.floor;},
   },
-  methods:{money,fig,whole:(v)=>money(Math.round(v))},
-  template:`<div v-if="parts" class="jd-band eq">
-    <div><span>الطباعة</span><b>{{ whole(parts.print) }}</b></div><i>+</i><div><span>الإضافات</span><b>{{ whole(parts.adds) }}</b></div><i>=</i>
-    <div class="all"><span>{{ !d || typed ? 'ثمن البند' : 'الثمن المقترح' }}</span><b>{{ whole(parts.all) }}</b></div>
-    <template v-if="d"><div><span>{{ gain < 0 ? 'خسارتك' : 'ربحك' }}</span><b :class="gain < 0 ? 'bad' : 'ok'">{{ whole(Math.abs(gain)) }}</b></div>
-    <div class="go"><div class="btn-row"><button type="button" class="cl-link" :aria-expanded="how" @click="how = !how">{{ how ? 'إخفاء الحساب' : 'كيف حُسب؟' }}</button>
-      <button v-if="d.sale !== d.target" type="button" class="jw-bt pr" @click="$emit('use')">{{ typed ? 'اعتمد ' + whole(d.target) : 'اعتمد الثمن' }}</button>
-      <strong v-else><Icon name="check" :size="18"/>معتمد</strong></div><em v-if="typed && d.sale < d.floor">أقل ثمن تقبله {{ whole(d.floor) }}</em></div>
-    <div v-if="how" class="jd-how"><table><tbody>
-      <tr v-for="(x, i) in d.rows" :key="i"><th scope="row">{{ x[0] }}</th><td>{{ x[1] }}</td><td>{{ money(x[2]) }}</td></tr>
-      <tr><th scope="row">يكلّفك</th><td></td><td>{{ money(d.cost) }}</td></tr></tbody></table>
-      <p v-for="t in d.notes" :key="t">{{ t }}</p><slot/></div></template>
-  </div>
-  <div v-else-if="d" class="jd-band">
-    <div class="best"><span>السعر المقترح</span><p><b>{{ whole(d.target) }}</b><small v-if="d.measure !== 1">{{ fig(d.unit) }} لل{{ d.per }}</small></p></div>
-    <div><span>{{ gain < 0 ? 'خسارتك بسعرك' : typed && d.sale !== d.target ? 'ربحك بسعرك' : 'ربحك' }}</span><b :class="gain < 0 ? 'bad' : typed && d.sale < d.floor ? '' : 'ok'">{{ whole(Math.abs(gain)) }}</b></div>
-    <div class="q"><span>يكلّفك</span><b>{{ whole(d.cost) }}</b></div>
-    <div class="q" title="تحت هذا السعر لا يبقى ربح كافٍ"><span>أقل سعر تقبله</span><b :class="{bad: typed && d.sale < d.floor}">{{ whole(d.floor) }}</b></div>
-    <div class="go"><button type="button" class="cl-link" :aria-expanded="how" @click="how = !how">{{ how ? 'إخفاء الحساب' : 'كيف حُسب؟' }}</button>
-      <button v-if="d.sale !== d.target" type="button" class="jw-bt pr" @click="$emit('use')">اعتمد السعر</button>
-      <strong v-else><Icon name="check" :size="18"/>معتمد</strong></div>
-    <div v-if="how" class="jd-how"><table><tbody>
-      <tr v-for="(x, i) in d.rows" :key="i"><th scope="row">{{ x[0] }}</th><td>{{ x[1] }}</td><td>{{ money(x[2]) }}</td></tr>
-      <tr><th scope="row">يكلّفك</th><td></td><td>{{ money(d.cost) }}</td></tr></tbody></table>
-      <p v-for="t in d.notes" :key="t">{{ t }}</p><slot/></div>
-  </div>`
+  methods:{money,fig,whole:(v)=>fig(Math.round(v))},
+  template:`<div class="ln-ft">
+    <div class="go"><template v-if="d">
+      <button v-if="typed && d.sale === d.target" type="button" class="jw-bt" title="إغلاق البند" @click="$emit('done')"><Icon name="check" :size="18"/>تم</button>
+      <button v-else type="button" class="jw-bt" :class="{pr: !typed || low}" @click="$emit('use')">{{ typed ? 'أعد المقترح ' + whole(d.target) : 'اعتمد الثمن' }}</button>
+      <span class="pf">{{ gain < 0 ? 'خسارتك' : 'ربحك' }} <b :class="{bad: gain < 0}">{{ whole(Math.abs(gain)) }} دج</b></span>
+      <span v-if="low" class="pf low">أقل ثمن تقبله {{ whole(d.floor) }}</span>
+      <button type="button" class="cl-link" :aria-expanded="how" @click="how = !how">{{ how ? 'إخفاء الحساب' : 'كيف حُسب؟' }}</button></template>
+      <template v-else><button v-if="typed" type="button" class="jw-bt" title="إغلاق البند" @click="$emit('done')"><Icon name="check" :size="18"/>تم</button><slot name="gap"/></template></div>
+    <span class="lb">{{ d && !typed ? 'الثمن المقترح' : 'ثمن البند' }}</span>
+    <strong class="all" :class="{no: all === null}"><template v-if="all !== null">{{ fig(all) }} <small>دج</small></template><template v-else>—</template></strong>
+    <button v-if="del" type="button" class="jw-ib del" :aria-label="del" title="حذف البند" @click="$emit('del')"><Icon name="trash" :size="17"/></button></div>
+  <div v-if="d && how" class="ln-how">
+    <div v-for="(x, i) in d.rows" :key="i"><b>{{ x[0] }}</b><span>{{ x[1] }}</span><em>{{ money(x[2]) }}</em></div>
+    <div class="sum"><b>يكلّفك</b><span></span><em>{{ money(d.cost) }}</em></div>
+    <p v-for="t in d.notes" :key="t">{{ t }}</p><slot/></div>`
 };
 const MarketPanel={
   props:["open"],
@@ -2441,6 +2436,7 @@ const RollMontage = {
       const usingCost = result.value.basis === "cost", saving = usingCost ? cents(second.cost - first.cost) : +(second.draw - first.draw).toFixed(3);
       return saving > 0 ? `يوفّر ${usingCost ? money(saving) : num(saving) + " م²"} من الخامة مقارنةً بالبديل.` : "";
     });
+    onMounted(() => { if (props.line.rollPick && !props.line.montage) calculate(); });
     return { calculate, apply, open, valid, busy, error, result, plan, options, num, savingText, grade };
   },
   template: `<section v-if="plan || !readonly && (valid || grades?.length || line.montage)" class="montage-box" aria-label="مونتاج اللفّة">
@@ -2471,7 +2467,7 @@ const RollMontage = {
 };
 // Side panel: a new order (one short form) or an existing order card.
 const BoardPanel = {
-  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill", "offerMode", "offerName"], emits: ["close", "saved", "move"], components: { LineDesigns, PriceBand, get QuoteChat(){return QuoteChat;}, Icon, Avatar, CustomerField, JobAsk, RollMontage, get ListPicker() { return ListPicker; } },
+  props: ["mode", "order", "preset", "columns", "statuses", "labels", "edit", "fill", "offerMode", "offerName"], emits: ["close", "saved", "move"], components: { LineDesigns, LinePrice, get QuoteChat(){return QuoteChat;}, Icon, Avatar, CustomerField, JobAsk, RollMontage, get ListPicker() { return ListPicker; } },
   setup(props, { emit }) {
     const f = reactive({ from_archive: null, customer: props.preset || null, phone: "", relation: "final", subject: "", lines: [newLine()], advance: "", due: "", assignee: "", tags: [], column: null, mode: "", description: "", checklist: [], cover_color: "", coverIdx: -1, delivery: { who: "", cost: "" } });
     // opened from any page: the board settings come with it, or are fetched once
@@ -2593,9 +2589,6 @@ const BoardPanel = {
     // optional «المادة» under a line: rolls for m² lines, paper and pieces for counted lines
     // a line read back from the server keeps what was recorded; nothing is guessed into it
     const stored = l => !!(l.row || l.loaded);
-    const needsPrintStock = (l) => !l.material && !l.montage &&
-      /^(طباعة|طباعة رقمية|طباعة أوفست|طباعة رولو|رقمية|أوفست|رولو)$/.test(l.category || "") &&
-      !state.boot.items?.find(i => i.item_code === l.item_code)?.has_recipe;
     const producedPieces = plan => plan.input?.forms ? plan.input.forms.reduce((n, f) => n + f.pieces.length * f.runs, 0) : plan.input?.pieces?.length
       ? plan.input.pieces.length * (plan.input.runs || 1) : plan.qty;
     const planEngine = p => p.kind === "roll" ? "roll" : p.kind === "booklet" ? "book" : "sheet";
@@ -2631,6 +2624,26 @@ const BoardPanel = {
     const isRollMat = (i) => i.family === "roll" || (!i.family && /م²|m²/.test(i.uom || ""));
     const matChoices = (l) => (matState.list || []).filter((i) => (matKind(l) === "roll" ? isRollMat(i) : !isRollMat(i) && i.family !== "bottle" && !/لتر|Litre|قارورة/.test(i.uom || "")));
     const openMat = (l) => { l.matOpen = true; loadMats(); };
+    // the materials that suit the line; the one it has is always there, even before the stock is read
+    const matPick = (l) => {
+      const rows = matChoices(l).map((m) => ({ name: materialLabel(m), code: m.item_code }));
+      if (l.material && !rows.some((x) => x.code === l.material)) rows.unshift({ name: materialLabel(materialOf(l)) || l.montage?.item_name || l.montage?.stock?.[0]?.item_name || l.material, code: l.material });
+      return rows;
+    };
+    const setMat = (l, v) => { if (pieceRoll(l)) l.production = "roll"; l.way = wayName(l); l.material = v; l.per = 1; };
+    const matNote = (l) => {
+      if (!l.material) return { text: matState.loading ? "جارٍ التحميل…" : "لحساب التكلفة والمخزون" };
+      const i = matInfo(l); if (!i) return { text: "" };
+      const has = num(+i.has.toFixed(2)) + " " + i.unit;
+      return !(i.need > 0) ? { text: "في المخزون " + has } : i.ok ? { ok: "تكفي", text: " · في المخزون " + has, title: "يُصرف " + num(i.need) + " " + i.unit + (i.waste && !validMontage(l) && !pieceRoll(l) ? " مع تالف " + num(i.waste) + "٪" : "") + (editing.value && i.cost ? " · التكلفة " + money(i.cost) : "") }
+        : { bad: "لا تكفي، ينقص " + num(i.short) + " " + i.unit, text: "" };
+    };
+    const planNote = (l) => {
+      const p = l.montage, feed = p && (p.length_mm || (p.along && p.length * 1000) || 0);
+      if (validMontage(l) || activeMontage(l)) return { ok: "معتمد", text: p.kind === "roll" && p.length_mm ? " · " + num(+(feed / 1000).toFixed(2)) + " م" : "",
+        title: montageSummary(p) + (sideRest(p) ? " · باقي عرض اللفّة " + num(sideRest(p)) + " سم، محسوب في التكلفة" : "") };
+      return p ? { warn: "يحتاج تحديثًا", text: "" } : { text: calcOf(l) === "area" ? "اختياري" : "لحساب الخامة" };
+    };
     const canLayout = (l) => !!matKind(l) && engineOf(l) !== "none" && state.boot.can.montage &&
       (l.montage || !l.material || matKind(l) === "roll" || paper(materialOf(l)));
     const montageScale = (l) => pieceRoll(l) ? 1 : calcOf(l) === "area" ? (unitOf(l).scale === "cm" ? 10 : 1000) : 0;
@@ -2685,7 +2698,12 @@ const BoardPanel = {
     // ---- what the workshop does beside printing: cutting, rings, wrapping… Its number comes from the size and the quantity
     const addList = computed(() => state.boot.lists?.additions || []);
     const addsOf = (l) => l.additions || [];
-    const canAdd = (l) => !l.stock_role && !!l.text.trim() && (addsOf(l).length > 0 || (addList.value.length > 0 && !outside(l) && kindOf(l) !== "design"));
+    // what a line may still take from the list of additions; the first ones are buttons, the rest stand in «المزيد»
+    const canAdd = (l) => !l.stock_role && !outside(l) && kindOf(l) !== "design";
+    const addFree = (l) => canAdd(l) ? addList.value.filter((x) => !hasAdd(l, x)) : [];
+    const addFirst = (l) => { const all = addFree(l), top = all.filter((x) => x.first); return (addList.value.some((x) => x.first) ? top : all).slice(0, 5); };
+    const addMore = (l) => { const top = addFirst(l); return addFree(l).filter((x) => !top.includes(x)); };
+    const addRows = (l) => { const at = (a) => { const i = addList.value.findIndex((x) => x.name === a.name); return i < 0 ? 99 : i; }; return [...addsOf(l)].sort((a, b) => at(a) - at(b)); };
     const sizeCm = (l) => {
       const p = calcOf(l) === "count" && l.montage?.kind !== "booklet" && !lineDesigns(l)?.mixed && l.montage?.input, k = unitOf(l).scale === "cm" ? 1 : 100;
       const [w, h] = calcOf(l) === "area" ? [+l.width * k, +l.height * k] : p ? [p.width_mm / 10, p.height_mm / 10] : [];
@@ -2708,23 +2726,13 @@ const BoardPanel = {
     const setAdd = (a, v) => { a.own = String(v).trim() === "" ? 0 : 1; a.n = a.own ? v : ""; };
     const addAmount = (l, a) => addSale(addNumber(l, a), a);
     const addTotal = (l) => addsOf(l).length ? cents(addsOf(l).reduce((s, a) => s + addAmount(l, a), 0)) : 0;
-    const addUnit = (a, n) => a.by === "perimeter" ? "م" : a.by === "hour" ? (n === 1 ? "ساعة" : "س") : "قطعة";
-    const addHint = (l, a) => {
-      const n = addNumber(l, a);
-      if (!n) return a.by === "hour" || !addAuto(l, a) ? "اكتب العدد" : a.by === "piece" ? "اكتب الكمية" : "اكتب المقاس";
-      const u = addUnit(a, n), rough = !a.own && shaped(l, a) ? " · تقديري" : "";
-      return u + (!(+a.price > 0) ? "" : n * a.price < a.min ? " · أقل ثمن" : " × " + fig(a.price)) + rough;
-    };
+    const addUnit = (a) => a.by === "perimeter" ? "م" : a.by === "hour" ? "ساعة" : "قطعة";
+    const addEach = (a) => +a.price > 0 ? fig(a.price) + " / " + addUnit(a) : "";
+    const addHint = (l, a) => a.by === "hour" ? "اكتب الساعات" : !addAuto(l, a) ? (a.by === "perimeter" ? "اكتب الأمتار" : "اكتب العدد") : a.by === "piece" ? "اكتب الكمية" : "اكتب المقاس";
     const addIcon = (a) => a.cut === "hand" ? "scissors" : a.cut === "machine" ? "plotter" : a.by === "step" ? "ring" : a.by === "hour" ? "wrench" : a.by === "perimeter" ? "frame" : "box";
     const minutesText = (v) => v < 1 ? "أقل من دقيقة عمل" : v < 90 ? countWord(Math.round(v), "دقيقة عمل", "دقيقتا عمل", "دقائق عمل", "دقيقة عمل") : num(+(v / 60).toFixed(1)) + " ساعة عمل";
     const keptAdds = (l) => (l.additions || []).map((a) => ({ ...a, kept: 1 }));
     const hasAdd = (l, x) => addsOf(l).some((a) => a.name === x.name);
-    // one card for each addition, always in the order of the list; a line's own one stays even if the list dropped it
-    const addTiles = (l) => {
-      const mine = addsOf(l), shown = addList.value.filter((x) => l.addsOpen || x.first || hasAdd(l, x)), rows = shown.length ? shown : addList.value;
-      return [...rows.map((x) => mine.find((a) => a.name === x.name) || x), ...mine.filter((a) => !rows.some((x) => x.name === a.name))];
-    };
-    const addRest = (l) => addList.value.length - addTiles(l).filter((a) => addList.value.some((x) => x.name === a.name)).length;
     const flipAdd = (l, x) => {
       if (hasAdd(l, x)) { l.additions = addsOf(l).filter((a) => a.name !== x.name); return; }
       // a piece is cut once: by hand or by the machine
@@ -2732,13 +2740,15 @@ const BoardPanel = {
         { name: x.name, by: x.by, step: x.step, minutes: x.minutes, item: x.item, per: x.per, price: x.price, min: x.min, cut: x.cut, n: x.by === "hour" ? 1 : "", own: x.by === "hour" ? 1 : 0, show: x.show ? 1 : 0 }];
     };
     // the field holds the price of the print; the order keeps one unit price, with the additions in it, fine enough for the total to be exact
-    const fullRate = (l) => { const r = readAmount(l.rate), a = addTotal(l), m = measure(l); return r === null || !a || !(m > 0) ? r : +(r + a / m).toFixed(6); };
+    const fullRate = (l) => { const r = readAmount(l.rate), a = addTotal(l), m = measure(l); return r === null || !a || !(m > 0) ? r : +(r + a / m).toFixed(9); };
     const ownRate = (l) => { const r = readAmount(l.rate), a = addTotal(l), m = measure(l); if (r === null || !a || !(m > 0)) return l.rate;
-      const v = r - a / m, c = cents(v); return Math.abs(v - c) < 2e-6 ? c : +v.toFixed(6); };
-    // a saved line opens on a short summary; its fields come back with «تغيير التفاصيل»
-    const tidy = (l) => stored(l) && !l.showSpec && !l.montage && !l.stock_role && !hourly(l) && !outside(l) && !l.matOpen
-      && (calcOf(l) === "count" || (calcOf(l) === "area" ? +l.width > 0 && +l.height > 0 : +l.length > 0));
-    const brief = (l) => !l.showSpec && (validMontage(l) || tidy(l));
+      const v = r - a / m, c = cents(v); return Math.abs(v - c) < 2e-6 ? c : +v.toFixed(9); };
+    // the words that stand beside a figure in its own field
+    const qtyNote = (l) => { const long = String(l.qty).length, m = measure(l);
+      return calcOf(l) === "count" ? (long + uom(l.unit).length > 11 ? "" : uom(l.unit)) : m > 0 && (calcOf(l) !== "area" || unitOf(l).scale !== "cm") ? (long > 2 ? "" : "قطعة · ") + num(+m.toFixed(2)) + " " + (calcOf(l) === "area" ? "م²" : sym(l)) : "قطعة"; };
+    const rateNote = (l, d) => { const v = String(l.rate === "" && d ? d.unit : l.rate); return v.length + uom(l.unit).length > 10 ? "" : "/ " + uom(l.unit); };
+    const unitNote = (l) => { const size = calcOf(l) === "count" && sizeCm(l);
+      return hourly(l) ? "السعر لكل ساعة" : calcOf(l) === "area" ? (lineDesigns(l)?.mixed ? "من المونتاج" : "العرض × الارتفاع " + (unitOf(l).scale === "cm" ? "بالسنتيمتر" : "بالمتر")) : calcOf(l) === "length" ? (unitOf(l).scale === "cm" ? "بالسنتيمتر" : "بالمتر") : size ? "مقاسها " + num(size[0]) + " × " + num(size[1]) + " سم" : lineDesigns(l)?.mixed ? "عدة مقاسات" : "السعر لكل " + uom(l.unit); };
     const addCost = (l) => quoteCost.value?.additions?.[filled.value.indexOf(l)]?.total || 0;
     // the cost of the additions that have their own price: it does not enter the price of the print
     const addSold = (l) => quoteCost.value?.additions?.[filled.value.indexOf(l)]?.sold || 0;
@@ -2768,7 +2778,7 @@ const BoardPanel = {
         montage: validMontage(l) ? l.montage.input : plan ? { ...plan.options, roll_width: plan.roll_width } : null };
     };
     const nf = (v) => new Intl.NumberFormat("ar-DZ", { maximumFractionDigits: 2 }).format(v);
-    const lineTotal = (l) => { const rate = fullRate(l); return rate !== null && rate >= 0 && measure(l) > 0 ? measure(l) * rate : null; };
+    const lineTotal = (l) => { const rate = fullRate(l); return rate !== null && rate >= 0 && measure(l) > 0 ? cents(measure(l) * rate) : null; };
     const addToList = (l) => { const key = priceKind.value === "Company" ? "price_company" : "price_individual";
       state.subsheet = { type: "item", sub: 1, prefill: { item_name: l.text.trim(), uom: l.unit, category: l.category, [key]: hourly(l) ? l.saleHour : l.rate } }; };
     const listed = (l) => (state.boot.items || []).some((x) => x.item_name === l.text.trim());
@@ -2793,13 +2803,12 @@ const BoardPanel = {
     };
     const closeLine = (l) => {
       if (!l.text.trim()) { if (f.lines.length < 2) return openLine(l); f.lines.splice(f.lines.indexOf(l), 1); }
-      l.showSpec = false;
       openRow.value = null;
       nextTick(() => document.querySelector("#jw [data-add]")?.focus());
     };
     // Enter goes from the description to the quantity, then closes the line on «بند جديد»
     const lineEnter = (e, l) => {
-      if (!e.target.matches("input,textarea") || e.target.closest(".lp,.montage-box,.ns-break-info,.jw-adds")) return;
+      if (!e.target.matches("input,textarea") || e.target.closest(".lp,.montage-box,.ns-break-info,.ad")) return;
       e.preventDefault();
       if (e.target.dataset.k === "t") { if (l.text.trim()) openLine(l, "q"); } else closeLine(l);
     };
@@ -3209,20 +3218,24 @@ const BoardPanel = {
     }
     // what is still missing before the program can propose a price, in the words of the field that lacks it
     function dealGap(l) {
-      if (!(measure(l) > 0)) return calcOf(l) === "area" ? "اكتب العرض والارتفاع ليظهر السعر المقترح." : calcOf(l) === "length" ? "اكتب الطول ليظهر السعر المقترح." : "اكتب الكمية ليظهر السعر المقترح.";
+      if (!(measure(l) > 0)) return calcOf(l) === "area" ? "اكتب العرض والارتفاع ليظهر الثمن المقترح." : calcOf(l) === "length" ? "اكتب الطول ليظهر الثمن المقترح." : "اكتب الكمية ليظهر الثمن المقترح.";
       if (costError.value) return costError.value;
-      if (!quoteCost.value) return montageProblem() ? "راجع المونتاج أو الخامة ليظهر السعر المقترح." : "";
+      if (!quoteCost.value) { const p = montageProblem();
+        return !p ? "" : p !== l ? "أكمل البند «" + p.text.trim() + "» ليظهر الثمن المقترح." : p.montage ? "حدّث المونتاج ليظهر الثمن المقترح." : "اختر الخامة وافتح المونتاج ليظهر الثمن المقترح."; }
       const kind = kindOf(l), blank = (quoteCost.value.breakdown?.[lineAt(l)] || []).filter((r) => r.amount === null);
+      // a line by the running metre has no material field, so its cost is unknown and its price is typed
+      if (calcOf(l) === "length" && !l.material && !outside(l)) return l.rate === "" ? "البند بالمتر الطولي بلا خامة: اكتب سعر المتر." : "";
       if (costGap(l)) return costGap(l).text;
       if (blank.some((r) => r.ink)) return "التكلفة تنتظر اكتمال دورة الحبر.";
-      if (blank.length) return "سجّل سعر شراء " + blank.map((r) => "«" + r.name + "»").join(" و") + " ليظهر السعر المقترح.";
+      if (blank.length) return "سجّل سعر شراء " + blank.map((r) => "«" + r.name + "»").join(" و") + " ليظهر الثمن المقترح.";
       if (setupMissing.value && l.montage?.kind === "offset") return "أكمل تجهيز الأوفست في إعدادات التسعير.";
-      if (workInput(l).minutes && !quoteCost.value.hourly) return "ثمن ساعة العمل غير محدد. اعتمده في «التكاليف» ليظهر السعر المقترح.";
-      if (outside(l)) return "اكتب ما تدفعه للمورد ليظهر السعر المقترح.";
-      if (kind === "design") return hourly(l) ? "اكتب الوقت ليظهر السعر المقترح." : "كم ساعة يحتاج هذا التصميم؟ لا يوجد وقت مسجّل لتصاميم سابقة.";
-      if (pieceRoll(l) || l.material) return "اعتمد المونتاج ليُحسب استهلاك الخامة ويظهر السعر المقترح.";
-      return kind === "other" ? "اكتب تكلفتها عليك ليظهر السعر المقترح." : "اختر الخامة أو اعتمد المونتاج ليظهر السعر المقترح.";
+      if (workInput(l).minutes && !quoteCost.value.hourly) return "ثمن ساعة العمل غير محدد. اعتمده في «التكاليف» ليظهر الثمن المقترح.";
+      if (outside(l)) return "اكتب ما تدفعه للمورد ليظهر الثمن المقترح.";
+      if (kind === "design") return hourly(l) ? "اكتب الوقت ليظهر الثمن المقترح." : "كم ساعة يحتاج هذا التصميم؟ لا يوجد وقت مسجّل لتصاميم سابقة.";
+      if (pieceRoll(l) || l.material) return "اعتمد المونتاج ليُحسب استهلاك الخامة ويظهر الثمن المقترح.";
+      return kind === "other" ? "اكتب تكلفتها عليك ليظهر الثمن المقترح." : "اختر الخامة أو اعتمد المونتاج ليظهر الثمن المقترح.";
     }
+    const openDeal = (l) => !editing.value && canQuoteCost.value && canChangeOffer.value && l.text.trim() ? deal(l) : null;
     const useDeal = (l) => {
       const d = deal(l);
       if (!d || !canChangeOffer.value) return;
@@ -3772,12 +3785,12 @@ const BoardPanel = {
       chatVisible.value=false;
       toast("أُضيفت البنود للمراجعة دون حفظ");
     };
-    return { tidy, brief, lineDesigns, canAdd, addNumber, addAmount, addTotal, addHint, addIcon, addTiles, addRest, setAdd, hasAdd, flipAdd, setShip, shipAmount,
+    return { lineDesigns, addNumber, addAmount, addTotal, addUnit, addEach, addHint, addIcon, addFirst, addMore, addRows, shaped, setAdd, flipAdd, matPick, setMat, matNote, planNote, activeMontage, qtyNote, rateNote, unitNote, openDeal, setShip, shipAmount,
       openWorkSheet, priceKind, RELATIONS, countWord, stepTo, owes, ready, asked, flipAsk, statusMany, manyStatus, tplsOpen, tagGroups, pickTag, staleStatus, people, pickPerson, clientName, clientPhone, addingClient, recentClients, changeClient, addClient, clientPicked, missing, goMissing,
-      tab, tabKeys, lineOpen, openLine, closeLine, lineEnter, lineRate, lineGap, lineSub, suppliers, payLeft, minutesOf, deal, dealGap, useDeal, usePast, pastOf, pastText, setAdvance, setOverhead, decision, costWait, canCompare, compareQty, others, othersBusy, othersShown, showOthers, marginSet, openMargins, saveMargins, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketLate, stages, stageAt, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, editing, ed, locked, members, paid, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+      tab, tabKeys, lineOpen, openLine, closeLine, lineEnter, lineRate, lineGap, lineSub, suppliers, payLeft, minutesOf, deal, dealGap, measure, useDeal, usePast, pastOf, pastText, setAdvance, setOverhead, decision, costWait, canCompare, compareQty, others, othersBusy, othersShown, showOthers, marginSet, openMargins, saveMargins, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketLate, stages, stageAt, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, editing, ed, locked, members, paid, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stored, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating,
-      producedPieces, pieceRoll, wayName, engineOf, printMethods, selectWay, canLayout, listed, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, needsPrintStock, matKind, matChoices, openMat, matInfo, materialOf, matState, lineTotal, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
+      producedPieces, pieceRoll, wayName, engineOf, printMethods, selectWay, canLayout, listed, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, matKind, openMat, materialOf, matState, lineTotal, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
       isOffer, offer, offerLoading, canChangeOffer, offerDirty, offerExpired, offerAction, grades, loadMats,
       readAmount,inferJob,hasPlan,kindOf,jobChanged,hourly,outside,plannedOutside,setOutside,selectUnit,billTime,splitJob,lineVersion,priorRoll, rollCapacity, pricedRoll, rollCost, costGap, sideRest, canQuoteCost, quoteCost, costBusy, costError, calculateCost, extra, margin, marginEdited, hasOffset, setupMissing,
       QUICK_TAGS: computed(quickTags), isoIn, money, date, dueWord, pdfUrl, go, state };
@@ -3867,133 +3880,99 @@ const BoardPanel = {
                   <button v-if="!ro" type="button" class="jw-ib" :aria-label="'تعديل البند ' + (i + 1)" title="تعديل البند" @click.stop="openLine(l)"><Icon name="edit" :size="16"/></button><span v-else></span>
                 </div>
 
-                <div v-else class="jw-op" @keydown.enter.exact="lineEnter($event, l)">
+                <div v-else class="jw-op" @keydown.enter.exact="lineEnter($event, l)"><template v-for="d in [openDeal(l)]" :key="0">
                   <div class="jw-rw">
                     <span class="n">{{ i + 1 }}</span>
                     <strong v-if="l.stock_role" class="nm"><b><bdi>{{ l.text }}</bdi></b><small>{{ l.stock_role === 'finish' ? 'تشطيب' : 'من المخزون' }}</small></strong>
                     <div v-else class="jw-name"><textarea class="input jw-desc" data-k="t" dir="auto" rows="1" v-model="l.text" @input="lineInput(l);jobChanged(l)" @focus="l.focus = true" @blur="blurLine(l)" :aria-label="'وصف البند ' + (i + 1)" placeholder="ماذا طلب العميل؟" autocomplete="off"></textarea>
-                      <div v-if="!worker && l.focus && sugg(l).length" class="jw-sug"><span>من قائمة الأسعار</span>
+                      <div v-if="l.focus && sugg(l).length" class="jw-sug"><span>من قائمة الأسعار</span>
                         <button v-for="it in sugg(l)" :key="it.item_code" type="button" @mousedown.prevent="pick(l, it)"><b>{{ it.item_name }}</b><small>{{ [it.atelier_category, uom(it.stock_uom), priceOf(it) !== '' ? fig(priceOf(it)) + ' دج' : 'بلا سعر'].filter(Boolean).join(' · ') }}</small></button></div></div>
                     <template v-if="hourly(l)">
-                      <span class="jw-two"><input class="input num" data-k="q" type="number" min="0" step="1" v-model.number="l.hours" @input="billTime(l)" placeholder="ساعات" aria-label="ساعات"><input class="input num" type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" @input="billTime(l)" placeholder="دقائق" aria-label="دقائق"></span>
-                      <input v-if="!worker" class="input num" data-k="r" type="number" min="0" step="any" placeholder="لاحقًا" v-model.number="l.saleHour" @input="billTime(l)" aria-label="سعر الساعة (دج)" title="سعر الساعة (دج)"></template>
+                      <span class="uf two"><input data-k="q" type="number" min="0" step="1" v-model.number="l.hours" @input="billTime(l)" placeholder="0" aria-label="ساعات"><span>س</span><input type="number" min="0" max="59" step="1" v-model.number="l.workMinutes" @input="billTime(l)" placeholder="0" aria-label="دقائق"><span>د</span></span>
+                      <label class="uf"><input data-k="r" type="number" min="0" step="any" :placeholder="d && minutesOf(l) ? fig(d.target * 60 / minutesOf(l)) : 'لاحقًا'" v-model.number="l.saleHour" @input="billTime(l)" aria-label="سعر الساعة (دج)"><span>/ ساعة</span></label></template>
                     <template v-else>
-                      <input class="input num" :class="{miss: !(+l.qty > 0)}" inputmode="decimal" data-qty data-k="q" v-model="l.qty" :aria-label="calcOf(l) !== 'count' ? 'عدد القطع' : 'الكمية'">
-                      <input v-if="!worker" data-amount data-k="r" inputmode="text" class="input num" v-model="l.rate" @input="l.auto = false" placeholder="لاحقًا" aria-label="سعر الوحدة" :title="calcOf(l) === 'count' ? 'سعر الوحدة (دج)' : 'سعر ' + uom(l.unit) + ' (دج)'"></template>
-                    <span v-if="!worker" class="t"><template v-if="lineTotal(l) !== null">{{ money(lineTotal(l) - addTotal(l)) }}</template><em v-else>{{ lineGap(l) }}</em></span>
-                    <button v-if="f.lines.length > 1 || l.stock_role" type="button" class="jw-ib del" :aria-label="'حذف البند ' + (i + 1)" title="حذف البند" @click="dropLine(i)"><Icon name="trash" :size="17"/></button><span v-else></span>
+                      <label class="uf" :class="{miss: !(+l.qty > 0)}"><input inputmode="decimal" data-qty data-k="q" v-model="l.qty" :aria-label="calcOf(l) !== 'count' ? 'عدد القطع' : 'الكمية'"><span>{{ qtyNote(l) }}</span></label>
+                      <label class="uf"><input data-amount data-k="r" inputmode="text" v-model="l.rate" @input="l.auto = false" :placeholder="d ? fig(d.unit) : 'لاحقًا'" aria-label="سعر الوحدة"><span v-if="d || l.rate !== ''">{{ rateNote(l, d) }}</span></label></template>
+                    <span class="t" :class="{pr: lineTotal(l) === null && d}"><template v-if="lineTotal(l) !== null">{{ money(lineTotal(l) - addTotal(l)) }}</template><template v-else-if="d">{{ money(d.target - d.adds) }}</template><em v-else>{{ l.text.trim() ? lineGap(l) : '—' }}</em></span>
+                    <button type="button" class="jw-ib" :aria-label="'طيّ البند ' + (i + 1)" title="طيّ البند" @click="closeLine(l)"><Icon name="up" :size="18"/></button>
                   </div>
-                  <div v-if="validMontage(l) && !l.showSpec" class="jw-spec">
-                    <div v-if="calcOf(l) === 'area' && !lineDesigns(l)?.mixed"><span>المقاس</span><b><bdi dir="ltr">{{ num(+l.width) }} × {{ num(+l.height) }}</bdi> {{ sym(l) }}</b></div>
-                    <div v-if="l.montage.kind === 'roll'"><span>الخامة</span><b class="cut" :title="l.montage.item_name || l.montage.stock?.[0]?.item_name || materialOf(l)?.item_name">{{ l.montage.item_name || l.montage.stock?.[0]?.item_name || materialOf(l)?.item_name }}</b></div>
-                    <div v-if="l.montage.kind === 'roll' && l.montage.length_mm" :title="sideRest(l.montage) ? 'باقي عرض اللفّة ' + sideRest(l.montage) + ' سم، محسوب في التكلفة' : null"><span>يُسحب من اللفّة</span><b>{{ num(+(l.montage.length_mm / 1000).toFixed(2)) }} م</b></div>
-                    <div v-else><span>المونتاج</span><b class="cut" :title="montageSummary(l.montage)">{{ montageSummary(l.montage) }}</b></div>
-                    <div v-if="plannedOutside(l)"><span>التنفيذ</span><b>عند مورد</b></div><div v-else-if="l.montage.kind === 'roll'"><span>المونتاج</span><b class="ok"><Icon name="check" :size="17"/>معتمد</b></div>
-                    <div class="btn-row"><button v-if="canLayout(l)" type="button" class="jw-bt" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="16"/>راجع المونتاج</button>
-                      <button type="button" class="jw-bt" @click="l.showSpec = true"><Icon name="edit" :size="15"/>{{ l.montage.kind === 'roll' ? 'تغيير المقاس أو الخامة' : 'تغيير التفاصيل' }}</button><button type="button" class="jw-bt" @click="closeLine(l)">تم</button></div>
-                    <p v-if="producedPieces(l.montage) > +l.qty">الإنتاج {{ num(producedPieces(l.montage)) }}، أي زيادة {{ num(producedPieces(l.montage) - l.qty) }} على كمية العميل.</p>
-                  </div>
-                  <div v-else-if="tidy(l)" class="jw-spec">
-                    <div v-if="calcOf(l) === 'area'"><span>المقاس</span><b><bdi dir="ltr">{{ num(+l.width) }} × {{ num(+l.height) }}</bdi> {{ sym(l) }}</b></div>
-                    <div v-else-if="calcOf(l) === 'length'"><span>الطول</span><b>{{ num(+l.length) }} {{ sym(l) }}</b></div>
-                    <div v-if="kindOf(l) === 'print' && wayName(l)"><span>الطباعة</span><b class="cut" :title="wayName(l)">{{ wayName(l) }}</b></div>
-                    <div v-if="materialOf(l)"><span>الخامة</span><b class="cut" :title="materialOf(l).item_name">{{ materialOf(l).item_name }}</b></div>
-                    <div class="btn-row"><button v-if="!worker && kindOf(l) === 'print' && canLayout(l)" type="button" class="jw-bt" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="16"/>المونتاج</button>
-                      <button type="button" class="jw-bt" @click="l.showSpec = true"><Icon name="edit" :size="15"/>تغيير التفاصيل</button><button type="button" class="jw-bt" @click="closeLine(l)">تم</button></div>
-                  </div>
-                  <div v-else class="jw-dt">
-                    <div class="jw-f unit"><span>الوحدة</span><b v-if="l.stock_role">{{ uom(l.unit) }}</b><ListPicker v-else :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="selectUnit(l,$event)"/></div>
-                    <div v-if="calcOf(l) === 'area'" class="jw-f"><span>العرض × الارتفاع ({{ sym(l) }})</span><span class="jw-two"><input class="input num" :class="{miss: !(+l.width > 0)}" data-k="w" inputmode="decimal" v-model="l.width" :aria-label="'العرض ' + (i + 1)"><input class="input num" :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" :aria-label="'الارتفاع ' + (i + 1)"></span></div>
-                    <label v-else-if="calcOf(l) === 'length'" class="jw-f short"><span>الطول ({{ sym(l) }})</span><input class="input num" :class="{miss: !(+l.length > 0)}" data-k="w" inputmode="decimal" v-model="l.length"></label>
-                    <template v-if="!l.stock_role">
-                      <div class="jw-f"><span>من ينفّذ؟</span><div class="jw-seg" role="group" :aria-label="'من ينفّذ البند ' + (i + 1)" :title="plannedOutside(l) ? 'المونتاج المعتمد عند مورد. غيّره من المونتاج.' : null">
-                        <button v-for="(who, k) in ['ورشتنا', 'مورد خارجي']" :key="k" type="button" :aria-pressed="(outside(l) || plannedOutside(l)) === !!k" :disabled="plannedOutside(l)" @click="setOutside(l, !!k)">{{ who }}</button></div></div>
-                      <template v-if="outside(l)">
-                        <label class="jw-f sup"><span>المورد</span><input class="input" list="jw-suppliers" v-model="l.supplier" maxlength="140" placeholder="اسم المورد" autocomplete="off" @input="l.service=kindOf(l);l.outside=true"></label>
-                        <template v-if="canQuoteCost"><label class="jw-f short"><span>تدفع له (دج)</span><input class="input num" type="number" min="0" step="any" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=true" placeholder="لاحقًا"></label>
-                          <div v-if="editing && payLeft(l) !== null" class="jw-f"><span>{{ payLeft(l) < 0 ? 'خسارة' : 'يبقى لك' }}</span><b :class="{bad: payLeft(l) < 0}">{{ money(Math.abs(payLeft(l))) }}</b></div></template></template>
-                      <label v-if="!editing && canQuoteCost && kindOf(l) === 'design' && !outside(l) && !hourly(l)" class="jw-f short"><span>الوقت المتوقع (س)</span><input class="input num" inputmode="decimal" v-model="l.expect" :placeholder="l.guess ? num(+(l.guess / 60).toFixed(2)) : ''" title="يُقترح من وقت التصاميم المشابهة المسجّل بالمؤقت"></label>
-                      <label v-if="!editing && canQuoteCost && kindOf(l) === 'other' && !outside(l) && !hourly(l)" class="jw-f short"><span>تكلفتها عليك (دج)</span><input class="input num" type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=false" placeholder="0"></label>
-                      <div v-if="kindOf(l) === 'print' && !outside(l)" class="jw-f way"><span>طريقة الطباعة</span><ListPicker :model-value="wayName(l)" :list="printMethods()" list-key="print_methods" noun="طريقة" title="طرق الطباعة" placeholder="غير محددة" with-engine @update:model-value="selectWay(l,$event)"/></div>
-                      <label v-if="!worker && pieceRoll(l) && !l.montage" class="jw-f short"><span>طول السحب (م)</span><input class="input num" data-k="w" type="number" step="0.001" min="0.001" placeholder="من المونتاج" title="شاملًا الفواصل، أو احسبه بالمونتاج" v-model="l.length"></label>
-                      <button v-if="!worker && kindOf(l) === 'print' && !outside(l) && canLayout(l)" type="button" class="jw-bt" :disabled="!l.text.trim()" :title="l.text.trim() ? null : 'اكتب وصف البند أولًا'" @click="startMontage(l, i, $event.currentTarget)"><Icon name="montage" :size="16"/>{{ l.montage ? 'راجع المونتاج' : 'المونتاج' }}</button>
-                    </template>
-                    <button type="button" class="jw-bt end" @click="closeLine(l)">تم</button>
-                  </div>
-                  <div v-if="l.stock_role && materialOf(l)" class="jw-more">
-                    <span>المتاح {{ num(available(materialOf(l))) }} {{ uom(l.unit) }}</span>
-                    <span :class="{bad: stockLeft(materialOf(l)) < 0}">بعد صرف الطلب {{ num(stockLeft(materialOf(l))) }}</span>
-                  </div>
-                  <div v-if="!worker && !l.stock_role && l.text.trim() && !brief(l)" class="jw-more">
-                    <template v-if="kindOf(l) === 'print' && !outside(l)">
-                      <button v-if="matKind(l) && !validMontage(l) && !l.matOpen && !l.material" type="button" class="cl-link" @click="openMat(l)">+ الخامة</button>
-                      <button type="button" class="cl-link" @click="openStock(l)">+ تشطيب</button>
-                      <button v-if="l.montage?.input?.studio && canLayout(l)" type="button" class="cl-link" @click="l.montage=null">إزالة المخطط</button></template>
-                    <button v-if="!stored(l)&&!l.unitSet&&!l.service&&!l.item_code&&!hasPlan(l)&&inferJob(l.text).mixed" type="button" class="cl-link" @click="splitJob(l,i)">فصل التصميم والطباعة إلى بندين</button>
-                    <span v-if="listed(l) && !l.item_code">محفوظة في قائمة الأسعار</span>
-                    <button v-else-if="!l.item_code && state.boot.can.prices && +readAmount(hourly(l) ? l.saleHour : l.rate) > 0" type="button" class="cl-link" @click="addToList(l)">حفظ في قائمة الأسعار</button>
-                    <span v-if="l.row && l.minutes > 0 && kindOf(l) === 'design'">الوقت المتوقع {{ Math.floor(l.minutes / 60) }} س {{ l.minutes % 60 }} د</span>
-                    <span v-if="calcOf(l) === 'area' && +l.width && +l.height">مساحة البيع {{ num(+l.width * +l.height * +l.qty) }} {{ l.unit }}</span>
-                  </div>
+
+                  <div class="ln-sp"><div>
+                    <template v-if="l.stock_role">
+                      <div class="f"><span>الوحدة</span><b class="st">{{ uom(l.unit) }}</b></div>
+                      <template v-if="materialOf(l)"><div class="f"><span>المتاح في المخزون</span><b class="st">{{ num(available(materialOf(l))) }} {{ uom(l.unit) }}</b></div>
+                        <div class="f"><span>بعد صرف الطلب</span><b class="st" :class="{bad: stockLeft(materialOf(l)) < 0}">{{ num(stockLeft(materialOf(l))) }} {{ uom(l.unit) }}</b></div></template></template>
+                    <template v-else>
+                      <div class="f"><span>{{ calcOf(l) === 'area' ? 'المقاس' : calcOf(l) === 'length' ? 'الطول' : 'الوحدة' }}</span>
+                        <div v-if="calcOf(l) !== 'count'" class="uf">
+                          <b v-if="lineDesigns(l)?.mixed" class="mx">عدة مقاسات</b>
+                          <template v-else-if="calcOf(l) === 'area'"><input :class="{miss: !(+l.width > 0)}" data-k="w" inputmode="decimal" v-model="l.width" placeholder="عرض" :aria-label="'العرض ' + (i + 1)"><i>×</i><input :class="{miss: !(+l.height > 0)}" inputmode="decimal" v-model="l.height" placeholder="ارتفاع" :aria-label="'الارتفاع ' + (i + 1)"></template>
+                          <input v-else :class="{miss: !(+l.length > 0)}" data-k="w" inputmode="decimal" v-model="l.length" placeholder="الطول" :aria-label="'الطول ' + (i + 1)">
+                          <ListPicker class="in" :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="selectUnit(l,$event)"/></div>
+                        <ListPicker v-else :model-value="l.unit" :list="state.boot.units || []" list-key="units" noun="وحدة" title="الوحدات" with-calc @update:model-value="selectUnit(l,$event)"/>
+                        <small>{{ unitNote(l) }}</small></div>
+
+                      <div v-if="outside(l)" class="f"><span>المورد</span><input class="input" list="jw-suppliers" v-model="l.supplier" maxlength="140" placeholder="اسم المورد" autocomplete="off" :aria-label="'مورد البند ' + (i + 1)" @input="l.service=kindOf(l);l.outside=true"><small>من القائمة، أو اكتب اسمًا جديدًا</small></div>
+                      <div v-else-if="kindOf(l) === 'print' && matKind(l) && state.boot.can.stock !== false" class="f" @click.capture="openMat(l)"><span>الخامة</span>
+                        <div class="uf"><ListPicker class="in all" :model-value="l.material" :list="matPick(l)" value-key="code" noun="خامة" title="الخامات" :empty-label="l.material ? 'بلا خامة' : 'اختر الخامة'" pick-only :loading="matState.loading" @update:model-value="setMat(l, $event)"/>
+                          <template v-if="matKind(l) === 'sheet' && paper(materialOf(l)) && !validMontage(l)"><input class="sm" inputmode="numeric" v-model="l.per" :aria-label="'كم قطعة في الورقة، البند ' + (i + 1)"><span>في الورقة</span></template>
+                          <template v-else-if="pieceRoll(l) && !l.montage"><input class="sm" data-k="w" type="number" step="0.001" min="0.001" v-model="l.length" title="طول السحب شاملًا الفواصل، أو احسبه بالمونتاج" :aria-label="'طول السحب، البند ' + (i + 1)"><span>م سحب</span></template></div>
+                        <small v-for="n in [matNote(l)]" :key="0" :title="n.title"><b v-if="n.ok" class="ok">{{ n.ok }}</b><b v-if="n.bad" class="bad">{{ n.bad }}</b>{{ n.text }}</small></div>
+                      <div v-else-if="kindOf(l) === 'design' && !hourly(l) && (!editing ? canQuoteCost : l.row && l.minutes > 0)" class="f"><span>الوقت المتوقع</span>
+                        <b v-if="editing" class="st">{{ Math.floor(l.minutes / 60) }} س {{ l.minutes % 60 }} د</b>
+                        <label v-else class="uf"><input inputmode="decimal" v-model="l.expect" :placeholder="l.guess ? num(+(l.guess / 60).toFixed(2)) : 'كم ساعة؟'" :aria-label="'الوقت المتوقع بالساعات، البند ' + (i + 1)"><span>ساعة</span></label>
+                        <small>{{ l.guess ? 'من وقت تصاميم مشابهة' : 'لحساب التكلفة' }}</small></div>
+                      <div v-else-if="!editing && canQuoteCost && kindOf(l) === 'other' && !hourly(l)" class="f"><span>تكلفتها عليك</span><label class="uf"><input type="number" min="0" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=false" placeholder="0" :aria-label="'تكلفة البند ' + (i + 1) + ' عليك'"><span>دج</span></label><small>لا تظهر للعميل</small></div>
+
+                      <div v-if="kindOf(l) === 'print' && !outside(l)" class="f"><span>الطباعة</span><ListPicker :model-value="wayName(l)" :list="printMethods()" list-key="print_methods" noun="طريقة" title="طرق الطباعة" placeholder="اختر الطريقة" with-engine @update:model-value="selectWay(l,$event)"/>
+                        <small v-if="plannedOutside(l)">عند مورد، من المونتاج</small><small v-else>في ورشتنا · <button type="button" @click="setOutside(l, true)">عند مورد</button></small></div>
+                      <div v-else class="f"><span>من ينفّذه؟</span><div class="jw-seg" role="group" :aria-label="'من ينفّذ البند ' + (i + 1)"><button v-for="(who, k) in ['ورشتنا', 'مورد خارجي']" :key="k" type="button" :aria-pressed="outside(l) === !!k" @click="setOutside(l, !!k)">{{ who }}</button></div></div>
+
+                      <div v-if="outside(l) && canQuoteCost" class="f"><span>تدفع له</span><label class="uf"><input type="number" min="0" step="any" v-model.number="l.workOther" @input="l.service=kindOf(l);l.outside=true" placeholder="لاحقًا" :aria-label="'ما تدفعه للمورد، البند ' + (i + 1)"><span>دج</span></label>
+                        <small v-if="editing && payLeft(l) !== null">{{ payLeft(l) < 0 ? 'خسارة' : 'يبقى لك' }} <b :class="payLeft(l) < 0 ? 'bad' : 'ok'">{{ money(Math.abs(payLeft(l))) }}</b></small><small v-else>عن الكمية كلها</small></div>
+                      <div v-else-if="kindOf(l) === 'print' && !outside(l) && canLayout(l)" class="f"><span>المونتاج</span>
+                        <button type="button" class="pk" :disabled="!l.text.trim()" :title="l.text.trim() ? null : 'اكتب وصف البند أولًا'" @click="startMontage(l, i, $event.currentTarget)"><span>{{ !l.montage ? 'افتحه' : validMontage(l) || activeMontage(l) ? 'راجعه' : 'حدّثه' }}</span><Icon name="montage" :size="17"/></button>
+                        <small v-for="n in [planNote(l)]" :key="0" :title="n.title"><b v-if="n.ok" class="ok">{{ n.ok }}</b><b v-if="n.warn" class="warn">{{ n.warn }}</b>{{ n.text }}</small></div>
+                    </template></div></div>
+
                   <div class="jw-ex">
-                  <LineDesigns :line="l"/>
-                <template v-if="!worker && !ro && l.text.trim() && kindOf(l)==='print' && !outside(l) && matKind(l)">
-                  <div v-if="l.montage && canLayout(l) && (l.showSpec || !validMontage(l))" class="montage-line-tools">
-                    <div v-if="pricedRoll(l)" class="approved-feed roll-study"><b class="row-approved">✓ المونتاج معتمد</b>
-                      <strong>{{ l.montage.item_name || l.montage.stock?.[0]?.item_name }}</strong>
-                      <div class="roll-numbers order-consumption">
-                        <span>عرض اللفّة<b>{{ l.montage.input.sheet_width/1000 }} م</b></span>
-                        <span>طول السحب<b>{{ l.montage.length_mm/1000 }} م</b></span>
-                        <span>استهلاك الخامة<b>{{ +Number(l.montage.consumed_m2).toFixed(4) }} م²</b></span>
-                      </div>
-                      <small v-if="sideRest(l.montage)">باقي عرض اللفّة {{ sideRest(l.montage) }} سم، محسوب في الاستهلاك والتكلفة</small>
-                      <small v-if="+l.montage.qty!==rollCapacity(l.montage)">الكمية قبل الاعتماد {{ num(l.montage.qty) }} · يمكنك تعديل كمية البيع.</small>
-                      <small>للعميل {{ num(+l.qty) }} · الإنتاج {{ num(producedPieces(l.montage)) }} <template v-if="producedPieces(l.montage)>l.qty">· زيادة {{ num(producedPieces(l.montage)-l.qty) }}</template></small>
-                    </div>
-                    <div v-else-if="validMontage(l)" class="approved-feed">
-                      <b v-if="l.montage.kind === 'roll' && l.montage.length_mm && l.montage.input.sheet_width">سحب <bdi dir="ltr">{{ num(l.montage.input.sheet_width / 10) }} × {{ num(l.montage.length_mm / 10) }} cm</bdi> · {{ +(Number(l.montage.consumed_m2 ?? l.montage.stock?.[0]?.need ?? 0)).toFixed(6) }} م²</b>
-                      <span v-else>{{ montageSummary(l.montage) }}</span>
-                      <small v-if="pieceRoll(l) && l.montage.stock?.[0]">عند الجاهزية {{ num(l.montage.stock[0].need) }} م²</small>
-                      <small v-if="pieceRoll(l)">للعميل {{ num(+l.qty) }} · الإنتاج {{ num(producedPieces(l.montage)) }} · زيادة {{ num(producedPieces(l.montage)-l.qty) }}</small>
-                      <small v-if="l.montage.kind === 'roll'">{{ l.montage.item_name || l.montage.stock?.[0]?.item_name || materialOf(l)?.item_name }}<template v-if="l.montage.execution?.mode === 'outside'"> · عند المورد</template></small>
-                    </div>
-                    <div v-else-if="priorRoll(l)" class="approved-feed">
-                      <b>المونتاج السابق · {{ num(rollCapacity(l.montage)) }} قطعة</b>
-                      <small>{{ l.montage.item_name }} · {{ l.montage.length_mm/1000 }} م · {{ l.montage.consumed_m2 }} م²</small>
-                      <strong role="alert" style="color:#954800">{{ +l.qty>rollCapacity(l.montage)?'ينقص '+num(+l.qty-rollCapacity(l.montage))+' قطعة. افتح المونتاج لتحديث الإنتاج قبل الحفظ.':'راجع الكمية والمقاس قبل الحفظ.' }}</strong>
-                      <button type="button" class="cl-btn" @click="l.qty=rollCapacity(l.montage)">استعادة كمية الإنتاج</button>
-                    </div>
-                    <span v-else-if="l.montage?.input" class="muted">يحتاج تحديث المونتاج.</span>
+                    <LineDesigns :line="l"/>
+                    <div v-if="priorRoll(l)" class="ln-al" role="alert"><p>{{ +l.qty > rollCapacity(l.montage) ? 'المونتاج يعطي ' + num(rollCapacity(l.montage)) + ' قطعة، وينقص ' + num(+l.qty - rollCapacity(l.montage)) + '. حدّثه قبل الحفظ.' : 'تغيّرت الكمية أو المقاس بعد المونتاج. راجعه قبل الحفظ.' }}</p>
+                      <button type="button" class="jw-bt" @click="l.qty = rollCapacity(l.montage)">أعد الكمية إلى {{ num(rollCapacity(l.montage)) }}</button></div>
+                    <p v-if="validMontage(l) && producedPieces(l.montage) > +l.qty" class="ln-no">الإنتاج {{ num(producedPieces(l.montage)) }}، أي زيادة {{ num(producedPieces(l.montage) - l.qty) }} على كمية العميل.</p>
+                    <RollMontage v-if="(l.montage ? !l.montage.input?.studio : l.rollPick) && kindOf(l)==='print' && !outside(l) && !pieceRoll(l) && !validMontage(l) && engineOf(l)==='roll' && matKind(l) === 'roll'" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
                   </div>
-                  <small v-if="needsPrintStock(l)" class="muted">إذا كانت الطباعة من مخزون المطبعة، اربط الخامة أو اعتمد المونتاج لحساب الصرف.</small>
-                  <div v-if="!priorRoll(l) && !validMontage(l) && !tidy(l) && (l.matOpen || l.material)" class="lb-mat">
-                    <label class="lb-c"><span>المادة</span><select class="input lb-in" :value="l.material" @change="if (pieceRoll(l)) l.production='roll'; l.way=wayName(l); l.material=$event.target.value; l.per=1" @focus="openMat(l)" aria-label="المادة"><option value="">{{ matState.list ? 'بلا مادة' : 'جارٍ التحميل…' }}</option><option v-for="m in matChoices(l)" :key="m.item_code" :value="m.item_code">{{ $materialLabel(m) }}</option></select></label>
-                    <label v-if="matKind(l) === 'sheet' && paper(materialOf(l)) && !validMontage(l)" class="lb-c lb-per"><span>في كل ورقة</span><input class="input lb-in num" inputmode="numeric" v-model="l.per"></label>
-                    <span v-if="matInfo(l) && !validMontage(l)" class="lb-matinfo">عند تأكيد الصرف <b>{{ num(matInfo(l).need) }} {{ matInfo(l).unit }}</b><template v-if="!pieceRoll(l) && matInfo(l).waste"> (مع تالف {{ num(matInfo(l).waste) }}%)</template> · المتوفر {{ num(matInfo(l).has) }}
-                      <b :class="matInfo(l).ok ? 'ok' : 'bad'">· {{ matInfo(l).ok ? 'يكفي' : 'لا يكفي، ينقص ' + num(matInfo(l).short) }}</b><template v-if="editing && matInfo(l).cost"> · التكلفة ≈ {{ money(matInfo(l).cost) }}</template></span>
-                    <span v-else-if="matKind(l) === 'roll' && materialOf(l)" class="lb-matinfo">رصيد الخامة <b>{{ num(materialOf(l).qty) }} {{ uom(materialOf(l).uom) }}</b></span>
-                    <button v-if="!l.material" type="button" class="cl-link" @click="l.matOpen = false">إخفاء</button></div>
-                  <div v-if="brief(l) && matInfo(l) && !matInfo(l).ok" class="lb-price low">المخزون المتوفر أقل من الكمية المطلوبة.</div>
-                </template>
-                <RollMontage v-if="kindOf(l)==='print'&&!outside(l)&&!pieceRoll(l) && !validMontage(l) && engineOf(l)==='roll' && matKind(l) === 'roll' && (l.material || (!editing && l.text.trim()))" :line="l" :grades="grades" :readonly="ro" @apply="(p) => { l.material = p.item_code; l.matOpen = true; l.montage = p; loadMats(); }" @clear="l.montage = null"/>
-                  <section v-if="!worker && canAdd(l)" class="jw-adds" :aria-label="'إضافات البند ' + (i + 1)">
-                    <div class="tl"><div v-for="a in addTiles(l)" :key="a.name" class="ti" :class="{on: hasAdd(l, a)}">
-                      <button type="button" :aria-pressed="hasAdd(l, a)" @click="flipAdd(l, a)"><Icon :name="addIcon(a)" :size="20"/><span :title="a.name">{{ a.name }}</span><i class="ck"><Icon v-if="hasAdd(l, a)" name="check" :size="15"/></i></button>
-                      <div v-if="hasAdd(l, a)"><input class="input" inputmode="decimal" :value="a.own ? a.n : addNumber(l, a) || ''" @change="setAdd(a, $event.target.value)" @keydown.enter.stop.prevent="$event.target.blur()" :class="{miss: !addNumber(l, a)}" :aria-label="'كمية ' + a.name"><span>{{ addHint(l, a) }}</span><b v-if="addAmount(l, a)">{{ money(addAmount(l, a)) }}</b></div>
-                      <div v-else><small v-if="+a.price > 0">{{ fig(a.price) }} دج {{ a.by === 'perimeter' ? 'للمتر' : a.by === 'hour' ? 'للساعة' : 'للقطعة' }}</small></div></div></div>
-                    <p v-if="addRest(l) > 0 || (l.addsOpen && state.boot.role === 'manager')" class="mo"><button v-if="addRest(l) > 0" type="button" class="cl-link" @click="l.addsOpen = true">إضافات أخرى</button>
-                      <a v-else class="cl-link" href="/atelier/settings?tab=lists&list=additions" target="_blank" rel="noopener">تعديل الإضافات وأثمانها</a></p>
-                  </section>
-                  <template v-for="b in [!worker && addTotal(l) > 0 && !(canQuoteCost && !editing && deal(l))]"><PriceBand v-if="b && lineTotal(l) !== null" :sum="{adds: addTotal(l), sale: lineTotal(l)}"/></template>
-                  <template v-if="!editing && canQuoteCost && canChangeOffer && l.text.trim()">
-                    <template v-for="d in [deal(l)]"><PriceBand v-if="d" :d="d" @use="useDeal(l)">
-                        <label v-if="rollCost(l)" class="jd-speed">سرعة الطباعة <select class="input" @change="l.rollSpeed=+$event.target.value" :value="l.rollSpeed||14"><option v-for="v in [10,14,20]" :key="v" :value="v">{{v}} م² / ساعة</option></select></label></PriceBand>
-                      <div v-else-if="costWait" class="jd-ruler wait" role="status"><p>جارٍ حساب السعر المقترح…</p></div>
-                      <div v-else-if="dealGap(l)" class="jd-ruler gap"><p>{{ dealGap(l) }} <a v-if="costGap(l) && state.boot.can.stock" class="cl-link" href="/atelier/stock" target="_blank" rel="noopener">فتح المخزون</a></p>
-                        <div v-if="pastOf(l).length" class="btn-row"><span>{{ pastText(l) }}</span><button v-if="l.rate === ''" type="button" class="jw-bt" @click="usePast(l)">اعتمد آخر سعر</button></div></div></template>
-                  </template>
-                  </div>
-                </div>
+
+                  <div v-for="a in addRows(l)" :key="a.name" class="jw-rw ad">
+                    <span></span><span class="nm"><Icon :name="addIcon(a)" :size="18"/><bdi :title="a.name">{{ a.name }}</bdi><small v-if="!a.own && shaped(l, a)" title="قدّرناه من شكل التصميم. ارفع ملف القص في المونتاج ليُضبط.">تقديري</small></span>
+                    <label class="uf" :class="{miss: !addNumber(l, a)}"><input inputmode="decimal" :value="a.own ? a.n : addNumber(l, a) || ''" @change="setAdd(a, $event.target.value)" @keydown.enter.stop.prevent="$event.target.blur()" :aria-label="'كمية ' + a.name"><span>{{ addUnit(a) }}</span></label>
+                    <span class="p"><template v-if="!addNumber(l, a)"><em>{{ addHint(l, a) }}</em></template><small v-else-if="!(+a.price > 0)">ضمن السعر</small><small v-else-if="addNumber(l, a) * a.price < a.min">أقل ثمن</small><template v-else>{{ fig(a.price) }} <small>/ {{ addUnit(a) }}</small></template></span>
+                    <span class="t"><template v-if="addAmount(l, a)">{{ money(addAmount(l, a)) }}</template></span>
+                    <button type="button" class="jw-ib del" :aria-label="'إزالة ' + a.name" title="إزالة" @click="flipAdd(l, a)"><Icon name="x" :size="16"/></button></div>
+
+                  <div v-if="!l.stock_role" class="ln-bar" :class="{few: !addFirst(l).length}"><template v-if="addFirst(l).length"><b>أضف</b>
+                      <button v-for="x in addFirst(l)" :key="x.name" type="button" class="jw-bt" :title="x.cut && addRows(l).some((a) => a.cut && a.cut !== x.cut) ? 'يحلّ محلّ القص المختار' : [x.name, addEach(x)].filter(Boolean).join(' · ')" @click="flipAdd(l, x)"><Icon name="plus" :size="15"/><bdi>{{ x.name }}</bdi></button></template>
+                    <span class="jw-pop"><button type="button" class="jw-bt tx" :aria-expanded="hdPop === 'line'" @click.stop="hdPop = hdPop === 'line' ? null : 'line'">المزيد<Icon name="down" :size="15"/></button>
+                      <div v-if="hdPop === 'line'" class="jw-menu up">
+                        <button v-for="x in addMore(l)" :key="x.name" type="button" @click="flipAdd(l, x)"><Icon :name="addIcon(x)" :size="17"/><span>{{ x.name }}</span><small>{{ addEach(x) }}</small></button>
+                        <button v-if="kindOf(l) === 'print' && !outside(l)" type="button" :class="{sep: addMore(l).length}" @click="openStock(l)"><Icon name="box" :size="17"/><span>مادة من المخزون</span></button>
+                        <button v-if="kindOf(l) === 'print' && !outside(l) && !pieceRoll(l) && !l.montage && engineOf(l) === 'roll' && matKind(l) === 'roll'" type="button" @click="l.rollPick = !l.rollPick; loadMats()"><Icon name="cycle" :size="17"/><span>{{ l.rollPick ? 'إخفاء مقارنة اللفّات' : 'قارن اللفّات المتوفرة' }}</span></button>
+                        <button v-if="l.montage?.input?.studio && canLayout(l)" type="button" @click="l.montage = null"><Icon name="montage" :size="17"/><span>إزالة المونتاج</span></button>
+                        <button v-if="!stored(l)&&!l.unitSet&&!l.service&&!l.item_code&&!hasPlan(l)&&inferJob(l.text).mixed" type="button" @click="splitJob(l,i)"><Icon name="layers" :size="17"/><span>فصل التصميم والطباعة إلى بندين</span></button>
+                        <button v-if="!l.item_code && !listed(l) && l.text.trim() && state.boot.can.prices" type="button" :disabled="!(+readAmount(hourly(l) ? l.saleHour : l.rate) > 0)" :title="+readAmount(hourly(l) ? l.saleHour : l.rate) > 0 ? null : 'اعتمد الثمن أولًا'" @click="addToList(l)"><Icon name="tag" :size="17"/><span>حفظ في قائمة الأسعار</span></button>
+                        <a v-if="state.boot.role === 'manager' && kindOf(l) !== 'design' && !outside(l)" href="/atelier/settings?tab=lists&list=additions" target="_blank" rel="noopener"><Icon name="gear" :size="17"/><span>تعديل الإضافات وأثمانها</span></a>
+                      </div></span></div>
+
+                  <LinePrice :d="d" :total="lineTotal(l)" :del="f.lines.length > 1 || l.stock_role ? 'حذف البند ' + (i + 1) : ''" @use="useDeal(l)" @done="closeLine(l)" @del="dropLine(i)">
+                    <label v-if="d && rollCost(l)" class="jd-speed">سرعة الطباعة <select class="input" @change="l.rollSpeed=+$event.target.value" :value="l.rollSpeed||14"><option v-for="v in [10,14,20]" :key="v" :value="v">{{v}} م² / ساعة</option></select></label>
+                    <template #gap><template v-if="!editing && canQuoteCost && canChangeOffer">
+                      <p v-if="!l.text.trim()">اكتب ما طلبه العميل ليظهر الثمن المقترح.</p>
+                      <p v-else-if="costWait" role="status">جارٍ حساب الثمن المقترح…</p>
+                      <template v-else-if="dealGap(l)"><p class="gap">{{ dealGap(l) }} <a v-if="costGap(l) && state.boot.can.stock" class="cl-link" href="/atelier/stock" target="_blank" rel="noopener">فتح المخزون</a></p>
+                        <button v-if="pastOf(l).length && l.rate === ''" type="button" class="jw-bt" :title="pastText(l)" @click="usePast(l)">آخر سعر {{ fig(pastOf(l)[0].rate) }}</button></template></template>
+                      <p v-else-if="lineTotal(l) === null">{{ measure(l) > 0 ? 'اكتب سعر الوحدة، أو اتركه لاحقًا.' : dealGap(l).replace(' ليظهر الثمن المقترح', '') }}</p></template>
+                  </LinePrice>
+                </template></div>
                 <LineDesigns v-if="ro" :line="l"/>
               </div>
             </fieldset>
@@ -4043,7 +4022,7 @@ const BoardPanel = {
                 <button v-if="!editing && canQuoteCost && state.boot.can.order && !offerName && !offer" type="button" class="jw-bt tx" title="اكتب طلب العميل للحصول على بنود وسعر للمراجعة" @click="showOrderChat"><Icon name="msg" :size="16"/>تسعير بالدردشة</button>
                 <button v-if="!worker && filled.length && !f.delivery.who && !f.delivery.open" type="button" class="jw-bt tx" @click="f.delivery.open = true"><Icon name="truck" :size="16"/>توصيل</button>
                 <button v-if="tpls.length && !editing" type="button" class="jw-bt tx" :aria-expanded="tplsOpen" @click="tplsOpen = !tplsOpen"><Icon name="grid" :size="16"/>من قالب</button></div>
-              <dl v-if="!worker && filled.length" class="jw-sum">
+              <dl v-if="!worker && filled.length && (ro || taxRate || (savedTotal != null && !unpriced && Math.abs(savedTotal - gross) > 0.005))" class="jw-sum">
                 <template v-if="taxRate"><dt>المجموع خارج الرسم</dt><dd>{{ money(priced) }}</dd><dt>TVA {{ taxRate }}%</dt><dd>{{ money(tax) }}</dd></template>
                 <dt class="big"><em v-if="unpriced">{{ countWord(unpriced, 'بند واحد', 'بندان', 'بنود', 'بندًا') }} {{ noSize ? 'بلا سعر أو مقاس' : 'بلا سعر' }}</em>{{ taxRate ? 'المجموع مع الرسم' : 'المجموع' }}</dt><dd class="big">{{ filled.length > unpriced ? money(gross) : '—' }}</dd>
                 <template v-if="savedTotal!=null && !unpriced && Math.abs(savedTotal-gross)>0.005">
@@ -9862,8 +9841,8 @@ const LIST_DEFS = [
   { key: "categories", title: "تصنيفات الأعمال", hint: "تظهر في البند والأسعار والتقارير.", cols: [{ k: "name", t: "التصنيف" }], blank: { name: "" } },
   { key: "tags", title: "الأوسام السريعة", hint: "الترتيب يحدد الأولوية على اللوحة. الطلبات السابقة تحتفظ بوسمها.", cols: [{ k: "name", t: "الوسم" }], blank: { name: "", tone: "" } },
   { key: "additions", title: "إضافات البند", hint: "القص بمتر المحيط، وما يُعدّ بالقطعة، والتركيب بالساعة. اترك الثمن فارغًا ليقترحه البرنامج من تكلفتك.",
-    cols: [{ k: "name", t: "الإضافة" }, { k: "by", t: "تُحسب بـ", type: "select", opts: [["perimeter", "متر المحيط"], ["piece", "القطعة"], ["step", "قطعة كل مسافة"], ["hour", "الساعة"]], w: "140px" },
-      { k: "price", t: "الثمن (دج)", type: "number", w: "88px", ph: "اقتراح" }, { k: "min", t: "أقل ثمن", type: "number", w: "88px", ph: "اقتراح" }, { k: "eg", t: "لافتة 3×1 م", w: "112px" }, { k: "show", t: "سطر في البون", type: "check", w: "92px" }, { k: "more", t: "", w: "44px" }],
+    cols: [{ k: "name", t: "الإضافة" }, { k: "by", t: "تُحسب بـ", type: "select", opts: [["perimeter", "متر المحيط"], ["piece", "القطعة"], ["step", "كل مسافة"], ["hour", "الساعة"]], w: "124px" },
+      { k: "price", t: "الثمن (دج)", type: "number", w: "78px", ph: "اقتراح" }, { k: "min", t: "أقل ثمن", type: "number", w: "78px", ph: "اقتراح" }, { k: "eg", t: "لافتة 3×1 م", w: "88px" }, { k: "more", t: "", w: "36px" }],
     blank: { name: "", by: "piece", price: "", min: "", minutes: 1, step: 50, item: "", per: 1, first: 1, show: 0 } },
   { key: "due", title: "أزرار موعد التسليم", hint: "تظهر في الطلب الجديد.", cols: [{ k: "label", t: "النص" }, { k: "days", t: "بعد كم يوم", type: "number", w: "130px" }], blank: { label: "", days: 1 } },
   { key: "cost_types", title: "أنواع التكلفة", hint: "«مادة» يعني أن تلف المواد يُضاف إلى هذا النوع.", cols: [{ k: "label", t: "النوع" }, { k: "material", t: "مادة", type: "check", w: "84px" }], blank: { label: "", material: 0 } },
@@ -10092,13 +10071,14 @@ const ListsPanel = {
   },
   template: `<div class="st-ls"><nav aria-label="القوائم"><button v-for="l in LIST_DEFS" :key="l.key" type="button" :aria-pressed="cur === l.key" @click="cur = l.key"><span>{{ l.title }}</span><b>{{ num(rows[l.key].length) }}</b></button></nav>
     <div><h3 class="st-h3">{{ def.title }}</h3><p>{{ def.hint }}</p><StTable :key="cur" :rows="rows[cur]" :cols="def.cols" add="إضافة" :blank="blank" order="1" :opened="cur === 'additions' ? (r) => r === inside : null"><template #eg="{r}"><span class="st-eg"><template v-if="sample(r)"><b>{{ money(sample(r).amount) }}</b><small v-if="sample(r).least">أقل ثمن</small></template><template v-else>—</template></span></template>
-      <template #more="{r}"><button type="button" class="st-x" :aria-expanded="r === inside" :aria-label="'وقت ومادة ' + (r.name || 'الإضافة')" title="الوقت والمادة" @click="flip(r)"><Icon name="down" :size="16"/></button></template>
+      <template #more="{r}"><button type="button" class="st-x" :aria-expanded="r === inside" :aria-label="'تفاصيل ' + (r.name || 'الإضافة')" title="الوقت والمادة والظهور" @click="flip(r)"><Icon name="down" :size="16"/></button></template>
       <template #extra="{r}"><div class="st-adx">
       <label>دقائق العمل لكل {{ r.by === 'perimeter' ? 'متر' : r.by === 'hour' ? 'ساعة' : 'واحدة' }}<input class="input" type="number" min="0" step="any" dir="ltr" v-model.number="r.minutes"></label>
       <label v-if="r.by === 'step'">واحدة كل<input class="input" type="number" min="1" dir="ltr" v-model.number="r.step">سم</label>
       <label class="m">مادة من المخزون<select class="input" v-model="r.item"><option value="">بلا مادة</option><option v-if="r.item && !mats.some((m) => m.item_code === r.item)" :value="r.item">{{ r.item }}</option><option v-for="m in mats" :key="m.item_code" :value="m.item_code">{{ m.item_name }}</option></select></label>
       <label v-if="r.item">الكمية لكل {{ r.by === 'perimeter' ? 'متر' : r.by === 'hour' ? 'ساعة' : 'واحدة' }}<input class="input" type="number" min="0" step="any" dir="ltr" v-model.number="r.per"></label>
-      <label><input type="checkbox" :checked="!!r.first" @change="r.first = $event.target.checked ? 1 : 0">ظاهرة في البند دائمًا</label></div></template></StTable></div></div>`,
+      <label><input type="checkbox" :checked="!!r.first" @change="r.first = $event.target.checked ? 1 : 0">زرّ ظاهر في البند</label>
+      <label><input type="checkbox" :checked="!!r.show" @change="r.show = $event.target.checked ? 1 : 0">سطر وحدها في البون</label></div></template></StTable></div></div>`,
 };
 
 // running costs: wages, devices and periodic expenses → the cost of one hour of design, printing and finishing
@@ -12238,7 +12218,7 @@ const ListPicker = {
   props: { modelValue: String, list: Array, listKey: String, emptyLabel: String, noun: { default: "عنصر" }, title: String, withWay: Boolean, withColor: Boolean, withCalc: Boolean, withEngine: Boolean,
     placeholder: String, valueKey: { default: "name" }, labelKey: { default: "name" }, disabled: Boolean,
     // adapter: {save(e, row), del(e)} for lists kept elsewhere (board columns…); fixed / fixedEnd: choices with a system meaning, never edited
-    adapter: Object, fixed: Array, listTitle: String, fixedEnd: Array, moveNote: String, isDisabled: Function },
+    adapter: Object, fixed: Array, listTitle: String, fixedEnd: Array, moveNote: String, isDisabled: Function, pickOnly: Boolean, loading: Boolean },
   emits: ["update:modelValue"],
   setup(props, { emit }) {
     const open = ref(false), q = ref(""), ed = ref(null), busy = ref(false), root = ref(null), up = ref(false);
@@ -12250,7 +12230,7 @@ const ListPicker = {
       const below = Math.min(b.bottom, window.innerHeight) - r.bottom, above = r.top - Math.max(b.top, 0);
       up.value = below < 380 && above > below; room.value = Math.max(200, Math.min(420, (up.value ? above : below) - 14)); });
     const fresh = computed(() => props.noun + (/ة(\s|$)/.test(props.noun) ? " جديدة" : " جديد"));
-    const canEdit = computed(() => state.boot.role === "manager");
+    const canEdit = computed(() => state.boot.role === "manager" && !props.pickOnly);
     // entries as {name (shown), _v (stored)}: cost types store a value apart from their label
     const rows = computed(() => (props.list || []).map((x) => ({ ...x, name: x[props.labelKey], _v: x[props.valueKey] })));
     const shown = computed(() => rows.value.filter((x) => String(x.name).toLowerCase().includes(q.value.trim().toLowerCase())));
@@ -12294,7 +12274,7 @@ const ListPicker = {
   <div ref="root" class="lp" :class="{'lp-up': up}">
     <button type="button" class="input lp-box ns-dropdown-trigger" :disabled="disabled" :aria-expanded="open" @click="open = !open; ed = null"><i v-if="modelValue && withColor" class="lp-dot" :style="{background: color(modelValue)}"></i><span :class="{'lp-ph': !modelValue}">{{ modelValue ? label : emptyLabel || placeholder }}</span></button>
     <div v-if="open && !ed" class="lp-pop ns-dropdown-menu" :style="{maxHeight: room + 'px'}" data-guide-window="list-options">
-      <div class="lp-s"><input class="input" v-model="q" placeholder="ابحث أو اكتب اسمًا جديدًا" aria-label="بحث" @keydown.enter.prevent="shown.length === 1 ? pick(shown[0]._v) : (canEdit && q.trim() && !exact ? edit(null) : null)"></div>
+      <div class="lp-s"><input class="input" v-model="q" :placeholder="pickOnly ? 'ابحث بالاسم' : 'ابحث أو اكتب اسمًا جديدًا'" aria-label="بحث" @keydown.enter.prevent="shown.length === 1 ? pick(shown[0]._v) : (canEdit && q.trim() && !exact ? edit(null) : null)"></div>
       <div v-if="emptyLabel && !q" class="lp-row" :class="{on: !modelValue}"><span class="lp-ck">{{ !modelValue ? '✓' : '' }}</span><button type="button" class="lp-pill lp-none" @click="pick('')">{{ emptyLabel }}</button></div>
       <div v-for="x in (q ? [] : fixed || [])" :key="'f' + x._v" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>
         <button type="button" class="lp-pill" @click="pick(x._v)">{{ x.name }}</button></div>
@@ -12306,7 +12286,7 @@ const ListPicker = {
           <button type="button" class="lp-ed lp-rm" :aria-label="'حذف ' + x.name" title="حذف" @click="edit(x, 'del')"><Icon name="trash" :size="14"/></button></template></div></template>
       <div v-for="x in (q ? [] : fixedEnd || [])" :key="'e' + x._v" class="lp-row" :class="{on: modelValue === x._v}"><span class="lp-ck">{{ modelValue === x._v ? '✓' : '' }}</span>
         <button type="button" class="lp-pill" @click="pick(x._v)">{{ x.name }}</button></div>
-      <p v-if="!shown.length" class="lp-h">لا {{ noun }} بهذا الاسم</p>
+      <p v-if="!shown.length" class="lp-h">{{ loading ? 'جارٍ التحميل…' : 'لا ' + noun + ' بهذا الاسم' }}</p>
       <button v-if="canEdit" type="button" class="lp-new" :class="{hot: q.trim() && !exact}" @click="edit(null)">{{ q.trim() && !exact ? '+ إنشاء «' + q.trim() + '»' : '+ ' + fresh }}</button>
 </div>
     <form v-if="open && ed && ed.mode === 'del'" class="lp-pop lp-edit" data-guide-window="list-delete" @submit.prevent="del">
@@ -14031,11 +14011,7 @@ if (forgetMe && !document.cookie.split("; ").includes("atelier_live=1")) {
     if (i.cfg?.width>0) return name.replace(/\s+\d+(?:[.,]\d+)?\s*[*x×]\s*\d+(?:[.,]\d+)?\s*m?$/i,"").replace(/^AUTO-ADHÉSIF BRILLANT/i,"Adhésif brillant") || name;
     return name.replace(/^l'encre\s+/i,"");
   };
-  app.config.globalProperties.$materialLabel = m => {
-    const badge = materialMark(m);
-    const name = m?.item_name || m?.label || m?.name || "";
-    return badge ? badge.text+" · "+name : name;
-  };
+  app.config.globalProperties.$materialLabel = materialLabel;
   app.component("InkLevels", {
     props: ["item"],
     computed: {

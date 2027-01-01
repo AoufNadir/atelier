@@ -131,7 +131,7 @@ try {
   const line = async (text, rate) => {
     if (!(await p.locator("#jw .jw-desc").count())) await addLine.click();
     await p.locator("#jw .jw-desc").fill(text); await p.locator("#jw [data-qty]").fill("1"); await p.locator("#jw [data-k=r]").fill(rate);
-    await p.locator("#jw .jw-op").getByRole("button", { name: "تم", exact: true }).click();
+    await p.locator("#jw .jw-op").getByRole("button", { name: /^طيّ البند/ }).click();
   };
   await line("لافتة PW", "400"); await line("بطاقات PW", "600");
   await p.locator("#jw .jw-sg button").nth(0).click();

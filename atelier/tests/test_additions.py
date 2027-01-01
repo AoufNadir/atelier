@@ -177,7 +177,7 @@ class TestAdditions(unittest.TestCase):
 		for qty in (1, 3.1, 7, 200, 1999, 4.65):
 			for base in (0, 0.07, 12, 15.35, 1100, 2999.99):
 				for sold in (200, 320, 537.45, 1000.01):
-					full = round(base + sold / qty, 6)  # as the window sends it
+					full = round(base + sold / qty, 9)  # as the window sends it
 					line = {"rate": full, additions.FIELD: json.dumps([{"amount": sold, "qty": qty}])}
 					self.assertEqual(additions.print_rate(line), base, (qty, base, sold))
 
@@ -204,7 +204,7 @@ class TestAdditions(unittest.TestCase):
 		ring = {**RING, "item": self.ring, "price": 20, "show": 1}
 		cut = {**CUT, "name": "قص يدوي", "price": 15, "min": 200}
 		# 3.1 m² at 1,100 and 320 + 200 beside it
-		name = self.order(self.line(ring, cut, rate=round(1100 + 520 / 3.1, 6)))
+		name = self.order(self.line(ring, cut, rate=round(1100 + 520 / 3.1, 9)))
 		doc = frappe.get_doc("Sales Order", name)
 		self.assertEqual(doc.grand_total, 3930)  # not a cent more for dividing the additions over the square metres
 		part = additions.split(doc.items[0])

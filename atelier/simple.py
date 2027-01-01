@@ -202,7 +202,7 @@ def line_fields():
 	for dt in selling:
 		for field in ("rate", "base_rate", "net_rate", "base_net_rate"):
 			if not frappe.db.exists("Property Setter", {"doc_type": dt, "field_name": field, "property": "precision"}):
-				frappe.make_property_setter({"doctype": dt, "fieldname": field, "property": "precision", "value": "6", "property_type": "Select"},
+				frappe.make_property_setter({"doctype": dt, "fieldname": field, "property": "precision", "value": "9", "property_type": "Select"},
 					validate_fields_for_doctype=False)
 	create_custom_fields({"Sales Order Item": [MONTAGE_FIELD], "Sales Order": [{
 		"fieldname": "atelier_expected_stock", "fieldtype": "Data", "label": "تقدير صرف المواد",
