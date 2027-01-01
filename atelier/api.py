@@ -574,10 +574,11 @@ def customers(q=None, full=0, include_disabled=0):
 	see_sales = _can("Sales Invoice")
 	if see_sales or balances is not None:  # whoever sees what is owed also sees how much of it is late
 		for si in frappe.db.sql("""select customer, sum(grand_total) total,
-				max(case when outstanding_amount > 0 and due_date < curdate() then datediff(curdate(), due_date) else 0 end) late,
-				sum(case when outstanding_amount > 0 and due_date < curdate() then outstanding_amount else 0 end) late_amount,
+				max(case when outstanding_amount > 0 and due_date < %(today)s then datediff(%(today)s, due_date) else 0 end) late,
+				sum(case when outstanding_amount > 0 and due_date < %(today)s then outstanding_amount else 0 end) late_amount,
 				sum(greatest(outstanding_amount, 0)) due
-				from `tabSales Invoice` where docstatus=1 and company=%s and customer in %s group by customer""", (_company(), names), as_dict=True):
+				from `tabSales Invoice` where docstatus=1 and company=%(company)s and customer in %(names)s group by customer""",
+				{"company": _company(), "names": names, "today": nowdate()}, as_dict=True):
 			sales[si.customer], overdue[si.customer] = flt(si.total) if see_sales else 0, int(si.late or 0)
 			overdue_amount[si.customer], invoiced[si.customer] = flt(si.late_amount), flt(si.due)
 	for r in rows:
@@ -740,8 +741,8 @@ def customer(name):
 		"relation": _relation(doc.customer_group), "contact_person": _contact_person(doc),
 		"since": str(doc.creation)[:10],
 		"last_payment": frappe.db.get_value("Payment Entry", {"party_type": "Customer", "party": name, "docstatus": 1, "payment_type": "Receive"}, "posting_date", order_by="posting_date desc"),
-		"overdue_days": int(frappe.db.sql("""select coalesce(max(datediff(curdate(), due_date)), 0) from `tabSales Invoice`
-			where customer=%s and docstatus=1 and outstanding_amount > 0 and due_date < curdate()""", name)[0][0] or 0),
+		"overdue_days": int(frappe.db.sql("""select coalesce(max(datediff(%(today)s, due_date)), 0) from `tabSales Invoice`
+			where customer=%(name)s and docstatus=1 and outstanding_amount > 0 and due_date < %(today)s""", {"name": name, "today": nowdate()})[0][0] or 0),
 		"can_edit": bool(frappe.has_permission("Customer", "write", doc)),
 		**{k: v for k, v in zip(("address", "city"), _address_parts(name))},
 		"orders": _order_rows({"customer": name, "docstatus": ["<", 2]}, limit=50) if _can("Sales Order") else [],
@@ -1461,6 +1462,22 @@ def stock(workshop=0):
 			it["supplier"], it["supplier_name"] = u.get("supplier"), u.get("supplier_name")
 			if can_value:
 				it["last_rate"] = u.get("last_rate")
+	sales = {}
+	if can_value:
+		# what each material was bought for; who may set prices also sees what to sell it for
+		from atelier.stock_cost import purchases, sale_rates
+		from atelier.simple import app_role
+		paid, known = purchases(_company(), list(items)), sale_rates(_company(), list(items))
+		for code, it in items.items():
+			last = paid.get(code)
+			if last or known.get(code):
+				it["buy"] = {**last, "from": "purchase"} if last else {"rate": known[code], "from": "value" if it["value"] > 0 else "written"}
+		if app_role() == "manager":
+			from atelier import calculator, materials
+			rows = materials.stock_sales(list(items), known)
+			for code, it in items.items():
+				it["sell"] = rows.get(code)
+			sales = {"overhead": calculator.overhead(), "target": materials.target_margin()}
 	from atelier.studio_production import presses
 	ink_presses = [{"id": p["id"], "name": p["name"], "kind": p["kind"], "width_mm": p["width_mm"]} for p in presses(_company()) if not p.get("archived")]
 	# Latest submitted installation per press and ink colour. No stock or cost mutation.
@@ -1483,17 +1500,17 @@ def stock(workshop=0):
 	if frappe.db.has_column("Stock Entry", "atelier_test_length_m"):
 		last = {r.press: r for r in frappe.db.sql("""select * from (
 			select e.atelier_ink_press as press, d.item_code, e.atelier_test_length_m as length_m,
-			e.atelier_printer_test as is_test, datediff(curdate(),e.posting_date) as days,
+			e.atelier_printer_test as is_test, datediff(%(today)s,e.posting_date) as days,
 			row_number() over(partition by e.atelier_ink_press,e.atelier_printer_test order by e.posting_date desc,e.creation desc) as n
 			from `tabStock Entry` e join `tabStock Entry Detail` d on d.parent=e.name
-			where e.company=%s and e.docstatus=1 and e.atelier_ink_press!=''
-			and (e.atelier_printer_test=1 or e.atelier_printed_area>0)) x where n=1 and is_test=1""", _company(), as_dict=True)}
-		activity = dict(frappe.db.sql("""select atelier_ink_press,datediff(curdate(),max(posting_date))
-			from `tabStock Entry` where company=%s and docstatus=1 and atelier_ink_press!=''
-			and (atelier_printer_test=1 or atelier_printed_area>0) group by atelier_ink_press""", _company()))
+			where e.company=%(company)s and e.docstatus=1 and e.atelier_ink_press!=''
+			and (e.atelier_printer_test=1 or e.atelier_printed_area>0)) x where n=1 and is_test=1""", {"company": _company(), "today": nowdate()}, as_dict=True)}
+		activity = dict(frappe.db.sql("""select atelier_ink_press,datediff(%(today)s,max(posting_date))
+			from `tabStock Entry` where company=%(company)s and docstatus=1 and atelier_ink_press!=''
+			and (atelier_printer_test=1 or atelier_printed_area>0) group by atelier_ink_press""", {"company": _company(), "today": nowdate()}))
 		for press in ink_presses:
 			press.update(last_test=last.get(press["id"]), idle=activity.get(press["id"]))
-	return {"items": list(items.values()), "moves": moves, "can_value": can_value, "ink_presses": ink_presses,
+	return {"items": list(items.values()), "moves": moves, "can_value": can_value, "sales": sales, "ink_presses": ink_presses,
 		"can_buy": can_buy, "can_issue": _can("Stock Entry", "create"),
 		# «انتهت الرزمة / اللفّة» corrects the stock with a count: only for who may count
 		"can_count": _can("Stock Reconciliation", "create"),
@@ -2119,7 +2136,8 @@ from atelier.simple import reports2, save_email, test_email  # noqa: E402, F401
 from atelier.simple import supplier_buys, forget_supplier_buy, create_purchase_order, create_supplier_invoice, save_supplier, set_supplier_disabled, supplier2, suppliers2  # noqa: E402, F401
 from atelier.simple import money3, pay_supplier, transfer_funds, close_cash, clear_cheque  # noqa: E402, F401
 from atelier.simple import backup_now, rename_fund, reset_link, save_alerts, save_doc_settings, save_profile, save_user, set_mode_account, settings  # noqa: E402, F401
-from atelier.materials import issue_order_materials, order_materials, recipes, save_recipe, add_material, remove_material, stock_count, settle_limit, stock_count_many, stock_moves, stock_issue, stock_purchase, update_material, material_ledger, supplier_names, open_pack, set_closed_packs, mark_outsourced, outsource_cost, skip_materials, reopen_materials, pack_cycle, close_pack, materials_report, material_detail, profit_report, pricing_info, set_target_margin, supplier_materials, create_material_po
+from atelier.additions import addition_costs  # noqa: E402, F401
+from atelier.materials import save_buy_price, issue_order_materials, order_materials, recipes, save_recipe, add_material, remove_material, stock_count, settle_limit, stock_count_many, stock_moves, stock_issue, stock_purchase, update_material, material_ledger, supplier_names, open_pack, set_closed_packs, mark_outsourced, outsource_cost, skip_materials, reopen_materials, pack_cycle, close_pack, materials_report, material_detail, profit_report, pricing_info, set_target_margin, supplier_materials, create_material_po
 from atelier.quotes import card_quote
 from atelier.simple import save_list, add_fund, add_mode, remove_fund, remove_mode, card_cost, save_card_cost, cancel_opening, opening_balances, save_opening, save_units, add_customer_log, customer_credit, merge_customers, save_customer2, save_customer_tags, set_customer_disabled  # noqa: E402, F401
 from atelier.simple import customer2, customers2, reorder_card, set_customer_extra  # noqa: E402, F401

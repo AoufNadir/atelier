@@ -116,7 +116,7 @@ class TestStockCost(unittest.TestCase):
 		with patch.object(calc, "margins", return_value={}), patch.object(frappe, "parse_json", side_effect=lambda x: x):
 			lines = calc._clean(data)["lines"]
 		with (
-			patch.object(calc, "stock_rates", return_value={"paper": 42}),
+			patch.object(calc, "sale_rates", return_value={"paper": 42}),
 			patch.object(api, "_company", return_value="A"),
 			patch.object(calc, "nowdate", return_value="2026-12-15"),
 		):

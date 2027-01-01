@@ -47,7 +47,7 @@ class TestBooksAfterScenarios(unittest.TestCase):
 		simple.partial_deliver(so4, json.dumps({frappe.get_doc("Sales Order", so4).items[0].name: 1}))
 		simple.move(so4, "done")
 		# materials: buy (part paid), pay the rest, issue to an order
-		supplier = frappe.db.get_value("Supplier", {}, "name") or frappe.get_doc({"doctype": "Supplier", "supplier_name": "مورد اختبار",
+		supplier = frappe.db.get_value("Supplier", {"is_internal_supplier": 0, "disabled": 0}, "name") or frappe.get_doc({"doctype": "Supplier", "supplier_name": "مورد اختبار",
 			"supplier_group": frappe.db.get_value("Supplier Group", {"is_group": 0})}).insert().name
 		item = materials.add_material("ورق اختبار الدفاتر", "Nos")
 		bill = materials.purchase_bill(supplier, json.dumps([{"item_code": item, "qty": 100, "rate": 10}]), paid=400, mode="Cash")
@@ -75,7 +75,7 @@ class TestBooksAfterScenarios(unittest.TestCase):
 		each ream then finished. Real cost = 3 × 1,000 ÷ (80 + 75 + 90) = 12.24 a recorded sheet; stock only goes down."""
 		from erpnext.stock.utils import get_stock_balance
 
-		supplier = frappe.db.get_value("Supplier", {}, "name")
+		supplier = frappe.db.get_value("Supplier", {"is_internal_supplier": 0, "disabled": 0}, "name")
 		item = materials.add_material("ورق دورات اختبار", "Nos", family="paper", packs=json.dumps({"pack": "رزمة", "pack_qty": 100}))
 		materials.purchase_bill(supplier, json.dumps([{"item_code": item, "qty": 4, "rate": 1000, "uom": "رزمة"}]), paid=0)
 		store = materials.store_for(api._company())

@@ -50,10 +50,8 @@ def montage_data():
 	media = studio.catalog(company)
 	cost = can_view_cost()
 	if cost:
-		paid = last_rates(company, media)
-		from atelier.stock_cost import stock_rates
-		# entered by a stock count, with no purchase invoice: its value in the store is its price
-		for code, rate in {**stock_rates(company, [c for c in media if c not in paid]), **paid}.items():
+		from atelier.stock_cost import sale_rates
+		for code, rate in sale_rates(company, list(media)).items():
 			media[code]["rate"] = rate
 	from atelier.simple import app_role
 
@@ -161,33 +159,18 @@ def _plan(form, company):
 
 
 def _purchase(item_code, company):
+	"""The last purchase, tax left out, with the carriage and other fees spread on it."""
 	from atelier import materials
 
 	rows = frappe.db.sql("""select pi.posting_date, pi.name invoice, pii.name invoice_line,
-			pii.base_net_amount, pii.stock_qty, pii.stock_uom,
-			pii.base_net_amount / nullif(pii.stock_qty, 0) as rate
+			(pii.base_net_amount + ifnull(pii.item_tax_amount, 0)) as base_net_amount, pii.stock_qty, pii.stock_uom,
+			(pii.base_net_amount + ifnull(pii.item_tax_amount, 0)) / nullif(pii.stock_qty, 0) as rate
 		from `tabPurchase Invoice Item` pii join `tabPurchase Invoice` pi on pi.name=pii.parent
 		where pii.item_code=%s and pi.company=%s and pii.warehouse=%s and pi.docstatus=1
 			and pi.update_stock=1 and pi.is_return=0 and pii.stock_qty>0
 		order by pi.posting_date desc, pi.posting_time desc, pi.creation desc, pii.idx desc limit 1""",
 		(item_code, company, materials.store_for(company)), as_dict=True)
 	return rows[0] if rows and rows[0].rate is not None else None
-
-
-def last_rates(company, codes):
-	"""Last purchase price per stock unit: the rule of `_purchase`, for the whole catalogue in one query."""
-	from atelier import materials
-
-	if not codes:
-		return {}
-	rows = frappe.db.sql("""select item_code, rate from (
-			select pii.item_code, pii.base_net_amount / pii.stock_qty as rate, row_number() over (partition by pii.item_code
-				order by pi.posting_date desc, pi.posting_time desc, pi.creation desc, pii.idx desc) as n
-			from `tabPurchase Invoice Item` pii join `tabPurchase Invoice` pi on pi.name=pii.parent
-			where pii.item_code in %(codes)s and pi.company=%(company)s and pii.warehouse=%(store)s and pi.docstatus=1
-				and pi.update_stock=1 and pi.is_return=0 and pii.stock_qty>0) r
-		where n=1 and rate is not null""", {"codes": tuple(codes), "company": company, "store": materials.store_for(company)})
-	return {code: flt(rate) for code, rate in rows}
 
 
 def can_view_cost():
@@ -394,10 +377,14 @@ def _rolls(company):
 	store = materials.store_for(company)
 	if not store or not frappe.db.has_column("Item", "atelier_family"):
 		return {}
-	rows = frappe.db.sql("""select i.name, i.item_name, i.atelier_packs, b.actual_qty, b.reserved_qty, b.valuation_rate
+	rows = frappe.db.sql("""select i.name, i.item_name, i.atelier_packs, b.actual_qty, b.reserved_qty
 		from `tabItem` i left join `tabBin` b on b.item_code=i.name and b.warehouse=%s
 		where i.disabled=0 and i.is_stock_item=1 and i.atelier_family='roll' and i.stock_uom='م²'
 		order by i.item_name, i.name""", store, as_dict=True)
+	from atelier.stock_cost import sale_rates
+	rates = sale_rates(company, [r.name for r in rows])
+	for r in rows:
+		r.rate = rates.get(r.name)
 	return {r.name: r for r in rows}
 
 
@@ -415,7 +402,7 @@ def _candidate(row, job, can_cost=False):
 	active = materials.open_roll_length(cfg, flt(row.actual_qty))
 	continuous = min(length if active is None or (not active and cfg["closed"]) else active, available / width)
 	can_fit = plan["length"] <= continuous + 1e-8 and plan["need"] <= available + 1e-8
-	cost = round(plan["draw"] * flt(row.valuation_rate), 2) if can_cost and flt(row.valuation_rate) > 0 else None
+	cost = round(plan["draw"] * flt(row.rate), 2) if can_cost and flt(row.rate) > 0 else None
 	w, h, n, options = job
 	return {**plan, "item_code": row.name, "item_name": row.item_name, "roll_width": width, "roll_length": length,
 		"printable_width": round(width - 2 * options["edge"] / 100, 8),

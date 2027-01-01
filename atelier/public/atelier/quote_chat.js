@@ -1139,7 +1139,7 @@ export const QuoteMontage={
                       </template>
                       <template v-for="c in [o.parts]">
                         <dl>
-                          <dt>الخامة حسب تقييم المخزون</dt><dd>{{money(c.material)}}</dd>
+                          <dt>الخامة حسب آخر ثمن شراء</dt><dd>{{money(c.material)}}</dd>
                           <dt>حبر {{num(c.ink_ml)}} مل × {{num(c.ink_rate)}} دج</dt><dd>{{money(c.ink)}}</dd>
                           <dt>الطباعة {{num(c.print_hours)}} سا × 500 دج</dt><dd>{{money(c.printing)}}</dd>
                           <dt>القص {{num(c.cut_hours)}} سا × 350 دج</dt><dd>{{money(c.cutting)}}</dd>

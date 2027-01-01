@@ -248,10 +248,10 @@ def goods(line):
 
 
 def _price(code):
-	from atelier import api, materials
+	from atelier import api
+	from atelier.stock_cost import sale_rates
 
-	rate = flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": materials.store_for(api._company())}, "valuation_rate"))
-	return rate if rate > 0 else flt(frappe.db.get_value("Item", code, "last_purchase_rate"))
+	return flt(sale_rates(api._company(), [code]).get(code))
 
 
 def _hours(pricing, share):
@@ -299,6 +299,23 @@ def quote(lines):
 		for code, qty in goods(line).items():
 			need[code] = need.get(code, 0) + qty
 	return found, need
+
+
+@frappe.whitelist()
+def addition_costs(rows):
+	"""For the settings list: what one metre, piece or hour of each addition costs, what starting the job adds once, and the
+	price the program proposes where none is written."""
+	from atelier.simple import _cost_manager
+
+	_cost_manager()
+	out = []
+	for raw in (frappe.parse_json(rows) or [])[:60]:
+		row = definition(raw if isinstance(raw, dict) else {})
+		one = costs([{**row, "n": 1}], ready=0)[0]
+		whole = costs([{**row, "n": 1, "pieces": 1}])[0]
+		price, least = proposed(row)
+		out.append({"each": round(one["work"] + one["goods"], 4), "once": round(whole["work"] - one["work"], 4), "gap": one["gap"], "price": price, "min": least})
+	return out
 
 
 def _work(raw):

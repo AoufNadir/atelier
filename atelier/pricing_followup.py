@@ -136,15 +136,7 @@ def roll_rates():
 	from atelier.calculator import calc_data, margins, overhead
 
 	_cost_manager()
-	materials = calc_data()["materials"]
-	# used up or never valued: the last price paid still says what it costs
-	if bare := [m["item_code"] for m in materials if not m.get("rate")]:
-		from atelier.api import _company
-		from atelier.montage import last_rates
-		paid = last_rates(_company(), bare)
-		for m in materials:
-			m["rate"] = m.get("rate") or paid.get(m["item_code"])
-	return dict(materials=materials, rates=ink_profile()["rates"], margins=margins(), overhead=overhead())
+	return dict(materials=calc_data()["materials"], rates=ink_profile()["rates"], margins=margins(), overhead=overhead())
 
 
 def price_roll(code, qty, produced, blocks, area, length, request, context, printed=None):

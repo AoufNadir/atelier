@@ -1957,13 +1957,15 @@ def _offset_key(company, press_id):
 
 
 def offset_profile(company, press_id):
-	"""One make-ready per internal offset line. Plate valuation is live, never posted by pricing."""
+	"""One make-ready per internal offset line. The price of a plate is live, never posted by pricing."""
+	from atelier.stock_cost import sale_rates
+
 	profile = json.loads(frappe.db.get_default(_offset_key(company, press_id)) or "null")
 	if not profile:
 		return None
 	code = profile["item"]
 	if code:
-		rate = flt(frappe.db.get_value("Bin", {"warehouse": store_for(company), "item_code": code}, "valuation_rate"))
+		rate = flt(sale_rates(company, [code]).get(code))
 		if frappe.db.get_value("Item", code, "disabled") != 0 or _cfg_family(code) != "count":
 			rate = 0
 		profile["rate"] = rate if rate > 0 else None
@@ -2055,46 +2057,90 @@ def sheet_prices(data):
 	return {"rows": rows, "target": target, "overhead": overhead, "setup": setup, "cycles": model.get("cycles", 0)}
 
 
+def _sale_rows(item, rate, info, overhead, history):
+	"""What one unit of a material costs and sells for: alone, and for a roll also printed."""
+	from atelier.pricing_math import amount
+
+	cfg = material_cfg(item.atelier_packs)
+	roll = item.atelier_family == "roll" and item.uom in ("م²", "m²")
+	rows = []
+	for printing in ((False, True) if roll else (False,)):
+		h = history.get(item.item_code) if printing else None
+		waste = h["percent"] if h else max(0, cfg["waste"]) if printing else 0
+		stock = amount(rate) * (1 + amount(waste) / 100) if flt(rate) > 0 else None
+		ink_rate = info["ink_per_m2"] if printing else 0
+		missing = []
+		if stock is None:
+			missing.append(_("ثمن الشراء"))
+		if printing and not ink_rate:
+			missing.append(_("تكلفة الحبر"))
+		if overhead is None:
+			missing.append(_("نسبة التشغيل"))
+		cost = None if missing else (stock + amount(ink_rate)) * (1 + amount(overhead) / 100)
+		rows.append({"printing": printing, "grade": cfg["print_grade"] if printing else "", "waste": waste, "history": h,
+			"stock": float(stock) if stock is not None else None, "ink": ink_rate, "missing": missing,
+			"cost": float(cost) if cost is not None else None, "suggested": _selling_price(cost, info["target"])})
+	return rows
+
+
+def _ink_estimate():
+	from atelier.pricing_followup import _priced_inks, roll_rates
+
+	known = roll_rates()
+	inks = _priced_inks(known["materials"])
+	return sum(inks) / len(inks) / 1000 * flt(known["rates"].get("14", 6.6)) if len(inks) >= 4 else 0
+
+
+def stock_sales(codes, rates):
+	"""{material: rows of _sale_rows} for the stock page, whatever is left of it."""
+	from atelier import calculator
+
+	info, history, overhead = pricing_info(), _cycle_allowances(), calculator.overhead()
+	if not info["ink_per_m2"]:  # not measured on the machine yet: the estimate the order window prices a roll with
+		info = {**info, "ink_per_m2": _ink_estimate()}
+	return {i.item_code: _sale_rows(i, rates.get(i.item_code), info, overhead, history) for i in frappe.get_all("Item",
+		filters={"name": ["in", list(codes) or [""]]}, fields=["name as item_code", "stock_uom as uom", "atelier_family", "atelier_packs"])}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_buy_price(item_code, rate):
+	"""What a material was bought for when no invoice and no count says it. Only the selling proposals read it: the books are
+	left as they are, and the first recorded purchase takes its place."""
+	from atelier.simple import _manager_only
+	from atelier.stock_cost import purchases
+
+	_manager_only()
+	_need("Item")
+	_material(item_code)
+	rate = api._amount(rate)
+	if not 0 < rate <= 1e9:
+		frappe.throw(_("اكتب الثمن"))
+	if purchases(api._company(), [item_code]):
+		frappe.throw(_("لهذه المادة شراء مسجّل. صحّح ثمنه من حركة الشراء."))
+	frappe.db.set_value("Item", item_code, "last_purchase_rate", flt(rate, 9))
+	return True
+
+
 def _stock_prices(info):
 	"""Read-only unit benchmarks. Actual orders use the approved layout instead."""
 	from atelier import calculator, simple, studio_production
-	from atelier.pricing_math import amount
+	from atelier.stock_cost import sale_rates
 
 	if simple.app_role() != "manager" or not api._can("Bin") or not api._can("GL Entry"):
 		return None
 	overhead = calculator.overhead()
-	target = info["target"]
 	history = _cycle_allowances()
-	rows = []
-	for item in frappe.db.sql("""select i.item_code, i.item_name, i.stock_uom as uom, i.atelier_family,
-			i.atelier_packs, b.valuation_rate, b.actual_qty, b.reserved_qty
+	items = frappe.db.sql("""select i.item_code, i.item_name, i.stock_uom as uom, i.atelier_family,
+			i.atelier_packs, b.actual_qty, b.reserved_qty
 		from `tabItem` i join `tabBin` b on b.item_code=i.name
 		where b.warehouse=%s and i.disabled=0 and i.is_stock_item=1 and b.actual_qty>0
-		order by i.item_name, i.item_code""", store_for(api._company()), as_dict=True):
+		order by i.item_name, i.item_code""", store_for(api._company()), as_dict=True)
+	rates, rows = sale_rates(api._company(), [i.item_code for i in items]), []
+	for item in items:
 		available = flt(item.actual_qty) - max(0, flt(item.reserved_qty))
-		if available <= 0:
-			continue
-		cfg = material_cfg(item.atelier_packs)
-		roll = item.atelier_family == "roll" and item.uom in ("م²", "m²")
-		for printing in ((False, True) if roll else (False,)):
-			h = history.get(item.item_code) if printing else None
-			waste = h["percent"] if h else max(0, cfg["waste"]) if printing else 0
-			rate = flt(item.valuation_rate)
-			stock = amount(rate) * (1 + amount(waste) / 100) if rate > 0 else None
-			ink_rate = info["ink_per_m2"] if printing else 0
-			missing = []
-			if stock is None:
-				missing.append(_("تقييم المخزون"))
-			if printing and not ink_rate:
-				missing.append(_("تكلفة الحبر"))
-			if overhead is None:
-				missing.append(_("نسبة التشغيل"))
-			cost = None if missing else (stock + amount(ink_rate)) * (1 + amount(overhead) / 100)
-			rows.append({"item_code": item.item_code, "item_name": item.item_name, "uom": item.uom,
-				"family": item.atelier_family, "available": available, "printing": printing, "grade": cfg["print_grade"] if printing else "",
-				"waste": waste, "history": h, "stock": float(stock) if stock is not None else None, "ink": ink_rate, "missing": missing,
-				"cost": float(cost) if cost is not None else None,
-				"suggested": _selling_price(cost, target)})
+		if available > 0:
+			rows += [{"item_code": item.item_code, "item_name": item.item_name, "uom": item.uom, "family": item.atelier_family,
+				"available": available, **r} for r in _sale_rows(item, rates.get(item.item_code), info, overhead, history)]
 	return {"overhead": overhead, "rows": rows, "presses": [{**p, "profile": offset_profile(api._company(), p["id"])} if p["kind"] == "offset" else p for p in studio_production.presses(api._company())
 		if p["kind"] in ("digital", "offset") and not p.get("archived")]}
 
@@ -2120,11 +2166,11 @@ def _services_overview(*, include_stock):
 		fr = dict(frappe.db.sql("select name, atelier_name_fr from `tabItem` where ifnull(atelier_name_fr, '') != ''"))
 		for i in items:
 			i["name_fr"] = fr.get(i.item_code) or ""
-	from atelier.stock_cost import stock_rates
+	from atelier.stock_cost import sale_rates
 
 	company = api._company()
 	raw = frappe.get_all("Item", filters={"is_stock_item": 1}, fields=["name", "item_name", "stock_uom"])
-	rates = stock_rates(company, [r.name for r in raw])
+	rates = sale_rates(company, [r.name for r in raw])
 	mats = {r.name: {"name": r.item_name, "uom": r.stock_uom, "buy": rates.get(r.name, 0),
 		"real": info["real"].get(r.name)} for r in raw}
 	since3 = add_months(nowdate(), -3)

@@ -17,7 +17,7 @@ from frappe import _
 from frappe.utils import add_days, cint, flt, now_datetime, nowdate
 
 from atelier import api
-from atelier.stock_cost import stock_rates
+from atelier.stock_cost import sale_rates, stock_rates
 
 MARGINS_KEY = "atelier_calc_margins"
 SAVED_KEY = "atelier_calcs"
@@ -131,7 +131,7 @@ def calc_data():
 	from atelier.materials import material_badge
 	materials = frappe.get_all("Item", filters={"disabled": 0, "is_stock_item": 1}, fields=["item_code", "item_name", "stock_uom", "atelier_packs"],
 		order_by="item_name asc", limit=500)
-	rates = stock_rates(api._company(), [m.item_code for m in materials])
+	rates = sale_rates(api._company(), [m.item_code for m in materials])
 	read_date = nowdate()
 	for m in materials:
 		m.cfg = material_badge(m.pop("atelier_packs", None))
@@ -242,7 +242,7 @@ def _match_stock(lines):
 	rows = [l for l in lines if l["source"] in ("stock", "recipe") and l.get("item")]
 	if not rows:
 		return
-	rates = stock_rates(api._company(), [l["item"] for l in rows])
+	rates = sale_rates(api._company(), [l["item"] for l in rows])
 	for line in rows:
 		rate = rates.get(line["item"])
 		if rate and rate == line["rate"]:

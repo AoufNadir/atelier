@@ -390,11 +390,12 @@ def line_costs(lines, customer_type=None, estimate=False):
 		is_studio = any(isinstance(r.get("montage"), dict) and r["montage"].get("studio") and (
 			r["montage"].get("item_code") == code or r["montage"].get("cover_code") == code) for r in rows)
 		purchase = montage._purchase(code, api._company()) if is_studio else None
-		rate = (flt(purchase.rate) if purchase else 0) if is_studio else (
-			flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate")) if item and not item.disabled else 0)
+		if not is_studio and item and not item.disabled:
+			purchase = montage._purchase(code, api._company())
+		rate = flt(purchase.rate) if purchase else 0
 		valuation = False
-		if rate <= 0 and is_studio and item and not item.disabled:  # entered by a stock count: no invoice, but a value
-			rate = flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate"))
+		if rate <= 0 and item and not item.disabled:  # entered by a stock count: no invoice, but a value
+			rate = flt(frappe.db.get_value("Bin", {"item_code": code, "warehouse": store}, "valuation_rate")) or flt(item.last_purchase_rate)
 			valuation = rate > 0
 		costs.append({"item_code": code, "valuation": valuation, "unit_cost": rate or None, "name": item.item_name if item else code, "qty": qty, "uom": item.stock_uom if item else "",
 			"amount": round(qty * rate, 2) if rate > 0 else None,

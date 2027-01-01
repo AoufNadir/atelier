@@ -114,13 +114,13 @@ def receivables(customers=None):
 	`unbilled` (still owed on those orders) and `opening` (an older debt entered by a journal), less `credit` (money he
 	left with us, tied to no job). The credit counts against what is late first. A negative amount is his money."""
 	company, only = api._company(), " and {0} in %(names)s" if customers is not None else ""
-	args = {"company": company, "names": list(customers or []) or [""]}
+	args = {"company": company, "names": list(customers or []) or [""], "today": nowdate()}
 	ledger = dict(frappe.db.sql(f"""select party, sum(debit-credit) from `tabGL Entry` where party_type='Customer' and is_cancelled=0
 		and company=%(company)s {only.format("party")} group by party""", args))
 	invoices = {r.customer: r for r in frappe.db.sql(f"""select customer, sum(outstanding_amount) due,
-		max(greatest(datediff(curdate(), due_date), 0)) late,
-		sum(if(due_date < curdate(), outstanding_amount, 0)) late_amount,
-		sum(if(due_date < curdate() - interval 30 day, outstanding_amount, 0)) old_amount
+		max(greatest(datediff(date(%(today)s), due_date), 0)) late,
+		sum(if(due_date < date(%(today)s), outstanding_amount, 0)) late_amount,
+		sum(if(due_date < date(%(today)s) - interval 30 day, outstanding_amount, 0)) old_amount
 		from `tabSales Invoice` where docstatus=1 and company=%(company)s and outstanding_amount > {EPS} {only.format("customer")}
 		group by customer""", args, as_dict=True)}
 	filters = {"docstatus": ["<", 2], "per_billed": ["<", 100], "status": ["!=", "Closed"]}
