@@ -47,7 +47,7 @@ const WINDOWS = {
   "payment-form": { path: "/customers", open: async (p) => { await OPEN.customer(p); await p.waitForTimeout(800); await p.locator("[data-g=cust-pay]").first().click(); await p.locator("#pz-a").fill("3000"); },
     box: ".sheet.pz", points: [".sheet.pz header, .sheet.pz .sh-head", "#pz-a", `.sheet.pz ${button("نقد")}`, `.sheet.pz ${button("تسجيل الدفعة")}`] },
   "expense-form": { path: "/money?action=expense", open: async (p) => { await p.locator("#e-amount").fill("2500"); await p.locator("#e-description").fill("نقل لافتة إلى العميل"); },
-    box: ".ex-win", h: 860, points: [`.ex-win ${button("تسبيق")}`, "#e-amount", "#e-payer", ".ex-win .rc-drop"] },
+    box: ".ex-win", h: 860, points: ["#e-description", "#e-account", "#e-payer", ".ex-win .rc-drop"] },
   "delivery-confirm": { path: "/orders", open: async (p) => { await p.locator(".tb-cols .tc2").first().click(); const to = p.locator(".production-rail select");
     await to.selectOption(await to.locator("option").last().getAttribute("value")); }, box: ".ask-dialog", points: [null, null, ".ask-dialog .cl-btn.primary"] },
 };

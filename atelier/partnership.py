@@ -1,5 +1,6 @@
 """Restricted aggregate dashboard. The settlement is a projection, never a journal."""
 import frappe
+from frappe.utils import nowdate
 from atelier import api, simple
 
 
@@ -35,7 +36,7 @@ def owner_lines(company, owner):
 	for note,value,funded in frappe.db.sql("""select j.user_remark,x.credit-x.debit,
 			exists(select 1 from `tabJournal Entry Account` c join tabAccount a on a.name=c.account where c.parent=j.name and a.account_type in ('Cash','Bank'))
 		from `tabJournal Entry` j join `tabJournal Entry Account` x on x.parent=j.name
-		where j.company=%s and j.docstatus=1 and j.posting_date<=curdate() and x.account=%s""",(company,owner)):
+		where j.company=%s and j.docstatus=1 and j.posting_date<=%s and x.account=%s""",(company,nowdate(),owner)):
 		# «إيداع — [TP-x] …», and the older out-of-pocket entries that begin with the tag itself
 		note=note or ""
 		key=next((k for k in ("finance","work","outside") if "[TP-"+k+"]" in (note[:len(k)+5],note.partition(" — ")[2][:len(k)+5])),"other")
@@ -68,7 +69,7 @@ def partner_accounts(company):
 			out[key]["due"]+=left
 	# the closing of a year moves the result away: the profit since the start does not count that entry
 	profit=frappe.db.sql("""select sum(g.credit-g.debit) from `tabGL Entry` g join tabAccount a on a.name=g.account where g.company=%s and g.is_cancelled=0
-		and a.root_type in ('Income','Expense') and g.voucher_type<>'Period Closing Voucher' and g.posting_date<=curdate()""",company)[0][0]
+		and a.root_type in ('Income','Expense') and g.voucher_type<>'Period Closing Voucher' and g.posting_date<=%s""",(company,nowdate()))[0][0]
 	where={k:book.get(k) or 0 for k in ("funds","own","cash","advance")}
 	return dict(people=[{k:round(v,2) if isinstance(v,float) else v for k,v in p.items()} for p in out.values()],
 		profit=round(float(profit or 0),2),where=where,kinds=book.get("kinds") or {},holder=next((r.payer for r in book["rows"] if r.via),None))
@@ -80,7 +81,7 @@ def aggregate(company):
 		return float(sql(q, (company,*args))[0][0] or 0)
 	owner = simple.owner_account(create=False) or ""
 	cash = scalar("""select sum(g.debit-g.credit) from `tabGL Entry` g join tabAccount a on a.name=g.account
-		where g.company=%s and g.is_cancelled=0 and a.account_type in ('Cash','Bank') and g.posting_date<=curdate()""")
+		where g.company=%s and g.is_cancelled=0 and a.account_type in ('Cash','Bank') and g.posting_date<=%s""",nowdate())
 	pending = scalar("""select sum(g.credit-g.debit) from `tabGL Entry` g join tabAccount a on a.name=g.account
 		where g.company=%s and g.is_cancelled=0 and a.account_number='478'""")
 	stock = scalar("""select sum(b.stock_value) from tabBin b join tabWarehouse w on w.name=b.warehouse where w.company=%s""")
@@ -107,8 +108,8 @@ def aggregate(company):
 		sum(case when p.party_type='Customer' and p.payment_type='Receive' then g.debit-g.credit else 0 end)
 		from `tabGL Entry` g join tabAccount a on a.name=g.account
 		left join `tabPayment Entry` p on g.voucher_type='Payment Entry' and p.name=g.voucher_no and p.docstatus=1
-		where g.company=%s and g.is_cancelled=0 and g.posting_date<=curdate() and a.account_type in ('Cash','Bank')""",
-		(tuple("ACC-PAY-2026-%05d"%n for n in (7,8,12,15)),company))[0]
+		where g.company=%s and g.is_cancelled=0 and g.posting_date<=%s and a.account_type in ('Cash','Bank')""",
+		(tuple("ACC-PAY-2026-%05d"%n for n in (7,8,12,15)),company,nowdate()))[0]
 	start,matched,receipts=[float(v or 0) for v in totals]
 	funded=round(start-(matched if match else 0)+deposits,2)
 	equipment=[["LOCOR Easyjet 1801","طابعة لفات بعرض 1.80 م",1280000],["SKY CUT V48","قص الملصقات والأشكال",225000],["المكبس الحراري","نقل حراري · 40 × 60 سم",78000],["مكبس الحلقات","تركيب الحلقات · دون ثمن القطع",16000],["Lenovo ThinkCentre M710q","حاسوب التشغيل مع الشاشة والملحقات",52000]] if match else []

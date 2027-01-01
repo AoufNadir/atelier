@@ -232,7 +232,7 @@ def _references(party_type, parts):
 	return refs
 
 
-def make_entry(party_type, party, amount, mode, refs, *, posting_date=None, account=None):
+def make_entry(party_type, party, amount, mode, refs, *, posting_date=None, account=None, amended_from=None):
 	from erpnext.accounts.party import get_party_account
 
 	company = api._company()
@@ -244,7 +244,7 @@ def make_entry(party_type, party, amount, mode, refs, *, posting_date=None, acco
 	pe = frappe.get_doc({"doctype": "Payment Entry", "payment_type": "Receive" if receive else "Pay", "company": company,
 		"party_type": party_type, "party": party, "paid_from": ledger if receive else fund, "paid_to": fund if receive else ledger,
 		"paid_amount": amount, "received_amount": amount, "mode_of_payment": mode, "posting_date": posting_date or nowdate(),
-		"reference_no": "—", "reference_date": nowdate(), "references": refs})
+		"reference_no": "—", "reference_date": nowdate(), "references": refs, "amended_from": amended_from})
 	pe.insert()
 	free = round(amount - sum(flt(r.allocated_amount) for r in refs), 2)
 	if abs(flt(pe.unallocated_amount) - free) > EPS or abs(sum(flt(r.allocated_amount) for r in pe.references) - (amount - free)) > EPS:
@@ -329,9 +329,9 @@ def respread(references, amount):
 	larger amount fills the same documents before it becomes credit."""
 	left, refs = round(flt(amount), 2), []
 	for r in references:
-		doc = frappe.db.get_value(r.reference_doctype, r.reference_name, ["grand_total", "outstanding_amount"] if r.reference_doctype != "Sales Order"
+		doc = frappe.db.get_value(r.reference_doctype, r.reference_name, ["grand_total", "outstanding_amount"] if r.reference_doctype not in ("Sales Order", "Purchase Order")
 			else ["grand_total", "advance_paid"], as_dict=True)
-		owes = flt(doc.outstanding_amount) if r.reference_doctype != "Sales Order" else flt(doc.grand_total) - flt(doc.advance_paid)
+		owes = flt(doc.outstanding_amount) if r.reference_doctype not in ("Sales Order", "Purchase Order") else flt(doc.grand_total) - flt(doc.advance_paid)
 		take = round(min(left, owes, flt(r.allocated_amount)), 2)
 		if take > EPS:
 			refs.append(frappe._dict(reference_doctype=r.reference_doctype, reference_name=r.reference_name, total_amount=flt(doc.grand_total),

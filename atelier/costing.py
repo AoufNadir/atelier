@@ -283,7 +283,8 @@ def compute(doc, month, averages=None, cancelled=()):
 
 
 def _linked(doc):
-	return {b["journal"] for p in doc["places"] for b in p["buys"] if b.get("journal")}
+	"""Payments the page already holds elsewhere: in a machine's fund, or as equipment spread over its months."""
+	return {b["journal"] for p in doc["places"] for b in p["buys"] if b.get("journal")} | {x["asset"] for x in [*doc["places"], *doc["costs"]] if x.get("asset")}
 
 
 def _cancelled(journals):
@@ -504,6 +505,28 @@ def _bought(cost, month):
 	return min(str(day)[:7], month) if day else month
 
 
+def replace_journal(old, new, amount, expense):
+	"""An entry of «المال» was corrected under a new number: the lines that name it follow, and a price copied from it too.
+	Nothing is approved here: a changed price waits for the manager like any other."""
+	doc = _load(lock=True)
+	rows = [*doc["places"], *doc["costs"]]
+	mine = [x for x in rows if x.get("asset") == old]
+	buys = [p for p in doc["places"] if any(b.get("journal") == old for b in p["buys"])]
+	skip = [k[:-len(old)] + new if k.endswith(":" + old) else k for k in doc.get("skip") or []]
+	if not mine and not buys and skip == (doc.get("skip") or []):
+		return
+	before = float(frappe.db.get_value("Journal Entry", old, "total_debit") or 0)
+	for x in mine:
+		field = "price" if "price" in x else "amount"
+		x["asset"] = new
+		if not x.get("pieces") and abs(float(x[field] or 0) - before) < .01:
+			x[field] = amount
+	for p in buys:  # what is no longer an expense is no longer spent from the machine's fund
+		p["buys"] = [dict(b, journal=new, amount=amount) if b.get("journal") == old else b for b in p["buys"] if expense or b.get("journal") != old]
+	doc["skip"], doc["rev"] = skip, doc["rev"] + 1
+	_keep(doc)
+
+
 def usual():
 	"""What is paid again and again, for the expense window: name, last known amount, and the account it went to."""
 	doc = _load()
@@ -530,10 +553,12 @@ def usual():
 def kinds():
 	"""For each expense account: the words that name it, and whether it may be a monthly cost of the workshop. Paper, ink
 	and outside work are in the orders, repairs are in the machines."""
+	from atelier import gear
 	from atelier.labour import EXPENSE_RULES
+	tools = gear.tools(api._company())
 	words, out = {r["label"]: r["words"] for r in EXPENSE_RULES} | dict(cost_proposal.MORE_SUBJECTS) | {"الأجور": cost_proposal.WAGE_WORDS}, {}
 	for a in frappe.get_all("Account", dict(company=api._company(), root_type="Expense", is_group=0), ["name", "account_name", "account_number", "account_type"]):
-		out[a.name] = dict(words=words.get(cost_proposal.subject(a.account_name), []), monthly=cost_proposal.is_monthly(a))
+		out[a.name] = dict(words=gear.TOOL_WORDS if a.name == tools else words.get(cost_proposal.subject(a.account_name), []), monthly=cost_proposal.is_monthly(a))
 	return out
 
 

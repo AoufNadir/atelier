@@ -1936,6 +1936,9 @@ def money3(offset=0):
 				from atelier.corrections import is_simple_expense
 
 				m.can_correct_expense = is_simple_expense(frappe.get_doc("Journal Entry", m.voucher_no))
+				from atelier.expense_edit import recorded_here
+
+				m.can_edit = m.can_correct_expense or recorded_here(m.voucher_no)
 			if owner and frappe.db.exists("Journal Entry Account", {"parent": m.voucher_no, "account": owner}):
 				m.kind, m.category = "owner", (_("سحب شخصي") if m.amount < 0 else _("إيداع من المالك"))
 			elif (frappe.db.get_value("Journal Entry", m.voucher_no, "user_remark") or "").startswith(_("تسليم صندوق")):
@@ -2407,6 +2410,7 @@ def settings():
 	_manager_only()
 	profile = workshop_profile()
 	company = api._company()
+	from atelier import gear
 	from atelier.production import _team
 	from atelier.purchase_requests import REVIEW_ROLE
 	users = frappe.get_all("User", filters={"user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]},
@@ -2428,7 +2432,7 @@ def settings():
 		"profile": profile, "logo_preview": preview_url(profile.get("logo")), "docs": doc_settings(), "alerts": alert_settings(),
 		"users": users, "funds": [a for a in accs if a.name in used or a.name in defaults], "all_funds": accs, "modes": modes,
 		"backups": _backups(), "email": email_settings(), "folders": _folders().settings(),
-		"summary": _settings_summary(company),
+		"summary": _settings_summary(company), "asset_from": gear.asset_from(),
 	}
 
 
@@ -3284,6 +3288,8 @@ def add_design_units():
 	frappe.db.set_default("atelier_unit_kinds", "1")
 
 
+from atelier.gear import KINDS as gear_defaults  # noqa: E402
+
 DEFAULT_LISTS = {
 	"tags": [{"name": "عاجل", "tone": "urgent"}, {"name": "مهم", "tone": "important"}, {"name": "في انتظار موافقة العميل", "tone": "wait"}],
 	"roles": [{"name": n} for n in ("مصمم", "طابع", "تشطيب", "تركيب", "استقبال")],
@@ -3314,6 +3320,7 @@ DEFAULT_LISTS = {
 		{"name": "لافتة 3×1 م", "engine": "roll", "way": "رولو · Grand Format", "width": 3000, "height": 1000, "qty": 1, "faces": 1},
 		{"name": "كتيّب A5", "engine": "book", "way": "كتيّب", "width": 148, "height": 210, "qty": 100, "faces": 2, "pages": 16}],
 }
+DEFAULT_LISTS["gear_kinds"] = [dict(k) for k in gear_defaults]
 DEFAULT_LISTS["additions"] = []  # what is added to a line; its first rows are in additions.py
 PRINT_ENGINES = {"sheet": ("digital", "offset"), "book": ("digital", "offset"), "roll": ("roll",), "none": ()}
 # lists edited from a picker, and the material setting that carries their value (a rename follows the materials)
@@ -3488,6 +3495,10 @@ def save_list(key, rows):
 			clean["way"] = row.get("way") if row.get("way") in ("roll", "bottle", "count") else "count"
 			c = str(row.get("color") or "")
 			clean["color"] = c if re.fullmatch(r"#[0-9A-Fa-f]{6}", c) else ""
+		elif key == "gear_kinds":
+			from atelier import gear
+
+			clean.update(gear.clean(dict(row, name=text), api._company()))
 		elif key == "print_methods":
 			engine = row.get("engine") if row.get("engine") in PRINT_ENGINES else "sheet"
 			machine = next((p for p in print_presses() if p["id"] == row.get("press")), None)

@@ -42,7 +42,7 @@ def _contributions(company):
 	for j in frappe.db.sql("""select j.name id,j.posting_date date,j.user_remark note,j.owner,j.creation created,x.credit-x.debit amount,
 			(select max(c.account) from `tabJournal Entry Account` c join tabAccount a on a.name=c.account where c.parent=j.name and a.account_type in ('Cash','Bank')) fund
 		from `tabJournal Entry` j join `tabJournal Entry Account` x on x.parent=j.name
-		where j.company=%s and j.docstatus=1 and j.is_opening='No' and x.account=%s and j.posting_date<=curdate()""", (company, owner_account(create=False) or ""), as_dict=True):
+		where j.company=%s and j.docstatus=1 and j.is_opening='No' and x.account=%s and j.posting_date<=%s""", (company, owner_account(create=False) or "", nowdate()), as_dict=True):
 		if j.amount < 0:
 			drawn -= flt(j.amount)
 		elif j.amount > 0:
@@ -104,7 +104,7 @@ def _ledger(company):
 	files = _files([g.id for g in cash])
 	tokens = {r.journal: r for r in live}
 	for g in cash:
-		rows.append(dict(id=g.id, doctype="Journal Entry", date=str(g.date), title="رأس مال جديد" if g.id in tokens else expenses._clean(g.note), kind="fund", amount=flt(g.amount), count=flt(g.amount), source="capital", payer=_who(g.note),
+		rows.append(dict(id=g.id, doctype="Journal Entry", date=str(g.date), title="رأس مال جديد" if g.id in tokens else expenses._clean(g.note), kind="fund", token=tokens[g.id].name if g.id in tokens else None, can_edit=g.id in tokens, amount=flt(g.amount), count=flt(g.amount), source="capital", payer=_who(g.note),
 			label=(tokens[g.id].get("note") if g.id in tokens else "") or "", fund=g.fund, by=frappe.utils.get_fullname(g.owner), files=files.get(g.id, []), missing=False, own=True, can_cancel=g.id in tokens, created=str(g.created)))
 	loans, owed = _loans(live)
 	unpaid = sum(b.amount - flt(b.paid) for b in bought.values())
@@ -119,12 +119,25 @@ def _loans(live):
 		left = round(r.amount - sum(x.amount for x in live if x.original == r.name and x.source == "loan_back"), 2)
 		total += left
 		rows.append(dict(id=r.journal, doctype="Journal Entry", date=r.date, title="قرض من " + r.person, label=r.get("note") or "", kind="loan", amount=r.amount, count=0, source="loan", payer=r.person,
-			files=files.get(r.journal, []), missing=False, token=r.name, left=left, by=frappe.utils.get_fullname(r.user), can_cancel=left == r.amount, created=""))
+			files=files.get(r.journal, []), missing=False, token=r.name, left=left, by=frappe.utils.get_fullname(r.user), can_edit=left == r.amount, why=None if left == r.amount else "رُدّ جزء من هذا القرض. ألغِ الردّ أولًا.", can_cancel=left == r.amount, created=""))
 	return rows, round(total, 2)
 
 
 def open_loans(company):
 	return [(r["payer"], r["left"]) for r in _loans(expenses._live(company))[0] if r["left"] > .005]
+
+
+def _mark_small(company, rows, founding_rows):
+	"""Purchases under the workshop's amount that stand among the assets, unless the manager said to leave them."""
+	from atelier import gear
+
+	least, left = gear.asset_from(), gear.kept(company)
+	for r in rows:
+		if r["kind"] == "asset" and r.get("can_edit") and not r.get("counted") and r["doctype"] == "Journal Entry" and r["amount"] < least and r["id"] not in left:
+			r["small"] = True
+	for x in founding_rows:
+		if x.kind == "as" and flt(x.amount) < least and x.name not in left:
+			x.small = True
 
 
 @frappe.whitelist()
@@ -155,6 +168,7 @@ def page():
 			r["maybe"] = True
 		r["in_file"] = bool(until and r["date"] <= until)
 		kept.append(r)
+	_mark_small(company, kept, book["rows"])
 	total = lambda test: round(sum(flt(x.amount) for x in book["rows"] if test(x)), 2)
 	add = lambda test: round(sum(flt(r["count"]) for r in kept if test(r)), 2)
 	money = dict(capital=total(lambda x: x.kind == "fund" or x.own) + add(lambda r: r.get("own")),
@@ -166,7 +180,9 @@ def page():
 	money = {k: round(v, 2) for k, v in money.items()}
 	open_now = expenses.open_entries(company, live)
 	money["advance"] = round(flt(book.get("advance")) + sum(e["left"] for e in open_now if e["source"] == "advance"), 2)
-	return dict(rows=kept, founding=book["rows"], imported=bool(book["rows"]), past=book.get("past") or [], money=money, open=open_now,
+	from atelier import gear
+
+	return dict(asset_from=gear.asset_from(), tools=frappe.db.get_value("Account", gear.tools(company), "account_name"), rows=kept, founding=book["rows"], imported=bool(book["rows"]), past=book.get("past") or [], money=money, open=open_now,
 		holder=next((r.payer for r in book["rows"] if r.via), None), given=book.get("given") or 0, bought=book.get("bought") or 0)
 
 
@@ -208,7 +224,7 @@ def _amount(value):
 	return float(amount)
 
 
-def _post(company, token, source, fund, other, incoming, remark, details, original=None):
+def _post(company, token, source, fund, other, incoming, remark, details, original=None, replaces=None):
 	"""One journal and its tracking line. The same request sent twice books once."""
 	token = str(UUID(token))
 	encoded = json.dumps(details, ensure_ascii=False, sort_keys=True)
@@ -230,7 +246,7 @@ def _post(company, token, source, fund, other, incoming, remark, details, origin
 	a = details["amount"]
 	first, second = (fund, other) if incoming else (other, fund)
 	# a loan moves cash without being income or an expense, like a transfer
-	journal = frappe.get_doc(dict(doctype="Journal Entry", voucher_type="Journal Entry" if source == "capital_in" else "Contra Entry", company=company, posting_date=details["date"], user_remark=remark[:300],
+	journal = frappe.get_doc(dict(doctype="Journal Entry", voucher_type="Journal Entry" if source == "capital_in" else "Contra Entry", company=company, posting_date=details["date"], user_remark=remark[:300], amended_from=replaces,
 		accounts=[dict(account=first, debit_in_account_currency=a), dict(account=second, credit_in_account_currency=a)]))
 	journal.insert(ignore_permissions=True)
 	journal.submit()
@@ -248,6 +264,10 @@ def _fund(company, account):
 @frappe.whitelist(methods=["POST"])
 def add(token, person, amount, account, date, loan=0, note=None):
 	"""New money from outside the boxes. person: finance, work, or anyone's name."""
+	return put(token, person, amount, account, date, loan, note)
+
+
+def put(token, person, amount, account, date, loan=0, note=None, replaces=None):
 	from atelier.simple import owner_account
 
 	company = _company()
@@ -262,9 +282,9 @@ def add(token, person, amount, account, date, loan=0, note=None):
 	details = dict(amount=amount, date=str(getdate(date)), person=name, note=note, account=account, description=("قرض من " if loan else "رأس مال من ") + name, user=frappe.session.user)
 	tail = " — " + note if note else ""
 	if loan:
-		return _post(company, token, "loan", account, loan_account(company), True, "قرض من " + name + tail, details)
+		return _post(company, token, "loan", account, loan_account(company), True, "قرض من " + name + tail, details, replaces=replaces)
 	tag = "[TP-" + person + "]" if person in PEOPLE else "[TP-outside] " + name
-	return _post(company, token, "capital_in", account, owner_account(), True, "رأس مال جديد — " + tag + tail, details)
+	return _post(company, token, "capital_in", account, owner_account(), True, "رأس مال جديد — " + tag + tail, details, replaces=replaces)
 
 
 @frappe.whitelist(methods=["POST"])

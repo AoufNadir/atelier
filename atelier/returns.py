@@ -615,6 +615,63 @@ def correct_customer_payment(name, customer, amount, mode_of_payment, sales_orde
 	return new
 
 
+def _supplier_payment(pe):
+	if pe.payment_type != "Pay" or pe.party_type != "Supplier":
+		frappe.throw(_("هذا الإجراء مخصص لما دُفع للموردين"))
+	return pe
+
+
+def supplier_payment(name):
+	"""Read a payment to a supplier for the window that corrects it."""
+	_manager()
+	pe = frappe.get_doc("Payment Entry", name)
+	why = None
+	try:
+		pe = _active_payment(name)
+	except frappe.PermissionError:
+		raise
+	except frappe.ValidationError as e:
+		why = str(e)
+		frappe.clear_last_message()
+	_supplier_payment(pe)
+	return frappe._dict(journal=pe.name, why=why, supplier=pe.party, description=pe.party_name or pe.party, amount=flt(pe.paid_amount), mode=pe.mode_of_payment,
+		date=str(pe.posting_date), reference_no=pe.reference_no if pe.reference_no != "—" else "", reference_date=str(pe.reference_date or ""))
+
+
+@frappe.whitelist(methods=["POST"])
+def correct_supplier_payment(name, amount, mode_of_payment, posting_date, reference_no=None, reference_date=None):
+	"""Reverse and replace a payment to a supplier in one transaction: amount, box and date. The supplier and the invoices
+	it settled stay; a smaller amount leaves them partly unpaid, a larger one fills them before it becomes his credit."""
+	from atelier import expense_edit, payments
+
+	_manager()
+	api._require_payment_mode(mode_of_payment)
+	amount = api._amount(amount)
+	if amount <= 0:
+		frappe.throw(_("المبلغ يجب أن يكون أكبر من صفر"))
+	if not posting_date or getdate(posting_date) > getdate(nowdate()):
+		frappe.throw(_("راجع التاريخ"))
+	if mode_of_payment == "Cheque" and (not (reference_no or "").strip() or not reference_date):
+		frappe.throw(_("أدخل رقم الصك وتاريخه"))
+	payments._lock("Supplier", _supplier_payment(_active_payment(name)).party)
+	pe = _supplier_payment(_active_payment(name, lock=True))
+	same_mode = pe.mode_of_payment == mode_of_payment
+	frappe.db.savepoint("atelier_correct_supplier_payment")
+	try:
+		_cancel_payment_doc(pe, _("استُبدلت بدفعة مصحّحة"))
+		new = payments.make_entry("Supplier", pe.party, amount, mode_of_payment, payments.respread(pe.references, amount),
+			posting_date=getdate(posting_date), account=pe.paid_from if same_mode else None, amended_from=pe.name)
+		if mode_of_payment == "Cheque":
+			api._with_ref(new, reference_no, reference_date)
+		expense_edit._follow(pe.company, pe.name, new, amount, False)
+		frappe.get_doc("Payment Entry", new).add_comment("Comment", _("تصحيح للدفعة {0}").format(pe.name))
+		pe.add_comment("Comment", _("الدفعة المصحّحة: {0}").format(new))
+	except Exception:
+		frappe.db.rollback(save_point="atelier_correct_supplier_payment")
+		raise
+	return new
+
+
 @frappe.whitelist(methods=["POST"])
 def purge_mistaken_order(name):
 	"""An order created by mistake, even delivered and invoiced: its invoices, delivery notes and the order itself are

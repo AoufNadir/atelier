@@ -100,3 +100,6 @@ def setup_company():
 		accounts_ar.party_accounts(company.name)
 		accounts_ar.payment_modes(company.name)
 		materials.setup(company.name)
+	from atelier import gear
+
+	gear.setup(company.name)
