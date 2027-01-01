@@ -1,5 +1,11 @@
 param([string]$Destination='G:\My Drive\raqmi-matbaa',[switch]$RetryOnly)
 $ErrorActionPreference='Stop'
+# Google Drive may come back under another letter or as 'Mon Drive'. One match only, never a guess between two.
+if(!(Test-Path -LiteralPath $Destination -PathType Container)){
+ $name=Split-Path $Destination -Leaf
+ $found=@(foreach($d in Get-PSDrive -PSProvider FileSystem){foreach($n in 'My Drive','Mon Drive'){$p="$($d.Root)$n\$name";if(Test-Path -LiteralPath $p -PathType Container){$p}}})
+ if($found.Count -eq 1){$Destination=$found[0]}
+}
 $local=Join-Path $PSScriptRoot 'daily'
 $log=Join-Path $PSScriptRoot 'backup.log'
 function Write-BackupLog($message){"$(Get-Date -Format s) $message"|Tee-Object -FilePath $log -Append}

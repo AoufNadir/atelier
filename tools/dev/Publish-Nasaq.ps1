@@ -10,7 +10,14 @@ if($root -ne 'D:\Projects\atelier' -or $LASTEXITCODE -ne 0 -or !($source -match 
 & node --check "$root\atelier\public\atelier\app.js"
 if($LASTEXITCODE){throw 'JavaScript check failed'}
 if(!$CheckOnly){
- & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\Backup-Nasaq.ps1" -Destination 'G:\My Drive\raqmi-matbaa'
+ $Destination='G:\My Drive\raqmi-matbaa'
+ # Google Drive may come back under another letter or as 'Mon Drive'. One match only, never a guess between two.
+ if(!(Test-Path -LiteralPath $Destination -PathType Container)){
+  $name=Split-Path $Destination -Leaf
+  $found=@(foreach($d in Get-PSDrive -PSProvider FileSystem){foreach($n in 'My Drive','Mon Drive'){$p="$($d.Root)$n\$name";if(Test-Path -LiteralPath $p -PathType Container){$p}}})
+  if($found.Count -eq 1){$Destination=$found[0]}
+ }
+ & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\Backup-Nasaq.ps1" -Destination $Destination
  if($LASTEXITCODE){throw 'Backup not verified. Restart skipped.'}
  & wsl.exe -d Ubuntu-24.04 -- bash /mnt/d/Projects/atelier/tools/dev/restart_nasaq_web.sh
  if($LASTEXITCODE){throw 'Web restart failed'}
