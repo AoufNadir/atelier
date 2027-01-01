@@ -228,12 +228,41 @@ class TestProposal(unittest.TestCase):
 		self.assertEqual([(r["name"], r["was"], r["amount"]) for r in ask], [("الماء", 1000, 1500)])  # an advance never changes a wage
 		self.assertNotIn("account:" + power, [r["key"] for r in view["suggested"]])
 		self.assertEqual(view["calc"]["next"]["costs"], {"c1": 6000, "c2": 1000, "w1": 45000, "g1": 500})
-		self.assertEqual(next(x for x in expenses.options()["usual"] if x["id"] == "c2")["account"], power)
+		usual = {x["id"]: x for x in expenses.options()["usual"]}
+		self.assertEqual((usual["c2"]["account"], usual["c2"]["paid"]), (power, nowdate()))
+		self.assertEqual((usual["w1"]["amount"], usual["w1"]["paid"]), (25000, ""))  # what is left of the wage
 		view = costing.cost_accept(view["doc"]["rev"], [ask[0]["key"]])
 		self.assertEqual(view["calc"]["next"]["costs"], {"c1": 6000, "c2": 1500, "w1": 45000, "g1": 500})
 		journal = book(100, "deleted")  # the line is gone: the payment still stands
 		self.assertEqual(frappe.db.get_value("Journal Entry", journal, "docstatus"), 1)
 		self.assertEqual(doc["costs"][3]["gear"], True)
+
+	def test_a_payment_that_comes_back_makes_its_own_line(self):
+		from uuid import uuid4
+		from atelier import expenses
+		expenses.install()
+		web = self.account("اشتراكات برامج تجريبية")
+		costing.save(self.doc(costs=[cost("c1", "الكراء", 40000)]))
+		token = str(uuid4())
+		book = lambda key=token, text="اشتراك Canva", every=2, account=web, **more: expenses.book(key, text, 2400, account, "due", nowdate(), partner="work", every=every, **more)
+		journal = book()
+		self.assertEqual(book(), journal)  # pressed twice: one payment and one line
+		line = next(c for c in costing._load()["costs"] if c["name"] == "اشتراك Canva")
+		self.assertEqual((line["freq"], line["every"], line["amount"], line["to"], line["gear"]), ("n", 2, 2400, "all", False))
+		self.assertEqual(costing.cost_setup()["calc"]["next"]["costs"][line["id"]], 1200)
+		usual = expenses.options()["usual"]
+		self.assertEqual([(x["name"], x["paid"]) for x in usual], [("الكراء", ""), ("اشتراك Canva", nowdate())])  # what is left to pay comes first
+		self.assertEqual(usual[1]["account"], web)
+		book(str(uuid4()), every=1)  # the same name again: its line, not a second one
+		self.assertEqual(len(costing._load()["costs"]), 2)
+		for wrong in (dict(every=0.5), dict(every=99), dict(sales_order="x")):
+			with self.assertRaises(frappe.ValidationError):
+				book(str(uuid4()), "شيء آخر", **wrong)
+		repair = self.account("صيانة تجريبية")
+		frappe.db.set_value("Account", repair, "account_number", "6159")
+		self.assertFalse(expenses.options()["kinds"][repair]["monthly"])
+		with self.assertRaises(frappe.ValidationError):
+			book(str(uuid4()), "تصليح", account=repair)  # repairs are in the machines already
 
 	def test_furniture_ends_as_a_machine_does(self):
 		desk = dict(cost("g1", "مكتب", 60000, freq="n", every=60), gear=True)

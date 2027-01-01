@@ -47,6 +47,12 @@ def role(place):
 	return next((key for key, words in ROLE_WORDS if any(w in name for w in words)), "other")
 
 
+def is_monthly(account):
+	"""May this account be a monthly cost? The Algerian chart gives electricity (6073) the type of purchased goods: with a
+	number, the number decides."""
+	return not (str(account.account_number).startswith(NOT_MONTHLY) if account.account_number else account.account_type in NOT_MONTHLY_TYPES)
+
+
 def subject(name):
 	"""Which usual expense a name speaks of, or None."""
 	name = (name or "").casefold()
@@ -341,8 +347,7 @@ def suggestions(doc, paid, month, old=None, cancelled=(), last=None):
 		if code in covered:
 			found.add(about)
 			continue
-		# the Algerian chart gives electricity (6073) the type of purchased goods: with a number, the number decides
-		if str(a.account_number).startswith(NOT_MONTHLY) if a.account_number else a.account_type in NOT_MONTHLY_TYPES:
+		if not is_monthly(a):
 			continue
 		found.add(about)
 		label = _label(a.account_name)

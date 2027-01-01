@@ -507,7 +507,7 @@ def _bought(cost, month):
 def usual():
 	"""What is paid again and again, for the expense window: name, last known amount, and the account it went to."""
 	doc = _load()
-	_paid, last = _book(doc)
+	paid, last = _book(doc)
 	accounts, rows = _accounts(doc), []
 	for c in doc["costs"]:
 		if cost_proposal.lasts(c):
@@ -517,8 +517,48 @@ def usual():
 		account = seen.get("account") or c["account"] or next((a["value"] for a in accounts if about and cost_proposal.subject(a["label"]) == about), "") or next(
 			(a["value"] for a in accounts if said & cost_proposal._words(a["label"], True)), "")
 		amount = seen.get("amount") if c["freq"] == "avg" and seen else c["amount"]
-		rows.append(dict(id=c["id"], name=c["name"], amount=amount or 0, account=account, wage=c["cat"] == WAGES))
-	return rows
+		# one payment covers its months: until they end the line is paid, and the others come first
+		covers = (c["span"] or 1) if c["freq"] == "avg" else c["every"]
+		done = seen and month_index(nowdate()[:7]) - month_index(seen["date"][:7]) < covers
+		if done and c["cat"] == WAGES and c["freq"] != "avg":  # an advance is not the whole wage: the rest is proposed
+			left = amount - paid.get("card:" + c["id"], {}).get(nowdate()[:7], 0)
+			done, amount = left < amount * .05, left if left >= amount * .05 else amount
+		rows.append(dict(id=c["id"], name=c["name"], amount=amount or 0, account=account, wage=c["cat"] == WAGES, paid=seen["date"] if done else ""))
+	return sorted(rows, key=lambda r: bool(r["paid"]))
+
+
+def kinds():
+	"""For each expense account: the words that name it, and whether it may be a monthly cost of the workshop. Paper, ink
+	and outside work are in the orders, repairs are in the machines."""
+	from atelier.labour import EXPENSE_RULES
+	words, out = {r["label"]: r["words"] for r in EXPENSE_RULES} | dict(cost_proposal.MORE_SUBJECTS) | {"الأجور": cost_proposal.WAGE_WORDS}, {}
+	for a in frappe.get_all("Account", dict(company=api._company(), root_type="Expense", is_group=0), ["name", "account_name", "account_number", "account_type"]):
+		out[a.name] = dict(words=words.get(cost_proposal.subject(a.account_name), []), monthly=cost_proposal.is_monthly(a))
+	return out
+
+
+def line_named(name):
+	"""The line that is paid again and again under this name."""
+	name = " ".join(str(name or "").split())[:100].casefold()
+	return next((c["id"] for c in _load()["costs"] if c["name"].casefold() == name and not cost_proposal.lasts(c)), None)
+
+
+def add_repeated(key, name, amount, every, account):
+	"""A new line from the expense window: this payment comes back every `every` months, for the whole workshop."""
+	doc, name = _load(lock=True), " ".join(str(name or "").split())[:100]
+	row = frappe.db.get_value("Account", account, ["account_name", "account_number", "account_type"], as_dict=True)
+	if not cost_proposal.is_monthly(row):
+		frappe.throw("هذا النوع محسوب في الطلبات أو في الماكينات، فلا يُضاف إلى المصاريف المعتادة")
+	if any(c["name"].casefold() == name.casefold() for c in doc["costs"]):
+		name = name[:90] + " (يتكرر)"
+	wage = cost_proposal.subject(row.account_name) == "الأجور"
+	cat = next((c["id"] for c in doc["cats"] if (c["id"] == WAGES) == wage), None) or next((c["id"] for c in doc["cats"] if c["id"] != WAGES), None)
+	if not cat:
+		cat = "k" + frappe.generate_hash(length=10)
+		doc["cats"].append(dict(id=cat, name="مصاريف أخرى"))
+	every = _whole(every, "عدد الأشهر", 60)
+	doc["costs"].append(dict(id=key, name=name, cat=cat, freq="n" if every > 1 else "m", every=every, amount=amount, to="all", people=1, gear=False))
+	save(doc)
 
 
 def _open(rev):

@@ -22,7 +22,7 @@ export function makeCosts({ PricingTabs, call, money, toast, ask, Icon, keepFocu
     components: { Icon, PricingTabs },
     setup() {
       const s = reactive({ data: null, error: null });
-      const draft = ref(null), preview = ref(null), busy = ref(false), err = ref(""), buy = reactive({ name: "", amount: "", journal: "" });
+      const draft = ref(null), preview = ref(null), busy = ref(false), err = ref("");
       const doc = computed(() => s.data?.doc);
       const calc = computed(() => (draft.value && preview.value) || s.data?.calc);
       const saved = computed(() => s.data?.calc);
@@ -34,9 +34,9 @@ export function makeCosts({ PricingTabs, call, money, toast, ask, Icon, keepFocu
 
       // ---- draft: one place or one expense at a time, in the side panel
       const dirty = () => !!draft.value && JSON.stringify(draft.value.v) !== draft.value.orig;
-      const close = () => { draft.value = null; preview.value = null; err.value = ""; Object.assign(buy, { name: "", amount: "", journal: "" }); };
+      const close = () => { draft.value = null; preview.value = null; err.value = ""; };
       const leave = async () => {
-        if ((dirty() || buy.name || buy.amount) && !(await ask("تجاهل التعديلات غير المحفوظة؟", { ok: "تجاهل", danger: true }))) return false;
+        if (dirty() && !(await ask("تجاهل التعديلات غير المحفوظة؟", { ok: "تجاهل", danger: true }))) return false;
         close();
         return true;
       };
@@ -141,7 +141,6 @@ export function makeCosts({ PricingTabs, call, money, toast, ask, Icon, keepFocu
           const bad = !d.v.name.trim() ? "#cc-name" : !(typed(d.text) > 0) ? "#cc-amount" : null;
           if (bad) { err.value = bad === "#cc-name" ? "اكتب الاسم." : "اكتب المبلغ."; if (bad === "#cc-name") d.rename = !d.isNew; await nextTick(); document.querySelector(bad)?.focus(); return; }
         }
-        if (isPlace(d) && (buy.name || buy.amount)) { err.value = "اضغط «سجّل» لما اشتريته، أو امسح الخانتين."; return; }
         try { await persist(applied(false), "حُفظ «" + d.v.name.trim() + "»"); close(); } catch (e) { err.value = e.message; }
       };
       const remove = async () => {
@@ -167,22 +166,6 @@ export function makeCosts({ PricingTabs, call, money, toast, ask, Icon, keepFocu
       watch(doc, (d) => { if (d) for (const k of RULES) rules[k] = d[k]; }, { immediate: true });
       const rulesChanged = computed(() => !!doc.value && RULES.some((k) => String(rules[k]) !== String(doc.value[k])));
       const saveRules = async () => { try { await persist({ ...clone(doc.value), ...rules }, "حُفظ"); } catch (e) { toast(e.message, "error"); } };
-      // ---- the fund: what was bought for this machine
-      const pickSpend = () => {
-        const m = s.data.money.spend.find((x) => x.journal === buy.journal);
-        if (m) Object.assign(buy, { name: m.name, amount: m.amount });
-      };
-      const spendChoices = computed(() => {
-        const used = new Set((draft.value?.v.buys || []).map((b) => b.journal));
-        return (s.data?.money.spend || []).filter((m) => !used.has(m.journal));
-      });
-      const addBuy = () => {
-        const amount = +buy.amount;
-        if (!buy.name.trim() || !(amount > 0)) { err.value = "اكتب ماذا اشتريت وكم دفعت."; return; }
-        const linked = s.data.money.spend.find((x) => x.journal === buy.journal);
-        draft.value.v.buys.push({ id: newId("b"), name: buy.name.trim(), amount, journal: buy.journal, date: linked?.date || new Date().toLocaleDateString("en-CA") });
-        Object.assign(buy, { name: "", amount: "", journal: "" });
-      };
       // ---- lists and figures
       const works = computed(() => (doc.value?.places || []).filter((p) => saved.value.next.places[p.id].state !== "support"));
       // a work is called by what it does; two machines of one kind keep their own names
@@ -303,7 +286,6 @@ export function makeCosts({ PricingTabs, call, money, toast, ask, Icon, keepFocu
       const lost = computed(() => doc.value.costs.filter((c) => saved.value.next.lost.includes(c.id)).map((c) => c.name).join("، "));
       // the draft's own numbers
       const mine = computed(() => (isPlace(draft.value) ? calc.value?.next.places[draft.value.v.id] : null));
-      const box = computed(() => (isPlace(draft.value) ? calc.value?.places[draft.value.v.id] : null)); // its breakdown fund
       const isWage = computed(() => draft.value?.kind === "cost" && draft.value.v.cat === WAGES);
       const monthly = computed(() => (draft.value?.kind === "cost" ? calc.value?.next.costs[draft.value.v.id] || 0 : mine.value ? mine.value.wear + mine.value.fund : 0));
       const changed = computed(() => dirty());
@@ -377,34 +359,9 @@ export function makeCosts({ PricingTabs, call, money, toast, ask, Icon, keepFocu
       // whom it serves
       const keys = computed(() => (draft.value && draft.value.kind !== "work" ? keysOf(draft.value.v, isPlace(draft.value)) : []));
       const choices = computed(() => { const d = draft.value; return [...(own.value ? [{ id: d.v.id, name: d.v.name || "هذه الماكينة" }] : []), ...works.value.map((w) => ({ id: w.id, name: workName(w) })), ...(d?.works || []).map((w) => ({ id: w.id, name: w.name }))]; });
-      const weights = computed(() => {
-        const v = draft.value.v;
-        if (v.split) return v.split;
-        const h = keys.value.map((x) => calc.value.next.places[x]?.hours || 0), t = h.reduce((a, b) => a + b, 0) || 1;
-        return Object.fromEntries(keys.value.map((x, i) => [x, h[i] / t * 100]));
-      });
-      const setShare = (id, n) => {
-        const w = weights.value, others = keys.value.filter((x) => x !== id), mineNow = Math.min(100, Math.max(0, +n || 0)), rest = others.reduce((a, x) => a + w[x], 0);
-        const out = { [id]: mineNow };
-        others.forEach((x) => { out[x] = (rest ? w[x] / rest : 1 / others.length) * (100 - mineNow); });
-        draft.value.v.split = Object.fromEntries(keys.value.map((x) => [x, out[x]]));
-        draft.value.v.to = keys.value.includes("all") ? "all" : [...keys.value];
-      };
-      const bought = computed({
-        get: () => { const [y, m] = draft.value.v.bought.split("-").map(Number); return { y, m }; },
-        set: () => {},
-      });
-      const setBought = (key, value) => {
-        const v = { ...bought.value, [key]: +value };
-        draft.value.v.bought = v.y + "-" + String(v.m).padStart(2, "0");
-      };
-      const years = computed(() => {
-        const now = new Date().getFullYear(), have = draft.value ? bought.value.y : now;
-        return Array.from({ length: Math.max(12, now - have + 1) }, (_, i) => now - i);
-      });
       return { keepFocus, ROLES, MONTHS, SIDES, DAY, LABELS, covers, monthName, dz, small, s, doc, saved, answers, answer, asks, why, accept, skip, unskip, unapprove, setOrders, works, main, workName, partsOf, orderRows, newer, proposed, outs, lost, listOf, sumOf,
         cards, card, steps, done, next, wait, back, trail, later, review, pick, takeNews, sideOf, setSide, hours, hourNow, saveHours, hidden, opened, left, brief,
-        draft, busy, err, buy, load, select, addNew, leave, save, remove, importOld, rules, rulesChanged, saveRules, pickSpend, spendChoices, addBuy, box, changed, mine, isWage, monthly, setPct, keys, choices, weights, setShare, bought, setBought, years,
+        draft, busy, err, load, select, addNew, leave, save, remove, importOld, rules, rulesChanged, saveRules, changed, mine, isWage, monthly, setPct, keys, choices,
         kind, reading, last, setMonths, setText, readBooks, toggle, openMenu, addWork, rename, showRep, escape, outside, day, facts, who };
     },
     template: `
@@ -538,20 +495,7 @@ export function makeCosts({ PricingTabs, call, money, toast, ask, Icon, keepFocu
             <div v-if="draft.menu" class="cc-mn"><button type="button" :class="{on: keys.includes('all')}" :aria-pressed="keys.includes('all')" @click="toggle('all')"><i><Icon name="check" :size="13"/></i>كل الورشة</button>
               <div class="gd"><button v-for="c in choices" :key="c.id" type="button" :class="{on: keys.includes(c.id)}" :aria-pressed="keys.includes(c.id)" @click="toggle(c.id)"><i><Icon name="check" :size="13"/></i>{{ c.name }}</button></div>
               <div class="nw"><input id="cc-work" v-model="draft.name" maxlength="100" placeholder="عمل جديد" aria-label="اسم عمل جديد" @keydown.enter.prevent="addWork"><button type="button" @click="addWork">أضف</button></div></div></div>
-          <details v-if="!draft.isNew && (draft.kind === 'gear' || draft.v.pieces?.length > 1 || +draft.v.people > 1 || keys.length > 1 && !isWage)" :key="draft.v.id" class="ce-more w"><summary>خيارات أخرى</summary><div class="ce-form in">
-            <div v-if="draft.kind === 'gear'" class="ce-f">متى اشتريته؟<span class="ce-2">
-              <select class="input" aria-label="الشهر" :value="bought.m" @change="setBought('m', $event.target.value)"><option v-for="(m, i) in MONTHS" :key="i" :value="i + 1">{{ m }}</option></select>
-              <select class="input" aria-label="السنة" :value="bought.y" @change="setBought('y', $event.target.value)"><option v-for="y in years" :key="y" :value="y">{{ y }}</option></select></span></div>
-            <label v-if="isWage && +draft.v.people > 1" class="ce-f">كم عاملًا في هذا المبلغ؟<input class="input" type="number" min="1" max="500" v-model="draft.v.people"></label>
-            <div v-if="keys.length > 1 && !isWage" class="cx-sec"><h3>نصيب كل عمل</h3><label v-for="k in keys" :key="k" class="cx-pc"><span>{{ who([k]) }}</span><input class="input" type="number" min="0" max="100" step="any" :value="Math.round(weights[k] * 10) / 10" @change="setShare(k, $event.target.value)"><span>٪</span></label></div>
-            <div v-if="draft.v.pieces?.length > 1" class="cx-sec"><h3>دفعاته</h3><div v-for="b in draft.v.pieces" :key="b.key" class="ce-ln"><span>{{ b.name }}</span><b>{{ dz(b.amount) }}</b></div></div>
-            <div v-if="draft.kind === 'gear' && (mine.fund || draft.v.buys.length)" class="cx-sec"><h3>صندوق الأعطال<b v-if="box">{{ box.balance < 0 ? 'ناقص ' : '' }}{{ dz(Math.abs(box.balance)) }}</b></h3>
-              <small v-if="box" class="ce-ex">جُمع {{ dz(box.saved) }}، وصُرف {{ dz(box.spent) }}. رقم للمتابعة، والمال نفسه يبقى في صندوق المحل.</small>
-              <div v-for="(b, i) in draft.v.buys" :key="b.id" class="ce-buy"><span>{{ b.name }}<small>{{ monthName(b.date) }}{{ b.journal ? ' · من «المال»' : '' }}</small></span><b>{{ dz(b.amount) }}</b><button type="button" class="ce-x" :aria-label="'حذف ' + b.name" @click="draft.v.buys.splice(i, 1)"><Icon name="x" :size="14"/></button></div>
-              <small class="ce-ex">اشتريت لها قطعة؟ اخترها من «المال» أو اكتبها، وتُخصم من الصندوق.</small>
-              <select v-if="spendChoices.length" class="input" v-model="buy.journal" aria-label="اختر من المال" @change="pickSpend"><option value="">اختر دفعة مسجلة في «المال» (اختياري)</option><option v-for="m in spendChoices" :key="m.journal" :value="m.journal">{{ m.name }} · {{ dz(m.amount) }}</option></select>
-              <div class="ce-new"><input class="input" v-model="buy.name" placeholder="ماذا اشتريت؟" aria-label="ماذا اشتريت" @keydown.enter.prevent="addBuy"><input class="input" type="number" min="0" step="any" v-model="buy.amount" :readonly="!!buy.journal" placeholder="كم؟" aria-label="المبلغ" @keydown.enter.prevent="addBuy"><button type="button" class="cl-btn" @click="addBuy">سجّل</button></div>
-            </div></div></details>
+          <div v-if="isWage && +draft.v.people > 1" class="cc-f w"><label for="cc-p">كم عاملًا في هذا المبلغ؟</label><div class="cc-bx"><input id="cc-p" inputmode="numeric" v-model="draft.v.people"></div></div>
           <span v-if="err" class="ce-err w" role="alert">{{ err }}</span>
         </form>
         <aside class="cc-rs" aria-live="polite"><small>يكلّفك في الشهر</small><b>{{ monthly ? dz(monthly) : '—' }}</b>

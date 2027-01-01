@@ -83,8 +83,8 @@ def options():
         out[target].append(dict(name=row.name,account_name=names.get(number) or row.account_name,common=number in names))
     out["open_advances"]=[x for x in open_entries(company) if x["source"]=="advance"]
     out["partners"]=True
-    from atelier.costing import usual
-    out["usual"]=usual()
+    from atelier.costing import kinds, usual
+    out.update(usual=usual(),kinds=kinds())
     return out
 
 def _live(company):
@@ -118,10 +118,11 @@ KINDS=("expense","asset","advance")
 PARTNERS={"finance":"الشريك المالي","work":"الشريك بالعمل"}
 
 @frappe.whitelist(methods=["POST"])
-def book(token, description, amount, account, source, date, original=None, kind="expense", partner=None, mode=None, sales_order=None, no_receipt=None, cost=None):
+def book(token, description, amount, account, source, date, original=None, kind="expense", partner=None, mode=None, sales_order=None, no_receipt=None, cost=None, every=None):
     """One journal per payment. source: cash (a fund paid) · due / capital (a partner paid) · refund (his money back)
     · advance (settled from an advance) · return (what is left of an advance comes back to a fund).
-    `cost`: the line of the costs page this payment is for, so that it is read there once."""
+    `cost`: the line of the costs page this payment is for, so that it is read there once.
+    `every`: it comes back every so many months, so a line is made for it there when none has its name."""
     from atelier import api
     from atelier.simple import _manager_only, app_role, owner_account
     if source!="cash" or kind!="expense" or app_role()=="manager":
@@ -135,6 +136,14 @@ def book(token, description, amount, account, source, date, original=None, kind=
         _manager_only()
         if kind!="expense" or not any(c["id"]==cost for c in _load()["costs"]):
             cost=None  # the line was deleted meanwhile: the payment itself still stands
+    repeated=None
+    if every and not cost:
+        from atelier.costing import add_repeated, line_named
+        _manager_only()
+        if kind!="expense" or sales_order or source in ("refund","return"):
+            frappe.throw("المصروف المعتاد مصروف عام، لا يخص طلبًا")
+        repeated="c"+token.replace("-","")[:20]
+        cost=line_named(description) or repeated  # a second press finds the line it made: the same payload
     amount=Decimal(str(amount))
     description=(description or "").strip()
     if not amount.is_finite() or amount<=0 or amount!=amount.quantize(Decimal(".01")) or not description or not date or getdate(date)>getdate(nowdate()):
@@ -222,6 +231,8 @@ def book(token, description, amount, account, source, date, original=None, kind=
     local=source in ("advance","return")
     frappe.get_doc(dict(doctype=TABLE,company=company,journal=journal.name,source=source,original=original,
         details=encoded,sync_status="local" if local else "pending")).insert(ignore_permissions=True,set_name=token)
+    if repeated and cost==repeated:
+        add_repeated(repeated,description,float(amount),every,debit)
     return journal.name
 
 def custom_fields():
