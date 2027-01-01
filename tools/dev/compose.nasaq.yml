@@ -6,3 +6,5 @@ services:
       - "${NASAQ_APP_DIR:?run through tools/dev/lib.sh}:/workspace/development/frappe-bench/apps/atelier"
       # Customer and card folders (Settings > Folders). D:\نسق when drive D exists.
       - "${NASAQ_FILES_DIR:?run through tools/dev/lib.sh}:/mnt/nasaq"
+      # Production folders of new orders. Empty on a computer without that drive.
+      - "${NASAQ_PRODUCTION_DIR:?run through tools/dev/lib.sh}:/mnt/touche"

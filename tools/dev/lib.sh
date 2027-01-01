@@ -25,6 +25,12 @@ if [ -z "${NASAQ_FILES_DIR:-}" ]; then
 fi
 export NASAQ_FILES_DIR
 mkdir -p "$NASAQ_FILES_DIR" 2>/dev/null || true
+# Production folders of new orders (docs/WORKFLOW.md). Another place: NASAQ_PRODUCTION_DIR in nasaq.env.
+if [ -z "${NASAQ_PRODUCTION_DIR:-}" ]; then
+  NASAQ_PRODUCTION_DIR="/mnt/d/Touche Print 2027"
+  if [ ! -d "$NASAQ_PRODUCTION_DIR" ]; then NASAQ_PRODUCTION_DIR="$NASAQ_STATE_DIR/production"; mkdir -p "$NASAQ_PRODUCTION_DIR"; fi
+fi
+export NASAQ_PRODUCTION_DIR
 
 # The app is mounted into the bench, so this checkout is the only copy of the code.
 # The mount is added only once the bench exists: a mount point would create the

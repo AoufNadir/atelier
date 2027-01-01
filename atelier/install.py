@@ -4,7 +4,7 @@ import json
 
 import frappe
 
-from atelier import api, dev_build, folders, materials, production, quotes, simple
+from atelier import api, dev_build, folders, materials, production, production_folders, quotes, simple
 
 
 def after_install():
@@ -37,6 +37,7 @@ def setup():
 	materials.custom_fields()
 	verify_cost_fields()
 	folders.custom_fields()
+	production_folders.setup()
 	from atelier import printing
 
 	printing.custom_fields()

@@ -14,6 +14,7 @@ from frappe import _
 from frappe.utils import add_days, add_to_date, cint, flt, get_first_day, get_last_day, getdate, now_datetime, nowdate
 
 from atelier import production
+from atelier import production_folders as production_files
 
 
 class _Api:
@@ -1083,7 +1084,7 @@ def card(name):
 		by = {l["name"]: l["id"] for l in cfg["labels"]}
 		labels = [by[t] for t in row.tags if t in by]
 	files = frappe.get_all("File", filters={"attached_to_doctype": "Sales Order", "attached_to_name": name},
-		fields=["name", "file_name", "file_url", "file_size", "creation", "owner"], order_by="creation desc")
+		fields=["name", "file_name", "file_url", "file_size", "creation", "owner", "atelier_kind"], order_by="creation desc")
 	activity = frappe.get_all("Comment", filters={"reference_doctype": "Sales Order", "reference_name": name, "creation": [">=", so.creation], "comment_type": ["in", ["Comment", "Info"]]},
 		fields=["name", "comment_type", "content", "owner", "creation"], order_by="creation desc", limit=100)
 	for a in activity + files:
@@ -1105,7 +1106,7 @@ def card(name):
 		"description": so.get("atelier_description") or "", "checklist": _jl(so.get("atelier_checklist")),
 		"client": client,
 		"cover": so.get("atelier_cover"), "cover_color": so.get("atelier_cover_color"), "final": so.get("atelier_final"),
-		"status": _status_of(so, labels, cfg), "files": files, "activity": activity, "folder": _folders().card_folder(name),
+		"status": _status_of(so, labels, cfg), "files": files, "activity": activity, "folder": _folders().card_folder(name), "production": production_files.info(name),
 		"grand_total": row.grand_total, "paid": row.paid, "post_waiver":row.post_waiver, "waived":row.waived, "price_pending": row.price_pending, "docstatus": so.docstatus,
 		"per_delivered": so.per_delivered, "can_edit": bool(frappe.has_permission("Sales Order", "write", so)),
 		"can_delete": bool(frappe.has_permission("Sales Order", "write", so)) and not worker and not _delete_blockers(name),
@@ -1214,6 +1215,8 @@ def update_card(name, changes, revision=None):
 		so.save()
 		_folders().card_moved(name, old_folder)
 		_log(name, _("غيّر العميل إلى {0}").format(so.customer_name))
+	if {"title", "members", "description", "due", "due_time", "final", "customer"} & set(ch):
+		production_files.queue(name)
 	return card(name)
 
 
@@ -1255,6 +1258,7 @@ def delete_file(name, file):
 		so.db_set("atelier_cover", None)
 	if so.get("atelier_final") == f.file_url:
 		so.db_set("atelier_final", None)
+		production_files.queue(name)
 	f.delete(ignore_permissions=True)
 	return card(name)
 
@@ -3983,7 +3987,7 @@ def save_calendar(day_limit=5, off_days=None):
 	return v
 
 
-FILE_KINDS = ("final", "source", "ref", "identity", "")
+FILE_KINDS = ("proof", "delivery", "final", "source", "ref", "identity", "")
 
 
 @frappe.whitelist(methods=["POST"])
@@ -3995,6 +3999,8 @@ def set_file_kind(name, kind=""):
 	if f.attached_to_doctype and f.attached_to_name:
 		frappe.get_doc(f.attached_to_doctype, f.attached_to_name).check_permission("write")
 	frappe.db.set_value("File", name, "atelier_kind", kind)
+	if f.attached_to_doctype == "Sales Order":
+		production_files.queue(f.attached_to_name)
 	return True
 
 

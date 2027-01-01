@@ -14,6 +14,7 @@ import re
 import shutil
 
 import frappe
+from atelier import production_folders as tp
 from frappe.utils import cint, getdate
 
 ROOT = "/mnt/nasaq"
@@ -24,6 +25,15 @@ BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
 def settings():
+	"""What the settings page edits: the production folders once they are installed, else these."""
+	if cfg := tp.config():
+		health = tp.status()
+		return dict(cfg, production=True, display_root=tp.windows(), available=not health["problem"], health=health)
+	return older()
+
+
+def older():
+	"""The folders of before. Still opened from their orders, and no longer written once production folders are on."""
 	c = dict(DEFAULTS)
 	try:
 		c.update(json.loads(frappe.db.get_default(KEY) or "{}"))
@@ -38,7 +48,7 @@ def available():
 
 
 def active():
-	return cint(settings()["enabled"]) and available()
+	return not tp.config() and cint(older()["enabled"]) and available()
 
 
 def custom_fields():
@@ -54,7 +64,7 @@ def clean(s, limit=80):
 
 
 def _base():
-	return os.path.join(ROOT, clean(settings()["sub"]))
+	return os.path.join(ROOT, clean(older()["sub"]))
 
 
 def _move(old, new):
@@ -128,7 +138,7 @@ def _leaf(so):
 	title = clean(so.get("atelier_subject") or so.name, 70)
 	date = str(getdate(so.transaction_date or so.creation))
 	num = so.name.rsplit("-", 1)[-1]
-	parts = (title, date) if settings()["order"] == "title_first" else (date, title)
+	parts = (title, date) if older()["order"] == "title_first" else (date, title)
 	return clean("%s — %s (%s)" % (parts[0], parts[1], num), 120)
 
 
@@ -214,6 +224,7 @@ def final_copy(name, file_url):
 def on_file(doc, method=None):
 	if doc.attached_to_doctype != "Sales Order" or doc.is_folder or frappe.flags.atelier_from_folder:
 		return
+	tp.queue(doc.attached_to_name)
 	_safe(lambda: _copy_file(doc, card_path(doc.attached_to_name)))
 
 
@@ -231,11 +242,13 @@ def display(path):
 	if not path:
 		return None
 	rel = os.path.relpath(path, ROOT).replace("/", "\\")
-	return settings()["display_root"].rstrip("\\") + "\\" + rel
+	return older()["display_root"].rstrip("\\") + "\\" + rel
 
 
 def card_folder(name):
-	if not active():
+	if path := tp.folder(name):
+		return path
+	if not (cint(older()["enabled"]) and available()):
 		return None
 	try:
 		return display(card_path(name, create=False))
@@ -244,7 +257,11 @@ def card_folder(name):
 
 
 def customer_folder(name):
-	if not active():
+	if tp.config():
+		rows = frappe.db.sql("select path from tp_jobs where client=%s and state='ready' and path not like '%%/00_PASSAGE/%%' order by touched desc limit 1", name)
+		if rows:
+			return tp.windows() + "\\02_CLIENTS\\" + rows[0][0].split("/")[-2]
+	if not (cint(older()["enabled"]) and available()):
 		return None
 	try:
 		return display(customer_path(name, create=False))
@@ -260,6 +277,11 @@ def save_settings(data):
 
 	_manager_only()
 	d = frappe.parse_json(data) or {}
+	if tp.config():
+		if not d.get("production"):
+			frappe.throw("حدّث الصفحة أولًا")
+		frappe.db.set_default(tp.KEY, json.dumps({k: int(bool(cint(d.get(k)))) for k in tp.OPTIONS}))
+		return settings()
 	c = {
 		"enabled": cint(d.get("enabled")),
 		"display_root": (str(d.get("display_root") or DEFAULTS["display_root"]).strip().rstrip("\\") or DEFAULTS["display_root"])[:200],

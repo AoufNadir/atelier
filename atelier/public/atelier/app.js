@@ -3591,7 +3591,32 @@ const BoardPanel = {
       if (!ro.value) { await saveLinesNow(); if (sv.value === "error" || sv.value === "pending") return; }
       await offerMaterials(props.edit, true);
     };
-    const copyPath = async () => { try { await navigator.clipboard.writeText(ed.value.folder); toast("نُسخ مسار المجلد"); } catch { /* selectable */ } };
+    // production folders: the state comes alone, so what is being typed in the window is never touched
+    const PROD_DIRS = [["الطلبية", ""], ["التصميم", "\\02_CREATION"], ["المعاينة", "\\03_BAT"], ["الطباعة", "\\04_IMPRESSION"], ["التسليم", "\\05_LIVRAISON"]];
+    const prodState = (p) => ({ ready: "المجلد جاهز", pending: "بانتظار المزامنة", error: p.error || "تعذّرت المزامنة", paused: "المزامنة متوقفة من الإعدادات" })[p.state];
+    const prodKind = (x) => x.atelier_kind || (["ai", "psd", "indd", "cdr", "eps", "afdesign", "sketch", "fig", "svg", "tif", "tiff"].includes(String(x.file_name || "").split(".").pop().toLowerCase()) ? "source" : "ref");
+    const prodBusy = ref(false);
+    const readProduction = async (again) => {
+      const name = ed.value?.name, p = await call("production_state", again ? { name, again: 1 } : { name }, !!again);
+      if (ed.value?.name === name) ed.value.production = p;
+    };
+    const refreshProduction = async () => {
+      prodBusy.value = true;
+      try { await readProduction(true); } catch (e) { toast(e.message, "error"); } finally { prodBusy.value = false; }
+    };
+    const routeAttachment = async (x, kind) => {
+      try { await call("set_file_kind", { name: x.name, kind }, true); x.atelier_kind = kind; await readProduction(); }
+      catch (e) { toast(e.message, "error"); }
+    };
+    let productionTimer;
+    watch(() => [tab.value, ed.value?.name, ed.value?.production?.state], () => {
+      clearInterval(productionTimer);
+      let left = 30;
+      if (tab.value === "files" && ed.value?.production?.state === "pending")
+        productionTimer = setInterval(() => { if (!left--) clearInterval(productionTimer); else if (!document.hidden) readProduction().catch(() => clearInterval(productionTimer)); }, 3000);
+    });
+    onBeforeUnmount(() => clearInterval(productionTimer));
+    const copyPath = async (path) => { try { await navigator.clipboard.writeText(typeof path === "string" ? path : ed.value.folder); toast("نُسخ مسار المجلد"); } catch { /* selectable */ } };
     watch(() => props.edit ? [JSON.stringify(filled.value.map(lineData),compact), invalidLineRate.value, JSON.stringify([f.delivery.who, f.delivery.cost])] : null, () => { if (ready.value) later("lines", saveLinesNow, 900); });
     let colRevert = false, movingStage = false;
     watch(() => f.column, async (c, old) => { if (colRevert) { colRevert = false; return; } if (!(ready.value && c && old && c !== old)) return;
@@ -3787,7 +3812,7 @@ const BoardPanel = {
     };
     return { lineDesigns, addNumber, addAmount, addTotal, addUnit, addEach, addHint, addIcon, addFirst, addMore, addRows, shaped, setAdd, flipAdd, matPick, setMat, matNote, planNote, activeMontage, qtyNote, rateNote, unitNote, openDeal, setShip, shipAmount,
       openWorkSheet, priceKind, RELATIONS, countWord, stepTo, owes, ready, asked, flipAsk, statusMany, manyStatus, tplsOpen, tagGroups, pickTag, staleStatus, people, pickPerson, clientName, clientPhone, addingClient, recentClients, changeClient, addClient, clientPicked, missing, goMissing,
-      tab, tabKeys, lineOpen, openLine, closeLine, lineEnter, lineRate, lineGap, lineSub, suppliers, payLeft, minutesOf, deal, dealGap, measure, useDeal, usePast, pastOf, pastText, setAdvance, setOverhead, decision, costWait, canCompare, compareQty, others, othersBusy, othersShown, showOthers, marginSet, openMargins, saveMargins, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketLate, stages, stageAt, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, onFiles, delFile, cardSet, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, editing, ed, locked, members, paid, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
+      tab, tabKeys, lineOpen, openLine, closeLine, lineEnter, lineRate, lineGap, lineSub, suppliers, payLeft, minutesOf, deal, dealGap, measure, useDeal, usePast, pastOf, pastText, setAdvance, setOverhead, decision, costWait, canCompare, compareQty, others, othersBusy, othersShown, showOthers, marginSet, openMargins, saveMargins, loadExisting, loadError, docMore:ref(""), undoLabel, workInput, billable,acceptPrice,archive,archiveBusy,archiveError,reopen,chatVisible,chatStarted,showOrderChat,applyChat,windowTour, productionGuide, recent, correctCard, invoiceBusy, shareInvoice, correctionDocs, copyTicket, customerUrl, ticketNo, ticketLate, stages, stageAt, folderLink, folderHint, draftNote, otherDraft, useOtherDraft, cancelNew, dropDraft, miss, secLabel, allActs, worker, ro, daysFromToday, payNow, comment, addComment, materials, ago, newItem, addItem, ckTpls, openCkTpls, useCkTpl, saveCkTpl, queued, fileIn, uploading, files, onFiles, delFile, cardSet, routeAttachment, refreshProduction, prodState, prodKind, prodBusy, PROD_DIRS, copyPath, COVER_COLORS, isImg, sv, svMsg, closeEdit, hdPop, orderDocLang, previewOffer, quoteDoc, copyIt, archiveIt, templateIt, deleteIt, pdfUrl, editing, ed, locked, members, paid, tpls, tplOn, useTpl, clearTpl, dropTpl, noSize, tagEdit, tagMode, tagBusy, canTag, editTag, saveTag, delTag, BOARD_COLORS, flip, pickCust, priced, unpriced, savedTotal, remain, advanceValue, taxRate, tax, gross, popular, addFrom, initialOf, inkOn,
       stored, stockPick, openStock, closeStock, chooseStock, query, matches, inStock, moveStock, available, stockLeft, paper,
       overheadInput, history, historyLoad, saveOperating,
       producedPieces, pieceRoll, wayName, engineOf, printMethods, selectWay, canLayout, listed, sugg, pick, blurLine, calcOf, sym, num, validMontage, startMontage, montageSummary, matKind, openMat, materialOf, matState, lineTotal, addToList, priceOf, uom, lineInput, addLine, dropLine, total, filled, credit, fig, f, startColumns, dueChips, colOff, saving, error, newName, toggle, onCustomerInput, save, o, left, price, busy, setAssignee, setPrice, toggleTag, pay, next,
@@ -4068,13 +4093,28 @@ const BoardPanel = {
               <template v-if="editing"><div v-for="x in files" :key="x.name" class="jw-file" :class="{cover: ed.cover === x.file_url, final: ed.final === x.file_url}">
                 <a :href="x.file_url" target="_blank" rel="noopener"><img v-if="isImg(x)" :src="x.file_url" alt=""><Icon v-else name="file" :size="24"/></a>
                 <b :title="x.file_name">{{ x.file_name }}</b>
+                <select v-if="ed.production?.state && ed.can_edit && ed.final !== x.file_url" class="input tp-kind" aria-label="تصنيف المرفق" :value="prodKind(x)" @change="routeAttachment(x,$event.target.value)">
+                  <option value="ref">ملف مستلم</option><option value="source">تصميم</option><option value="proof">معاينة</option><option value="delivery">تسليم</option><option value="identity">هوية</option><option value="final">مرشح للطباعة</option>
+                </select>
+                <span v-else-if="ed.production?.state && ed.final === x.file_url" class="tp-ok">معتمد للطباعة</span>
                 <div class="btn-row"><button v-if="isImg(x)" type="button" class="cl-link" @click="cardSet(ed.cover === x.file_url ? {cover: ''} : {cover: x.file_url})">{{ ed.cover === x.file_url ? 'إزالة الغلاف' : 'غلاف' }}</button>
                   <button type="button" class="cl-link" :aria-pressed="ed.final === x.file_url" @click="cardSet({final: ed.final === x.file_url ? '' : x.file_url})">{{ ed.final === x.file_url ? '✓ نهائي' : 'نهائي' }}</button>
                   <button type="button" class="cl-link bad" @click="delFile(x)">حذف</button></div></div></template>
               <div v-else v-for="(q, i) in queued" :key="i" class="jw-file" :class="{cover: f.coverIdx === i}"><span><Icon :name="isImg({file_name: q.name}) ? 'image' : 'file'" :size="24"/></span><b :title="q.name">{{ q.name }}</b>
                 <div class="btn-row"><button v-if="isImg({file_name: q.name})" type="button" class="cl-link" @click="f.coverIdx = f.coverIdx === i ? -1 : i; f.cover_color = ''">{{ f.coverIdx === i ? '✓ الغلاف' : 'غلاف' }}</button>
                   <button type="button" class="cl-link bad" @click="queued.splice(i, 1); if (f.coverIdx === i) f.coverIdx = -1; else if (f.coverIdx > i) f.coverIdx--">إزالة</button></div></div></div>
-            <div v-if="editing && ed?.folder" class="jw-folder"><span>المجلد</span><code dir="ltr" :title="ed.folder">{{ ed.folder }}</code><button type="button" class="jw-bt" title="نسخ المسار" @click="copyPath">نسخ</button><a class="jw-bt" :href="folderLink(ed.folder)" title="يفتح المجلد في مستكشف Windows" @click="folderHint">فتح المجلد</a></div></section>
+            <div v-if="editing && ed?.production?.state" class="tp-files">
+              <div class="tp-hd"><b>ملفات الإنتاج</b><span role="status" class="tp-st" :class="ed.production.state">{{ prodState(ed.production) }}</span>
+                <div class="btn-row"><button v-if="ed.production.folder" type="button" class="jw-bt" @click="copyPath(ed.production.folder)">نسخ المسار</button>
+                  <button v-if="ed.production.state !== 'paused'" type="button" class="jw-bt" :disabled="prodBusy" @click="refreshProduction">{{ ed.production.state === 'error' ? 'إعادة المحاولة' : 'تحديث المزامنة' }}</button></div></div>
+              <template v-if="ed.production.folder">
+                <code dir="ltr" :title="ed.production.folder">{{ ed.production.folder }}</code>
+                <div class="tp-go"><span>فتح</span><div class="btn-row"><a v-for="d in PROD_DIRS" :key="d[0]" class="jw-bt" :href="folderLink(ed.production.folder + d[1])" :title="'يفتح مجلد ' + d[0] + ' في مستكشف Windows'" @click="folderHint">{{ d[0] }}</a>
+                  <a v-if="ed.production.client" class="jw-bt" :href="folderLink(ed.production.client)" title="شعارات العميل وخطوطه ووثائقه" @click="folderHint">ملفات العميل</a></div></div>
+              </template>
+              <p v-if="ed.production.extra" class="tp-no">{{ countWord(ed.production.extra, 'ملف واحد وُضع', 'ملفان وُضعا', 'ملفات وُضعت', 'ملفًا وُضع') }} يدويًا في مجلد الطباعة دون اعتماد من البرنامج.</p>
+            </div>
+            <div v-else-if="editing && ed?.folder" class="jw-folder"><span>المجلد</span><code dir="ltr" :title="ed.folder">{{ ed.folder }}</code><button type="button" class="jw-bt" title="نسخ المسار" @click="copyPath">نسخ</button><a class="jw-bt" :href="folderLink(ed.folder)" title="يفتح المجلد في مستكشف Windows" @click="folderHint">فتح المجلد</a></div></section>
           <section v-else-if="tab === 'cost'" class="jw-pn" data-order-section="cost" role="tabpanel">
             <CostSection v-if="editing && ed" :name="ed.name" :version="lineVersion" :key="ed.name" :units="billable" :selling="unpriced?null:priced" @use-price="acceptPrice"/>
             <p v-else-if="!decision" class="jw-hint">اكتب البند الأول، ويظهر هنا هل السعر مناسب ولماذا.</p>
@@ -6142,7 +6182,7 @@ const SimpleCustomers = {
     const coverOf = (o) => o.cover || (isImg({ file_name: o.final || "" }) ? o.final : null) || imagesOf(o)[0]?.file_url || null;
     // files tab: grouped by job, identity first, kind = final / source / reference (guessed, can be corrected), old versions folded
     const fk = ref("all"), fq = ref(""), fsel = ref(null), verOpen = reactive({});
-    const FILE_KINDS = [["final", "نهائي للطباعة"], ["source", "مصدر التصميم"], ["ref", "مراجع وصور"], ["identity", "الهوية"]];
+    const FILE_KINDS = [["final", "نهائي للطباعة"], ["source", "مصدر التصميم"], ["proof", "معاينة"], ["delivery", "تسليم"], ["ref", "مراجع وصور"], ["identity", "الهوية"]];
     const SRC_EXT = ["ai", "psd", "indd", "cdr", "eps", "afdesign", "sketch", "fig", "svg", "tif", "tiff"];
     const extOf = (x) => (String(x.file_name || "").split(".").pop() || "").toLowerCase();
     const orderOf = computed(() => Object.fromEntries((d.value?.orders || []).map((o) => [o.name, o])));
@@ -10410,7 +10450,7 @@ const SettingsPage = {
       year: (d, x) => `${x.year} ${x.year_closed ? "مقفلة" : "جارية"}`,
       alerts: (d) => `${num(["assign", "mention", "due"].filter((k) => d.alerts[k]).length)} من ${num(3)} مفعّلة`,
       mail: (d) => d.email.email_id || "لإرسال روابط كلمة السر", openai: (d, x) => x.ai || "التحليل المحلي دون مفتاح",
-      folders: (d) => (d.folders.enabled ? d.folders.display_root + "\\" + d.folders.sub : "متوقفة"), import: () => "عملاء، موردون، مواد، أسعار، ديون",
+      folders: (d) => (d.folders.enabled ? d.folders.display_root + (d.folders.sub ? "\\" + d.folders.sub : "") : "متوقفة"), import: () => "عملاء، موردون، مواد، أسعار، ديون",
       backup: () => (backAge.value === null ? "لا نسخ بعد" : "آخر نسخة: " + backText.value),
     };
     const FLAG = { profile: () => (missing.value.length ? "ناقص " + num(missing.value.length) : ""), mail: (d) => (d.email.configured ? "" : "غير مهيّأ"), backup: () => (backAge.value === null ? "لا نسخ" : backAge.value > 6 ? "قديمة" : "") };
@@ -10490,9 +10530,12 @@ const SettingsPage = {
     const MAIL_PRESETS = [["Gmail", "smtp.gmail.com", 587, "tls"], ["Outlook", "smtp.office365.com", 587, "tls"], ["Yahoo", "smtp.mail.yahoo.com", 465, "ssl"]];
     const saveMail = () => run("mail", async () => { Object.assign(mail, { ...(await call("save_email", { cfg: JSON.stringify(mail) }, true)), password: "" }); });
     const testMail = () => run("mailtest", () => call("test_email", { to: mailTo.value || mail.email_id }, true), "أُرسلت رسالة تجريبية. تحقق من صندوق الوارد");
-    const fold = reactive({ enabled: 0, display_root: "D:\\نسق", sub: "العملاء", order: "date_first", available: false }), foldDone = ref(null);
-    watch(() => s.data, (v) => { if (v && v.folders) Object.assign(fold, v.folders); }, { immediate: true });
-    const saveFolders = () => run("folders", async () => { Object.assign(fold, await call("save_folders", { data: JSON.stringify(fold) }, true)); });
+    const fold = reactive({ enabled: 0, display_root: "D:\\نسق", sub: "العملاء", order: "date_first", available: false }), foldDone = ref(null), foldHealth = ref(null);
+    watch(() => s.data, (v) => { if (!v || !v.folders) return; const { health, ...own } = v.folders; foldHealth.value = health || null; Object.assign(fold, own); }, { immediate: true });
+    const saveFolders = () => run("folders", async () => { const { health, ...own } = await call("save_folders", { data: JSON.stringify(fold) }, true); foldHealth.value = health || null; Object.assign(fold, own); });
+    const PROD_OPTIONS = [["enabled", "إنشاء المجلدات تلقائيًا لكل طلب جديد"], ["letters", "تقسيم العملاء حسب الحرف الأول"], ["attachments", "نسخ المرفقات، والملف النهائي إلى مجلد الطباعة"], ["sheet", "إنشاء بطاقة معلومات الطلب"]];
+    const foldBad = computed(() => foldHealth.value && (foldHealth.value.problem || (foldHealth.value.worker ? "" : "خدمة المزامنة متوقفة. أعد تشغيل البرنامج")));
+    const checkFolders = () => run("foldcheck", async () => { foldHealth.value = await call("retry_production", {}, true); });
     const syncFolders = () => run("foldsync", async () => { foldDone.value = await call("sync_folders", {}, true); });
     const foldPath = computed(() => { const d = "2026-11-08", t = "لافتة واجهة"; return [...String(fold.display_root || "").split("\\"), fold.sub, "مخبزة السعادة", (fold.order === "title_first" ? `${t} — ${d}` : `${d} — ${t}`) + " (00012)"].filter(Boolean); });
     // own forms (profile, documents, alerts, mail, folders): clean once the settings load
@@ -10566,7 +10609,7 @@ const SettingsPage = {
     onBeforeUnmount(() => { if (guardNavigation === guard) guardNavigation = null; window.removeEventListener("beforeunload", onUnload); });
     return { s, load, state, tab, group, nav, figs, missing, q, hits, openTab, openGroup, openStep, want, importKind, err, dirtyForms, saving, saveAll, undoAll, leaveTo, leave, stayButton, body, heading, onEdit, onFocus, keepDialogFocus,
       title: computed(() => SETTINGS_SECTIONS[tab.value][0]), SETTINGS_GROUPS, SETTINGS_SECTIONS, p, docs, alerts, busy, logoInput, logoCamera, logoZoom, logoSrc, logoStyle, resetLogo, onLogo, sample, preview, previewClose, paperKind, paperLang, paper, paperErr, DOC_KINDS, TERM_KINDS, termKind, termLang, termRows, termExamples, useExamples, stepLang, stepRows,
-      openPw, pw, setPw, makeLink, pwWa, copy, mail, mailTo, MAIL_PRESETS, testMail, fold, foldDone, syncFolders, foldPath, backup, size, num, backAge, backText, KIND: { data: "البيانات", files: "الملفات", private: "الملفات الخاصة" } };
+      openPw, pw, setPw, makeLink, pwWa, copy, mail, mailTo, MAIL_PRESETS, testMail, fold, foldDone, foldHealth, foldBad, PROD_OPTIONS, checkFolders, syncFolders, foldPath, backup, size, num, backAge, backText, KIND: { data: "البيانات", files: "الملفات", private: "الملفات الخاصة" } };
   },
   template: `
   <div class="money-page prices-page jv pq bxp stp">
@@ -10629,11 +10672,20 @@ const SettingsPage = {
             <StPart t="التجربة"><div class="r2 st-try"><label>إلى<input class="input" v-model="mailTo" type="email" dir="ltr" :placeholder="mail.email_id"></label></div><div class="btn-row"><button type="button" class="cl-btn" :disabled="!s.data.email.configured || !!busy || !!dirtyForms.length" @click="testMail">{{ busy === 'mailtest' ? 'جارٍ الإرسال…' : 'إرسال رسالة تجريبية' }}</button></div><p v-if="!s.data.email.configured">تُتاح بعد حفظ البريد.</p></StPart></template>
           <AISettings v-else-if="tab === 'openai'" @saved="load"/>
           <template v-else-if="tab === 'folders'">
-            <div v-if="!fold.available" class="st-al">القرص غير متصل بالبرنامج على هذا الحاسوب، فلن تُنشأ المجلدات حتى يتصل.</div>
-            <StPart t="مجلدات العملاء" h="مجلد لكل عميل، وداخله مجلد لكل بطاقة فيه ملفاتها. لا يُحذف أي مجلد."><label class="st-c"><input type="checkbox" :checked="!!fold.enabled" @change="fold.enabled = $event.target.checked ? 1 : 0"><span>إنشاء المجلدات تلقائيًا</span></label>
+            <div v-if="!fold.available && !fold.production" class="st-al">القرص غير متصل بالبرنامج على هذا الحاسوب، فلن تُنشأ المجلدات حتى يتصل.</div>
+            <StPart v-if="fold.production" t="إدارة ملفات الإنتاج" h="يبدأ الإنشاء مع الطلبيات الجديدة فقط. لا تُنقل الملفات القديمة ولا تُحذف عند الإلغاء.">
+              <label v-for="o in PROD_OPTIONS" :key="o[0]" class="st-c"><input type="checkbox" :checked="!!fold[o[0]]" @change="fold[o[0]] = $event.target.checked ? 1 : 0"><span>{{ o[1] }}</span></label>
+              <p>الملف يصل إلى مجلد الطباعة بزر «نهائي» في الطلب فقط، لا بالتصنيف.</p></StPart>
+            <StPart v-if="fold.production && foldHealth" t="القرص والمزامنة" h="المجلد الرئيسي يحدده تشغيل البرنامج على الحاسوب.">
+              <div role="status" class="tp-st" :class="foldBad ? 'error' : 'ready'">{{ foldBad || 'القرص متصل والكتابة ممكنة' }}</div>
+              <dl class="tp-dl"><dt>المجلد الرئيسي</dt><dd dir="ltr">{{ fold.display_root }}</dd><template v-for="(x, i) in foldHealth.templates" :key="x"><dt>{{ i ? 'قالب الطلبية' : 'قالب العميل' }}</dt><dd dir="ltr">{{ x }}</dd></template>
+                <dt>الطلبيات</dt><dd>{{ num(foldHealth.ready) }} جاهزة · {{ num(foldHealth.pending) }} بانتظار المزامنة · {{ num(foldHealth.error) }} متعثرة</dd></dl>
+              <p v-for="x in foldHealth.failed" :key="x.name" class="tp-no"><bdi dir="ltr">{{ x.name }}</bdi>: {{ x.error || 'تعذّرت المزامنة' }}</p>
+              <div class="btn-row"><button type="button" class="cl-btn" :disabled="!!busy" @click="checkFolders">{{ busy === 'foldcheck' ? 'جارٍ الفحص…' : 'فحص القرص وإعادة المتعثر' }}</button></div>
+            </StPart><template v-else><StPart t="مجلدات العملاء" h="مجلد لكل عميل، وداخله مجلد لكل بطاقة فيه ملفاتها. لا يُحذف أي مجلد."><label class="st-c"><input type="checkbox" :checked="!!fold.enabled" @change="fold.enabled = $event.target.checked ? 1 : 0"><span>إنشاء المجلدات تلقائيًا</span></label>
               <div class="r2"><label>المجلد الرئيسي<input class="input" v-model="fold.display_root" dir="ltr"></label><label>مجلد العملاء داخله<input class="input" v-model="fold.sub"></label></div><p>المجلد الرئيسي يحدده تشغيل البرنامج على الحاسوب. غيّره هنا فقط إذا نُقل المجلد.</p></StPart>
             <StPart t="اسم المجلد"><div class="r2"><label>الترتيب<select class="input" v-model="fold.order"><option value="date_first">التاريخ ثم المشروع</option><option value="title_first">المشروع ثم التاريخ</option></select></label></div><p dir="ltr" class="st-pa"><template v-for="(x, i) in foldPath" :key="i"><template v-if="i">\\</template><bdi>{{ x }}</bdi></template></p></StPart>
-            <StPart t="الموجود من قبل" h="ينشئ مجلدات العملاء والبطاقات الحالية وينسخ ملفاتها. يمكن تكراره."><div class="btn-row"><button type="button" class="cl-btn" :disabled="!s.data.folders.enabled || !fold.available || !!busy || !!dirtyForms.length" @click="syncFolders">{{ busy === 'foldsync' ? 'جارٍ الإنشاء…' : 'إنشاء المجلدات الآن' }}</button></div><p v-if="foldDone" role="status">أُنشئ {{ num(foldDone.customers) }} عميل و{{ num(foldDone.cards) }} بطاقة، ونُسخ {{ num(foldDone.files) }} ملف.</p></StPart></template>
+            <StPart t="الموجود من قبل" h="ينشئ مجلدات العملاء والبطاقات الحالية وينسخ ملفاتها. يمكن تكراره."><div class="btn-row"><button type="button" class="cl-btn" :disabled="!s.data.folders.enabled || !fold.available || !!busy || !!dirtyForms.length" @click="syncFolders">{{ busy === 'foldsync' ? 'جارٍ الإنشاء…' : 'إنشاء المجلدات الآن' }}</button></div><p v-if="foldDone" role="status">أُنشئ {{ num(foldDone.customers) }} عميل و{{ num(foldDone.cards) }} بطاقة، ونُسخ {{ num(foldDone.files) }} ملف.</p></StPart></template></template>
           <ImportPanel v-else-if="tab === 'import'" :start="importKind"/>
           <template v-else-if="tab === 'backup'"><div v-if="backAge === null || backAge > 6" class="st-al">{{ backAge === null ? 'لا نسخ بعد' : 'آخر نسخة ' + backText }}. أنشئ نسخة جديدة واحفظها خارج الجهاز.</div>
             <table class="st-t st-s"><thead><tr><th>النسخة</th><th style="width:24%">المحتوى</th><th style="width:16%">الحجم</th><th style="width:16%"><span class="sr-only">تحميل</span></th></tr></thead><tbody><tr v-for="b in s.data.backups" :key="b.file"><td><bdi dir="ltr" :title="b.file">{{ b.at }}</bdi></td><td>{{ KIND[b.kind] }}</td><td><bdi dir="ltr">{{ size(b.size) }}</bdi></td><td><a class="pl-lnk" :href="b.url">تحميل</a></td></tr><tr v-if="!s.data.backups.length"><td colspan="4" class="st-no">لا نسخ بعد</td></tr></tbody></table>

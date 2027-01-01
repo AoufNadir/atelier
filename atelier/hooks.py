@@ -181,8 +181,11 @@ setup_wizard_complete = "atelier.install.after_setup"
 # Hook on document methods and events
 
 doc_events = {
-	"Customer": {"on_update": "atelier.folders.on_customer"},
-	"Sales Order": {"on_update": "atelier.folders.on_card", "on_update_after_submit": "atelier.folders.on_card"},
+	"Customer": {"on_update": "atelier.folders.on_customer", "after_rename": "atelier.production_folders.renamed"},
+	"Sales Order": {"after_insert": "atelier.production_folders.register", "after_rename": "atelier.production_folders.renamed",
+		"on_trash": "atelier.production_folders.removed",
+		"on_update": ["atelier.folders.on_card", "atelier.production_folders.changed"],
+		"on_update_after_submit": ["atelier.folders.on_card", "atelier.production_folders.changed"]},
 	"File": {"after_insert": "atelier.folders.on_file"},
 }
 # who may reach what outside the app's screens (guard.py)
@@ -204,7 +207,7 @@ for _dt in ("Sales Order", "Delivery Note", "Sales Invoice", "Payment Entry"):
 
 # Scheduled Tasks
 # every night: the books checked against what the app shows; the manager is alerted on any difference
-scheduler_events = {"cron":{"*/2 * * * *":["atelier.expense_export.flush"]},"daily": ["atelier.books_check.nightly"]}
+scheduler_events = {"cron":{"*/2 * * * *":["atelier.expense_export.flush", "atelier.production_folders.retry"]},"daily": ["atelier.books_check.nightly"]}
 
 # ---------------
 

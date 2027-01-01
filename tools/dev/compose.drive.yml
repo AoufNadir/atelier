@@ -14,6 +14,7 @@ services:
     volumes:
       - "${FRAPPE_DOCKER_DIR}:/workspace"
       - "${NASAQ_APP_DIR}:/workspace/development/frappe-bench/apps/atelier"
+      - "${NASAQ_PRODUCTION_DIR:-/mnt/d/Touche Print 2027}:/mnt/touche"
       - "${NASAQ_FILES_DIR}:/mnt/nasaq"
 networks:
   default:
