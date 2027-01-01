@@ -333,6 +333,10 @@ def stock_amounts(plan):
 
 def visible_plan(line, company, can_price):
 	plan = actual_plan(line)
+	if plan and plan["input"].get("studio") and plan["kind"] != "booklet" and "cut_m" not in plan:  # approved before it was measured
+		from atelier.montage_files import cut_metres
+
+		plan["cut_m"] = cut_metres(plan["input"])
 	if plan and can_price:
 		if plan["input"].get("studio"):
 			from atelier import studio

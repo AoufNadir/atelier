@@ -521,6 +521,7 @@ def plan(raw, company):
 	return {"input": raw, **({"execution": execution, "supplier_fee": fee} if execution else {}), "kind": kind, "item_name": item["item_name"], "machine": machine,
 		"width_mm": w, "height_mm": h, "qty": qty, "length_mm": length, "feed_count": feeds,
 		**({"ends_mm": ends} if ends else {}),
+		**({"cut_m": montage_files.cut_metres(raw)} if kind != "booklet" else {}),
 		"consumed_m2": rows[0].get("draw"), "stock": [
 			{k: v for k, v in row.items() if k not in ("available", "grain")} for row in rows if not supplied]}
 

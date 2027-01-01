@@ -196,7 +196,14 @@ def line_fields():
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 	fields = [{**f, "module": "Atelier"} for f in LINE_FIELDS]
-	create_custom_fields({dt: fields for dt in ("Quotation Item", "Sales Order Item", "Delivery Note Item", "Sales Invoice Item")})
+	selling = ("Quotation Item", "Sales Order Item", "Delivery Note Item", "Sales Invoice Item")
+	create_custom_fields({dt: fields for dt in selling})
+	# 2,980 for 3 m² is 993.333333 a metre: with two decimals the client would pay 2,980.02
+	for dt in selling:
+		for field in ("rate", "base_rate", "net_rate", "base_net_rate"):
+			if not frappe.db.exists("Property Setter", {"doc_type": dt, "field_name": field, "property": "precision"}):
+				frappe.make_property_setter({"doctype": dt, "fieldname": field, "property": "precision", "value": "6", "property_type": "Select"},
+					validate_fields_for_doctype=False)
 	create_custom_fields({"Sales Order Item": [MONTAGE_FIELD], "Sales Order": [{
 		"fieldname": "atelier_expected_stock", "fieldtype": "Data", "label": "تقدير صرف المواد",
 		"module": "Atelier", "hidden": 1, "read_only": 1, "no_copy": 1, "permlevel": 1},
@@ -1328,7 +1335,7 @@ def _card_lines(so):
 		meta = services.get(i.name,{})
 		out.append({"row": i.name, "service":meta.get("service"), "outside":meta.get("outside"), "minutes":flt(meta.get("minutes")),
 			**({"supplier": meta.get("supplier") or ""} if money else {}), **({"pay": flt(meta.get("other"))} if costs and meta.get("outside") else {}),
-			"additions": additions.of(i), "delivery": additions.is_delivery(i),
+			"additions": additions.for_window(i, money), "delivery": additions.is_delivery(i),
 			"way": i.get("atelier_way") or "", "item_code": i.item_code, "item_name": i.item_name, "text": text or i.item_name,
 			"unit": i.get("atelier_unit") or {"Nos": "قطعة", "Feuille": "ورقة"}.get(i.uom, i.uom) or "", "width": flt(i.get("atelier_width")), "height": flt(i.get("atelier_height")),
 			"length": flt(i.get("atelier_length")), "pieces": flt(i.get("atelier_pieces")) or 1, "qty": flt(i.qty),
@@ -3318,7 +3325,7 @@ def custom_list(key):
 	if key == "additions":  # a workshop may want none: only a list that was never saved starts filled
 		from atelier import additions
 
-		return additions.defaults() if rows is None else rows
+		return additions.listed(additions.defaults() if rows is None else rows)
 	return rows or DEFAULT_LISTS[key]
 
 
@@ -3332,7 +3339,10 @@ def print_presses():
 
 
 def lists():
-	return {key: custom_list(key) for key in DEFAULT_LISTS}
+	out = {key: custom_list(key) for key in DEFAULT_LISTS}
+	if is_worker():  # who sees no price receives none
+		out["additions"] = [{k: v for k, v in r.items() if k not in ("price", "min")} for r in out["additions"]]
+	return out
 
 
 @frappe.whitelist(methods=["POST"])
@@ -3465,9 +3475,11 @@ def save_list(key, rows):
 		elif key in ("paper_kinds", "paper_sizes", "count_units", "pack_names", "roles"):
 			pass
 		elif key == "additions":
-			from atelier.additions import definition
+			from atelier.additions import definition, listed
 
-			clean.update(definition(row), first=cint(row.get("first")))
+			clean.update(definition(row), first=cint(row.get("first")), show=1 if cint(row.get("show")) else 0,
+				**{k: None if row.get(k) in (None, "") else _mm(row[k], 10_000_000) for k in ("price", "min")})
+			clean = {k: v for k, v in listed([clean])[0].items() if k != "cut"}
 		elif key == "stock_sections":
 			clean["way"] = row.get("way") if row.get("way") in ("roll", "bottle", "count") else "count"
 			c = str(row.get("color") or "")
@@ -3491,7 +3503,7 @@ def save_list(key, rows):
 	if not out and key != "additions":
 		frappe.throw(_("أبقِ عنصرًا واحدًا على الأقل"))
 	frappe.db.set_default("atelier_list_" + key, json.dumps(out, ensure_ascii=False))
-	return out
+	return custom_list(key) if key == "additions" else out
 
 
 def units():

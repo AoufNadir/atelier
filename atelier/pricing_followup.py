@@ -120,7 +120,9 @@ def studio_price(plan, request, context=None):
 		frappe.throw("للتسعير المستقل، افصل المقاسات المختلفة في بنود")
 	produced = len(raw["pieces"])*raw["runs"]
 	area = amount(plan["consumed_m2"])
-	length = sum(2*(amount(p[3])+amount(p[4])) for p in raw["pieces"])*raw["runs"]/1000
+	from atelier.montage_files import knives
+	around = [amount(round(mm,4)) for mm in knives(raw)]
+	length = sum(around[p[0]] for p in raw["pieces"])*raw["runs"]/1000
 	blocks = max(1,raw.get("block_count") or 0)*raw["runs"]
 	from atelier.ink import printed_area
 	billed = amount(request.get("billed",plan["qty"]))
@@ -186,6 +188,7 @@ def freeze_roll_costs(order, rows):
 
 	_cost_manager()
 	doc = frappe.get_doc("Sales Order", order)
+	from atelier.additions import by_machine
 	context = roll_rates()
 	saved = []
 	for line, row in zip(doc.items, rows):
@@ -197,7 +200,7 @@ def freeze_roll_costs(order, rows):
 			frappe.throw("راجع المونتاج قبل الحفظ")
 		if not one_size(plan["input"]) or roll_gap(plan["input"]["item_code"], context):
 			continue  # a missing price must not hold the order back: its cost is worked out later from the stock issue
-		result = studio_price(plan, dict(billed=billed_pieces(plan, line), cut=bool(options.get("cut")), speed=options.get("speed",14)), context)
+		result = studio_price(plan, dict(billed=billed_pieces(plan, line), cut=bool(options.get("cut")) and not by_machine(row), speed=options.get("speed",14)), context)
 		saved.append(dict(row=line.name, material=line.get("atelier_material"), signature=hashlib.sha256(line.atelier_montage.encode()).hexdigest(), result=result))
 	if saved:
 		_store_archive(_key("rollquote",order), saved)

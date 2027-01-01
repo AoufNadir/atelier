@@ -154,11 +154,123 @@ class TestAdditions(unittest.TestCase):
 		self.assertAlmostEqual(self.profit(order)["profit"], self.profit(self.order(self.line(CUT)))["profit"], 2)
 
 	def test_the_list_belongs_to_the_workshop(self):
-		self.assertEqual(simple.custom_list("additions")[1]["name"], "Anneaux")
+		self.assertEqual([r["name"] for r in simple.custom_list("additions")[:3]], ["قص يدوي", "قص SkyCut", "Anneaux"])
 		saved = simple.save_list("additions", [{"name": "تثقيب", "by": "piece", "minutes": 1, "first": 1}])
 		self.assertEqual([r["name"] for r in saved], ["تثقيب"])
 		self.assertEqual(simple.save_list("additions", []), [])
 		self.assertEqual(simple.lists()["additions"], [])
+
+	def test_every_addition_is_its_number_by_its_price_and_never_under_its_least(self):
+		cut = {**CUT, "name": "قص يدوي", "price": 15, "min": 200}
+		pack = lambda row, **line: json.loads(additions.pack([row], {"atelier_width": 2, "atelier_height": 1.55, "atelier_pieces": 1, "qty": 3.1, **line}))[0]
+		self.assertEqual((pack(cut)["n"], pack(cut)["amount"]), (7.1, 200))  # 106.50 is under the least
+		self.assertEqual(pack(cut, atelier_pieces=4, qty=12.4)["amount"], 426)
+		own = pack({**cut, "n": 30, "own": 1})
+		self.assertEqual((own["n"], own["amount"]), (30, 450))  # what the user wrote wins over the size
+		self.assertEqual(pack({**RING, "price": 20, "n": 99})["n"], 16)  # not marked as his: the size says it
+		self.assertEqual(pack({**cut, "n": 0, "own": 1})["amount"], 0)
+		self.assertNotIn("amount", pack(CUT))  # no price: it stays inside the price of the line, as before
+		shaped = pack({**cut, "name": "قص SkyCut", "shaped": 1})
+		self.assertEqual((shaped["n"], shaped["shaped"]), (21.3, 1))
+
+	def test_the_unit_price_of_the_print_comes_back_as_it_was_typed(self):
+		for qty in (1, 3.1, 7, 200, 1999, 4.65):
+			for base in (0, 0.07, 12, 15.35, 1100, 2999.99):
+				for sold in (200, 320, 537.45, 1000.01):
+					full = round(base + sold / qty, 6)  # as the window sends it
+					line = {"rate": full, additions.FIELD: json.dumps([{"amount": sold, "qty": qty}])}
+					self.assertEqual(additions.print_rate(line), base, (qty, base, sold))
+
+	def test_the_knife_follows_the_shape_of_the_piece(self):
+		import math
+
+		from atelier.montage_files import cut_metres, knife
+
+		c = 0.5522847 / 2
+		circle = [["M", 1, .5], ["C", 1, .5 + c, .5 + c, 1, .5, 1], ["C", .5 - c, 1, 0, .5 + c, 0, .5], ["C", 0, .5 - c, .5 - c, 0, .5, 0], ["C", .5 + c, 0, 1, .5 - c, 1, .5], ["Z"]]
+		hole = [["M", .25, .25], ["L", .75, .25], ["L", .75, .75], ["L", .25, .75], ["Z"]]
+		self.assertEqual(knife(None, 50, 30), 160)
+		self.assertAlmostEqual(knife({"k": "ellipse"}, 50, 50), math.pi * 50, 3)
+		self.assertAlmostEqual(knife({"k": "round", "r": 5}, 50, 30), 160 - 40 + 10 * math.pi, 3)
+		self.assertAlmostEqual(knife({"k": "file", "cut": circle}, 50, 50), math.pi * 50, 0)
+		self.assertAlmostEqual(knife({"k": "file", "cut": circle + hole}, 50, 50), math.pi * 50 + 100, 0)
+		raw = {"studio": 1, "kind": "roll", "designs": [[50, 50, 300], [100, 200, 100]], "state": {"stickers": [{"cut": {"k": "ellipse"}}, {}]}}
+		each = (math.pi * 50 * 300 + 600 * 100) / 400 / 1000
+		self.assertAlmostEqual(cut_metres(raw), each, 5)
+		line = {"atelier_montage": json.dumps({"input": raw}), "qty": 400}
+		self.assertAlmostEqual(additions.number("perimeter", 0, line, 1), each * 400, 1)
+
+	def test_an_addition_with_a_row_is_counted_apart_on_the_paper_and_the_sum_is_the_same(self):
+		ring = {**RING, "item": self.ring, "price": 20, "show": 1}
+		cut = {**CUT, "name": "قص يدوي", "price": 15, "min": 200}
+		# 3.1 m² at 1,100 and 320 + 200 beside it
+		name = self.order(self.line(ring, cut, rate=round(1100 + 520 / 3.1, 6)))
+		doc = frappe.get_doc("Sales Order", name)
+		self.assertEqual(doc.grand_total, 3930)  # not a cent more for dividing the additions over the square metres
+		part = additions.split(doc.items[0])
+		self.assertEqual([(r["name"], r["n"], r["price"], r["amount"]) for r in part["rows"]], [("Anneaux", 16, 20, 320)])
+		self.assertEqual(part["amount"] + 320, doc.grand_total)
+		html = frappe.get_print("Sales Order", name, "الورشة — عربي — Sales Order", doc=doc)
+		self.assertIn("320", html)
+		self.assertNotIn("قص يدوي", html)
+		note = frappe.get_doc("Delivery Note", api.deliver_order(name))
+		self.assertEqual(printing.print_context(note)["additions"], {note.items[0].name: "Anneaux"})  # a delivery note has no prices
+		half = {**doc.items[0].as_dict(), "qty": doc.items[0].qty / 2, "amount": doc.items[0].amount / 2}
+		self.assertEqual([(r["n"], r["amount"]) for r in additions.split(half)["rows"]], [(8, 160)])
+		back = {**doc.items[0].as_dict(), "qty": -doc.items[0].qty, "amount": -doc.items[0].amount}
+		self.assertEqual([(r["n"], r["amount"]) for r in additions.split(back)["rows"]], [(-16, -320)])
+		self.assertIsNone(additions.split({**doc.items[0].as_dict(), "amount": 300}))  # sold under its additions: named only
+		least = json.loads(additions.pack([{**cut, "show": 1}], {"atelier_width": 2, "atelier_height": 1.55, "atelier_pieces": 1, "qty": 3.1}))
+		row = additions.split({"qty": 3.1, "amount": 3610, additions.FIELD: json.dumps(least)})["rows"][0]
+		self.assertEqual((row["n"], row["price"], row["amount"]), (1, 200, 200))  # its least price is not 7.1 × 15
+
+	def test_who_sees_no_price_receives_none(self):
+		from unittest.mock import patch
+
+		name = self.order(self.line({**CUT, "price": 15, "min": 200}))
+		self.assertEqual(simple.card(name)["lines"][0]["additions"][0]["amount"], 200)
+		with patch("atelier.simple.is_worker", return_value=True):
+			kept = simple._card_lines(frappe.get_doc("Sales Order", name))[0]["additions"][0]
+			self.assertEqual((kept["n"], kept.keys() & {"price", "min", "amount"}), (7.1, set()))
+			self.assertFalse(any("price" in r for r in simple.lists()["additions"]))
+
+	def test_a_new_price_does_not_work_out_the_cost_again(self):
+		name = self.order(self.line({**CUT, "price": 15, "min": 200}))
+		before = additions.frozen(labour.record(name)["items"][0])
+		labour._store_archive(labour._key("wages", api._company()), [dict(labour.DEFAULTS, manualHour=1200, operator=90000)])
+		frappe.local.atelier_wage_key = None
+		card = simple.card(name)
+		row = card["lines"][0]
+		simple.update_lines(name, json.dumps([{**row, "additions": [{**row["additions"][0], "price": 40, "show": 1}]}]), card["lines_revision"])
+		self.assertEqual(simple.card(name)["lines"][0]["additions"][0]["amount"], 284)
+		self.assertEqual(additions.frozen(labour.record(name)["items"][0]), before)
+
+	def test_the_list_proposes_prices_and_keeps_those_that_were_written(self):
+		rows = {r["name"]: r for r in additions.listed(additions.defaults())}
+		self.assertEqual({r["cut"] for r in rows.values()}, {"hand", "machine", ""})
+		for r in rows.values():
+			self.assertGreaterEqual(r["price"] * 0.6 + 0.01, additions.unit_cost(r), r["name"])
+		saved = simple.save_list("additions", [{"name": "تثقيب", "by": "piece", "minutes": 1, "price": 7, "min": 0}, {"name": "طيّ", "by": "piece", "minutes": 1, "price": "", "min": ""}])
+		self.assertEqual((saved[0]["price"], saved[0]["min"]), (7, 0))
+		self.assertGreater(saved[1]["price"], 0)
+
+	def test_an_older_list_receives_prices_once(self):
+		from atelier.patches import additions_prices
+
+		key = "atelier_list_additions"
+		old = [{"name": "القص", "by": "perimeter", "minutes": 0.5, "first": 1}, {"name": "Anneaux", "by": "step", "step": 50, "minutes": 0.5, "item": self.ring, "per": 1, "first": 1}, {"name": "لحام الحواف", "by": "perimeter", "minutes": 1, "first": 0}]
+		frappe.db.set_default(key, json.dumps(old))
+		additions_prices.execute()
+		once = frappe.db.get_default(key)
+		rows = json.loads(once)
+		self.assertEqual([r["name"] for r in rows], ["قص يدوي", "قص SkyCut", "Anneaux", "لحام الحواف", "نزع الزوائد والكبس"])
+		self.assertEqual((rows[2]["item"], rows[2]["per"], rows[2]["show"]), (self.ring, 1, 1))
+		self.assertTrue(all(r["price"] > 0 for r in rows))
+		additions_prices.execute()
+		self.assertEqual(frappe.db.get_default(key), once)
+		frappe.db.set_default(key, "[]")
+		additions_prices.execute()
+		self.assertEqual(simple.custom_list("additions"), [])
 
 	def test_minutes_and_numbers_from_the_window_are_kept_within_reason(self):
 		packed = json.loads(additions.pack([{**CUT, "minutes": -4, "n": "nan"}, {"name": ""}, {**CUT}], {}))

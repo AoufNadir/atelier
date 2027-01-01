@@ -77,11 +77,22 @@ def _tafqit_fr(amount):
 	return text
 
 
-def dz_money(value, lang="ar"):
+def dz_money(value, lang="ar", places=2):
 	"""28,000.00 دج — or 28 000,00 DA on a French document."""
 	if lang == "fr":
-		return '<span class="num">' + f"{flt(value):,.2f}".replace(",", "\u202f").replace(".", ",") + "</span> DA"
-	return f'<span class="num">{flt(value):,.2f}</span> دج'
+		return '<span class="num">' + f"{flt(value):,.{places}f}".replace(",", "\u202f").replace(".", ",") + "</span> DA"
+	return f'<span class="num">{flt(value):,.{places}f}</span> دج'
+
+
+def _split(part, words, lang):
+	"""The additions that have their own row on the paper, in its words. A unit price that does not fall on a cent says so."""
+	if not part:
+		return None
+	qty = part["amount"] / part["rate"]
+	places = 2 if abs(round(part["rate"], 2) * qty - part["amount"]) < 0.005 else 4
+	units = {"perimeter": "متر", "step": "قطعة", "piece": "قطعة", "hour": "ساعة"}
+	return {"amount": part["amount"], "rate": dz_money(part["rate"], lang, places), "names": ("، " if lang == "ar" else ", ").join(part["names"]),
+		"rows": [{**r, "unit": words["units"].get(units.get(r["by"]), units.get(r["by"])) if r["by"] else "—"} for r in part["rows"]]}
 
 
 def dz_qty(value, lang="ar"):
@@ -332,7 +343,7 @@ def print_context(doc):
 	prof, docs = frappe.flags.get("atelier_paper") or (workshop_profile(), doc_settings())
 	paid_out = doc.doctype == "Payment Entry" and doc.get("payment_type") == "Pay"
 	from atelier.logo import brand
-	from atelier.additions import shown
+	from atelier.additions import shown, split
 
 	logo = brand(dict(prof,logo=prof.get("logo") or company.company_logo))
 	address = "، ".join(x for x in (prof.get("address"), prof.get("city")) if x) or _address("Company", company.name)
@@ -352,6 +363,7 @@ def print_context(doc):
 		"show_description": docs.get("show_description", 1),
 		"designs": _designs(doc, lang),
 		"additions": {i.name: names for i in doc.get("items") or [] if (names := ("، " if lang == "ar" else ", ").join(shown(i)))},
+		"parts": {i.name: part for i in doc.get("items") or [] if (part := _split(split(i), words, lang))},
 		"date": formatdate(doc.get("posting_date") or doc.get("transaction_date"), "dd/MM/yyyy"),
 		# the demo banner only while the workshop has not given its own name in Settings → بيانات المطبعة
 		"is_demo": ("DÉMO" in company.name or "Démo" in company.name or "تجريبي" in company.name)

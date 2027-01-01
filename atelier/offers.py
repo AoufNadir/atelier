@@ -77,7 +77,7 @@ def _copy_lines(rows, cooked):
 		"unit": line.get("atelier_unit"), "width": line.get("atelier_width"), "height": line.get("atelier_height"),
 		"length": line.get("atelier_length"), "pieces": line.get("atelier_pieces"), "category": line.get("atelier_category"),
 		"stock_role": line.get("atelier_stock_role"), "material": line.get("atelier_material"), "per": line.get("atelier_per_sheet"),
-		"way": line.get("atelier_way"), "additions": additions.of(line), "delivery": additions.is_delivery(line),
+		"way": line.get("atelier_way"), "additions": additions.for_window(line), "delivery": additions.is_delivery(line),
 		**({"service": raw["service"], "outside": bool(raw.get("outside")), "supplier": supplier_of(raw)} if raw.get("service") in simple.UNIT_KINDS else {}),
 		**({"pay": raw["pay"]} if raw.get("pay") and (raw.get("outside") or raw.get("service") == "other") else {}),
 		**({"minutes": api._amount(raw["minutes"])} if raw.get("service") == "design" and not raw.get("outside") and raw.get("minutes") else {}),
@@ -367,7 +367,7 @@ def line_costs(lines, customer_type=None, estimate=False):
 				for material in plan["stock"]:
 					roll_needs[material["item_code"]] += material["need"]
 				rolls[str(index)] = studio_price(plan, dict(billed=billed_pieces(plan, line),company=customer_type=="Company",
-					cut=bool(options.get("cut")),speed=options.get("speed",14)), context)
+					cut=bool(options.get("cut")) and not additions.by_machine(row),speed=options.get("speed",14)), context)
 				continue
 		if estimate and row.get("material"):
 			catalog = catalog or montage._rolls(api._company())

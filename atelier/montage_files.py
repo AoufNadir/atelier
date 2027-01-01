@@ -86,6 +86,55 @@ def check(sticker):
 			_bad()
 
 
+def _bend(p, steps=16):
+	"""Length of a cubic curve through its four points (flat list of eight numbers)."""
+	total, (x, y) = 0.0, p[:2]
+	for i in range(1, steps + 1):
+		t, u = i / steps, 1 - i / steps
+		a, b, c, d = u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t
+		nx, ny = a * p[0] + b * p[2] + c * p[4] + d * p[6], a * p[1] + b * p[3] + c * p[5] + d * p[7]
+		total += math.hypot(nx - x, ny - y)
+		x, y = nx, ny
+	return total
+
+
+def knife(cut, width, height):
+	"""Millimetres the knife travels around one piece: its own cutting lines, else its edges."""
+	kind = (cut or {}).get("k") or "rect"
+	if kind == "file":
+		total, at, start = 0.0, (0.0, 0.0), (0.0, 0.0)
+		for op, *v in cut["cut"]:
+			p = [n * (height if i % 2 else width) for i, n in enumerate(v)]
+			if op == "M":
+				at = start = (p[0], p[1])
+				continue
+			if op == "C":
+				total += _bend([*at, *p])
+			else:
+				total += math.dist(at, p if op == "L" else start)
+			at = (p[-2], p[-1]) if p else start
+		return total
+	r = min(float(cut.get("r") or 0), width / 2, height / 2) if kind == "round" else 0
+	if kind == "ellipse":
+		h = ((width - height) / (width + height)) ** 2
+		return math.pi * (width + height) / 2 * (1 + 3 * h / (10 + math.sqrt(4 - 3 * h)))
+	return 2 * (width + height) - (8 - 2 * math.pi) * r
+
+
+def knives(raw):
+	"""Millimetres around one piece of each design of a montage."""
+	state = raw.get("state") if isinstance(raw.get("state"), dict) else {}
+	stickers = state.get("stickers") if isinstance(state.get("stickers"), list) else []
+	return [knife(stickers[i].get("cut") if i < len(stickers) and isinstance(stickers[i], dict) else None, float(d[0]), float(d[1]))
+		for i, d in enumerate(raw.get("designs") or [])]
+
+
+def cut_metres(raw):
+	"""Metres to cut for one piece, over all the designs sold together. 0 when the montage names no design."""
+	want = [int(d[2]) for d in raw.get("designs") or []]
+	return round(sum(a * n for a, n in zip(knives(raw), want, strict=True)) / sum(want) / 1000, 6) if sum(want) > 0 else 0
+
+
 def names(stickers):
 	return {s[f]["h"] for s in stickers or [] if isinstance(s, dict) for f in ("file", "back") if isinstance(s.get(f), dict) and HASH.match(str(s[f].get("h")))}
 

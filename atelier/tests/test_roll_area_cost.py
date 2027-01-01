@@ -58,6 +58,21 @@ class TestRollAreaCost(unittest.TestCase):
 		self.assertEqual(saved["result"]["cost"], cost["cost"])
 		self.assertIn(cost["cost"], [r["amount"] for r in studio_production.order_costs(frappe.get_doc("Sales Order", order))])
 
+	def test_the_cut_by_machine_is_paid_once_and_follows_the_shape(self):
+		self.buy(self.roll, 150 * 81, 1, "لفّة")
+		self.inks()
+		cut = lambda **more: {**self.line(), "rollQuote": {"cut": True, "speed": 14}, **more}
+		parts = offers.sales_offer_cost([cut()])["rolls"]["0"]["parts"]
+		self.assertAlmostEqual(parts["cut_m"], 7.1, 3)
+		sky = {"name": "قص SkyCut", "by": "perimeter", "minutes": 0.17, "price": 10, "min": 200}
+		quote = offers.sales_offer_cost([cut(additions=[sky])])
+		self.assertEqual((quote["rolls"]["0"]["parts"]["cut_m"], quote["rolls"]["0"]["parts"]["cutting"]), (0, 0))
+		self.assertGreater(quote["additions"]["0"]["sold"], 0)
+		self.assertEqual(quote["additions"]["0"]["sale"], 200)
+		round_ = cut()
+		round_["montage"]["state"]["stickers"] = [{"cut": {"k": "file", "cut": [["M", 0, 0], ["L", 1, 0], ["L", 0, 1], ["Z"]]}}]
+		self.assertAlmostEqual(offers.sales_offer_cost([round_])["rolls"]["0"]["parts"]["cut_m"], 1.55 + 2 + (1.55 ** 2 + 4) ** 0.5, 3)
+
 	def test_what_is_missing_is_said_and_never_holds_the_order(self):
 		quote = offers.sales_offer_cost([self.line()])
 		self.assertEqual((quote["rolls"], quote["individual"], quote["gaps"]["0"]["item"]), ({}, {"0": None}, self.roll))

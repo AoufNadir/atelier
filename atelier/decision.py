@@ -56,7 +56,8 @@ def alike(a, b):
 
 
 def _sold(company):
-	return frappe.db.sql("""select i.description, i.item_name, i.rate, i.qty, i.atelier_unit unit, so.customer, so.transaction_date date
+	adds = "i.atelier_additions," if frappe.db.has_column("Sales Order Item", "atelier_additions") else ""
+	return frappe.db.sql(f"""select i.description, i.item_name, i.rate, i.qty, {adds} i.atelier_unit unit, so.customer, so.transaction_date date
 		from `tabSales Order Item` i join `tabSales Order` so on so.name=i.parent
 		where so.company=%s and so.docstatus<2 and i.rate>0 and ifnull(i.atelier_price_pending,0)=0
 		order by so.transaction_date desc, so.creation desc limit 800""", (company,), as_dict=True)
@@ -79,6 +80,7 @@ def past_prices(rows, price_kind, company):
 		if not mine or qty <= 0:
 			continue
 		if sold is None:
+			from atelier.additions import print_rate
 			sold = _sold(company)
 			for s in sold:
 				s.words = words(s.description or s.item_name)
@@ -89,7 +91,7 @@ def past_prices(rows, price_kind, company):
 			if s.customer not in kinds:
 				kinds[s.customer] = api._price_kind(s.customer)
 			if kinds[s.customer] == price_kind:
-				found.append({"rate": flt(s.rate), "date": str(s.date), "qty": flt(s.qty)})
+				found.append({"rate": print_rate(s), "date": str(s.date), "qty": flt(s.qty)})
 				if len(found) == 3:
 					break
 		if found:

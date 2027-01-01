@@ -71,15 +71,21 @@
       {%- set iname = item_name(i, c.lang) %}
       {%- set u = "خدمة" if outside else i.get("atelier_unit") or i.uom %}
       {%- set unit = t.units.get(u, u) %}
+      {%- set part = c.parts.get(i.name) if priced else none %}
+      {%- set named = part.names if part else c.additions.get(i.name) %}
       <tr><td class="i">{{ loop.index }}</td>
-        <td><b>{% if free %}{{ d }}{% else %}{{ iname | e }}{% endif %}</b>{% if i.get("atelier_size") %}<div class="muted">{{ c.sizes[i.name] | e }}</div>{% endif %}{% if d and not free and d != i.item_name and d != iname %}<div class="muted">{{ d }}</div>{% endif %}{% if c.designs.get(i.name) %}<div class="muted">{{ c.designs[i.name] }}</div>{% endif %}{% if c.additions.get(i.name) %}<div class="muted">{{ "Avec" if c.lang == "fr" else "مع" }}: {{ c.additions[i.name] | e }}</div>{% endif %}</td>
+        <td><b>{% if free %}{{ d }}{% else %}{{ iname | e }}{% endif %}</b>{% if i.get("atelier_size") %}<div class="muted">{{ c.sizes[i.name] | e }}</div>{% endif %}{% if d and not free and d != i.item_name and d != iname %}<div class="muted">{{ d }}</div>{% endif %}{% if c.designs.get(i.name) %}<div class="muted">{{ c.designs[i.name] }}</div>{% endif %}{% if named %}<div class="muted">{{ "Avec" if c.lang == "fr" else "مع" }}: {{ named | e }}</div>{% endif %}</td>
         {%- if priced %}<td class="n">{{ dz_qty(i.qty, c.lang) }}</td><td class="u">{{ unit | e }}</td>
           {%- if pending %}<td class="n pending" colspan="2">{{ t.waiting }}</td>
+          {%- elif part %}<td class="n">{{ part.rate }}</td><td class="n">{{ dz_money(part.amount, c.lang) }}</td>
           {%- else %}<td class="n">{{ dz_money(i.rate, c.lang) }}</td><td class="n">{{ dz_money(i.amount, c.lang) }}</td>{% endif %}
         {%- elif delivery %}{% set x = delivery.get(i.name) %}<td class="u">{{ unit | e }}</td>
           <td class="n">{{ dz_qty(x.ordered, c.lang) if x else "—" }}</td><td class="n"><b>{{ dz_qty(i.qty, c.lang) }}</b>{% if x and x.before %}<div class="muted">{{ t.before }} {{ dz_qty(x.before, c.lang) }}</div>{% endif %}</td>
           <td class="n">{% if x and x.left %}<b class="pending">{{ dz_qty(x.left, c.lang) }}</b>{% else %}—{% endif %}</td>
         {%- else %}<td class="u">{{ unit | e }}</td><td class="n"><b>{{ dz_qty(i.qty, c.lang) }}</b></td>{% endif %}</tr>
+      {%- for a in part.rows if part %}
+      <tr class="add"><td class="i"></td><td><b>{{ a.name | e }}</b></td><td class="n">{{ dz_qty(a.n, c.lang) }}</td><td class="u">{{ a.unit | e }}</td><td class="n">{{ dz_money(a.price, c.lang) }}</td><td class="n">{{ dz_money(a.amount, c.lang) }}</td></tr>
+      {%- endfor %}
     {%- endfor %}
     </tbody>
   </table>
