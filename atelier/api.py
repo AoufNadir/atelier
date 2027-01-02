@@ -2181,7 +2181,7 @@ from atelier.simple import save_board_tag, delete_board_tag  # noqa: E402, F401
 from atelier.materials import services_overview, sheet_prices, workshop_health, switch_roll, save_offset_profile  # noqa: E402, F401
 from atelier.printing import doc_preview, pdf  # noqa: E402, F401
 from atelier.returns import cancel_info, cancel_order, cancel_payment, cancel_supplier_invoice, cancel_supplier_order, correct_supplier_purchase, supplier_purchase_for_edit, payment_cancel_effect, correct_customer_payment, correct_supplier_payment, customer_payment, return_info, create_return, purge_mistaken_order, undeliver_order
-from atelier.payments import payment_info, pay_party, use_credit  # noqa: E402, F401
+from atelier.payments import payment_info, pay_party, use_credit, customer_dues  # noqa: E402, F401
 from atelier.corrections import correction_preview, reverse_mistaken_record
 from atelier.simple import partial_info, partial_deliver  # noqa: E402, F401
 from atelier.simple import morning  # noqa: E402, F401
@@ -2361,4 +2361,4 @@ from atelier.expenses import options as expense_window, month as expense_month, 
 from atelier.founding import overview as founding, import_book as import_founding, update as update_founding, remove as remove_founding  # noqa: E402,F401
 from atelier.expense_edit import entry as expense_entry, edit as edit_expense, edit_capital, reclass as reclass_small_assets  # noqa: E402,F401
 from atelier.gear import save_asset_from  # noqa: E402,F401
-from atelier.capital import page as capital_page, same as capital_same, add as add_capital, repay as repay_loan, import_receipts  # noqa: E402,F401
+from atelier.capital import page as capital_page, same as capital_same, assign as capital_assign, add as add_capital, repay as repay_loan, import_receipts  # noqa: E402,F401

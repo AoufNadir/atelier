@@ -29,18 +29,24 @@ def _late(due):
 
 
 def _customer_docs(customer):
-	"""Jobs and lone invoices still owed, in the order they should be settled: invoices by due date, then delivered
-	work, then work in progress."""
-	invoices = frappe.db.sql("""select si.name, si.due_date, si.posting_date, si.outstanding_amount as due, si.grand_total,
+	return _jobs_owed([customer]).get(customer, [])
+
+
+def _jobs_owed(customers):
+	"""Per customer, the jobs and lone invoices still owed, in the order they should be settled: invoices by due date,
+	then delivered work, then work in progress."""
+	if not customers:
+		return {}
+	invoices = frappe.db.sql("""select si.name, si.customer, si.due_date, si.posting_date, si.outstanding_amount as due, si.grand_total,
 		group_concat(distinct nullif(i.sales_order, '')) as orders from `tabSales Invoice` si
 		left join `tabSales Invoice Item` i on i.parent=si.name
-		where si.customer=%s and si.company=%s and si.docstatus=1 and si.is_return=0 and si.outstanding_amount > %s
-		group by si.name order by si.due_date, si.posting_date, si.name""", (customer, api._company(), EPS), as_dict=True)
+		where si.customer in %s and si.company=%s and si.docstatus=1 and si.is_return=0 and si.outstanding_amount > %s
+		group by si.name order by si.due_date, si.posting_date, si.name""", (list(customers), api._company(), EPS), as_dict=True)
 	by_order, lone = {}, []
 	for inv in invoices:
 		names = (inv.orders or "").split(",") if inv.orders else []
 		by_order.setdefault(names[0], []).append(inv) if len(names) == 1 else lone.append(inv)
-	rows = api._order_rows({"customer": customer, "company": api._company(), "docstatus": 1}, limit=0)
+	rows = api._order_rows({"customer": ["in", list(customers)], "company": api._company(), "docstatus": 1}, limit=0)
 	left = api._left_to_invoice(rows) if rows else {}
 	docs = []
 	for o in rows:
@@ -51,13 +57,32 @@ def _customer_docs(customer):
 			continue
 		delivered = flt(o.per_delivered) >= 99.999
 		due = mine[0].due_date if mine else None
-		docs.append(frappe._dict(kind="order", name=o.name, title=o.atelier_subject or o.name, left=total, invoices=mine, rest=round(rest, 2),
+		docs.append(frappe._dict(kind="order", customer=o.customer, delivery=str(o.delivery_date or ""), name=o.name, title=o.atelier_subject or o.name, left=total, invoices=mine, rest=round(rest, 2),
 			state="delivered" if delivered else "partial" if flt(o.per_delivered) or mine else "open", late=_late(due),
 			date=str(due or o.delivery_date or o.transaction_date), rank=(0 if mine else 1 if delivered else 2, str(due or o.delivery_date or o.transaction_date), o.name)))
 	for inv in lone + [i for group in by_order.values() for i in group]:  # opening balances, or an order the user cannot read
-		docs.append(frappe._dict(kind="invoice", name=inv.name, title=_("فاتورة {0}").format(inv.name), left=round(flt(inv.due), 2), invoices=[inv], rest=0,
+		docs.append(frappe._dict(kind="invoice", customer=inv.customer, name=inv.name, title=_("فاتورة {0}").format(inv.name), left=round(flt(inv.due), 2), invoices=[inv], rest=0,
 			state="delivered", late=_late(inv.due_date), date=str(inv.due_date or inv.posting_date), rank=(0, str(inv.due_date or inv.posting_date), inv.name)))
-	return sorted(docs, key=lambda d: d.rank)
+	out = {}
+	for d in sorted(docs, key=lambda d: d.rank):
+		out.setdefault(d.customer, []).append(d)
+	return out
+
+
+@frappe.whitelist()
+def customer_dues():
+	"""For «المستحقات»: the jobs behind what each customer owes. They add up to his debt together with `opening`, an older
+	debt tied to no job, less `credit`, his money tied to none."""
+	api._require("GL Entry")
+	debts = {c: d for c, d in receivables().items() if d.amount > EPS}
+	jobs = _jobs_owed(list(debts))
+	out = {}
+	for c, d in debts.items():
+		mine = jobs.get(c, [])
+		rest = round(d.amount - sum(j.left for j in mine), 2)
+		out[c] = {"opening": max(0, rest), "credit": max(0, -rest),
+			"jobs": [{k: j.get(k) for k in ("kind", "name", "title", "left", "state", "late", "date", "delivery")} for j in mine]}
+	return out
 
 
 def _supplier_docs(supplier):
@@ -95,7 +120,7 @@ def supplier_credits(supplier=None):
 def net_payables(supplier=None):
 	"""Open supplier invoices, oldest first, each less the advance its supplier already holds. `outstanding` is the
 	invoice's own balance, `amount` what we really still owe on it."""
-	rows = frappe.db.sql("""select pi.name, pi.supplier, pi.supplier_name, pi.outstanding_amount as outstanding, pi.due_date,
+	rows = frappe.db.sql("""select pi.name, pi.bill_no, pi.supplier, pi.supplier_name, pi.outstanding_amount as outstanding, pi.due_date,
 		(select coalesce(nullif(i.description, ''), i.item_name) from `tabPurchase Invoice Item` i where i.parent=pi.name order by i.idx limit 1) what
 		from `tabPurchase Invoice` pi where pi.docstatus=1 and pi.company=%s and pi.outstanding_amount > %s {0}
 		order by pi.due_date asc, pi.posting_date asc, pi.name asc""".format("and pi.supplier=%s" if supplier else ""),

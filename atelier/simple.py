@@ -477,7 +477,9 @@ def _title(m):
 	if m.voucher_type == "Journal Entry":
 		remark = frappe.db.get_value("Journal Entry", m.voucher_no, "user_remark")
 		text = (remark or m.remarks or _("مصروف")).split("\n")[0]
-		return text.replace("[TP-finance]", "الشريك المالي").replace("[TP-work]", "الشريك بالعمل")[:80]
+		for tag, partner in (("[TP-finance]", "الشريك المالي"), ("[TP-work]", "الشريك بالعمل")):
+			text = text.replace(tag + " ", partner + " · ").replace(tag, partner)
+		return text[:80]
 	return m.remarks or m.voucher_type
 
 
@@ -1880,11 +1882,16 @@ def money3(offset=0):
 		wstart = add_days(wend, -6)
 		a, b = inout(wstart, wend)
 		weeks.append({"from": str(wstart), "to": str(wend), "in": a, "out": b})
-	moves = frappe.db.sql(
-		"""select gle.voucher_type, gle.voucher_no, gle.posting_date, sum(gle.debit - gle.credit) amount, max(gle.owner) owner, max(gle.account) account, max(gle.creation) created
+	spent = """select gle.voucher_type, gle.voucher_no, gle.posting_date, sum(gle.debit - gle.credit) amount, max(gle.owner) owner, max(gle.account) account, max(gle.creation) created
 		from `tabGL Entry` gle where gle.is_cancelled=0 and gle.account in %s and gle.posting_date between %s and %s
-		group by gle.voucher_type, gle.voucher_no, gle.posting_date order by gle.posting_date desc, max(gle.creation) desc limit 200""",
-		(cash, start, end), as_dict=True)
+		group by gle.voucher_type, gle.voucher_no, gle.posting_date order by gle.posting_date desc, max(gle.creation) desc limit {0}"""
+	moves = frappe.db.sql(spent.format(200), (cash, start, end), as_dict=True)
+	# a month that has just begun goes on with the last whole days of the one before
+	earlier = []
+	if not cint(offset) and len(moves) < 25:
+		days = [d[0] for d in frappe.db.sql("""select distinct posting_date from `tabGL Entry` where is_cancelled=0 and account in %s
+			and posting_date between %s and %s order by posting_date desc limit 7""", (cash, pstart, pend))]
+		earlier = frappe.db.sql(spent.format(200), (cash, days[-1], pend), as_dict=True) if days else []
 	if app_role() == "manager":
 		cancelled = frappe.db.sql("""select 'Payment Entry' voucher_type, name voucher_no, posting_date, owner, creation created,
 			case when payment_type='Receive' then base_received_amount else -base_paid_amount end amount,
@@ -1893,6 +1900,9 @@ def money3(offset=0):
 			and ((payment_type='Receive' and paid_to in %s) or (payment_type='Pay' and paid_from in %s))
 			order by posting_date desc, creation desc limit 200""", (company, start, end, cash, cash), as_dict=True)
 		moves = sorted(moves + cancelled, key=lambda m: (m.posting_date, m.created), reverse=True)
+	for m in earlier:
+		m.earlier = 1
+	moves += earlier
 	_transfer_amounts(moves, cash, accs)
 	for m in moves:
 		m.title = m.get("title") or _title(m)
@@ -1900,7 +1910,9 @@ def money3(offset=0):
 		who = frappe.db.get_value(m.voucher_type, m.voucher_no, "owner") if m.voucher_type in ("Payment Entry", "Journal Entry") else None
 		m.by = frappe.utils.get_fullname(who or m.owner)
 		m.category, m.order, m.order_title = _move_meta(m)
-		m.files = frappe.db.count("File", {"attached_to_doctype": m.voucher_type, "attached_to_name": m.voucher_no})
+		m.papers = [{"id": x.name, "url": x.file_url, "name": x.file_name} for x in frappe.get_all("File", filters={"attached_to_doctype": m.voucher_type,
+			"attached_to_name": m.voucher_no}, fields=["name", "file_url", "file_name"], order_by="creation desc")]
+		m.files = len(m.papers)
 		m.fund = next((a.account_name for a in accs if a.name == m.account), "")
 	cats = frappe.db.sql(
 		"""select acc.account_name name, sum(gle.debit - gle.credit) amount from `tabGL Entry` gle join `tabAccount` acc on acc.name=gle.account
@@ -1923,6 +1935,7 @@ def money3(offset=0):
 		from `tabPayment Entry` pe where pe.docstatus=1 and pe.company=%s and pe.payment_type='Receive' and pe.mode_of_payment='Cheque'
 		and pe.clearance_date is null order by pe.reference_date asc, pe.posting_date asc""", company, as_dict=True)
 	closings = _closings()
+	with_reason = frappe.db.has_column("Journal Entry", "atelier_no_receipt")
 	for m in moves:
 		m.kind = "transfer" if m.category in (_("تحويل"), _("تحويل بين الصناديق")) else ("in" if m.amount > 0 else "out")
 		if m.kind == "transfer":
@@ -1939,10 +1952,12 @@ def money3(offset=0):
 				from atelier.expense_edit import recorded_here
 
 				m.can_edit = m.can_correct_expense or recorded_here(m.voucher_no)
+				m.reason = frappe.db.get_value("Journal Entry", m.voucher_no, "atelier_no_receipt") if with_reason else None
+				m.wants_receipt = not m.files and not m.reason and not m.title.startswith(_("فرق إغلاق"))
 			if owner and frappe.db.exists("Journal Entry Account", {"parent": m.voucher_no, "account": owner}):
-				m.kind, m.category = "owner", (_("سحب شخصي") if m.amount < 0 else _("إيداع من المالك"))
+				m.kind, m.category, m.wants_receipt = "owner", (_("سحب شخصي") if m.amount < 0 else _("إيداع من المالك")), False
 			elif (frappe.db.get_value("Journal Entry", m.voucher_no, "user_remark") or "").startswith(_("تسليم صندوق")):
-				m.kind, m.category = "handover", _("تسليم صندوق")
+				m.kind, m.category, m.wants_receipt = "handover", _("تسليم صندوق"), False
 				got, closed = frappe.db.sql("""select sum(jea.debit_in_account_currency), sum(jea.credit_in_account_currency)
 					from `tabJournal Entry Account` jea join `tabAccount` acc on acc.name=jea.account
 					where jea.parent=%s and acc.account_type='Cash'""", m.voucher_no)[0]
@@ -1967,7 +1982,7 @@ def money3(offset=0):
 		"income": income, "expenses": expenses, "profit": income - expenses, "owner_out": own("debit"), "owner_in": own("credit"), "prev_income": pin, "prev_expenses": pout,
 		"payers": cint(one("""select count(distinct party) from `tabPayment Entry` where docstatus=1 and payment_type='Receive'
 			and party_type='Customer' and posting_date between %s and %s""", start, end)),
-		"weeks": weeks, "moves": moves, "categories": cats, "debtors": debtors, "payables": payables,
+		"weeks": weeks, "moves": [m for m in moves if not m.earlier], "earlier": [m for m in moves if m.earlier], "categories": cats, "debtors": debtors, "payables": payables,
 		"modes": [{"value": v, "label": l} for v, l in api._enabled_payment_modes()],
 	}
 

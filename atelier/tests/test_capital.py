@@ -53,6 +53,26 @@ class TestCapital(unittest.TestCase):
 		self.assertAlmostEqual(now["expenses"] - old["expenses"], 1250, 2)
 		self.assertAlmostEqual(now["left"] - old["left"], 350, 2)
 
+	def test_withdrawals_are_listed_and_named(self):
+		"""The partners' tab lists what was taken, line by line, and a line with no owner gets one without touching the books."""
+		old = {r["id"] for r in capital.page()["taken"]}
+		named = simple.owner_move("withdraw", self.cash, 55, "وقود", partner="work")
+		lost = simple.owner_move("withdraw", self.cash, 45, "بلا اسم")
+		added = {r["id"]: r for r in capital.page()["taken"] if r["id"] not in old}
+		self.assertEqual({k: (r["amount"], r["payer"], r["label"]) for k, r in added.items()},
+			{named: (55, "الشريك بالعمل", "وقود"), lost: (45, "غير محدد", "بلا اسم")})
+		page, m = partnership.partners(), self.money()
+		capital.assign(lost, "finance")
+		row = next(r for r in capital.page()["taken"] if r["id"] == lost)
+		self.assertEqual((row["payer"], row["label"], self.money()), ("الشريك المالي", "بلا اسم", m))
+		was, now = ({p["key"]: p["drawn"] for p in x["people"]} for x in (page, partnership.partners()))
+		self.assertEqual((now["finance"] - was["finance"], now["other"] - was["other"]), (45, -45))
+		self.assertEqual(m["drawn"], sum(r["amount"] for r in capital.page()["taken"]))
+		with self.assertRaises(frappe.ValidationError):
+			capital.assign(lost, "work")  # said once: it is not moved to the other partner by a click
+		with self.assertRaises(frappe.ValidationError):
+			capital.assign(self.book(20, date=nowdate()), "work")  # an expense is nobody's withdrawal
+
 	def test_only_money_from_outside_is_capital(self):
 		m = self.money()
 		self.book(111, date=nowdate())

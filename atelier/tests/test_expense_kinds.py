@@ -115,6 +115,23 @@ class TestExpenseKinds(unittest.TestCase):
 		self.assertAlmostEqual(sum(r["amount"] for r in page["rows"] if r["source"] == "fund"), money["expenses"], 2)
 		self.assertAlmostEqual(sum(t["amount"] for t in page["types"]) + page["materials"], page["total"], 2)
 
+	def test_new_month_goes_on_with_the_last_days_of_the_one_before(self):
+		"""The list is never empty on the first of the month, and no figure of the month counts an older movement."""
+		from frappe.utils import add_days, get_first_day
+
+		start = get_first_day(nowdate())
+		before = simple.money3()
+		name = self.book(70, date=str(add_days(start, -1)))
+		now = simple.money3()
+		self.assertEqual((now["expenses"], now["income"]), (before["expenses"], before["income"]))
+		self.assertNotIn(name, [m.voucher_no for m in now["moves"]])
+		self.assertTrue(all(m.posting_date >= start for m in now["moves"]))
+		self.assertTrue(all(m.posting_date < start for m in now["earlier"]))
+		if len(now["moves"]) < 25:
+			row = next(m for m in now["earlier"] if m.voucher_no == name)
+			self.assertEqual((row.kind, row.files, bool(row.wants_receipt)), ("out", 0, True))
+		self.assertEqual(simple.money3(1)["earlier"], [])
+
 	def test_every_entry_can_reach_the_sheet(self):
 		for more in ({}, {"account": self.asset, "kind": "asset"}, {"account": self.advance, "kind": "advance"}, {"source": "due"}, {"source": "capital"}):
 			entry = frappe.get_doc(expenses.TABLE, {"journal": self.book(20, **more)})

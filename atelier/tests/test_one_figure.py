@@ -44,6 +44,11 @@ class TestOneFigure(IntegrationTestCase):
 		total = payments.owed()
 		pj = projects.projects()
 		self.assertAlmostEqual(sum(d.amount for d in money), total, 2)
+		dues = payments.customer_dues()
+		self.assertEqual(set(dues), {d.customer for d in money})
+		for d in money:  # the jobs shown beside a debt explain all of it
+			told = dues[d.customer]
+			self.assertAlmostEqual(sum(j["left"] for j in told["jobs"]) + told["opening"] - told["credit"], d.amount, 2)
 		self.assertAlmostEqual(home.home_today()["money"]["owed"], total, 2)
 		self.assertAlmostEqual(pj["owed"], total, 2)
 		self.assertAlmostEqual(api._money()["receivable"], total, 2)

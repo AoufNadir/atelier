@@ -38,16 +38,16 @@ def _contributions(company):
 	"""Money or goods the partners, or anyone else, gave after the founding; and what the partners withdrew."""
 	from atelier.simple import owner_account
 
-	rows, drawn = [], 0
+	rows, drawn = [], []
 	for j in frappe.db.sql("""select j.name id,j.posting_date date,j.user_remark note,j.owner,j.creation created,x.credit-x.debit amount,
 			(select max(c.account) from `tabJournal Entry Account` c join tabAccount a on a.name=c.account where c.parent=j.name and a.account_type in ('Cash','Bank')) fund
 		from `tabJournal Entry` j join `tabJournal Entry Account` x on x.parent=j.name
 		where j.company=%s and j.docstatus=1 and j.is_opening='No' and x.account=%s and j.posting_date<=%s""", (company, owner_account(create=False) or "", nowdate()), as_dict=True):
 		if j.amount < 0:
-			drawn -= flt(j.amount)
+			drawn.append(j)
 		elif j.amount > 0:
 			rows.append(j)
-	return rows, round(drawn, 2)
+	return rows, drawn
 
 
 def _who(note):
@@ -57,6 +57,11 @@ def _who(note):
 			return name
 	m = re.search(r"\[TP-outside\] ([^—]+)", note)
 	return m[1].strip() if m else "غير محدد"
+
+
+def _said(note):
+	"""What was written beside the movement, without its label and its partner mark."""
+	return re.sub(r"^\[TP-[a-z]+\] ?", "", (note or "").partition(" — ")[2]).strip()
 
 
 def _files(names):
@@ -108,7 +113,10 @@ def _ledger(company):
 			label=(tokens[g.id].get("note") if g.id in tokens else "") or "", fund=g.fund, by=frappe.utils.get_fullname(g.owner), files=files.get(g.id, []), missing=False, own=True, can_cancel=g.id in tokens, created=str(g.created)))
 	loans, owed = _loans(live)
 	unpaid = sum(b.amount - flt(b.paid) for b in bought.values())
-	return rows + bills + loans, live, drawn, round(owed + unpaid, 2)
+	files = _files([g.id for g in drawn])
+	taken = [dict(id=g.id, doctype="Journal Entry", date=str(g.date), title="سحب شخصي", kind="drawn", amount=-flt(g.amount), count=-flt(g.amount), payer=_who(g.note), label=_said(g.note),
+		fund=g.fund, by=frappe.utils.get_fullname(g.owner), files=files.get(g.id, []), missing=False, created=str(g.created)) for g in drawn]
+	return rows + bills + loans, live, taken, round(owed + unpaid, 2)
 
 
 def _loans(live):
@@ -184,7 +192,7 @@ def correct_twin(name, amount, date, title=None, was=None, asset=None):
 @frappe.whitelist()
 def page():
 	company = _company()
-	rows, live, drawn, owed = _ledger(company)
+	rows, live, taken, owed = _ledger(company)
 	book = founding.overview()
 	said = _choices(company)
 	kept = []
@@ -211,7 +219,7 @@ def page():
 	money = dict(capital=total(lambda x: x.kind == "fund" or x.own) + add(lambda r: r.get("own")),
 		assets=total(lambda x: x.kind == "as") + add(lambda r: r["kind"] == "asset"),
 		expenses=total(lambda x: x.kind not in ("as", "fund", "adv")) + add(lambda r: r["kind"] in ("expense", "supplier")),
-		drawn=drawn, owed=owed + sum(e["left"] for e in expenses.open_entries(company, live) if e["source"] == "due"))
+		drawn=round(sum(r["amount"] for r in taken), 2), owed=owed + sum(e["left"] for e in expenses.open_entries(company, live) if e["source"] == "due"))
 	# below zero, sales already paid part of it: the money put in is spent and the work feeds itself
 	money["left"] = money["capital"] + money["owed"] - money["assets"] - money["expenses"] - money["drawn"]
 	money = {k: round(v, 2) for k, v in money.items()}
@@ -219,7 +227,7 @@ def page():
 	money["advance"] = round(flt(book.get("advance")) + sum(e["left"] for e in open_now if e["source"] == "advance"), 2)
 	from atelier import gear
 
-	return dict(asset_from=gear.asset_from(), tools=frappe.db.get_value("Account", gear.tools(company), "account_name"), rows=kept, founding=book["rows"], imported=bool(book["rows"]), past=book.get("past") or [], money=money, open=open_now,
+	return dict(asset_from=gear.asset_from(), tools=frappe.db.get_value("Account", gear.tools(company), "account_name"), rows=kept, taken=taken, founding=book["rows"], imported=bool(book["rows"]), past=book.get("past") or [], money=money, open=open_now,
 		holder=next((r.payer for r in book["rows"] if r.via), None), given=book.get("given") or 0, bought=book.get("bought") or 0)
 
 
@@ -232,6 +240,24 @@ def same(voucher, value):
 	said = _choices(company)
 	said[voucher] = 1 if cint(value) else 0
 	frappe.db.set_default("atelier_capital_same_" + company, json.dumps(said))
+	return True
+
+
+@frappe.whitelist(methods=["POST"])
+def assign(voucher, person):
+	"""Whose money it was, for a deposit or a withdrawal recorded before the partner was asked for."""
+	from atelier.simple import owner_account
+
+	company = _company()
+	if person not in PEOPLE:
+		frappe.throw("اختر الشريك")
+	j = frappe.db.get_value("Journal Entry", dict(name=voucher, company=company, docstatus=1), ["name", "user_remark"], as_dict=True)
+	if not j or not frappe.db.exists("Journal Entry Account", dict(parent=voucher, account=owner_account(create=False) or "")):
+		frappe.throw("الحركة غير موجودة")
+	if "[TP-" in (j.user_remark or ""):
+		frappe.throw("صاحب هذا المال محدّد")
+	label, dash, rest = (j.user_remark or "رأس مال").partition(" — ")
+	frappe.db.set_value("Journal Entry", voucher, "user_remark", label + " — [TP-" + person + "]" + (" " + rest if rest else ""))
 	return True
 
 
