@@ -85,7 +85,7 @@ def suggestions(doc, books, covered, month, company, pending=()):
 	places, out = list(doc["places"]), []
 	left = []
 	for r in rows(company):
-		if r.kind not in ("as", "fit", "pre", "ex") or KEY + r.name in used or not flt(r.amount):
+		if r.kind not in ("as", "fit", "pre", "sub", "ex") or KEY + r.name in used or not flt(r.amount):
 			continue
 		same = next((b for b in books if abs(b[1] - flt(r.amount)) < 1 and (not r.posting_date or abs(date_diff(r.posting_date, b[0])) <= 3)), None)
 		if same:
@@ -177,7 +177,7 @@ def suggestions(doc, books, covered, month, company, pending=()):
 	if "الكراء" not in covered:
 		add("rent:" + mark(rent), "كراء المحل", rent, 12, "دفعة سنة كاملة، من سجل التأسيس", gear=False)
 	again, start = {}, []
-	for r in (r for r in left if r.kind == "ex"):
+	for r in (r for r in left if r.kind in ("ex", "sub")):
 		about = cp.subject(r.title)
 		if about == "الأجور":
 			continue

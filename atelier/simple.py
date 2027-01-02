@@ -3304,6 +3304,7 @@ def add_design_units():
 
 
 from atelier.gear import KINDS as gear_defaults  # noqa: E402
+from atelier.purchase_kind import WORDS as word_defaults  # noqa: E402
 
 DEFAULT_LISTS = {
 	"tags": [{"name": "عاجل", "tone": "urgent"}, {"name": "مهم", "tone": "important"}, {"name": "في انتظار موافقة العميل", "tone": "wait"}],
@@ -3336,6 +3337,7 @@ DEFAULT_LISTS = {
 		{"name": "كتيّب A5", "engine": "book", "way": "كتيّب", "width": 148, "height": 210, "qty": 100, "faces": 2, "pages": 16}],
 }
 DEFAULT_LISTS["gear_kinds"] = [dict(k) for k in gear_defaults]
+DEFAULT_LISTS["purchase_words"] = [dict(w) for w in word_defaults]
 DEFAULT_LISTS["additions"] = []  # what is added to a line; its first rows are in additions.py
 PRINT_ENGINES = {"sheet": ("digital", "offset"), "book": ("digital", "offset"), "roll": ("roll",), "none": ()}
 # lists edited from a picker, and the material setting that carries their value (a rename follows the materials)
@@ -3352,6 +3354,8 @@ def custom_list(key):
 		from atelier import additions
 
 		return additions.listed(additions.defaults() if rows is None else rows)
+	if key == "purchase_words" and rows is not None:  # empty on purpose: nothing is guessed
+		return rows
 	return rows or DEFAULT_LISTS[key]
 
 
@@ -3514,6 +3518,10 @@ def save_list(key, rows):
 			from atelier import gear
 
 			clean.update(gear.clean(dict(row, name=text), api._company()))
+		elif key == "purchase_words":
+			from atelier import purchase_kind
+
+			clean.update(purchase_kind.clean(row, api._company()))
 		elif key == "print_methods":
 			engine = row.get("engine") if row.get("engine") in PRINT_ENGINES else "sheet"
 			machine = next((p for p in print_presses() if p["id"] == row.get("press")), None)
@@ -3530,7 +3538,7 @@ def save_list(key, rows):
 			if (row.get("material") or "").strip():
 				clean["material"] = row["material"].strip()[:140]
 		out.append(clean)
-	if not out and key != "additions":
+	if not out and key not in ("additions", "purchase_words"):
 		frappe.throw(_("أبقِ عنصرًا واحدًا على الأقل"))
 	frappe.db.set_default("atelier_list_" + key, json.dumps(out, ensure_ascii=False))
 	return custom_list(key) if key == "additions" else out

@@ -171,7 +171,7 @@ class TestCapital(unittest.TestCase):
 
 		m = self.money()
 		item = frappe.get_doc(dict(doctype="Item", item_code="T-" + uuid4().hex[:8], item_group=frappe.db.get_value("Item Group", {"is_group": 0}), stock_uom="Nos", is_stock_item=0)).insert(ignore_permissions=True)
-		bill = frappe.get_doc(dict(doctype="Purchase Invoice", company=self.company, supplier=frappe.db.get_value("Supplier", {"disabled": 0}), posting_date=nowdate(), set_posting_time=1, due_date=nowdate(),
+		bill = frappe.get_doc(dict(doctype="Purchase Invoice", company=self.company, supplier=frappe.db.get_value("Supplier", {"disabled": 0, "is_internal_supplier": 0}), posting_date=nowdate(), set_posting_time=1, due_date=nowdate(),
 			items=[dict(item_code=item.name, qty=1, rate=800, expense_account=self.asset)]))
 		bill.insert(ignore_permissions=True)
 		bill.submit()

@@ -81,8 +81,9 @@ def options():
         number=str(row.account_number or "")
         target,names=("advances",ADVANCE_NAMES) if _is_advance(row) else ("assets",ASSET_NAMES)
         out[target].append(dict(name=row.name,account_name=names.get(number) or row.account_name,common=number in names))
-    from atelier import gear
-    out.update(gear=gear.kinds(company),tools=gear.tools(company),asset_from=gear.asset_from())
+    from atelier import gear, purchase_kind
+    type_of=purchase_kind.typer(company)
+    out.update(gear=gear.kinds(company),types={a["name"]:type_of(a["name"],a.get("account_number"),"Expense") for a in out["accounts"]})
     out["open_advances"]=[x for x in open_entries(company) if x["source"]=="advance"]
     out["partners"]=True
     from atelier.costing import kinds, usual
@@ -120,15 +121,19 @@ KINDS=("expense","asset","advance")
 PARTNERS={"finance":"الشريك المالي","work":"الشريك بالعمل"}
 
 @frappe.whitelist(methods=["POST"])
-def book(token, description, amount, account, source, date, original=None, kind="expense", partner=None, mode=None, sales_order=None, no_receipt=None, cost=None, every=None, keep=None):
+def book(token, description, amount, account, source, date, original=None, kind="expense", partner=None, mode=None, sales_order=None, no_receipt=None, cost=None, every=None):
     """One journal per payment. source: cash (a fund paid) · due / capital (a partner paid) · refund (his money back)
     · advance (settled from an advance) · return (what is left of an advance comes back to a fund).
     `cost`: the line of the costs page this payment is for, so that it is read there once.
-    `every`: it comes back every so many months, so a line is made for it there when none has its name.
-    `keep`: a small purchase the manager wants among the assets all the same."""
-    return post(token,description,amount,account,source,date,original,kind,partner,mode,sales_order,no_receipt,cost,every,keep)
+    `every`: it comes back every so many months, so a line is made for it there when none has its name."""
+    from atelier import api, purchase_kind
+    from atelier.simple import app_role
+    journal=post(token,description,amount,account,source,date,original,kind,partner,mode,sales_order,no_receipt,cost,every)
+    if kind in ("expense","asset") and source in ("cash","due","capital","advance") and not cost and app_role()=="manager":
+        purchase_kind.chosen(api._company(),journal,description,amount,account)
+    return journal
 
-def post(token, description, amount, account, source, date, original=None, kind="expense", partner=None, mode=None, sales_order=None, no_receipt=None, cost=None, every=None, keep=None, replaces=None, same_fund=None):
+def post(token, description, amount, account, source, date, original=None, kind="expense", partner=None, mode=None, sales_order=None, no_receipt=None, cost=None, every=None, replaces=None, same_fund=None):
     """`book` for the server's own use. `replaces`: the cancelled entry this one corrects; `same_fund`: the box it came from,
     so that an edit never moves money to another box because a payment method was linked anew."""
     from atelier import api
@@ -235,9 +240,6 @@ def post(token, description, amount, account, source, date, original=None, kind=
     journal=frappe.get_doc(values)
     journal.insert()
     journal.submit()
-    if kind=="asset" and int(keep or 0):
-        from atelier import gear
-        gear.keep(company,add=[journal.name])
     if (no_receipt or "").strip():
         _set_reason(journal.name,no_receipt)
     # settled from an advance: no money moved now, so the cash sheet must not count it a second time
@@ -382,12 +384,13 @@ def _book_rows(company,moves,funds,live,manager,quick=False):
             fields=["name","file_url","file_name","attached_to_name"],order_by="creation desc"):
         files.setdefault(f.attached_to_name,[]).append(dict(id=f.name,url=f.file_url,name=f.file_name))
     from atelier.corrections import is_simple_expense
-    from atelier import expense_edit, gear
+    from atelier import expense_edit, gear, purchase_kind
     entries=open_entries(company,live)
     settled,closed={},expense_edit.closed_until(company) if manager else None
     for r in live:
         if r.original:
             settled.setdefault(r.original,set()).add(r.source)
+    type_of=purchase_kind.typer(company)
     gear_names={k["name"]:k["label"] for k in gear.kinds(company)}
     rows=[]
     for m in moves:
@@ -411,7 +414,7 @@ def _book_rows(company,moves,funds,live,manager,quick=False):
         # over a long list the cheap test is enough: cancelling checks the entry itself
         simple=bool(j and manager and not t and (j.voucher_type in ("Cash Entry","Bank Entry") and j.mode_of_payment and leg.root_type=="Expense" if quick else is_simple_expense(frappe.get_doc("Journal Entry",j.name))))
         why=expense_edit.why_not(m,t,j,p,simple,settled.get(t.name) or (),closed) if manager else None
-        rows.append(dict(id=m.voucher_no,doctype=m.voucher_type,date=str(m.date),title=title,label=label,kind=kind,account=leg.account,amount=flt(m.amount),
+        rows.append(dict(id=m.voucher_no,doctype=m.voucher_type,date=str(m.date),title=title,label=label,kind=kind,type=type_of(leg.account,leg.account_number,leg.root_type) if j and kind in ("expense","asset") else None,account=leg.account,amount=flt(m.amount),
             source=payer[0],payer=payer[1],fund=m.fund,partner=t.partner or None,by=frappe.utils.get_fullname((j or p or m).owner),files=files.get(m.voucher_no,[]),reason=note,
             missing=bool(j and kind!="back" and not title.startswith("فرق إغلاق") and not files.get(m.voucher_no) and not note),order=t.order,sync=t.sync_status,token=t.name,
             left=next((e["left"] for e in entries if e["id"]==t.name and e["source"]=="advance"),None) if t else None,

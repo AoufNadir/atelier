@@ -1,6 +1,5 @@
-"""What counts as equipment: the kinds the workshop buys, and the amount from which a purchase is one.
-
-A small tool is a cost of its month even when it lasts; only what reaches the amount goes to the assets."""
+"""The kinds of equipment the workshop keeps, and the accounts a purchase goes to. What a purchase is, is read in purchase_kind.py;
+the amount is only asked when its words leave a doubt."""
 import json
 from decimal import Decimal, InvalidOperation
 
@@ -8,17 +7,14 @@ import frappe
 from frappe.utils import flt
 
 FROM_KEY, FROM = "atelier_asset_from", 30000
-TOOLS_KEY, SOFT_KEY = "atelier_tools_account", "atelier_software_account"
+TOOLS_KEY, SOFT_KEY, FIT_KEY = "atelier_tools_account", "atelier_software_account", "atelier_fit_account"
 # the workshop edits this list in the settings; `number` only finds the account of the official chart the first time
 KINDS = [
-	{"name": "ماكينات ومعدات", "number": "2185", "words": "طابعة، طابعات، ماكينة، ماكينات، مكبس، بلوتر، ماسح، مولد، مكيف، ضاغط، imprimante، plotter، machine، cutter، traceur، scanner"},
-	{"name": "حواسيب وأجهزة مكتب", "number": "2183", "words": "حاسوب، حواسيب، شاشة، هاتف ذكي، pc، laptop، ordinateur، écran، imac، macbook"},
-	{"name": "أثاث وتجهيز المحل", "number": "2184", "words": "كرسي، كرسيان، كراسي، مكتب، طاولة، طاولات، رف، رفوف، خزانة، أثاث، واجهة المحل، bureau، chaise، table، armoire، étagère"},
+	{"name": "ماكينات ومعدات", "number": "2185", "words": "طابعة، طابعات، ماكينة، ماكينات، آلة، آلات، مكبس، بلوتر، ماسح، مولد، مكيف، ضاغط، imprimante، presse، laminateur، plastifieuse، massicot، compresseur، climatiseur، plotter، machine، cutter، traceur، scanner"},
+	{"name": "حواسيب وأجهزة مكتب", "number": "2183", "words": "حاسوب، حواسيب، شاشة، هاتف ذكي، pc، laptop، ordinateur، unité centrale، écran، moniteur، imac، macbook"},
+	{"name": "أثاث وتجهيز المحل", "number": "2184", "words": "كرسي، كرسيان، كراسي، مكتب، طاولة، طاولات، رف، رفوف، خزانة، أثاث، كونتوار، bureau، chaise، fauteuil، table، comptoir، armoire، étagère، meuble"},
 	{"name": "وسيلة نقل", "number": "2182", "words": "سيارة، شاحنة، دراجة، voiture، camion، moto"},
 ]
-TOOL_WORDS = ["مقص", "مسطرة", "سكين", "سكاكين", "مفك", "شريط لاصق", "أداة", "أدوات", "فأرة", "لوحة مفاتيح", "قفاز", "قفازات", "مطرقة",
-	"مبراة", "cutteur", "ciseaux", "outil", "outils", "souris", "clavier", "gants", "règle"]
-
 
 def asset_from():
 	saved = frappe.db.get_default(FROM_KEY)
@@ -27,7 +23,7 @@ def asset_from():
 
 @frappe.whitelist(methods=["POST"])
 def save_asset_from(amount):
-	"""The manager's figure. It applies to what is recorded from now on; earlier entries wait for his consent."""
+	"""The manager's figure for what the words leave in doubt."""
 	from atelier.simple import _manager_only
 
 	_manager_only()
@@ -96,18 +92,18 @@ def clean(row, company):
 	return dict(known, words="، ".join(words(row.get("words")))[:600])
 
 
-def _expense_account(company, key, number, official, label):
+def _expense_account(company, key, number, official, label, beside=None):
 	"""One expense account of the short list, found or made once. Its later renaming or removal is the workshop's."""
 	saved = frappe.db.get_default(key)
 	if saved:
 		return saved if _usable(company, saved, "Expense") else None
-	account = frappe.db.get_value("Account", dict(company=company, account_number=number, root_type="Expense", is_group=0, disabled=0), ["name", "account_name"], as_dict=True)
+	account = number and frappe.db.get_value("Account", dict(company=company, account_number=number, root_type="Expense", is_group=0, disabled=0), ["name", "account_name"], as_dict=True)
 	if account:
 		if account.account_name.startswith(official):  # only the template's French name becomes the plain one
 			frappe.db.set_value("Account", account.name, "account_name", label)
 		name = account.name
 	else:
-		name = _new_account(company, label, "Expense")
+		name = _new_account(company, label, "Expense", beside)
 	if name:
 		frappe.db.set_default(key, name)
 		short = json.loads(frappe.db.get_default("atelier_expense_accounts") or "[]")
@@ -122,6 +118,8 @@ def setup(company):
 		frappe.db.set_default(FROM_KEY, str(FROM))
 	_expense_account(company, TOOLS_KEY, "6075", "Achats non stockés", "أدوات ومستلزمات الورشة")
 	_expense_account(company, SOFT_KEY, "6516", "Redevances pour exploitation de logiciels", "اشتراكات وبرامج")
+	repairs = frappe.db.get_value("Account", dict(company=company, account_number="6152", root_type="Expense", is_group=0))
+	_expense_account(company, FIT_KEY, None, "", "تهيئة المحل", repairs)
 	if frappe.db.get_default("atelier_list_gear_kinds") is None:
 		for row in KINDS:
 			if not _find(company, row):
@@ -136,17 +134,12 @@ def tools(company):
 	return next((a for a in json.loads(frappe.db.get_default("atelier_expense_accounts") or "[]") if _usable(company, a, "Expense")), None)
 
 
-def _kept_key(company):
-	return "atelier_asset_kept_" + company
+def fit(company):
+	"""What fits out the shop, or serves a machine in it: a cost, never an asset."""
+	name = frappe.db.get_default(FIT_KEY)
+	return name if _usable(company, name, "Expense") else None
 
 
-def kept(company):
-	"""Small purchases the manager said to leave among the assets."""
-	return set(json.loads(frappe.db.get_default(_kept_key(company)) or "[]"))
-
-
-def keep(company, add=(), drop=()):
-	old = kept(company)
-	new = (old | set(add)) - set(drop)
-	if new != old:
-		frappe.db.set_default(_kept_key(company), json.dumps(sorted(new)))
+def software(company):
+	name = frappe.db.get_default(SOFT_KEY)
+	return name if _usable(company, name, "Expense") else None

@@ -12,7 +12,7 @@ import frappe
 from frappe.utils import flt
 
 TABLE = "Atelier Founding Entry"
-KINDS = {"fund", "as", "pre", "fit", "mat", "ex", "adv"}
+KINDS = {"fund", "as", "pre", "fit", "sub", "mat", "ex", "adv"}
 UPLOAD_LIMIT = 10 * 1024 * 1024
 
 

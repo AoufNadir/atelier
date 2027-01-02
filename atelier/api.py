@@ -2359,6 +2359,7 @@ from atelier.profitability import profitability, classify_service, confirm_rent_
 from atelier.expenses import overview as expense_overview, book as book_expense_transfer  # noqa: E402,F401
 from atelier.expenses import options as expense_window, month as expense_month, no_receipt as expense_no_receipt, cancel as cancel_expense, twins as expense_twins, attach as attach_receipt, detach as detach_receipt  # noqa: E402,F401
 from atelier.founding import overview as founding, import_book as import_founding, update as update_founding, remove as remove_founding  # noqa: E402,F401
-from atelier.expense_edit import entry as expense_entry, edit as edit_expense, edit_capital, reclass as reclass_small_assets  # noqa: E402,F401
+from atelier.expense_edit import entry as expense_entry, edit as edit_expense, edit_capital, set_kinds  # noqa: E402,F401
 from atelier.gear import save_asset_from  # noqa: E402,F401
+from atelier.purchase_kind import guess as guess_kind  # noqa: E402,F401
 from atelier.capital import page as capital_page, same as capital_same, assign as capital_assign, add as add_capital, repay as repay_loan, import_receipts  # noqa: E402,F401

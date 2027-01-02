@@ -49,7 +49,9 @@ def role(place):
 
 def is_monthly(account):
 	"""May this account be a monthly cost? The Algerian chart gives electricity (6073) the type of purchased goods: with a
-	number, the number decides."""
+	number, the number decides. Fitting out the shop is paid once."""
+	if account.name and account.name == frappe.db.get_default("atelier_fit_account"):
+		return False
 	return not (str(account.account_number).startswith(NOT_MONTHLY) if account.account_number else account.account_type in NOT_MONTHLY_TYPES)
 
 

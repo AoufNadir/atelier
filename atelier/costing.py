@@ -553,12 +553,10 @@ def usual():
 def kinds():
 	"""For each expense account: the words that name it, and whether it may be a monthly cost of the workshop. Paper, ink
 	and outside work are in the orders, repairs are in the machines."""
-	from atelier import gear
 	from atelier.labour import EXPENSE_RULES
-	tools = gear.tools(api._company())
 	words, out = {r["label"]: r["words"] for r in EXPENSE_RULES} | dict(cost_proposal.MORE_SUBJECTS) | {"الأجور": cost_proposal.WAGE_WORDS}, {}
 	for a in frappe.get_all("Account", dict(company=api._company(), root_type="Expense", is_group=0), ["name", "account_name", "account_number", "account_type"]):
-		out[a.name] = dict(words=gear.TOOL_WORDS if a.name == tools else words.get(cost_proposal.subject(a.account_name), []), monthly=cost_proposal.is_monthly(a))
+		out[a.name] = dict(words=words.get(cost_proposal.subject(a.account_name), []), monthly=cost_proposal.is_monthly(a))
 	return out
 
 
@@ -571,7 +569,7 @@ def line_named(name):
 def add_repeated(key, name, amount, every, account):
 	"""A new line from the expense window: this payment comes back every `every` months, for the whole workshop."""
 	doc, name = _load(lock=True), " ".join(str(name or "").split())[:100]
-	row = frappe.db.get_value("Account", account, ["account_name", "account_number", "account_type"], as_dict=True)
+	row = frappe.db.get_value("Account", account, ["name", "account_name", "account_number", "account_type"], as_dict=True)
 	if not cost_proposal.is_monthly(row):
 		frappe.throw("هذا النوع محسوب في الطلبات أو في الماكينات، فلا يُضاف إلى المصاريف المعتادة")
 	if any(c["name"].casefold() == name.casefold() for c in doc["costs"]):

@@ -1,4 +1,4 @@
-"""Editing a recorded movement, and small purchases that are not assets. Test site only; every test is rolled back."""
+"""Editing a recorded movement, and the kind of each line. Test site only; every test is rolled back."""
 import json
 import unittest
 from uuid import uuid4
@@ -6,7 +6,7 @@ from uuid import uuid4
 import frappe
 from frappe.utils import add_days, flt, nowdate
 
-from atelier import api, capital, costing, expense_edit, expenses, founding, gear, payments, returns, simple
+from atelier import api, capital, costing, expense_edit, expenses, founding, gear, payments, purchase_kind, returns, simple
 from atelier.tests import test_expense_kinds as kinds
 
 balance = kinds._balance
@@ -22,7 +22,8 @@ class TestExpenseEdit(unittest.TestCase):
 		frappe.db.commit()
 		kinds.TestExpenseKinds.setUp(self)
 		frappe.db.set_default(gear.FROM_KEY, "30000")
-		frappe.db.set_default(gear._kept_key(self.company), "[]")
+		frappe.db.set_default(purchase_kind._decided_key(self.company), "[]")
+		frappe.db.set_default("atelier_list_purchase_words", "")
 		self.tools = gear.tools(self.company)
 
 	tearDown = kinds.TestExpenseKinds.tearDown
@@ -134,22 +135,33 @@ class TestExpenseEdit(unittest.TestCase):
 		other = self.book(40, no_receipt="ضاع")
 		self.assertEqual(self.line(self.edit(other, amount=41))["reason"], "ضاع")
 
-	def test_small_asset_becomes_a_cost_only_with_consent(self):
-		small, big = self.book(900, account=self.asset, kind="asset"), None
-		left = self.book(800, account=self.asset, kind="asset")
-		mine = self.book(700, account=self.asset, kind="asset", keep=1)
-		self.assertEqual([bool(self.line(x).get("small")) for x in (small, left, mine)], [True, True, False])
+	def test_lines_change_kind_only_with_consent(self):
+		titled = lambda title, amount, **more: expenses.book(str(uuid4()), title, amount, more.pop("account", self.asset), "cash", nowdate(), kind=more.pop("kind", "asset"), **more)
+		# as they stood before the program could read: recorded, and nobody asked about their kind
+		cable, machine, vague, left = (titled(t, n) for t, n in (("Cable SKY CUT", 900), ("ماكينة SKY CUT", 700), ("لوازم", 600), ("SPOT LED", 800)))
+		frappe.db.set_default("atelier_list_purchase_words", "")
+		purchase_kind.decide(self.company, drop=[cable, machine, vague, left])
+		self.assertEqual([self.line(x).get("guess") for x in (cable, machine, vague, left)], ["fit", None, None, "fit"])
 		money, month, cash = capital.page()["money"], expenses.month()["total"], balance(self.cash)
-		self.assertEqual(expense_edit.reclass(json.dumps([small, "لا وجود له"]), json.dumps([left])), 1)
+		self.assertEqual(expense_edit.set_kinds(json.dumps({cable: "fit", "لا وجود له": "ex"}), json.dumps([left])), 1)
 		after = capital.page()["money"]
 		self.assertAlmostEqual(after["assets"], money["assets"] - 900, 2)
 		self.assertAlmostEqual(after["expenses"], money["expenses"] + 900, 2)
 		self.assertEqual((expenses.month()["total"], balance(self.cash), after["left"]), (month + 900, cash, money["left"]))
-		self.assertFalse([r for r in capital.page()["rows"] if r.get("small") and r["id"] in (left, mine)])
-		self.assertEqual(expense_edit.reclass(json.dumps([small])), 0)
-		self.assertFalse(big)
+		new = frappe.db.get_value("Journal Entry", dict(amended_from=cable))
+		self.assertEqual((self.line(new)["type"], self.line(new)["account"]), ("fit", gear.fit(self.company)))
+		self.assertFalse([r for r in capital.page()["rows"] if r.get("guess") and r["id"] in (new, left, machine, vague)])
 		# an edit keeps the manager's word on it
-		self.assertFalse(self.line(self.edit(left, description="اسم آخر")).get("small"))
+		self.assertFalse(self.line(self.edit(left, description="SPOT LED 10W")).get("guess"))
+		for bad in ({machine: "fund"}, {machine: "adv"}, [machine]):
+			self.assertRaises(frappe.ValidationError, expense_edit.set_kinds, json.dumps(bad))
+
+	def test_the_choice_on_a_line_is_learned(self):
+		router = self.edit(self.book(90), description="Plotter à gants")
+		self.assertEqual(expense_edit.set_kinds(json.dumps({router: "fit"})), 1)
+		read = lambda text: purchase_kind.Reader(self.company).read(text, 50)
+		self.assertEqual(read("plotter a gants rouge")["kind"], "fit")
+		self.assertEqual(read("Plotter")["kind"], "as")
 
 	def test_threshold_is_the_managers_and_keeps_his_value(self):
 		gear.save_asset_from(500)
@@ -157,14 +169,14 @@ class TestExpenseEdit(unittest.TestCase):
 		self.assertEqual(gear.asset_from(), 500)
 		gear.save_asset_from(0)
 		gear.setup(self.company)
-		self.assertEqual((gear.asset_from(), expenses.options()["asset_from"]), (0, 0))
+		self.assertEqual(gear.asset_from(), 0)
 		for bad in ("", "x", -1, "NaN", 10**10):
 			self.assertRaises(frappe.ValidationError, gear.save_asset_from, bad)
 		old = self.book(50)
 		role = simple._is_manager
 		try:
 			simple._is_manager = lambda *a: False
-			for run in (lambda: gear.save_asset_from(1), lambda: expense_edit.reclass("[]"), lambda: expense_edit.entry(old), lambda: self.edit(old, amount=51)):
+			for run in (lambda: gear.save_asset_from(1), lambda: expense_edit.set_kinds("{}"), lambda: expense_edit.entry(old), lambda: self.edit(old, amount=51)):
 				self.assertRaises(frappe.PermissionError, run)
 		finally:
 			simple._is_manager = role
@@ -220,13 +232,13 @@ class TestExpenseEdit(unittest.TestCase):
 		for name in frappe.get_all(founding.TABLE, pluck="name"):
 			frappe.delete_doc(founding.TABLE, name, force=True)
 		founding.store(founding.read(kinds.workbook()), self.company, True)
-		line = next(x for x in capital.page()["founding"] if x.get("small") and flt(x.amount) == 200)
+		line = next(x for x in capital.page()["founding"] if x.kind == "as" and flt(x.amount) == 200)
 		journal = self.book(200, account=self.asset, kind="asset", date=str(line.posting_date))
 		before = capital.page()["money"]
 		line = next(x for x in capital.page()["founding"] if x.name == line.name)
 		self.assertEqual(line.twin, journal)
-		expense_edit.reclass(json.dumps([line.name]))
+		expense_edit.set_kinds(json.dumps({line.name: "fit"}))
 		after = capital.page()
 		self.assertEqual(round(before["assets"] - after["money"]["assets"], 2), 200)
-		self.assertEqual(next(x for x in after["founding"] if x.name == line.name).kind, "ex")
+		self.assertEqual(next(x for x in after["founding"] if x.name == line.name).kind, "fit")
 		self.assertEqual(frappe.db.get_value("Journal Entry", journal, "docstatus"), 2)

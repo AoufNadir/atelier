@@ -103,7 +103,7 @@ def entry(name, doctype="Journal Entry"):
 
 def _follow(company, old, new, amount, expense, twin=None):
 	"""Everything that knew the old entry by its name now knows the new one. `twin`: its line in the founding file, as found before the change."""
-	from atelier import capital, costing, gear
+	from atelier import capital, costing, purchase_kind
 
 	if twin:
 		capital.correct_twin(amount=amount, **twin)
@@ -111,8 +111,8 @@ def _follow(company, old, new, amount, expense, twin=None):
 	if old in said:
 		said[new] = said.pop(old)
 		frappe.db.set_default("atelier_capital_same_" + company, json.dumps(said))
-	if old in gear.kept(company):
-		gear.keep(company, add=[] if expense else [new], drop=[old])
+	if old in purchase_kind.decided(company):
+		purchase_kind.decide(company, add=[new], drop=[old])
 	costing.replace_journal(old, new, amount, expense)
 
 
@@ -126,8 +126,8 @@ def _money(value):
 	return frappe.format_value(flt(value), {"fieldtype": "Currency"})
 
 
-def _replace(company, old, token, *, description, amount, account, source, date, kind, partner, mode, sales_order, no_receipt, keep):
-	from atelier import capital
+def _replace(company, old, token, *, description, amount, account, source, date, kind, partner, mode, sales_order, no_receipt):
+	from atelier import capital, purchase_kind
 
 	name = lambda a: frappe.db.get_value("Account", a, "account_name")
 	lines = [f"{label}: {a} ← {b}" for label, a, b in (("البيان", old.description, (description or "").strip()), ("المبلغ", _money(old.amount), _money(amount)),
@@ -136,9 +136,11 @@ def _replace(company, old, token, *, description, amount, account, source, date,
 	expenses.cancel(old.journal, "عُدّلت الحركة")
 	cost = old.cost if kind == "expense" and not sales_order and account == old.account else None
 	new = expenses.post(token, description, amount, account, source, date, original=old.original if source == "advance" else None, kind=kind, partner=partner if source in ("due", "capital") else None,
-		mode=mode if source == "cash" else None, sales_order=sales_order if kind == "expense" else None, no_receipt=no_receipt, cost=cost, keep=keep,
+		mode=mode if source == "cash" else None, sales_order=sales_order if kind == "expense" else None, no_receipt=no_receipt, cost=cost,
 		replaces=old.journal, same_fund=old.fund if source == old.source == "cash" and mode == old.mode else None)
-	_follow(company, old.journal, new, flt(amount), kind == "expense", twin and dict(name=twin, date=date, title=description, was=old.description, asset=kind == "asset"))
+	to = frappe.db.get_value("Account", account, ["account_number", "root_type"], as_dict=True)
+	said = purchase_kind.typer(company)(account, to.account_number, to.root_type) if kind != "advance" else None
+	_follow(company, old.journal, new, flt(amount), kind == "expense", twin and dict(name=twin, date=date, title=description, was=old.description, kind=said))
 	_note("Journal Entry", old.journal, new, lines)
 	return new
 
@@ -171,7 +173,9 @@ def _atomic(run):
 
 
 @frappe.whitelist(methods=["POST"])
-def edit(journal, token, description, amount, account, source, date, kind="expense", partner=None, mode=None, sales_order=None, no_receipt=None, keep=None):
+def edit(journal, token, description, amount, account, source, date, kind="expense", partner=None, mode=None, sales_order=None, no_receipt=None):
+	from atelier import purchase_kind
+
 	company = _company()
 	_lock(company)
 	done = _once(token, journal)
@@ -182,8 +186,15 @@ def edit(journal, token, description, amount, account, source, date, kind="expen
 		frappe.throw(old.why)
 	if source not in MADE or (source == "advance") != (old.source == "advance") or (kind == "advance") != (old.kind == "advance"):
 		frappe.throw("لا يمكن تحويل الحركة إلى هذا النوع. ألغِها وسجّلها من جديد.")
-	return _atomic(lambda: _replace(company, old, token, description=description, amount=amount, account=account, source=source, date=date, kind=kind,
-		partner=partner, mode=mode or "Cash", sales_order=sales_order, no_receipt=no_receipt, keep=keep))
+
+	def run():
+		new = _replace(company, old, token, description=description, amount=amount, account=account, source=source, date=date, kind=kind,
+			partner=partner, mode=mode or "Cash", sales_order=sales_order, no_receipt=no_receipt)
+		if account != old.account and kind != "advance":
+			purchase_kind.chosen(company, new, description, amount, account)
+		return new
+
+	return _atomic(run)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -224,44 +235,52 @@ def edit_capital(journal, token, person, amount, account, date, loan=0, note=Non
 
 
 @frappe.whitelist(methods=["POST"])
-def reclass(entries, leave=None):
-	"""Small purchases recorded as assets become costs of their month; those in `leave` stay and are not asked about again.
-	Only what the page shows as small can be moved, and no box changes."""
-	from atelier import capital, founding, gear
+def set_kinds(changes, leave=None):
+	"""What each line is, among the kinds of purchase_kind.py. `changes`: {line: kind}; the lines in `leave` stay
+	as they are and are not asked about again. The entry moves to the account of its kind; no box changes, and the choice is learned."""
+	from atelier import capital, founding, purchase_kind
 
 	company = _company()
-	entries, leave = (list(dict.fromkeys(frappe.parse_json(x) or [])) for x in (entries, leave))
-	if set(entries) & set(leave):
+	changes, leave = frappe.parse_json(changes) or {}, list(dict.fromkeys(frappe.parse_json(leave) or []))
+	if not isinstance(changes, dict) or set(changes) & set(leave) or set(changes.values()) - set(purchase_kind.KINDS):
 		frappe.throw("راجع الاختيار")
 	_lock(company)
 	page = capital.page()
-	small = {r["id"]: r for r in page["rows"] if r.get("small")} | {x.name: x for x in page["founding"] if x.get("small")}
-	account = gear.tools(company)
-	if entries and not account:
-		frappe.throw("لا يوجد حساب للمصاريف الصغيرة في دليل الحسابات")
+	ledger = {r["id"]: r for r in page["rows"] if r.get("type")}
+	register = {x.name: x for x in page["founding"] if x.kind not in ("fund", "adv")}
 
-	def journal(name):
+	def journal(name, kind, now):
 		old = _read(company, name)
 		if old.why:
 			frappe.throw("«" + old.description + "»: " + old.why)
-		if old.kind == "asset":
-			_replace(company, old, str(uuid4()), description=old.description, amount=old.amount, account=account, source=old.source,
-				date=old.date, kind="expense", partner=old.partner, mode=old.mode, sales_order=None, no_receipt=old.reason, keep=None)
+		if kind == now:
+			return name, old.account
+		account = purchase_kind.Reader(company).account_for(kind, old.description, old.amount)
+		if not account:
+			frappe.throw("لا يوجد حساب لهذا النوع في دليل الحسابات")
+		return _replace(company, old, str(uuid4()), description=old.description, amount=old.amount, account=account, source=old.source, date=old.date,
+			kind="asset" if kind == "as" else "expense", partner=old.partner, mode=old.mode, sales_order=old.order if kind != "as" else None, no_receipt=old.reason), account
 
 	def run():
-		moved = 0
-		for name in entries:
-			row = small.get(name)
-			if not row:
+		moved, done = 0, [x for x in leave if x in ledger or x in register]
+		for name, kind in changes.items():
+			row, line = ledger.get(name), register.get(name)
+			if not row and not line:
 				continue  # corrected meanwhile in another window
-			if "id" in row:
-				journal(name)
+			title, amount, account, was = (row["title"], row["amount"], row["account"], row["type"]) if row else (line.title, flt(line.amount), None, line.kind)
+			if row:
+				name, account = journal(name, kind, was)
 			else:
-				founding.update(name, kind="ex")
-				if row.get("twin"):  # the same payment stands in the books too
-					journal(row.twin)
-			moved += 1
-		gear.keep(company, add=[x for x in leave if x in small])
+				if line.get("twin") and line.entry.get("type"):  # the same payment stands in the books too
+					journal(line.twin, kind, line.entry["type"])
+				founding.update(name, kind=kind)
+			done.append(name)
+			moved += kind != was
+			reader = purchase_kind.Reader(company)
+			said = reader.read(title, amount)
+			if not said or said["kind"] != kind:
+				purchase_kind.learn(company, title, kind, account or reader.account_for(kind, title, amount), amount)
+		purchase_kind.decide(company, add=done)
 		return moved
 
 	return _atomic(run)

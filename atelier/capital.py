@@ -10,7 +10,7 @@ from uuid import UUID
 import frappe
 from frappe.utils import cint, date_diff, flt, getdate, nowdate
 
-from atelier import expenses, founding
+from atelier import expenses, founding, purchase_kind
 
 PEOPLE = {"finance": "الشريك المالي", "work": "الشريك بالعمل"}
 FIXED = """a.root_type='Asset' and (a.account_type='Fixed Asset' or a.account_number like '215%%') and ifnull(a.account_number,'') not like '409%%'
@@ -135,19 +135,6 @@ def open_loans(company):
 	return [(r["payer"], r["left"]) for r in _loans(expenses._live(company))[0] if r["left"] > .005]
 
 
-def _mark_small(company, rows, founding_rows):
-	"""Purchases under the workshop's amount that stand among the assets, unless the manager said to leave them."""
-	from atelier import gear
-
-	least, left = gear.asset_from(), gear.kept(company)
-	for r in rows:
-		if r["kind"] == "asset" and r.get("can_edit") and not r.get("counted") and r["doctype"] == "Journal Entry" and r["amount"] < least and r["id"] not in left:
-			r["small"] = True
-	for x in founding_rows:
-		if x.kind == "as" and flt(x.amount) < least and x.name not in left:
-			x.small = True
-
-
 def _pairs(rows, book, said, until):
 	"""Which line of the founding file says the same payment as which entry of the books.
 	Same amount within three days first. Then, for the time the file covered, the nearest date: the file held every payment of that time."""
@@ -176,16 +163,17 @@ def twin_of(company, voucher):
 	return next((x.name for x in page()["founding"] if x.get("twin") == voucher), None)
 
 
-def correct_twin(name, amount, date, title=None, was=None, asset=None):
+def correct_twin(name, amount, date, title=None, was=None, kind=None):
 	"""The entry was corrected: its line in the founding file says the same, so the two are still one payment."""
 	if not name:
 		return
 	values = dict(amount=flt(amount), posting_date=getdate(date), approx=0)
 	if title and title != was:
 		values["title"] = title.strip()[:140]
-	kind = frappe.db.get_value(founding.TABLE, name, "kind")
-	if asset is not None and kind != "fund" and (kind == "as") != asset:
-		values["kind"] = "as" if asset else "ex"
+	old = frappe.db.get_value(founding.TABLE, name, "kind")
+	# the file also tells rent from other costs: only an asset, or what fits out the shop, changes its kind here
+	if kind and old != kind and old != "fund" and "as" in (kind, old) or kind in ("fit", "sub") and old != "fund":
+		values["kind"] = kind
 	frappe.db.set_value(founding.TABLE, name, values)
 
 
@@ -213,7 +201,7 @@ def page():
 			r["maybe"] = True
 		r["in_file"] = bool(until and r["date"] <= until)
 		kept.append(r)
-	_mark_small(company, kept, book["rows"])
+	purchase_kind.mark(company, kept, book["rows"])
 	total = lambda test: round(sum(flt(x.amount) for x in book["rows"] if test(x)), 2)
 	add = lambda test: round(sum(flt(r["count"]) for r in kept if test(r)), 2)
 	money = dict(capital=total(lambda x: x.kind == "fund" or x.own) + add(lambda r: r.get("own")),
@@ -225,9 +213,7 @@ def page():
 	money = {k: round(v, 2) for k, v in money.items()}
 	open_now = expenses.open_entries(company, live)
 	money["advance"] = round(flt(book.get("advance")) + sum(e["left"] for e in open_now if e["source"] == "advance"), 2)
-	from atelier import gear
-
-	return dict(asset_from=gear.asset_from(), tools=frappe.db.get_value("Account", gear.tools(company), "account_name"), rows=kept, taken=taken, founding=book["rows"], imported=bool(book["rows"]), past=book.get("past") or [], money=money, open=open_now,
+	return dict(rows=kept, taken=taken, founding=book["rows"], imported=bool(book["rows"]), past=book.get("past") or [], money=money, open=open_now,
 		holder=next((r.payer for r in book["rows"] if r.via), None), given=book.get("given") or 0, bought=book.get("bought") or 0)
 
 
