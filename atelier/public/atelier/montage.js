@@ -288,7 +288,7 @@ export function makeMontagePage({ Icon, call, num, money, date, draft, toast, op
         if (r.miss) add("bd", "خطأ", "تصميم بلا أي نسخة على الورقة.", "الحساب التلقائي", () => set("fixOn", 0));
         if (r.m.gone) add("bd", "خطأ", "الخامة المحفوظة لم تعد في المخزون. اختر غيرها.");
         if (r.short) add("bd", "ناقص", `المخزون ينقصه ${grouped(r.short, 2)} ${uomOf(r)}.`, viewOnly.value ? "" : "مقاس آخر", () => open("cmp"));
-        else if (x.kind === "roll" && r.m.open_length_mm != null && r.H + r.ls.start + r.ls.end > r.m.open_length_mm) add("wt", "انتبه", `المفتوحة فيها ${grouped(r.m.open_length_mm / 1000, 1)} م فقط. جهّز لفّة جديدة.`);
+        else if (x.kind === "roll" && r.m.open_length_mm != null && (r.m.open_length_mm || !r.m.closed_rolls) && r.H + r.ls.start + r.ls.end > r.m.open_length_mm) add("wt", "انتبه", `المفتوحة فيها ${grouped(r.m.open_length_mm / 1000, 1)} م فقط. جهّز لفّة جديدة.`);
         if (x.kind === "roll" && r.side && !calculator) {
           const low = [r.side.right, r.side.left].map((v, i) => [v, E.value.auto.mg[i + 2], i ? "اليسار" : "اليمين"]).filter(([v, min]) => v < min - 0.05), typed = [2, 3].find((i) => x.mg?.[i] != null && x.mg[i] > r.side.all + 0.05), k = u.value;
           if (typed && !r.hand) add("wt", "انتبه", `الباقي من عرض اللفّة ${iso(k.f(r.side.all) + " " + k.n)} فقط، فأخذته جهة ${typed === 2 ? "اليمين" : "اليسار"} كلّه.`);

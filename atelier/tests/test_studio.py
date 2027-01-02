@@ -309,6 +309,33 @@ class TestStudioConsumption(unittest.TestCase):
 		self.assertEqual(models["A"]["cycles"], 3)
 		self.assertEqual(models["B"]["pending"], 1)
 
+	def test_a_closed_roll_is_opened_by_the_order_when_none_is_open(self):
+		"""One closed roll, nothing open: moving the card to «جاهز» opens it instead of refusing the job."""
+		roll = materials.add_material("Studio closed roll", "م²", family="roll",
+			packs={"width": 1.06, "length": 50, "pack": "لفّة", "pack_qty": 53})
+		supplier = simple.save_supplier({"supplier_name": "Studio closed roll QA"})
+		materials.purchase_bill(supplier, [{"item_code": roll, "qty": 1, "rate": 10500, "uom": "لفّة"}], paid=0)
+		cfg = materials._cfg_of(roll)
+		self.assertEqual((cfg["closed"], materials.open_roll_length(cfg, 53)), (1, 0))
+		raw = {"studio": 1, "kind": "roll", "item_code": roll, "sheet_width": 1060, "sheet_height": 2050,
+			"runs": 1, "designs": [[850, 1800, 1]], "pieces": [[0, 50, 50, 850, 1800, 0, 0, False]],
+			"roll_feed_version": 1, "block_count": 0, "execution": {"mode": "inside", "tech": "roll", "press": "roll"},
+			"state": {"margins": {"left": 50, "right": 50, "top": 50, "bottom": 200}}}
+		unit = next(u["name"] for u in simple.units() if u["calc"] == "area" and u.get("scale") != "cm")
+		line = {**self.line(raw, 1), "width": 0.85, "height": 1.8, "unit": unit}
+		orders = [simple.quick_order({"customer": self.customer, "lines": [line]})["sales_order"] for _n in range(2)]
+		ready = next(c["id"] for c in simple.get_config()["columns"] if simple._ready_column(simple.get_config(), c["id"]) and not c.get("deliver"))
+		simple.move_card(orders[0], ready)
+		cfg = materials._cfg_of(roll)
+		self.assertAlmostEqual(materials._on_hand(roll, self.store), 50.827)
+		self.assertEqual(cfg["closed"], 0)
+		self.assertAlmostEqual(materials.open_roll_length(cfg, 50.827), 47.95)
+		# what is left in an open roll still stops a job it cannot hold
+		materials.stock_count(roll, 54, closed_packs=1)
+		with self.assertRaisesRegex(frappe.ValidationError, "Studio closed roll"):
+			simple.move_card(orders[1], ready)
+		self.assertEqual(materials._on_hand(roll, self.store), 54)
+
 	def test_roll_feed_allowances_are_verified_and_issued(self):
 		roll = materials.add_material("Studio 106 cm", "م²", family="roll",
 			packs={"width": 1.06, "length": 50, "pack": "لفّة", "pack_qty": 53})

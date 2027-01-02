@@ -11950,7 +11950,7 @@ const MaterialsSheet = {
       if (r.plan_invalid || !r.item_code || !(r.need > 0)) return "راجع المادة والكمية في البند";
       const v = totals.value.get(r.item_code);
       if (v.need > v.available + 1e-8) return "ينقص " + num(-left(r)) + " " + uom(r.uom);
-      if (v.need > v.open + 1e-8) return "اللفّة المفتوحة لا تكفي";
+      if (v.need > v.open + 1e-8) return "لفّة واحدة لا تكفي";
       return "";
     };
     const ready = computed(() => rows.value.length && !rows.value.some(problem));

@@ -1114,7 +1114,8 @@ def _order_materials(so):
 					"draw_length": (plan["length_mm"] + plan.get("ends_mm", 0)) / 1000 if plan["length_mm"] else None,
 					"lost": round(sum(material["loss"][k] for k in ("setup", "spoil")), 3) if material.get("loss") else 0,
 					"need": material["need"], "on_hand": medium["available"] if medium else 0, "plan_invalid": not valid,
-					"open_area": medium["open_length_mm"] * medium["width_mm"] / 1e6
+					# nothing open and a closed roll in stock: the issue opens it, so a whole roll is there
+					"open_area": (medium["open_length_mm"] or (medium["height_mm"] if medium["closed_rolls"] else 0)) * medium["width_mm"] / 1e6
 						if medium and medium.get("open_length_mm") is not None and plan["input"].get("roll_feed_version") == 1 else None})
 			continue
 		code = plan["item_code"]
@@ -1292,7 +1293,8 @@ def _verified_issue(so, submitted):
 		if qty - available[code] > 1e-8:
 			frappe.throw(_("ينقص من «{0}» {1} لصرف مواد الطلب.").format(code, round(qty - available[code], 3)))
 		if code in open_area and qty - open_area[code] > 1e-8:
-			frappe.throw(_("المتبقي في اللفّة المفتوحة لا يكفي لصرف «{0}». راجع الجرد أو افتح لفّة جديدة.").format(code))
+			frappe.throw(_("العمل يحتاج {0} م² من «{1}»، وفي اللفّة الواحدة المتاحة {2} م² فقط. افتح لفّة جديدة من المخزون أو قسّم العمل.").format(
+				round(qty, 2), frappe.db.get_value("Item", code, "item_name"), round(open_area[code], 2)))
 
 
 @frappe.whitelist(methods=["POST"])
