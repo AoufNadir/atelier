@@ -5,6 +5,7 @@ import json
 import re
 from collections import Counter
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 
 import frappe
@@ -159,18 +160,41 @@ def import_book(confirm=0):
 	return store(read(content), api._company(), bool(frappe.utils.cint(confirm)))
 
 
+def _removed(company):
+	"""Lines the manager took out here: the workbook never brings them back."""
+	return json.loads(frappe.db.get_default("atelier_founding_removed_" + company) or "[]")
+
+
+def _named(rows, company):
+	out, removed = {sha256((company + "|" + r["key"]).encode()).hexdigest()[:32]: r for r in rows}, _removed(company)
+	return {k: r for k, r in out.items() if k not in removed}
+
+
+def complete(rows, company):
+	"""Bring in what the workbook has and the register lacks. Nothing already here is changed or removed."""
+	named = _named(rows, company)
+	install()
+	here = set(frappe.get_all(TABLE, filters={"company": company}, pluck="name"))
+	# lines of another state of the workbook: adding beside them would count a payment twice
+	if here - set(named) and set(named) - here:
+		frappe.throw("تغيّر الجدول بعد قراءته. استعمل «تحديث التأسيس من ملف Excel» أولًا، ثم أرفق الصور.")
+	added = store(list(named.values()), company, True)["new"]
+	return dict(book=len(named), added=added, lacking=sum(1 for r in overview()["rows"] if r.missing))
+
+
 def store(rows, company, confirm):
 	install()
 	frappe.db.sql("select name from tabCompany where name=%s for update", company)
 	old = set(frappe.get_all(TABLE, filters={"company": company}, pluck="name"))
-	named = {sha256((company + "|" + r["key"]).encode()).hexdigest()[:32]: r for r in rows}
+	named = _named(rows, company)
 	new, gone = [n for n in named if n not in old], sorted(old - set(named))
 	if confirm:
 		for name, row in named.items():
 			values = {k: v for k, v in row.items() if k != "key"}
 			if name in old:
-				# keep what was corrected here: the kind, who paid and why a receipt is missing
-				frappe.db.set_value(TABLE, name, {k: values.get(k) for k in ("detail", "note", "approx", "position", "receipt_url")})
+				# keep what was corrected here: only what is still empty is filled
+				have = frappe.db.get_value(TABLE, name, ["detail", "note", "receipt_url"], as_dict=True)
+				frappe.db.set_value(TABLE, name, dict(position=values["position"], **{k: values[k] for k in have if values.get(k) and not have[k]}))
 			else:
 				frappe.get_doc(dict(doctype=TABLE, company=company, **values)).insert(ignore_permissions=True, set_name=name)
 		for name in gone:
@@ -204,16 +228,68 @@ def overview():
 	return dict(rows=rows, ready=True, past=past, **totals(rows))
 
 
+def _alone(company, name):
+	"""A payment that also stands in the books is corrected there, and its line here follows."""
+	from atelier import capital
+
+	if next((x for x in capital.page()["founding"] if x.name == name and x.get("twin")), None):
+		frappe.throw("هذه الحركة مسجّلة في الدفتر. حدّث الصفحة، ثم عدّلها من هناك.")
+
+
 @frappe.whitelist(methods=["POST"])
-def update(name, kind=None, payer=None, no_receipt=None):
-	"""Correct how one line is classed. The amount and the date follow the workbook."""
+def remove(name, reason, twin=None):
+	"""Take one line out of the register, and its entry in the books with it when there is one."""
+	_manager()
+	from atelier import api, capital, expenses
+
+	company, reason = api._company(), (reason or "").strip()[:140]
+	if not reason:
+		frappe.throw("اكتب سبب الإلغاء")
+	frappe.db.sql("select name from tabCompany where name=%s for update", company)
+	row = next((x for x in capital.page()["founding"] if x.name == name), None)
+	if not row:
+		frappe.throw("السطر غير موجود")
+	if (row.get("twin") or None) != (twin or None):
+		frappe.throw("تغيّرت هذه الحركة في نافذة أخرى. حدّث الصفحة.")
+	if twin:
+		expenses.cancel(twin, reason)
+	frappe.db.set_default("atelier_founding_removed_" + company, json.dumps(_removed(company) + [name]))
+	frappe.get_doc("Company", company).add_comment("Comment", f"حُذف من سجل التأسيس: {row.title} · {row.amount} · {row.posting_date or 'بلا تاريخ'}. السبب: {reason}")
+	frappe.delete_doc(TABLE, name, ignore_permissions=True, force=True)
+	return True
+
+
+@frappe.whitelist(methods=["POST"])
+def update(name, kind=None, payer=None, no_receipt=None, title=None, amount=None, date=None):
+	"""Correct one line. The register is no journal: nothing is posted."""
 	_manager()
 	from atelier import api
 
-	row = frappe.db.get_value(TABLE, {"name": name, "company": api._company()}, ["name", "kind", "own", "via"], as_dict=True)
+	company = api._company()
+	row = frappe.db.get_value(TABLE, {"name": name, "company": company}, ["name", "kind", "own", "via", "amount", "posting_date"], as_dict=True)
 	if not row:
 		frappe.throw("السطر غير موجود")
 	values = {}
+	if title is not None:
+		if not title.strip():
+			frappe.throw("اكتب البيان")
+		values["title"] = title.strip()[:140]
+	if amount is not None or date is not None:
+		_alone(company, name)
+	if amount is not None:
+		try:
+			value = Decimal(str(amount))
+		except InvalidOperation:
+			value = Decimal(0)
+		# goods given back stand as a negative line, and stay one
+		if not value.is_finite() or not value or value != value.quantize(Decimal(".01")) or (value < 0) != (flt(row.amount) < 0):
+			frappe.throw("راجع المبلغ")
+		values["amount"] = float(value)
+	if date is not None:
+		if not date or frappe.utils.getdate(date) > frappe.utils.getdate():
+			frappe.throw("راجع التاريخ")
+		if frappe.utils.getdate(date) != row.posting_date:
+			values.update(posting_date=frappe.utils.getdate(date), approx=0)
 	if kind is not None:
 		if kind not in KINDS - {"fund", "adv"} or row.kind in ("fund", "adv"):
 			frappe.throw("لا يمكن تغيير نوع هذا السطر")

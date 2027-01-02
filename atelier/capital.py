@@ -140,25 +140,62 @@ def _mark_small(company, rows, founding_rows):
 			x.small = True
 
 
+def _pairs(rows, book, said, until):
+	"""Which line of the founding file says the same payment as which entry of the books.
+	Same amount within three days first. Then, for the time the file covered, the nearest date: the file held every payment of that time."""
+	free = [x for x in book["rows"] if x.kind != "adv" and not x.via]
+	away = lambda r, x: abs(date_diff(x.posting_date, r["date"])) if x.posting_date else 46
+	like, pairs = {}, {}
+	for r in rows:
+		like[r["id"]] = [] if r["kind"] in ("loan", "back", "advance") or r["source"] in ("due", "advance") else [x for x in free if bool(x.own or x.kind == "fund") == bool(r.get("own"))
+			and (x.kind == "fund") == (r["kind"] == "fund") and abs(flt(x.amount) - r["amount"]) < .005]
+	taken = set()
+	for test in (lambda r, x: away(r, x) <= 3, lambda r, x: said.get(r["id"]) == 1, lambda r, x: r["date"] <= until and r["amount"] >= 1000 and away(r, x) <= 45):
+		for r in rows:
+			if r["id"] in pairs or said.get(r["id"]) == 0:
+				continue
+			mine = sorted((x for x in like[r["id"]] if x.name not in taken and test(r, x)), key=lambda x: away(r, x))
+			if mine:
+				pairs[r["id"]] = mine[0]
+				taken.add(mine[0].name)
+	return pairs, {k: [x for x in v if x.name not in taken] for k, v in like.items()}
+
+
+def twin_of(company, voucher):
+	"""The line of the founding file that stands for this entry, if any."""
+	if not frappe.db.exists("DocType", founding.TABLE) or not frappe.db.exists(founding.TABLE, {"company": company}):
+		return None
+	return next((x.name for x in page()["founding"] if x.get("twin") == voucher), None)
+
+
+def correct_twin(name, amount, date, title=None, was=None, asset=None):
+	"""The entry was corrected: its line in the founding file says the same, so the two are still one payment."""
+	if not name:
+		return
+	values = dict(amount=flt(amount), posting_date=getdate(date), approx=0)
+	if title and title != was:
+		values["title"] = title.strip()[:140]
+	kind = frappe.db.get_value(founding.TABLE, name, "kind")
+	if asset is not None and kind != "fund" and (kind == "as") != asset:
+		values["kind"] = "as" if asset else "ex"
+	frappe.db.set_value(founding.TABLE, name, values)
+
+
 @frappe.whitelist()
 def page():
 	company = _company()
 	rows, live, drawn, owed = _ledger(company)
 	book = founding.overview()
 	said = _choices(company)
-	free = [r for r in book["rows"] if r.kind != "adv" and not r.via]
-	near = lambda r, x: x.posting_date and abs(date_diff(x.posting_date, r["date"])) <= 3
 	kept = []
 	until = max((str(x.posting_date) for x in book["rows"] if x.posting_date), default="")
-	for r in sorted(rows, key=lambda r: (r["date"], r["created"], r["id"])):
-		mine = [] if r["kind"] in ("loan", "back", "advance") or r["source"] in ("due", "advance") else [x for x in free if bool(x.own or x.kind == "fund") == bool(r.get("own"))
-			and (x.kind == "fund") == (r["kind"] == "fund") and abs(flt(x.amount) - r["amount"]) < .005]
-		choice = said.get(r["id"])
-		twin = next((x for x in mine if near(r, x)), None) or (mine[0] if choice == 1 and mine else None)
-		if choice != 0 and twin:
-			# the same payment, in the file and in the books: one line, counted once
-			free.remove(twin)
-			twin.update(twin=r["id"], files=twin.files + r["files"], missing=twin.missing and r["missing"])
+	rows = sorted(rows, key=lambda r: (r["date"], r["created"], r["id"]))
+	pairs, like = _pairs(rows, book, said, until)
+	for r in rows:
+		mine, choice, twin = like[r["id"]], said.get(r["id"]), pairs.get(r["id"])
+		if twin:
+			# the same payment, in the file and in the books: one line, counted once, corrected in the books
+			twin.update(twin=r["id"], entry=r, files=twin.files + r["files"], missing=twin.missing and r["missing"])
 			continue
 		if choice == 1:
 			r.update(count=0, counted="file")
@@ -322,6 +359,9 @@ def store_receipts(content, company):
 		pack = zipfile.ZipFile(io.BytesIO(content))
 	except zipfile.BadZipFile:
 		frappe.throw("اختر ملف الصور المضغوط (‎.zip)")
+	sheet = next((i for i in pack.infolist() if i.filename.lower().endswith(".xlsx") and i.file_size <= founding.UPLOAD_LIMIT), None)
+	# the workbook may come with its pictures: then every line of it is looked for here too
+	checked = founding.complete(founding.read(pack.read(sheet)), company) if sheet else None
 	lines = {}
 	for r in frappe.get_all(founding.TABLE, filters={"company": company, "receipt_url": ["is", "set"]}, fields=["name", "receipt_url"]):
 		m = re.search(r"/d/([\w-]{20,})|[?&]id=([\w-]{20,})", r.receipt_url)
@@ -345,4 +385,4 @@ def store_receipts(content, company):
 			data = data or pack.read(item)
 			expenses.save_receipt(founding.TABLE, name, stem[:12] + "." + kind.lower(), data)
 			done += 1
-	return dict(done=done, already=already, unknown=unknown)
+	return dict(done=done, already=already, unknown=unknown, **(dict(checked=checked) if checked else {}))

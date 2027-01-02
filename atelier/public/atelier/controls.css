@@ -2174,6 +2174,8 @@ body:has(.od-ov) .toast.toast{top:12px;bottom:auto;justify-content:center}
 #main#main#main#main#main#main#main .mb-field:focus{outline:2px solid #0B6B78}
 #main#main#main#main#main#main#main .mb-inline{display:grid;gap:8px;margin:0}
 #main#main#main#main#main#main#main .mb-inline label{display:grid;gap:4px;font-size:13px;font-weight:600}
+#main#main#main#main#main#main#main .mb-line-edit .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#main#main#main#main#main#main#main .mb-line-edit .mb-field{min-width:0;padding-inline:10px;text-align:right}
 #main#main#main#main#main#main#main .mb-sum{padding:8px 14px 10px;font-size:13px}
 #main#main#main#main#main#main#main .mb-again{display:flex;align-items:center;gap:10px;padding:10px 14px}
 #main#main#main#main#main#main#main .mb-again small{font-size:12.5px;color:#4B6272}

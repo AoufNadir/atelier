@@ -516,7 +516,6 @@ def cancel_payment(name, reason=""):
 def payment_cancel_effect(name):
 	"""What cancelling a payment would change, before it is done: the party's balance, the box it went into
 	or came out of, and the invoices it settled. Read only; «blocked» carries the reason it cannot be cancelled."""
-	from erpnext.accounts.utils import get_balance_on
 
 	_manager()
 	pe = frappe.get_doc("Payment Entry", name)
@@ -529,7 +528,7 @@ def payment_cancel_effect(name):
 	receive = pe.payment_type == "Receive"
 	rows = []
 	if pe.party_type and pe.party:
-		bal = flt(get_balance_on(party_type=pe.party_type, party=pe.party, company=pe.company))
+		bal = flt(api.balance_on(party_type=pe.party_type, party=pe.party, company=pe.company))
 		owed = bal if pe.party_type == "Customer" else -bal  # what the customer owes us / what we owe the supplier
 		if pe.party_type == "Customer":
 			# as the app shows it: the ledger plus orders not invoiced yet (an advance on such an order sits as a credit)
@@ -539,7 +538,7 @@ def payment_cancel_effect(name):
 			"before": round(owed, 2), "after": round(owed + (amount if (pe.party_type == "Customer") == receive else -amount), 2), "up": True})
 	account = pe.paid_to if receive else pe.paid_from
 	if account and frappe.db.get_value("Account", account, "account_type") in ("Cash", "Bank"):
-		have = flt(get_balance_on(account))
+		have = flt(api.balance_on(account))
 		after = have - amount if receive else have + amount
 		rows.append({"label": _("الصندوق «{0}»").format(frappe.db.get_value("Account", account, "account_name")),
 			"before": round(have, 2), "after": round(after, 2), "up": False, "short": receive and after < -0.005})
@@ -642,7 +641,7 @@ def supplier_payment(name):
 def correct_supplier_payment(name, amount, mode_of_payment, posting_date, reference_no=None, reference_date=None):
 	"""Reverse and replace a payment to a supplier in one transaction: amount, box and date. The supplier and the invoices
 	it settled stay; a smaller amount leaves them partly unpaid, a larger one fills them before it becomes his credit."""
-	from atelier import expense_edit, payments
+	from atelier import capital, expense_edit, payments
 
 	_manager()
 	api._require_payment_mode(mode_of_payment)
@@ -656,6 +655,7 @@ def correct_supplier_payment(name, amount, mode_of_payment, posting_date, refere
 	payments._lock("Supplier", _supplier_payment(_active_payment(name)).party)
 	pe = _supplier_payment(_active_payment(name, lock=True))
 	same_mode = pe.mode_of_payment == mode_of_payment
+	twin = capital.twin_of(pe.company, pe.name)
 	frappe.db.savepoint("atelier_correct_supplier_payment")
 	try:
 		_cancel_payment_doc(pe, _("استُبدلت بدفعة مصحّحة"))
@@ -663,7 +663,7 @@ def correct_supplier_payment(name, amount, mode_of_payment, posting_date, refere
 			posting_date=getdate(posting_date), account=pe.paid_from if same_mode else None, amended_from=pe.name)
 		if mode_of_payment == "Cheque":
 			api._with_ref(new, reference_no, reference_date)
-		expense_edit._follow(pe.company, pe.name, new, amount, False)
+		expense_edit._follow(pe.company, pe.name, new, amount, False, twin and dict(name=twin, date=posting_date))
 		frappe.get_doc("Payment Entry", new).add_comment("Comment", _("تصحيح للدفعة {0}").format(pe.name))
 		pe.add_comment("Comment", _("الدفعة المصحّحة: {0}").format(new))
 	except Exception:

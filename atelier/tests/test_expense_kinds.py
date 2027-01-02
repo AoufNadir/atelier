@@ -140,7 +140,7 @@ class TestExpenseKinds(unittest.TestCase):
 			self.assertRaises(frappe.ValidationError, self.book, amount, **more)
 
 
-def workbook(extra=False):
+def workbook(extra=False, receipt="https://docs.google.com/spreadsheets/d/x"):
 	from openpyxl import Workbook
 
 	book = Workbook()
@@ -151,7 +151,7 @@ def workbook(extra=False):
 			["02/12/2026", 200, "مكبس", "مصروف مشروع", "تجهيزات", "", "", "فتح"], ["02/12/2026", 200, "مكبس", "مصروف مشروع", "تجهيزات", "", "", ""]):
 		pay.append(line)
 	pay["H4"].hyperlink = "https://drive.google.com/file/d/abc/view"
-	pay["H2"].hyperlink = "https://docs.google.com/spreadsheets/d/x"
+	pay["H2"].hyperlink = receipt
 	money = book.create_sheet("الأموال المستلمة")
 	money.append(["التاريخ", "دخل إلى الصندوق", "سبب الاستلام", "مصدر المبلغ", "نوع المبلغ", "ملاحظات", "صورة المستند"])
 	money.append(["01/11/2026", 2000, "الدفعة الأولى", "", "تمويل نقدي", "", ""])

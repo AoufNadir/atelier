@@ -55,6 +55,18 @@ class TestExpenseEdit(unittest.TestCase):
 		self.assertEqual(frappe.db.get_value("Journal Entry", new, "docstatus"), 1)
 		self.assertEqual(len([r for r in expenses._live(self.company) if r.journal == new]), 1)
 
+	def test_the_box_is_todays_when_the_movement_is_old(self):
+		"""The window sends the date of the movement; the box it is checked against is the box as it stands now."""
+		api.ensure_funds(self.cash, 500)
+		sent, frappe.local.form_dict = frappe.local.form_dict, frappe._dict(date="2000-01-01", party="x", party_type="Customer")
+		try:
+			api.ensure_funds(self.cash, 500)
+			with self.assertRaises(frappe.ValidationError):
+				api.ensure_funds(self.cash, 10**12)
+			self.assertEqual(frappe.form_dict.party, "x")
+		finally:
+			frappe.local.form_dict = sent
+
 	def test_same_request_twice_corrects_once(self):
 		cash, token = balance(self.cash), str(uuid4())
 		old = self.book(100)

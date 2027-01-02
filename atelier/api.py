@@ -47,13 +47,23 @@ def _tva_rate_on():
 	return flt(d.get("tva_rate")) if cint(d.get("tva")) else 0
 
 
-def ensure_funds(account, amount):
-	"""Money cannot leave a cash box or bank account that does not hold it: the books would show a negative box."""
+def balance_on(*args, **kwargs):
+	"""ERPNext's balance, from what is asked here alone. Its own function also takes `date`, `party`… from the request
+	being served, so a window that sends the date of an old expense would be told the box of that day."""
 	from erpnext.accounts.utils import get_balance_on
 
+	sent, frappe.local.form_dict = frappe.local.form_dict, frappe._dict()
+	try:
+		return get_balance_on(*args, **kwargs)
+	finally:
+		frappe.local.form_dict = sent
+
+
+def ensure_funds(account, amount):
+	"""Money cannot leave a cash box or bank account that does not hold it: the books would show a negative box."""
 	if not account or frappe.db.get_value("Account", account, "account_type") not in ("Cash", "Bank"):
 		return
-	have = flt(get_balance_on(account))
+	have = flt(balance_on(account))
 	if flt(amount) > have + 0.005:
 		frappe.throw(_("الرصيد في «{0}» هو {1} فقط، أقل من {2}").format(
 			frappe.db.get_value("Account", account, "account_name"), frappe.format_value(have, {"fieldtype": "Currency"}),
@@ -2348,7 +2358,7 @@ from atelier.profitability import profitability, classify_service, confirm_rent_
 
 from atelier.expenses import overview as expense_overview, book as book_expense_transfer  # noqa: E402,F401
 from atelier.expenses import options as expense_window, month as expense_month, no_receipt as expense_no_receipt, cancel as cancel_expense, twins as expense_twins, attach as attach_receipt, detach as detach_receipt  # noqa: E402,F401
-from atelier.founding import overview as founding, import_book as import_founding, update as update_founding  # noqa: E402,F401
+from atelier.founding import overview as founding, import_book as import_founding, update as update_founding, remove as remove_founding  # noqa: E402,F401
 from atelier.expense_edit import entry as expense_entry, edit as edit_expense, edit_capital, reclass as reclass_small_assets  # noqa: E402,F401
 from atelier.gear import save_asset_from  # noqa: E402,F401
 from atelier.capital import page as capital_page, same as capital_same, add as add_capital, repay as repay_loan, import_receipts  # noqa: E402,F401

@@ -37,10 +37,9 @@ def run(rollback=True):
 
 	# 3. customer balance shown in the app = ledger balance + not yet invoiced on open orders
 	rows = {r.name: r for r in simple.customers2()["rows"]}
-	from erpnext.accounts.utils import get_balance_on
 
 	for name, r in rows.items():
-		gl = flt(get_balance_on(party_type="Customer", party=name, company=company))
+		gl = flt(api.balance_on(party_type="Customer", party=name, company=company))
 		unbilled = sum(flt(o.grand_total) * (1 - flt(o.per_billed) / 100) for o in api._order_rows(
 			{"customer": name, "docstatus": 1, "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0) if not o.price_pending)
 		if r.balance is not None and abs(flt(r.balance) - (gl + unbilled)) > 0.01:

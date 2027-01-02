@@ -363,7 +363,6 @@ def is_simple_expense(doc):
 
 
 def _effect(plan, *, lock=False):
-	from erpnext.accounts.utils import get_balance_on
 
 	vouchers = sorted((d.doctype, d.name) for d in plan.reversals)
 	company = plan.source.company
@@ -393,7 +392,7 @@ def _effect(plan, *, lock=False):
 	rows = []
 	for (party_type, party), delta in sorted(parties.items()):
 		sign = 1 if party_type == "Customer" else -1
-		before = sign * flt(get_balance_on(party_type=party_type, party=party, company=company, in_account_currency=False))
+		before = sign * flt(api.balance_on(party_type=party_type, party=party, company=company, in_account_currency=False))
 		if party_type == "Customer":
 			before += sum(flt(row.grand_total) * (1 - flt(row.per_billed) / 100) for row in api._order_rows(
 				{"customer": party, "company": company, "docstatus": 1, "per_billed": ["<", 100], "status": ["!=", "Closed"]}, limit=0) if not row.price_pending)
@@ -403,7 +402,7 @@ def _effect(plan, *, lock=False):
 	for account, delta in sorted(funds.items()):
 		if lock:
 			frappe.db.get_value("Account", account, "name", for_update=True)
-		before = flt(get_balance_on(account))
+		before = flt(api.balance_on(account))
 		if delta < -0.005:
 			api.ensure_funds(account, -delta)
 		rows.append({"label": _("الصندوق «{0}»").format(fund_labels[account]),

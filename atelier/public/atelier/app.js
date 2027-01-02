@@ -7199,8 +7199,9 @@ const MoneyBook = {
     const manager = state.boot.role === "manager";
     const fromRegister = (r) => ({
       id: r.name, book: true, doctype: "Atelier Founding Entry", date: r.posting_date, title: r.title, sub: r.detail, kind: r.kind, kindLabel: BOOK_KINDS[r.kind]?.[0], color: BOOK_KINDS[r.kind]?.[1],
-      payer: r.via ? r.payer + " من التسبيق" : r.payer, person: r.payer, amount: r.amount, incoming: r.kind === "fund", files: r.files, link: r.receipt_url, reason: r.no_receipt, missing: r.missing, approx: r.approx, own: r.own || r.kind === "fund", via: r.via, twin: r.twin, note: r.note, count: r.kind === "adv" ? 0 : r.amount });
-    const fromLedger = (r) => ({ ...r, sub: [r.label === r.title ? "" : r.label, r.counted === "file" ? "محسوب في ملف التأسيس" : r.counted ? "الباقي من مال التأسيس" : r.maybe ? "قد يكون مكررًا" : ""].filter(Boolean).join(" · "), kindLabel: EXPENSE_KINDS[r.kind][0], color: EXPENSE_KINDS[r.kind][1], incoming: r.kind === "fund" || r.kind === "loan", count: r.count ?? r.amount,
+      payer: r.via ? r.payer + " من التسبيق" : r.payer, person: r.payer, amount: r.amount, incoming: r.kind === "fund", files: r.files, link: r.receipt_url, reason: r.no_receipt, missing: r.missing, approx: r.approx, own: r.own || r.kind === "fund", via: r.via, twin: r.twin, entry: r.entry ? fromLedger(r.entry) : null,
+      ...(whole ? { can_edit: r.entry ? r.entry.can_edit : true, why: r.entry && !r.entry.can_edit ? r.entry.why : null, can_cancel: !r.entry || r.entry.can_cancel } : {}), note: r.note, count: r.kind === "adv" ? 0 : r.amount });
+    const fromLedger = (r) => ({ ...r, sub: [r.label === r.title ? "" : r.label, r.counted === "file" ? "محسوب في ملف التأسيس" : r.counted ? "الباقي من مال التأسيس" : ""].filter(Boolean).join(" · "), kindLabel: EXPENSE_KINDS[r.kind][0], color: EXPENSE_KINDS[r.kind][1], incoming: r.kind === "fund" || r.kind === "loan", count: r.count ?? r.amount,
       payer: r.source === "due" ? r.payer + " · نردّه له" : r.source === "capital" ? r.payer + " · مساهمة" : r.payer });
     // every line has one place: a machine is listed with the assets, whoever paid it and whenever
     const everything = computed(() => {
@@ -7329,29 +7330,45 @@ const MoneyBook = {
     const openOf = (r, source) => open.value.find((e) => e.id === r?.token && e.source === source);
     const settle = (entry) => (state.sheet = { type: "expense", settle: entry });
     const follow = (id) => { chosen.value = id; }; // the corrected movement stays open under its new number
-    const edit = () => { const r = row.value; state.sheet = r.incoming ? { type: "capital", edit: r, funds: props.funds, capital: s.data?.money?.capital, done: follow } : { type: "expense", edit: { id: r.id, doctype: r.doctype }, done: follow }; };
-    const counts = (r) => r.book || !["expense", "asset", "advance"].includes(r.kind) ? "" : r.kind === "asset" ? "أصول الشركة" : r.kind === "advance" ? "تسبيق · لا يُحسب مصروفًا بعد" : "مصاريف " + monthFmt.format(parseDate(r.date));
-    const inFile = (r) => r.in_file && !r.counted && !r.maybe && !r.own && ["expense", "supplier", "asset"].includes(r.kind);
+    // a line of the first workbook that the books do not hold is corrected in place; any other opens its entry
+    const line = reactive({ on: false, title: "", amount: "", date: "" });
+    const edit = () => {
+      const r = row.value.entry || row.value, stay = row.value.id;
+      if (r.book) return Object.assign(line, { on: true, title: r.title, amount: String(r.amount), date: r.date || "" });
+      const done = row.value.entry ? () => follow(stay) : follow;
+      state.sheet = r.incoming ? { type: "capital", edit: r, funds: props.funds, capital: s.data?.money?.capital, done } : { type: "expense", edit: { id: r.id, doctype: r.doctype }, done };
+    };
+    const saveLine = async () => {
+      const r = row.value, amount = readAmount(line.amount), values = { name: r.id };
+      if (!line.title.trim()) { problem.value = "اكتب البيان"; return; }
+      if (!amount) { problem.value = "راجع المبلغ"; return; }
+      if (line.title.trim() !== r.title) values.title = line.title;
+      if (amount !== r.amount) values.amount = amount;
+      if (line.date && line.date !== r.date) values.date = line.date;
+      if (Object.keys(values).length === 1 || await work(() => call("update_founding", values, true), "حُفظ التعديل")) { line.on = false; chosen.value = r.id; }
+    };
+    const counts = (r) => r.counted ? (r.counted === "file" ? "سطر ملف التأسيس" : "مال التأسيس") : r.book || !["expense", "asset", "advance"].includes(r.kind) ? "" : r.kind === "asset" ? "أصول الشركة" : r.kind === "advance" ? "تسبيق · لا يُحسب مصروفًا بعد" : "مصاريف " + monthFmt.format(parseDate(r.date));
+    const inFile = (r) => (r.in_file || r.maybe) && !r.counted && !r.own && ["expense", "supplier", "asset"].includes(r.kind);
     const hideMenu = (e) => e.currentTarget.parentElement.hidePopover();
     const small = computed(() => whole ? everything.value.filter((r) => r.small) : []);
     const reviewSmall = () => (state.sheet = { type: "small", rows: small.value, from: s.data.asset_from, tools: s.data.tools });
     const cancel = reactive({ on: false, reason: "" });
     const doCancel = async () => {
       if (!cancel.reason.trim()) { problem.value = "اكتب سبب الإلغاء"; return; }
-      if (await work(() => call("cancel_expense", { journal: row.value.id, reason: cancel.reason }, true), "أُلغيت الحركة")) { cancel.on = false; state.rev++; }
+      if (await work(() => row.value.book ? call("remove_founding", { name: row.value.id, reason: cancel.reason, twin: row.value.twin || null }, true) : call("cancel_expense", { journal: row.value.id, reason: cancel.reason }, true), "أُلغيت الحركة")) { cancel.on = false; state.rev++; }
     };
-    watch(() => row.value?.id, () => Object.assign(cancel, { on: false, reason: "" }));
+    watch(() => row.value?.id, () => { Object.assign(cancel, { on: false, reason: "" }); line.on = false; });
 
     // look-alikes between the founding file and the books: the owner has the last word
     const decide = (voucher, value) => work(() => call("capital_same", { voucher, value }, true), value ? "تُحسب مرة واحدة" : "تُحسب كل حركة وحدها");
     const repayLoan = () => (state.sheet = { type: "capital", loan: row.value, funds: props.funds });
-    const photos = ref(null);
+    const photos = ref(null), checked = ref(null), checkBox = ref(null);
     const choosePhotos = () => photos.value?.click();
     const readPhotos = async (e) => {
       const f = e.target.files?.[0]; e.target.value = "";
       if (!f || busy.value) return;
       busy.value = true;
-      try { const n = await sendForm("import_receipts", f); toast(n.done ? "أُرفقت الصور بـ " + countWord(n.done, "سطر واحد", "سطرين", "أسطر", "سطرًا") + (n.unknown ? " · " + n.unknown + " لم تُعرف" : "") : n.already ? "الصور مرفقة من قبل" : "لا صورة تطابق أسطر الملف", n.done || n.already ? "success" : "warn"); await load(); }
+      try { const n = await sendForm("import_receipts", f); if (n.checked) { checked.value = { ...n, ...n.checked }; await nextTick(); checkBox.value.showModal(); } else toast(n.done ? "أُرفقت الصور بـ " + countWord(n.done, "سطر واحد", "سطرين", "أسطر", "سطرًا") + (n.unknown ? " · " + n.unknown + " لم تُعرف" : "") : n.already ? "الصور مرفقة من قبل" : "لا صورة تطابق أسطر الملف", n.done || n.already ? "success" : "warn"); await load(); }
       catch (x) { toast(x.message, "error"); } finally { busy.value = false; }
     };
 
@@ -7379,7 +7396,7 @@ const MoneyBook = {
       nextTick(() => document.getElementById("mb-" + next.id)?.focus());
     };
     return { s, load, everything, everythingCount, filter, pick, chosen, busy, problem, twin, shown, manager, all, rows, groups, row, bars, sum, reset, missingWhy, files, file, isPdf, attach, detach, scope, setScope, sifted, isOpen, toggleMonth, toggleFold, shown4, part, isCost, isAsset, dayOf, step, stepable, turn, equation, decide, repayLoan, photos, choosePhotos, readPhotos,
-      reasonOpen, reason, reasonInput, askReason, saveReason, setKind, setPayer, how, open, openOf, settle, edit, counts, inFile, hideMenu, small, reviewSmall, positionActions, cancel, doCancel, zoom, openZoom, book, bookInput, review, bookProblem, readBook, saveBook, chooseBook, key,
+      reasonOpen, reason, reasonInput, askReason, saveReason, setKind, setPayer, how, open, openOf, settle, edit, counts, inFile, hideMenu, line, saveLine, checked, checkBox, small, reviewSmall, positionActions, cancel, doCancel, zoom, openZoom, book, bookInput, review, bookProblem, readBook, saveBook, chooseBook, key,
       BOOK_KINDS, PARTNER_NAMES, monthly, whole, partners, elsewhere, imported, money, date, state, go, countWord };
   },
   template: `<div>
@@ -7447,11 +7464,8 @@ const MoneyBook = {
               <div v-if="files.length > 1" class="mb-pages" role="group" aria-label="صور البون"><button v-for="(f, i) in files" :key="f.id" type="button" :aria-pressed="file === f" @click="shown = i">{{ i + 1 }}</button></div>
               <p v-if="twin" class="mb-warn" role="alert">الصورة نفسها مرفقة أيضًا بـ «{{ twin.title }}» ({{ date(twin.date) }}). تأكد أن المصروف لم يُسجَّل مرتين.</p>
               <p v-if="problem" class="mb-bad" role="alert">{{ problem }}</p>
-              <h3 v-if="whole" class="mb-name">{{ row.title }}</h3>
-              <p v-if="row.maybe" class="mb-warn">المبلغ نفسه في ملف التأسيس بتاريخ آخر. هل هي الحركة نفسها؟<span class="btn-row"><button type="button" class="cl-btn sm" :disabled="busy" @click="decide(row.id, 1)">نعم، نفسها</button><button type="button" class="cl-btn sm" :disabled="busy" @click="decide(row.id, 0)">لا، حركة أخرى</button></span></p>
-              <p v-if="row.counted" class="mb-warn">{{ row.counted === 'file' ? 'لا تُجمع هنا لأنها محسوبة في ملف التأسيس.' : 'هذا هو الباقي من مال التأسيس، فلا يُحسب رأس مال مرة ثانية.' }}<span class="btn-row"><button type="button" class="cl-btn sm" :disabled="busy" @click="decide(row.id, 0)">احسبها، حركة أخرى</button></span></p>
-              <p v-if="row.twin" class="mb-warn">مسجّلة في الدفتر أيضًا، وحُسبت مرة واحدة.<span class="btn-row"><button type="button" class="cl-btn sm" :disabled="busy" @click="decide(row.twin, 0)">هما حركتان</button></span></p>
-              <dl class="mb-kv"><dt v-if="!whole">المبلغ</dt><dd class="big">{{ money(row.amount) }}</dd>
+              <h3 v-if="whole && !line.on" class="mb-name">{{ row.title }}</h3>
+              <dl v-if="!line.on" class="mb-kv"><dt v-if="!whole">المبلغ</dt><dd class="big">{{ money(row.amount) }}</dd>
                 <dt>التاريخ</dt><dd>{{ row.date ? date(row.date, true) : 'غير مسجّل' }}<em v-if="row.approx"> · تقريبي</em></dd>
                 <template v-if="row.book && (row.incoming || row.own)"><dt>من وضعه</dt><dd><select class="mb-field" aria-label="الشريك الذي دفع" :key="row.id + row.person" :value="row.person" :disabled="busy" @change="setPayer($event.target.value)"><option v-if="!PARTNER_NAMES.includes(row.person)" :value="row.person">{{ row.person }} · حدّد الشريك</option><option v-for="n in PARTNER_NAMES" :key="n" :value="n">{{ n }}</option></select></dd></template>
                 <template v-else><dt>{{ row.incoming ? 'من وضعه' : 'من دفع' }}</dt><dd>{{ row.payer }}</dd></template>
@@ -7466,6 +7480,7 @@ const MoneyBook = {
                 <template v-if="row.reason && !files.length"><dt>لا يوجد بون</dt><dd>{{ row.reason }}</dd></template></dl>
               <form v-if="reasonOpen" class="mb-inline" @submit.prevent="saveReason" @keydown.esc.stop="reasonOpen = false"><label>لماذا لا يوجد بون؟<input ref="reasonInput" class="mb-field" v-model="reason" maxlength="140" placeholder="مثلًا: سائق نقل بلا وصل"></label><div class="btn-row"><button class="cl-btn sm primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn sm" @click="reasonOpen = false">إلغاء</button></div></form>
               <form v-else-if="cancel.on" class="mb-inline" @submit.prevent="doCancel" @keydown.esc.stop="cancel.on = false"><label>سبب إلغاء الحركة<input class="mb-field" v-model="cancel.reason" maxlength="140" placeholder="مثلًا: سُجّلت مرتين"></label><div class="btn-row"><button class="cl-btn sm danger" :disabled="busy">إلغاء الحركة</button><button type="button" class="cl-btn sm" @click="cancel.on = false">رجوع</button></div></form>
+              <form v-else-if="line.on" class="mb-inline mb-line-edit" @submit.prevent="saveLine" @keydown.esc.stop="line.on = false"><label>البيان<input class="mb-field" v-model="line.title" maxlength="140"></label><div class="two"><label>المبلغ<input class="mb-field" v-model="line.amount" inputmode="decimal" dir="ltr"></label><label>التاريخ<input class="mb-field" type="date" v-model="line.date"></label></div><div class="btn-row"><button class="cl-btn sm primary" :disabled="busy">حفظ</button><button type="button" class="cl-btn sm" @click="line.on = false">إلغاء</button></div></form>
               <template v-else><p v-if="row.why && !row.counted" class="mb-why">{{ row.why }}</p>
               <div class="btn-row mb-acts">
                 <button v-if="row.can_edit" type="button" class="cl-btn sm primary" @click="edit">تعديل</button>
@@ -7474,8 +7489,8 @@ const MoneyBook = {
                 <button v-if="openOf(row, 'advance')" type="button" class="cl-btn sm" @click="settle(openOf(row, 'advance'))">تسوية التسبيق</button>
                 <button v-if="row.missing && (row.book || row.doctype === 'Journal Entry') && manager" type="button" class="cl-btn sm" @click="askReason">لا يوجد بون</button>
                 <ReceiptAdd v-if="file || row.link || (!row.missing && (row.reason || row.incoming))" :busy="busy" :label="file ? 'صورة أخرى' : 'إرفاق صورة'" @pick="attach" @problem="problem = $event"/>
-                <template v-if="file || row.can_cancel || inFile(row)"><button type="button" class="cl-btn sm icon" aria-label="إجراءات أخرى" title="إجراءات أخرى" popovertarget="mb-more" @click="positionActions($event)"><Icon name="more" :size="17"/></button>
-                  <div popover="auto" id="mb-more" class="move-options"><button v-if="inFile(row)" type="button" title="إن كانت مكتوبة في ملف التأسيس فلا تُحسب مرتين" :disabled="busy" @click="hideMenu($event); decide(row.id, 1)">موجودة في الملف</button>
+                <template v-if="file || row.can_cancel || inFile(row) || row.twin || row.counted"><button type="button" class="cl-btn sm icon" aria-label="إجراءات أخرى" title="إجراءات أخرى" popovertarget="mb-more" @click="positionActions($event)"><Icon name="more" :size="17"/></button>
+                  <div popover="auto" id="mb-more" class="move-options"><button v-if="row.twin || row.counted" type="button" title="تُحسب مرة واحدة لأنها في الجدول الأول وفي التطبيق. اضغط إن كانتا دفعتين" :disabled="busy" @click="hideMenu($event); decide(row.twin || row.id, 0)">احسبها حركتين</button><button v-if="inFile(row)" type="button" title="إن كانت مكتوبة في ملف التأسيس فلا تُحسب مرتين" :disabled="busy" @click="hideMenu($event); decide(row.id, 1)">موجودة في الملف</button>
                     <button v-if="file" type="button" :disabled="busy" @click="hideMenu($event); detach()">إزالة الصورة</button><button v-if="row.can_cancel" type="button" class="bad" @click="hideMenu($event); cancel.on = true">إلغاء الحركة</button></div></template></div></template>
             </div>
           </section>
@@ -7488,6 +7503,9 @@ const MoneyBook = {
       </div>
     </template>
     <Teleport to="body"><dialog ref="zoom" class="rc-zoom" dir="rtl" aria-label="صورة البون" @click="zoom.close()"><img v-if="file && !isPdf(file)" :src="file.url" alt="صورة البون" :style="turn ? {transform: 'rotate(' + turn + 'deg)', maxWidth: turn % 180 ? '90vh' : null, maxHeight: turn % 180 ? '90vw' : null} : null"><button type="button" aria-label="إغلاق"><Icon name="x" :size="20"/></button></dialog>
+      <dialog ref="checkBox" class="ex-win rc-book" dir="rtl" aria-labelledby="mb-checked"><header><h2 id="mb-checked">الجدول كله في التطبيق</h2><button type="button" aria-label="إغلاق" @click="checkBox.close()"><Icon name="x" :size="20"/></button></header>
+        <div v-if="checked" class="ex-one"><div class="mb-sum"><p><span>أسطر الجدول</span><b>{{ checked.book }}</b></p><p><span>أُضيفت الآن</span><b>{{ checked.added }}</b></p><p><span>بونات أُرفقت الآن</span><b>{{ checked.done }}</b></p><p><span>أسطر بلا بون</span><b>{{ checked.lacking }}</b></p></div></div>
+        <footer><button type="button" class="ex-save" @click="checkBox.close()">تم</button></footer></dialog>
       <dialog ref="book" class="ex-win rc-book" dir="rtl" aria-labelledby="mb-book"><header><h2 id="mb-book">مراجعة ملف التأسيس</h2><button type="button" aria-label="إغلاق" @click="book.close()"><Icon name="x" :size="20"/></button></header>
         <div class="ex-one"><p v-if="busy && !review" role="status">جارٍ قراءة الملف…</p><p v-if="bookProblem" class="mb-bad" role="alert">{{ bookProblem }}</p>
           <template v-if="review"><div class="mb-sum"><p><span>أسطر في الملف</span><b>{{ review.count }}</b></p><p><span>جديدة</span><b>{{ review.new }}</b></p><p><span>تمويل نقدي</span><b>{{ money(review.funds) }}</b></p><p><span>أصول من الشريك</span><b>{{ money(review.own) }}</b></p><p><span>بقي نقدًا</span><b>{{ money(review.cash) }}</b></p><p><span>بلا بون في الملف</span><b>{{ review.missing }}</b></p></div>
@@ -12613,7 +12631,9 @@ function positionActions(event) {
         const button = event.currentTarget, menu = button.popoverTargetElement;
         const box = button.getBoundingClientRect();
         menu.style.left = Math.max(6, Math.min(box.left, innerWidth - 186)) + "px";
-        menu.style.top = Math.max(6, box.bottom + 120 > innerHeight ? box.top - 112 : box.bottom + 4) + "px";
+        const up = box.bottom + 120 > innerHeight; // opened upwards it sits on its button, whatever its number of lines
+        menu.style.top = up ? "auto" : box.bottom + 4 + "px";
+        menu.style.bottom = up ? innerHeight - box.top + 4 + "px" : "auto";
       }
 const wayOf = (i) => (STOCK_WAYS[i?.family] ? i.family : /م²|m²|m2/.test(i?.uom || "") ? "roll" : "count");
 const rollLen = (i) => (i.cfg?.width > 0 ? i.qty / i.cfg.width : null);

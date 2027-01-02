@@ -80,7 +80,6 @@ def _cfg():
 def _past_owed(rows):
 	"""What is still owed on each past job. The customer's payments since go to the oldest debts first, so what
 	remains of the opening debt belongs to the most recent jobs."""
-	from erpnext.accounts.utils import get_balance_on
 
 	from atelier import api
 
@@ -89,7 +88,7 @@ def _past_owed(rows):
 	for r in rows:
 		by_cust.setdefault(r.customer, []).append(r)
 	for cust, jobs in by_cust.items():
-		balance = flt(get_balance_on(party_type="Customer", party=cust, company=company))
+		balance = flt(api.balance_on(party_type="Customer", party=cust, company=company))
 		invoices = flt(frappe.db.sql("""select sum(outstanding_amount) from `tabSales Invoice` where docstatus=1 and customer=%s
 			and company=%s and outstanding_amount > 0""", (cust, company))[0][0])
 		# advances held on open orders belong to those orders, not to the old debt

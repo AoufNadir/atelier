@@ -101,10 +101,12 @@ def entry(name, doctype="Journal Entry"):
 	return out
 
 
-def _follow(company, old, new, amount, expense):
-	"""Everything that knew the old entry by its name now knows the new one."""
+def _follow(company, old, new, amount, expense, twin=None):
+	"""Everything that knew the old entry by its name now knows the new one. `twin`: its line in the founding file, as found before the change."""
 	from atelier import capital, costing, gear
 
+	if twin:
+		capital.correct_twin(amount=amount, **twin)
 	said = capital._choices(company)
 	if old in said:
 		said[new] = said.pop(old)
@@ -125,15 +127,18 @@ def _money(value):
 
 
 def _replace(company, old, token, *, description, amount, account, source, date, kind, partner, mode, sales_order, no_receipt, keep):
+	from atelier import capital
+
 	name = lambda a: frappe.db.get_value("Account", a, "account_name")
 	lines = [f"{label}: {a} ← {b}" for label, a, b in (("البيان", old.description, (description or "").strip()), ("المبلغ", _money(old.amount), _money(amount)),
 		("النوع", name(old.account), name(account)), ("التاريخ", old.date, str(getdate(date))), ("من دفع", _payer(old.source, old.partner, old.mode), _payer(source, partner, mode))) if a != b]
+	twin = capital.twin_of(company, old.journal)
 	expenses.cancel(old.journal, "عُدّلت الحركة")
 	cost = old.cost if kind == "expense" and not sales_order and account == old.account else None
 	new = expenses.post(token, description, amount, account, source, date, original=old.original if source == "advance" else None, kind=kind, partner=partner if source in ("due", "capital") else None,
 		mode=mode if source == "cash" else None, sales_order=sales_order if kind == "expense" else None, no_receipt=no_receipt, cost=cost, keep=keep,
 		replaces=old.journal, same_fund=old.fund if source == old.source == "cash" and mode == old.mode else None)
-	_follow(company, old.journal, new, flt(amount), kind == "expense")
+	_follow(company, old.journal, new, flt(amount), kind == "expense", twin and dict(name=twin, date=date, title=description, was=old.description, asset=kind == "asset"))
 	_note("Journal Entry", old.journal, new, lines)
 	return new
 
@@ -184,9 +189,8 @@ def edit(journal, token, description, amount, account, source, date, kind="expen
 @frappe.whitelist(methods=["POST"])
 def edit_capital(journal, token, person, amount, account, date, loan=0, note=None):
 	"""The same for money put in, or a loan nobody has begun to give back."""
-	from erpnext.accounts.utils import get_balance_on
 
-	from atelier import capital
+	from atelier import api, capital
 
 	company = _company()
 	_lock(company)
@@ -205,12 +209,13 @@ def edit_capital(journal, token, person, amount, account, date, loan=0, note=Non
 		frappe.throw("لا يمكن تحويل الحركة إلى هذا النوع. ألغِها وسجّلها من جديد.")
 
 	def run():
+		twin = capital.twin_of(company, journal)
 		doc = frappe.get_doc("Journal Entry", journal, for_update=True)
 		doc.cancel()
 		new = capital.put(token, person, amount, account, date, loan, note, replaces=journal)
-		if flt(get_balance_on(t.account)) < -.005:  # what was already spent from the box cannot be taken out of it
+		if flt(api.balance_on(t.account)) < -.005:  # what was already spent from the box cannot be taken out of it
 			frappe.throw("صُرف جزء من هذا المال، فلا يكفي الصندوق لهذا التغيير.")
-		_follow(company, journal, new, flt(amount), False)
+		_follow(company, journal, new, flt(amount), False, twin and dict(name=twin, date=date))
 		_note("Journal Entry", journal, new, [f"{label}: {a} ← {b}" for label, a, b in (("المبلغ", _money(t.amount), _money(amount)), ("التاريخ", t.date, str(getdate(date))),
 			("من وضعه", t.person, capital.PEOPLE.get(person, person))) if a != b])
 		return new

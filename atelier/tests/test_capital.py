@@ -179,6 +179,76 @@ class TestCapital(unittest.TestCase):
 		self.assertEqual(sum(len(r.files) for r in capital.page()["founding"] if r.name in lines), 2)
 		self.assertRaises(frappe.ValidationError, capital.store_receipts, b"no", self.company)
 
+	def test_a_line_of_the_file_is_corrected_and_removed_here(self):
+		m, ledger = self.money(), frappe.db.count("GL Entry")
+		line = next(r for r in founding.overview()["rows"] if r.kind == "pre")
+		founding.update(line.name, title="كراء سنة", amount=1100, date="2026-12-06")
+		self.assertEqual(self.moved(m), {"expenses": 100, "left": -100})
+		for wrong in (dict(amount=0), dict(amount=-5), dict(amount="nan"), dict(amount=1.005), dict(title=" "), dict(date=""), dict(date=add_days(nowdate(), 1))):
+			self.assertRaises(frappe.ValidationError, founding.update, line.name, **wrong)
+		back = next(r for r in founding.overview()["rows"] if r.amount < 0)
+		founding.update(back.name, amount=-40)
+		self.assertRaises(frappe.ValidationError, founding.update, back.name, amount=40)
+		founding.update(back.name, amount=back.amount)
+		# the workbook read again changes none of it
+		founding.store(founding.read(kinds.workbook()), self.company, True)
+		row = next(r for r in founding.overview()["rows"] if r.name == line.name)
+		self.assertEqual((row.title, row.amount, str(row.posting_date)), ("كراء سنة", 1100, "2026-12-06"))
+		self.assertRaises(frappe.ValidationError, founding.remove, line.name, " ")
+		founding.remove(line.name, "مكرر")
+		self.assertEqual(self.moved(m), {"expenses": -1000, "left": 1000})
+		self.assertEqual(founding.complete(founding.read(kinds.workbook()), self.company)["added"], 0)
+		self.assertEqual(frappe.db.count("GL Entry"), ledger)
+
+	def test_correcting_the_entry_corrects_its_line(self):
+		from atelier import expense_edit
+
+		line = next(r for r in founding.overview()["rows"] if r.kind == "pre")
+		journal = self.book(1000, date=str(line.posting_date))
+		m = self.money()
+		self.assertEqual(next(r for r in capital.page()["founding"] if r.name == line.name).entry["id"], journal)
+		self.assertRaises(frappe.ValidationError, founding.update, line.name, amount=5)
+		self.assertRaises(frappe.ValidationError, founding.remove, line.name, "خطأ")
+		new = expense_edit.edit(journal, str(uuid4()), "كراء معدّل", 1300, self.expense, "cash", "2026-10-02")
+		row = next(r for r in capital.page()["founding"] if r.name == line.name)
+		self.assertEqual((row.twin, row.amount, row.title, str(row.posting_date)), (new, 1300, "كراء معدّل", "2026-10-02"))
+		self.assertEqual(self.moved(m), {"expenses": 300, "left": -300})
+		founding.remove(line.name, "خطأ", twin=new)
+		self.assertEqual(frappe.db.get_value("Journal Entry", new, "docstatus"), 2)
+		self.assertEqual(self.moved(m), {"expenses": -1000, "left": 1000})
+
+	def test_an_entry_of_the_file_time_is_the_line_of_the_file(self):
+		rent = next(r for r in founding.overview()["rows"] if r.kind == "pre")
+		last = max(r.posting_date for r in founding.overview()["rows"] if r.posting_date)
+		m = self.money()
+		# another date while the file held every payment: the same one, without a question
+		old = self.book(1000, date=str(add_days(rent.posting_date, -20)))
+		self.assertEqual(self.moved(m), {})
+		self.assertIsNone(self.line(old))
+		capital.same(old, 0)
+		self.assertEqual(self.moved(m), {"expenses": 1000, "left": -1000})
+		capital.same(old, 1)
+		# after the file, the same amount again is a new payment
+		self.book(1000, date=str(min(frappe.utils.getdate(add_days(last, 10)), frappe.utils.getdate())))
+		self.assertEqual(self.moved(m), {"expenses": 1000, "left": -1000})
+
+	def test_the_workbook_comes_with_its_pictures(self):
+		from PIL import Image
+
+		lost = next(r for r in founding.overview()["rows"] if r.kind == "pre")
+		frappe.delete_doc(founding.TABLE, lost.name, force=True)
+		book = kinds.workbook(receipt="https://drive.google.com/file/d/" + DRIVE + "/view")
+		picture, pack = io.BytesIO(), io.BytesIO()
+		Image.new("RGB", (20, 20), "white").save(picture, "JPEG")
+		with zipfile.ZipFile(pack, "w") as z:
+			z.writestr("book.xlsx", book)
+			z.writestr(DRIVE + ".jpg", picture.getvalue())
+		out = capital.store_receipts(pack.getvalue(), self.company)
+		self.assertEqual((out["done"], out["checked"]["book"], out["checked"]["added"]), (1, 8, 1))
+		self.assertEqual(len(next(r for r in founding.overview()["rows"] if r.name == lost.name).files), 1)
+		out = capital.store_receipts(pack.getvalue(), self.company)
+		self.assertEqual((out["done"], out["already"], out["checked"]["added"]), (0, 1, 0))
+
 	def test_managers_only_and_bad_values(self):
 		for args in (("", 10, self.cash), ("work", 0, self.cash), ("work", "nan", self.cash), ("work", 10, self.expense)):
 			self.assertRaises(frappe.ValidationError, capital.add, str(uuid4()), *args, nowdate())
